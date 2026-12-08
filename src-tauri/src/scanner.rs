@@ -1,0 +1,1278 @@
+use crate::models::{
+    AdapterKind, DiscoveredFolder, GameEntry, PrepareInputSpec, PrepareOptionSpec, SettingChoice,
+    SettingDef,
+};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const IGNORED_SCAN_DIRS: &[&str] = &[
+    "romfs",
+    "exefs",
+    "cache",
+    "shader-cache",
+    "build-cache",
+    "build-kit",
+    "tools",
+    "python",
+    "setup",
+    "setup-work",
+    "logs",
+    "profile",
+    "save",
+    "saves",
+    "mods",
+    "sm86",
+    "spirv",
+    "spirv-renodx",
+    "extracted",
+    "gamelib-src",
+    "zig",
+    "fonts",
+    "lang",
+    "licenses",
+    ".downloads",
+    ".staging",
+    ".git",
+    "node_modules",
+    "_fritchii",
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "$recycle.bin",
+    "system volume information",
+    "appdata",
+    "recovery",
+];
+
+fn should_skip_dir(dir: &Path) -> bool {
+    let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let lc = name.to_lowercase();
+    lc.starts_with('.') || IGNORED_SCAN_DIRS.contains(&lc.as_str())
+}
+
+fn drive_root_exists(path_str: &str) -> bool {
+    let bytes = path_str.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' {
+        let root = format!("{}:\\", (bytes[0] as char).to_ascii_uppercase());
+        return Path::new(&root).is_dir();
+    }
+    true
+}
+
+fn find_default_logs_dir(dir: &Path, data: &Path) -> Option<String> {
+    for cand in [data.join("logs"), dir.join("logs")] {
+        if cand.is_dir() {
+            return Some(cand.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+fn stable_id(dir: &Path) -> String {
+    let norm = dir
+        .to_string_lossy()
+        .to_lowercase()
+        .replace('\\', "/");
+    // Simple deterministic FNV-1a 64-bit hex ID so rescans preserve playtime & artwork
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in norm.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("game-{:016x}", hash)
+}
+
+fn expand_template(raw: &str, install: &Path, data: &Path) -> String {
+    let local = dirs::data_local_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .to_string_lossy()
+        .to_string();
+    raw.replace("{install}", &install.to_string_lossy())
+        .replace("{data}", &data.to_string_lossy())
+        .replace("{local}", &local)
+        .replace('/', "\\")
+}
+
+fn resolve_conditional_path(list: &[Value], install: &Path, data: &Path) -> Option<String> {
+    for item in list {
+        if let Some(s) = item.as_str() {
+            let expanded = expand_template(s, install, data);
+            if Path::new(&expanded).exists() {
+                return Some(expanded);
+            }
+        } else if let Some(obj) = item.as_object() {
+            let cond_ok = match obj.get("if").and_then(|v| v.as_str()) {
+                Some(cond) => Path::new(&expand_template(cond, install, data)).exists(),
+                None => true,
+            };
+            if cond_ok {
+                if let Some(p) = obj.get("path").and_then(|v| v.as_str()) {
+                    return Some(expand_template(p, install, data));
+                }
+            }
+        }
+    }
+    // Fallback to first declared path even if not created yet
+    list.first().and_then(|item| {
+        item.as_str()
+            .or_else(|| item.get("path").and_then(|v| v.as_str()))
+            .map(|s| expand_template(s, install, data))
+    })
+}
+
+fn parse_settings_schema(manifest: &Value) -> Vec<SettingDef> {
+    let mut out = Vec::new();
+    let Some(arr) = manifest.get("settings").and_then(|v| v.as_array()) else {
+        return out;
+    };
+    for s in arr {
+        let Some(id) = s.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let label = s
+            .get("label")
+            .and_then(|v| v.as_str())
+            .unwrap_or(id)
+            .to_string();
+        let group = s.get("group").and_then(|v| v.as_str()).map(|x| x.to_string());
+        let help = s.get("help").and_then(|v| v.as_str()).map(|x| x.to_string());
+
+        let mut choices = Vec::new();
+        if let Some(ch_arr) = s.get("choices").and_then(|v| v.as_array()) {
+            for ch in ch_arr {
+                let ch_label = ch
+                    .get("label")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let mut set_map = HashMap::new();
+                if let Some(set_obj) = ch.get("set").and_then(|v| v.as_object()) {
+                    for (k, v) in set_obj {
+                        let val_str = v
+                            .as_str()
+                            .map(|x| x.to_string())
+                            .unwrap_or_else(|| v.to_string().trim_matches('"').to_string());
+                        set_map.insert(k.clone(), val_str);
+                    }
+                }
+                choices.push(SettingChoice {
+                    label: ch_label,
+                    set: set_map,
+                });
+            }
+        }
+
+        let mut defaults = HashMap::new();
+        if let Some(def_obj) = s.get("defaults").and_then(|v| v.as_object()) {
+            for (k, v) in def_obj {
+                let val_str = v
+                    .as_str()
+                    .map(|x| x.to_string())
+                    .unwrap_or_else(|| v.to_string().trim_matches('"').to_string());
+                defaults.insert(k.clone(), val_str);
+            }
+        }
+
+        if !choices.is_empty() {
+            out.push(SettingDef {
+                id: id.to_string(),
+                label,
+                group,
+                help,
+                choices,
+                defaults,
+            });
+        }
+    }
+    out
+}
+
+fn find_local_image(dir: &Path, data: &Path) -> (Option<String>, Option<String>) {
+    let mut cover: Option<String> = None;
+    let mut icon: Option<String> = None;
+
+    let search_dirs = [dir, data, &dir.join("runtime")];
+    for d in search_dirs {
+        if let Ok(entries) = fs::read_dir(d) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if !p.is_file() {
+                    continue;
+                }
+                let name = p
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_lowercase();
+                if cover.is_none()
+                    && (name == "cover.png"
+                        || name == "cover.jpg"
+                        || name == "cover.webp"
+                        || name == "icon.png"
+                        || name == "boxart.png")
+                {
+                    cover = Some(p.to_string_lossy().to_string());
+                }
+                if icon.is_none() && name.ends_with(".ico") {
+                    icon = Some(p.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    (cover, icon)
+}
+
+fn infer_accent_and_platform(repo: Option<&str>, name: &str) -> (String, String) {
+    let key = format!("{} {}", repo.unwrap_or(""), name).to_lowercase();
+    if key.contains("totk") || key.contains("tears of the kingdom") {
+        ("#22C58B".into(), "Switch".into())
+    } else if key.contains("dkb") || key.contains("bananza") {
+        ("#F59E0B".into(), "Switch 2".into())
+    } else if key.contains("longshot")
+        || key.contains("heylisten")
+        || key.contains("hookshot")
+        || key.contains("ocarina")
+    {
+        ("#38BDF8".into(), "Switch 2".into())
+    } else if key.contains("mkw") || key.contains("mario kart world") {
+        ("#EF4444".into(), "Switch 2".into())
+    } else if key.contains("odyssey") {
+        ("#E11D48".into(), "Switch".into())
+    } else if key.contains("lasrecomp") || key.contains("link") {
+        ("#14B8A6".into(), "Switch".into())
+    } else if key.contains("wonder") || key.contains("wondershot") {
+        ("#FB7185".into(), "Switch 2".into())
+    } else if key.contains("xenoblade") || key.contains("xc2") || key.contains("xc1") || key.contains("xcx") {
+        ("#06B6D4".into(), "Switch 2".into())
+    } else if key.contains("pok") || key.contains("recompia") || key.contains("lza") {
+        ("#10B981".into(), "Switch 2".into())
+    } else if key.contains("fire emblem") || key.contains("fefw") || key.contains("emblemweave") {
+        ("#818CF8".into(), "Switch 2".into())
+    } else if key.contains("kirby") {
+        ("#F472B6".into(), "Switch 2".into())
+    } else if key.contains("star fox") || key.contains("spaceanimals") {
+        ("#60A5FA".into(), "Switch 2".into())
+    } else if key.contains("tennis") || key.contains("mtf-recomp") {
+        ("#84CC16".into(), "Switch 2".into())
+    } else if key.contains("hyrule warriors") || key.contains("hwaoi") {
+        ("#FBBF24".into(), "Switch 2".into())
+    } else if key.contains("yoshi") || key.contains("yatmb") {
+        ("#4ADE80".into(), "Switch 2".into())
+    } else if key.contains("metroid") || key.contains("mp4") || key.contains("salsburysteaks") {
+        ("#A855F7".into(), "Switch 2".into())
+    } else if key.contains("splatoon") || key.contains("spr-recomp") {
+        ("#FACC15".into(), "Switch 2".into())
+    } else {
+        ("#FF6B4A".into(), "Switch 2".into())
+    }
+}
+
+fn clean_display_name(raw: &str, folder_name: &str, repo: Option<&str>) -> String {
+    let probe = format!("{} {} {}", raw, folder_name, repo.unwrap_or("")).to_lowercase();
+
+    if probe.contains("totk-pc-recomp") || probe.contains("totk recomp") {
+        return "The Legend of Zelda: Tears of the Kingdom".into();
+    }
+    if probe.contains("dkb-pc-recomp") || probe.contains("dkb recomp") {
+        return "Donkey Kong Bananza".into();
+    }
+    if probe.contains("heylisten")
+        || probe.contains("longshot")
+        || probe.contains("hookshot")
+    {
+        return "The Legend of Zelda: Ocarina of Time".into();
+    }
+    if probe.contains("mkw-recomp") || probe.contains("mario kart world recompiled") {
+        return "Mario Kart World".into();
+    }
+    if probe.contains("super-odyssey-pc-recomp") || probe.contains("super odyssey") {
+        return "Super Mario Odyssey".into();
+    }
+    if probe.contains("lasrecomp") {
+        return "The Legend of Zelda: Link's Awakening".into();
+    }
+    if probe.contains("wondershot") || probe.contains("superwonders") {
+        return "Super Mario Bros. Wonder".into();
+    }
+    if probe.contains("recompia") {
+        return "Pokémon Pokopia".into();
+    }
+    if probe.contains("spaceanimals") {
+        return "Star Fox".into();
+    }
+    if probe.contains("mtf-recomp") {
+        return "Mario Tennis Fever".into();
+    }
+    if probe.contains("fefw-recomp") || probe.contains("emblemweave") || probe.contains("obeliskchamber") {
+        return "Fire Emblem: Fortune's Weave".into();
+    }
+    if probe.contains("hwaoi-recomp") || probe.contains("hwaoi") {
+        return "Hyrule Warriors: Age of Imprisonment".into();
+    }
+    if probe.contains("yatmb") {
+        return "Yoshi and the Mysterious Book".into();
+    }
+    if probe.contains("xc2-ns2-recomp") {
+        return "Xenoblade Chronicles 2".into();
+    }
+    if probe.contains("xc1de") {
+        return "Xenoblade Chronicles: Definitive Edition".into();
+    }
+    if probe.contains("xcx-recomp") {
+        return "Xenoblade Chronicles X: Definitive Edition".into();
+    }
+    if probe.contains("lza-recomp") {
+        return "Pokémon Legends: Z-A".into();
+    }
+    if probe.contains("kirby-air-riders") {
+        return "Kirby Air Riders".into();
+    }
+    if probe.contains("spr-recomp") {
+        return "Splatoon Raiders".into();
+    }
+    if probe.contains("salsburysteaks") || probe.contains("mp4-recomp") {
+        return "Metroid Prime 4: Beyond".into();
+    }
+
+    let base = if raw.trim().is_empty() {
+        folder_name.trim()
+    } else {
+        raw.trim()
+    };
+
+    // Strip noisy suffixes like " Recompiled" or " PC Recomp" when a clean game title precedes them
+    for suffix in [" PC Recomp", " Recompiled", " Recomp"] {
+        if let Some(stripped) = base.strip_suffix(suffix) {
+            if stripped.len() >= 4 {
+                return stripped.trim().to_string();
+            }
+        }
+    }
+
+    base.to_string()
+}
+
+fn read_text_trimmed(path: &Path) -> Option<String> {
+    fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn read_version_from_log(log_path: &Path) -> Option<String> {
+    let text = fs::read_to_string(log_path).ok()?;
+    for line in text.lines().take(25) {
+        if let Some(idx) = line.find("version:") {
+            let rest = line[idx + 8..].trim();
+            return Some(rest.to_string());
+        }
+    }
+    None
+}
+
+fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
+    let manifest_path = dir.join("recomplauncher.json");
+    let text = fs::read_to_string(&manifest_path).ok()?;
+    let manifest: Value = serde_json::from_str(&text).ok()?;
+
+    let folder_name = dir
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let repo = manifest
+        .get("repo")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let manifest_name = manifest
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let name = clean_display_name(manifest_name, &folder_name, repo.as_deref());
+
+    let data_dir = if dir.join("game").is_dir() {
+        dir.join("game")
+    } else {
+        dir.to_path_buf()
+    };
+
+    let repo_lc = repo.as_deref().unwrap_or("").to_lowercase();
+    let adapter = if repo_lc.contains("totk-pc-recomp") {
+        AdapterKind::TotkRecomp
+    } else if repo_lc.contains("dkb-pc-recomp") {
+        AdapterKind::DkbRecomp
+    } else if repo_lc.contains("mkw-recomp") {
+        AdapterKind::MkwRecomp
+    } else if repo_lc.contains("odyssey") {
+        AdapterKind::OdysseyRecomp
+    } else {
+        AdapterKind::RecompManifest
+    };
+
+    // Resolve executable & launch args
+    let mut exe_path: Option<PathBuf> = None;
+    let mut launch_args: Vec<String> = Vec::new();
+    let mut launch_env: HashMap<String, String> = HashMap::new();
+
+    // Prefer direct game binary for TotK & DKB when built so launching is instant without setup wrapper flashing
+    if adapter == AdapterKind::TotkRecomp && data_dir.join("totk.exe").is_file() {
+        exe_path = Some(data_dir.join("totk.exe"));
+    } else if adapter == AdapterKind::DkbRecomp && data_dir.join("dkb.exe").is_file() {
+        exe_path = Some(data_dir.join("dkb.exe"));
+    }
+
+    if let Some(start) = manifest.get("start") {
+        if exe_path.is_none() {
+            if let Some(programs) = start.get("program").and_then(|v| v.as_array()) {
+                for prog in programs {
+                    if let Some(p) = prog.as_str() {
+                        if p.to_lowercase().ends_with(".exe") {
+                            let candidate = dir.join(expand_template(p, dir, &data_dir));
+                            if candidate.is_file() {
+                                exe_path = Some(candidate);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(args) = start.get("args").and_then(|v| v.as_array()) {
+                for a in args {
+                    if let Some(s) = a.as_str() {
+                        launch_args.push(expand_template(s, dir, &data_dir));
+                    }
+                }
+            }
+        }
+        if let Some(env_obj) = start.get("env").and_then(|v| v.as_object()) {
+            for (k, v) in env_obj {
+                if let Some(vs) = v.as_str() {
+                    launch_env.insert(k.clone(), expand_template(vs, dir, &data_dir));
+                }
+            }
+        }
+    }
+
+    let exe_path = exe_path?;
+
+    // Detect installed version & game version
+    let mut installed_version = read_text_trimmed(&dir.join("VERSION"))
+        .or_else(|| read_text_trimmed(&dir.join("version.txt")))
+        .or_else(|| read_text_trimmed(&dir.join("tools").join("version.txt")))
+        .or_else(|| read_text_trimmed(&data_dir.join("VERSION")))
+        .or_else(|| read_text_trimmed(&data_dir.join("version.txt")));
+    let mut game_version: Option<String> = None;
+
+    if let Ok(t) = fs::read_to_string(data_dir.join("totk-install.json")) {
+        if let Ok(v) = serde_json::from_str::<Value>(&t) {
+            if let Some(r) = v.get("release").and_then(|x| x.as_str()) {
+                installed_version = Some(r.to_string());
+            }
+            if let Some(gv) = v.get("version").and_then(|x| x.as_str()) {
+                game_version = Some(gv.to_string());
+            }
+        }
+    }
+    if let Ok(t) = fs::read_to_string(data_dir.join("dkb-install.json")) {
+        if let Ok(v) = serde_json::from_str::<Value>(&t) {
+            if let Some(r) = v.get("release").and_then(|x| x.as_str()) {
+                installed_version = Some(r.to_string());
+            }
+            if let Some(g) = v.get("game").and_then(|x| x.as_str()) {
+                game_version = Some(if g == "dkb458752" {
+                    "3.2.0".into()
+                } else {
+                    g.to_string()
+                });
+            }
+        }
+    }
+    if installed_version.is_none() {
+        if let Some(prep) = manifest.get("prepare") {
+            if let Some(v) = prep.get("version").and_then(|x| x.as_str()) {
+                installed_version = Some(v.to_string());
+            } else if let Some(args) = prep.get("args").and_then(|x| x.as_array()) {
+                for w in args.windows(2) {
+                    if w[0].as_str() == Some("--port") {
+                        if let Some(pv) = w[1].as_str() {
+                            installed_version = Some(pv.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Config INI path
+    let ini_path = manifest
+        .get("config")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|cfg| cfg.get("file"))
+        .and_then(|f| f.as_array())
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir));
+
+    // Saves / Mods / Logs folders
+    let saves_dir = manifest
+        .get("saves")
+        .and_then(|v| v.as_array())
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir))
+        .or_else(|| {
+            manifest
+                .get("folders")
+                .and_then(|f| f.get("saves"))
+                .and_then(|v| v.as_array())
+                .and_then(|list| resolve_conditional_path(list, dir, &data_dir))
+        });
+
+    let mods_dir = manifest
+        .get("folders")
+        .and_then(|f| f.get("mods"))
+        .and_then(|v| v.as_array())
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir))
+        .or_else(|| {
+            let p = data_dir.join("mods");
+            if p.is_dir()
+                || matches!(
+                    adapter,
+                    AdapterKind::TotkRecomp | AdapterKind::DkbRecomp | AdapterKind::MkwRecomp
+                )
+            {
+                Some(p.to_string_lossy().to_string())
+            } else {
+                None
+            }
+        });
+
+    let logs_dir = manifest
+        .get("folders")
+        .and_then(|f| f.get("logs"))
+        .and_then(|v| v.as_array())
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir))
+        .or_else(|| find_default_logs_dir(dir, &data_dir));
+
+    let prepare_program = manifest
+        .get("prepare")
+        .and_then(|p| p.get("program"))
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .find(|s| s.ends_with(".exe") || s.ends_with(".cmd") || s.ends_with(".bat"))
+                .map(|s| expand_template(s, dir, &data_dir))
+        });
+
+    let prepare_args: Vec<String> = manifest
+        .get("prepare")
+        .and_then(|p| p.get("args"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| expand_template(s, dir, &data_dir))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let prepare_label = manifest
+        .get("prepare")
+        .and_then(|p| p.get("label"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let prepare_done: Vec<String> = manifest
+        .get("prepare")
+        .and_then(|p| p.get("done"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| expand_template(s, dir, &data_dir))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    // Parse inputs from modern `inputs[]` array or legacy `game` object
+    let joined_prep_args = prepare_args.join(" ");
+    let mut prepare_inputs: Vec<PrepareInputSpec> = Vec::new();
+    if let Some(arr) = manifest.get("inputs").and_then(|v| v.as_array()) {
+        for item in arr {
+            let Some(id) = item.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let role = item
+                .get("role")
+                .and_then(|v| v.as_str())
+                .unwrap_or("game")
+                .to_string();
+            let token = format!("{{input:{}}}", id);
+            // Skip runtime-only helper entries (e.g. shared nvidia.dlss) unless referenced in prepare.args
+            if role == "runtime" && !joined_prep_args.contains(&token) {
+                continue;
+            }
+            let label = item
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or(id)
+                .to_string();
+            let optional = item
+                .get("optional")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let mut accepts_file = false;
+            let mut accepts_folder = false;
+            let mut extensions: Vec<String> = Vec::new();
+            if let Some(formats) = item.get("formats").and_then(|v| v.as_array()) {
+                for f in formats {
+                    match f.get("type").and_then(|v| v.as_str()) {
+                        Some("file") => {
+                            accepts_file = true;
+                            if let Some(exts) = f.get("extensions").and_then(|v| v.as_array()) {
+                                for e in exts {
+                                    if let Some(es) = e.as_str() {
+                                        extensions.push(es.trim_start_matches('.').to_string());
+                                    }
+                                }
+                            }
+                        }
+                        Some("folder") => {
+                            accepts_folder = true;
+                        }
+                        _ => {}
+                    }
+                }
+            } else {
+                accepts_file = true;
+                if role == "key" {
+                    extensions.push("keys".into());
+                }
+            }
+            prepare_inputs.push(PrepareInputSpec {
+                id: id.to_string(),
+                label,
+                role,
+                optional,
+                accepts_file,
+                accepts_folder,
+                extensions,
+            });
+        }
+    } else if let Some(game_obj) = manifest.get("game").and_then(|v| v.as_object()) {
+        let kind = game_obj
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or("folder");
+        let label = game_obj
+            .get("label")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Game files")
+            .to_string();
+        prepare_inputs.push(PrepareInputSpec {
+            id: "game".into(),
+            label,
+            role: "game".into(),
+            optional: false,
+            accepts_file: kind != "folder",
+            accepts_folder: kind == "folder" || kind == "any",
+            extensions: Vec::new(),
+        });
+    }
+
+    // Parse optional prepare flags (DLSS, FSR 4, telemetry, etc.) filtering to Windows-compatible ones
+    let mut prepare_options: Vec<PrepareOptionSpec> = Vec::new();
+    if let Some(opts) = manifest
+        .get("prepare")
+        .and_then(|p| p.get("options"))
+        .and_then(|v| v.as_array())
+    {
+        for opt in opts {
+            if let Some(os_arr) = opt.get("os").and_then(|v| v.as_array()) {
+                let win_ok = os_arr
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .any(|s| s.eq_ignore_ascii_case("windows"));
+                if !win_ok {
+                    continue;
+                }
+            }
+            let Some(id) = opt.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let label = opt
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or(id)
+                .to_string();
+            let note = opt
+                .get("note")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let args: Vec<String> = opt
+                .get("args")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let default_checked = opt
+                .get("default")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let gpu = opt
+                .get("gpu")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            prepare_options.push(PrepareOptionSpec {
+                id: id.to_string(),
+                label,
+                note,
+                args,
+                default_checked,
+                gpu,
+            });
+        }
+    }
+
+    // Determine accurately whether the game still needs initial preparation (zero false positives on repacks/manual builds)
+    let needs_prepare = if prepare_program.is_none() || prepare_done.is_empty() {
+        false
+    } else {
+        let already_built = match adapter {
+            AdapterKind::TotkRecomp => data_dir.join("totk.exe").is_file(),
+            AdapterKind::DkbRecomp => data_dir.join("dkb.exe").is_file(),
+            AdapterKind::MkwRecomp => {
+                data_dir.join("mkwgame.dll").is_file()
+                    || data_dir.join("exefs").join("main").is_file()
+            }
+            AdapterKind::OdysseyRecomp => {
+                dir.join("extracted").join("exefs").join("main").is_file()
+                    || data_dir.join("extracted").join("exefs").join("main").is_file()
+                    || data_dir.join("setup-done.txt").is_file()
+            }
+            _ => prepare_done.iter().all(|p| Path::new(p).exists()),
+        };
+        !already_built
+    };
+
+    let settings_schema = parse_settings_schema(&manifest);
+    let (cover_path, icon_path) = find_local_image(dir, &data_dir);
+    let (accent_color, platform) = infer_accent_and_platform(repo.as_deref(), &name);
+
+    Some(GameEntry {
+        id: stable_id(dir),
+        name,
+        platform,
+        adapter,
+        install_dir: dir.to_string_lossy().to_string(),
+        data_dir: data_dir.to_string_lossy().to_string(),
+        exe_path: exe_path.to_string_lossy().to_string(),
+        launch_args,
+        launch_env,
+        repo,
+        installed_version,
+        game_version,
+        ini_path,
+        saves_dir,
+        mods_dir,
+        logs_dir,
+        cover_path,
+        icon_path,
+        accent_color,
+        playtime_seconds: 0,
+        last_played: None,
+        settings_schema,
+        prepare_program,
+        prepare_args,
+        prepare_label,
+        prepare_done,
+        prepare_inputs,
+        prepare_options,
+        needs_prepare,
+        manual: false,
+        hidden: false,
+        use_global_graphics: true,
+        offline: false,
+    })
+}
+
+fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
+    if let Some(entry) = detect_manifest_game(dir) {
+        return Some(entry);
+    }
+
+    let folder_name = dir
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+
+    // Longshot Launcher
+    for exe_name in ["LongshotLauncher.exe", "Longshot.exe"] {
+        let exe = dir.join(exe_name);
+        if exe.is_file() {
+            let (cover_path, icon_path) = find_local_image(dir, dir);
+            return Some(GameEntry {
+                id: stable_id(dir),
+                name: "The Legend of Zelda: Ocarina of Time".into(),
+                platform: "Switch 2".into(),
+                adapter: AdapterKind::Longshot,
+                install_dir: dir.to_string_lossy().to_string(),
+                data_dir: dir.to_string_lossy().to_string(),
+                exe_path: exe.to_string_lossy().to_string(),
+                launch_args: vec!["--play".into()],
+                launch_env: HashMap::new(),
+                repo: Some("forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher".into()),
+                installed_version: read_text_trimmed(&dir.join("VERSION")),
+                game_version: Some("Switch 2".into()),
+                ini_path: None,
+                saves_dir: None,
+                mods_dir: None,
+                logs_dir: None,
+                cover_path,
+                icon_path,
+                accent_color: "#38BDF8".into(),
+                playtime_seconds: 0,
+                last_played: None,
+                settings_schema: Vec::new(),
+                prepare_program: None,
+                prepare_args: Vec::new(),
+                prepare_label: None,
+                prepare_done: Vec::new(),
+                prepare_inputs: Vec::new(),
+                prepare_options: Vec::new(),
+                needs_prepare: false,
+                manual: false,
+                hidden: false,
+                use_global_graphics: true,
+                offline: false,
+            });
+        }
+    }
+
+    // LASRecomp (Link's Awakening Switch)
+    let las_exe = dir.join("lasrecomp.exe");
+    if las_exe.is_file() {
+        let (cover_path, icon_path) = find_local_image(dir, dir);
+        return Some(GameEntry {
+            id: stable_id(dir),
+            name: "The Legend of Zelda: Link's Awakening".into(),
+            platform: "Switch".into(),
+            adapter: AdapterKind::LasRecomp,
+            install_dir: dir.to_string_lossy().to_string(),
+            data_dir: dir.to_string_lossy().to_string(),
+            exe_path: las_exe.to_string_lossy().to_string(),
+            launch_args: Vec::new(),
+            launch_env: HashMap::new(),
+            repo: None,
+            installed_version: None,
+            game_version: None,
+            ini_path: None,
+            saves_dir: None,
+            mods_dir: None,
+            logs_dir: None,
+            cover_path,
+            icon_path,
+            accent_color: "#14B8A6".into(),
+            playtime_seconds: 0,
+            last_played: None,
+            settings_schema: Vec::new(),
+            prepare_program: None,
+            prepare_args: Vec::new(),
+            prepare_label: None,
+            prepare_done: Vec::new(),
+            prepare_inputs: Vec::new(),
+            prepare_options: Vec::new(),
+            needs_prepare: false,
+            manual: false,
+            hidden: false,
+            use_global_graphics: true,
+            offline: false,
+        });
+    }
+
+    // Standalone/flat TotK Recomp
+    let totk_exe = dir.join("totk.exe");
+    if totk_exe.is_file() {
+        let (cover_path, icon_path) = find_local_image(dir, dir);
+        let version = read_version_from_log(&dir.join("logs").join("totk.log"));
+        return Some(GameEntry {
+            id: stable_id(dir),
+            name: "The Legend of Zelda: Tears of the Kingdom".into(),
+            platform: "Switch".into(),
+            adapter: AdapterKind::TotkRecomp,
+            install_dir: dir.to_string_lossy().to_string(),
+            data_dir: dir.to_string_lossy().to_string(),
+            exe_path: totk_exe.to_string_lossy().to_string(),
+            launch_args: Vec::new(),
+            launch_env: HashMap::new(),
+            repo: Some("valentderah/totk-pc-recomp".into()),
+            installed_version: version,
+            game_version: Some("1.4.3".into()),
+            ini_path: Some(dir.join("totk.ini").to_string_lossy().to_string()),
+            saves_dir: Some(dir.join("profile").to_string_lossy().to_string()),
+            mods_dir: Some(dir.join("mods").to_string_lossy().to_string()),
+            logs_dir: Some(dir.join("logs").to_string_lossy().to_string()),
+            cover_path,
+            icon_path,
+            accent_color: "#22C58B".into(),
+            playtime_seconds: 0,
+            last_played: None,
+            settings_schema: Vec::new(),
+            prepare_program: None,
+            prepare_args: Vec::new(),
+            prepare_label: None,
+            prepare_done: Vec::new(),
+            prepare_inputs: Vec::new(),
+            prepare_options: Vec::new(),
+            needs_prepare: false,
+            manual: false,
+            hidden: false,
+            use_global_graphics: true,
+            offline: false,
+        });
+    }
+
+    // Standalone/flat DKB Recomp
+    let dkb_exe = dir.join("dkb.exe");
+    if dkb_exe.is_file() {
+        let (cover_path, icon_path) = find_local_image(dir, dir);
+        let version = read_version_from_log(&dir.join("logs").join("dkb.log"));
+        return Some(GameEntry {
+            id: stable_id(dir),
+            name: "Donkey Kong Bananza".into(),
+            platform: "Switch 2".into(),
+            adapter: AdapterKind::DkbRecomp,
+            install_dir: dir.to_string_lossy().to_string(),
+            data_dir: dir.to_string_lossy().to_string(),
+            exe_path: dkb_exe.to_string_lossy().to_string(),
+            launch_args: Vec::new(),
+            launch_env: HashMap::new(),
+            repo: Some("Lucas-blip-png/dkb-pc-recomp".into()),
+            installed_version: version,
+            game_version: Some("3.2.0".into()),
+            ini_path: Some(dir.join("dkb.ini").to_string_lossy().to_string()),
+            saves_dir: Some(dir.join("profile").to_string_lossy().to_string()),
+            mods_dir: Some(dir.join("mods").to_string_lossy().to_string()),
+            logs_dir: Some(dir.join("logs").to_string_lossy().to_string()),
+            cover_path,
+            icon_path,
+            accent_color: "#F59E0B".into(),
+            playtime_seconds: 0,
+            last_played: None,
+            settings_schema: Vec::new(),
+            prepare_program: None,
+            prepare_args: Vec::new(),
+            prepare_label: None,
+            prepare_done: Vec::new(),
+            prepare_inputs: Vec::new(),
+            prepare_options: Vec::new(),
+            needs_prepare: false,
+            manual: false,
+            hidden: false,
+            use_global_graphics: true,
+            offline: false,
+        });
+    }
+
+    // Generic heuristic: single non-uninstaller .exe alongside exefs/ or romfs/
+    if dir.join("exefs").is_dir() || dir.join("romfs").is_dir() {
+        if let Ok(entries) = fs::read_dir(dir) {
+            let exes: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    if !p.is_file() {
+                        return false;
+                    }
+                    let n = p
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_lowercase();
+                    n.ends_with(".exe")
+                        && !n.starts_with("unins")
+                        && !n.contains("xlate")
+                        && !n.contains("setup")
+                })
+                .collect();
+            if let Some(exe) = exes.first() {
+                let (cover_path, icon_path) = find_local_image(dir, dir);
+                let (accent_color, platform) = infer_accent_and_platform(None, &folder_name);
+                return Some(GameEntry {
+                    id: stable_id(dir),
+                    name: folder_name,
+                    platform,
+                    adapter: AdapterKind::Manual,
+                    install_dir: dir.to_string_lossy().to_string(),
+                    data_dir: dir.to_string_lossy().to_string(),
+                    exe_path: exe.to_string_lossy().to_string(),
+                    launch_args: Vec::new(),
+                    launch_env: HashMap::new(),
+                    repo: None,
+                    installed_version: read_text_trimmed(&dir.join("VERSION")),
+                    game_version: None,
+                    ini_path: None,
+                    saves_dir: None,
+                    mods_dir: None,
+                    logs_dir: find_default_logs_dir(dir, dir),
+                    cover_path,
+                    icon_path,
+                    accent_color,
+                    playtime_seconds: 0,
+                    last_played: None,
+                    settings_schema: Vec::new(),
+                    prepare_program: None,
+                    prepare_args: Vec::new(),
+                    prepare_label: None,
+                    prepare_done: Vec::new(),
+                    prepare_inputs: Vec::new(),
+                    prepare_options: Vec::new(),
+                    needs_prepare: false,
+                    manual: false,
+                    hidden: false,
+                    use_global_graphics: true,
+                    offline: false,
+                });
+            }
+        }
+    }
+
+    None
+}
+
+fn walk_detect_recursive(
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    out: &mut Vec<GameEntry>,
+    seen_ids: &mut HashSet<String>,
+) {
+    if let Some(found) = detect_known_folder(dir) {
+        if seen_ids.insert(found.id.clone()) {
+            out.push(found);
+        }
+        // Stop descending inside an identified game root so `game/` or `tools/` isn't double-scanned
+        return;
+    }
+
+    if depth >= max_depth {
+        return;
+    }
+
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_dir() || should_skip_dir(&p) {
+            continue;
+        }
+        walk_detect_recursive(&p, depth + 1, max_depth, out, seen_ids);
+    }
+}
+
+/// Scans all configured directories recursively (up to depth 4) and merges discovered games with
+/// existing library state. Preserves playtime, custom artwork, manual entries, and keeps games on
+/// temporarily disconnected external drives marked as `offline: true`.
+pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameEntry> {
+    let mut existing_by_id: HashMap<String, GameEntry> = existing
+        .iter()
+        .cloned()
+        .map(|g| (g.id.clone(), g))
+        .collect();
+
+    let mut seen_ids = HashSet::new();
+    let mut fresh_found = Vec::new();
+
+    for root_str in scan_dirs {
+        let root = Path::new(root_str);
+        if !root.is_dir() {
+            continue;
+        }
+        walk_detect_recursive(root, 0, 4, &mut fresh_found, &mut seen_ids);
+    }
+
+    let mut results = Vec::new();
+    for found in fresh_found {
+        let prev = existing_by_id.remove(&found.id);
+        let mut merged = merge_one(found, prev);
+        merged.offline = false;
+        results.push(merged);
+    }
+
+    // Keep manual games, existing games still on disk, AND games on temporarily unplugged drives
+    for (_, mut prev) in existing_by_id {
+        if Path::new(&prev.exe_path).is_file() {
+            prev.offline = false;
+            results.push(prev);
+        } else if prev.manual || !drive_root_exists(&prev.exe_path) {
+            prev.offline = true;
+            results.push(prev);
+        }
+    }
+
+    // Sort: online before offline, most recently played first, then alphabetically
+    results.sort_by(|a, b| {
+        a.offline
+            .cmp(&b.offline)
+            .then_with(|| match (&b.last_played, &a.last_played) {
+                (Some(bl), Some(al)) => bl.cmp(al),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            })
+    });
+
+    results
+}
+
+/// Quick multi-drive auto-discovery for public/multi-PC onboarding.
+/// Checks RecompLauncher folders and common game roots across all mounted drives (C:\..Z:\).
+pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredFolder> {
+    let normalized_existing: HashSet<String> = existing_scan_dirs
+        .iter()
+        .map(|s| s.trim_end_matches(['\\', '/']).to_lowercase())
+        .collect();
+
+    let mut candidate_roots: Vec<PathBuf> = Vec::new();
+
+    if let Some(local) = dirs::data_local_dir() {
+        for rel in ["RecompLauncher\\games", "RecompLauncher\\ports", "RecompLauncher"] {
+            let p = local.join(rel);
+            if p.is_dir() {
+                candidate_roots.push(p);
+            }
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        for rel in ["Games", "Emulation", "Recomp", "Recomps", "Desktop\\Games"] {
+            let p = home.join(rel);
+            if p.is_dir() {
+                candidate_roots.push(p);
+            }
+        }
+    }
+
+    let common_names = [
+        "Emulation",
+        "Games",
+        "Jeux",
+        "Recomp",
+        "Recomps",
+        "Switch",
+        "Switch2",
+        "Switch 2",
+        "Nintendo",
+        "Nintendo Switch",
+    ];
+    for letter in b'C'..=b'Z' {
+        let drive_str = format!("{}:\\", letter as char);
+        let drive = Path::new(&drive_str);
+        if !drive.is_dir() {
+            continue;
+        }
+        for name in &common_names {
+            let p = drive.join(name);
+            if p.is_dir() {
+                candidate_roots.push(p);
+            }
+        }
+        // Also inspect top-level directories whose name mentions emulation/recomp/switch
+        if let Ok(entries) = fs::read_dir(drive) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if !p.is_dir() || should_skip_dir(&p) {
+                    continue;
+                }
+                let n = p
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_lowercase();
+                if n.contains("emul") || n.contains("recomp") || n.contains("switch") {
+                    candidate_roots.push(p);
+                }
+            }
+        }
+    }
+
+    // Deduplicate roots
+    let mut visited_roots = HashSet::new();
+    let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut seen_game_ids = HashSet::new();
+
+    for root in candidate_roots {
+        let norm = root
+            .to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_lowercase();
+        if !visited_roots.insert(norm) {
+            continue;
+        }
+        let mut found = Vec::new();
+        walk_detect_recursive(&root, 0, 3, &mut found, &mut seen_game_ids);
+        for g in found {
+            // Group by parent directory of each detected game folder (e.g. D:\Games\Recomps)
+            let parent = Path::new(&g.install_dir)
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|| g.install_dir.clone());
+            grouped.entry(parent).or_default().push(g.name);
+        }
+    }
+
+    let mut out: Vec<DiscoveredFolder> = grouped
+        .into_iter()
+        .map(|(path, mut names)| {
+            names.sort();
+            let norm = path.trim_end_matches(['\\', '/']).to_lowercase();
+            let already_added = normalized_existing.contains(&norm);
+            DiscoveredFolder {
+                path,
+                game_count: names.len(),
+                sample_games: names.into_iter().take(5).collect(),
+                already_added,
+            }
+        })
+        .collect();
+
+    out.sort_by(|a, b| b.game_count.cmp(&a.game_count).then_with(|| a.path.cmp(&b.path)));
+    out
+}
+
+fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
+    if let Some(old) = prev {
+        fresh.playtime_seconds = old.playtime_seconds;
+        fresh.last_played = old.last_played;
+        fresh.hidden = old.hidden;
+        fresh.use_global_graphics = old.use_global_graphics;
+        if let Some(c) = old.cover_path {
+            if Path::new(&c).is_file() {
+                fresh.cover_path = Some(c);
+            }
+        }
+        if let Some(ic) = old.icon_path {
+            if Path::new(&ic).is_file() {
+                fresh.icon_path = Some(ic);
+            }
+        }
+        if old.manual {
+            fresh.name = old.name;
+            fresh.launch_args = old.launch_args;
+            fresh.accent_color = old.accent_color;
+        }
+    }
+    fresh
+}
+
+pub fn scan_single_folder(dir: &Path) -> Option<GameEntry> {
+    detect_known_folder(dir)
+}

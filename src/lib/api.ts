@@ -1,0 +1,228 @@
+import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import type {
+  AddManualGameRequest,
+  ApplyGraphicsResult,
+  AutoFetchResult,
+  CatalogItem,
+  CatalogResponse,
+  DiscoveredFolder,
+  DllInfo,
+  GameEntry,
+  GameGraphicsPreview,
+  GameLogsResponse,
+  GameStatusEvent,
+  GlobalGraphicsConfig,
+  MangoConfig,
+  ModListResponse,
+  ProgressEvent,
+  RuntimeDeployResult,
+  RuntimeOverview,
+  SaveBackupInfo,
+  SteamGridAsset,
+  SteamGridGame,
+  SystemDiagnostics,
+  UpdateInfo,
+} from "../types/mango";
+
+export const api = {
+  getConfig: () => invoke<MangoConfig>("get_config"),
+  saveConfig: (newConfig: MangoConfig) =>
+    invoke<MangoConfig>("save_config", { newConfig }),
+
+  getLibrary: () => invoke<GameEntry[]>("get_library"),
+  scanLibrary: () => invoke<GameEntry[]>("scan_library"),
+  discoverRecompFolders: () =>
+    invoke<DiscoveredFolder[]>("discover_recomp_folders"),
+  addManualGame: (req: AddManualGameRequest) =>
+    invoke<GameEntry[]>("add_manual_game", { req }),
+  updateGameMetadata: (game: GameEntry) =>
+    invoke<GameEntry[]>("update_game_metadata", { game }),
+  removeGame: (gameId: string) => invoke<GameEntry[]>("remove_game", { gameId }),
+
+  getRunningGames: () => invoke<string[]>("get_running_games"),
+  launchGame: (gameId: string) => invoke<void>("launch_game", { gameId }),
+  stopGame: (gameId: string) => invoke<void>("stop_game", { gameId }),
+
+  readIni: (path: string) => invoke<Record<string, string>>("read_ini", { path }),
+  writeIni: (path: string, updates: Record<string, string>) =>
+    invoke<void>("write_ini", { path, updates }),
+
+  openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  openExternalUrl: (url: string) => openUrl(url),
+
+  checkGameUpdate: (gameId: string) =>
+    invoke<UpdateInfo>("check_game_update", { gameId }),
+  checkAllUpdates: () =>
+    invoke<Record<string, UpdateInfo>>("check_all_updates"),
+  runUpdatePipeline: (gameId: string) =>
+    invoke<GameEntry>("run_update_pipeline", { gameId }),
+
+  getCatalog: () => invoke<CatalogItem[]>("get_catalog"),
+  fetchCatalog: (forceRefresh = false) =>
+    invoke<CatalogResponse>("fetch_catalog", { forceRefresh }),
+  exportCatalogJson: () => invoke<string>("export_catalog_json"),
+  installFromCatalog: (catalogId: string, customInstallDir?: string) =>
+    invoke<GameEntry>("install_from_catalog", {
+      catalogId,
+      customInstallDir: customInstallDir || null,
+    }),
+
+  sgdbSearchGames: (query: string) =>
+    invoke<SteamGridGame[]>("sgdb_search_games", { query }),
+  sgdbGetArtwork: (sgdbGameId: number) =>
+    invoke<SteamGridAsset[]>("sgdb_get_artwork", { sgdbGameId }),
+  nintendoSearchArtwork: (query: string, platform?: string | null) =>
+    invoke<SteamGridAsset[]>("nintendo_search_artwork", {
+      query,
+      platform: platform || null,
+    }),
+  applyArtworkUrl: (gameId: string, url: string) =>
+    invoke<GameEntry>("apply_artwork_url", { gameId, url }),
+  applyArtworkFile: (gameId: string, filePath: string) =>
+    invoke<GameEntry>("apply_artwork_file", { gameId, filePath }),
+  autoFetchMissingArtwork: (
+    force = false,
+    provider: "auto" | "nintendo" | "steamgriddb" = "auto"
+  ) => invoke<AutoFetchResult>("auto_fetch_missing_artwork", { force, provider }),
+
+  previewGlobalGraphics: (overrideCfg?: GlobalGraphicsConfig) =>
+    invoke<GameGraphicsPreview[]>("preview_global_graphics", {
+      overrideCfg: overrideCfg || null,
+    }),
+  applyGlobalGraphicsAll: (overrideCfg?: GlobalGraphicsConfig) =>
+    invoke<ApplyGraphicsResult>("apply_global_graphics_all", {
+      overrideCfg: overrideCfg || null,
+    }),
+  setGameUseGlobalGraphics: (gameId: string, enabled: boolean) =>
+    invoke<GameEntry[]>("set_game_use_global_graphics", { gameId, enabled }),
+
+  inspectRuntimes: () => invoke<RuntimeOverview>("inspect_runtimes"),
+  importRuntimeDll: (filePath: string) =>
+    invoke<DllInfo>("import_runtime_dll", { filePath }),
+  syncRuntimesFromLibrary: () => invoke<number>("sync_runtimes_from_library"),
+  deployRuntimesToGame: (
+    gameId: string,
+    includeDlss = true,
+    includeDlssg = true,
+    includeFsr = true
+  ) =>
+    invoke<number>("deploy_runtimes_to_game", {
+      gameId,
+      includeDlss,
+      includeDlssg,
+      includeFsr,
+    }),
+  deployRuntimesAll: (
+    includeDlss = true,
+    includeDlssg = true,
+    includeFsr = true
+  ) =>
+    invoke<RuntimeDeployResult>("deploy_runtimes_all", {
+      includeDlss,
+      includeDlssg,
+      includeFsr,
+    }),
+
+  getSystemDiagnostics: () =>
+    invoke<SystemDiagnostics>("get_system_diagnostics"),
+  readGameLogs: (gameId: string, filePath?: string | null, maxLines = 400) =>
+    invoke<GameLogsResponse>("read_game_logs", {
+      gameId,
+      filePath: filePath || null,
+      maxLines,
+    }),
+  buildDiagnosticReport: (gameId: string) =>
+    invoke<string>("build_diagnostic_report", { gameId }),
+
+  createShortcut: (gameId: string, roundedIcon = true) =>
+    invoke<string>("create_shortcut", { gameId, roundedIcon }),
+  readImageDataUrl: (path: string) =>
+    invoke<string>("read_image_data_url", { path }),
+
+  // Mod Manager
+  listGameMods: (gameId: string) =>
+    invoke<ModListResponse>("list_game_mods", { gameId }),
+  setModEnabled: (gameId: string, modName: string, enabled: boolean) =>
+    invoke<ModListResponse>("set_mod_enabled", { gameId, modName, enabled }),
+  reorderGameMods: (gameId: string, orderedNames: string[]) =>
+    invoke<ModListResponse>("reorder_game_mods", { gameId, orderedNames }),
+  installModFromPath: (gameId: string, sourcePath: string) =>
+    invoke<ModListResponse>("install_mod_from_path", { gameId, sourcePath }),
+  deleteGameMod: (gameId: string, modName: string) =>
+    invoke<ModListResponse>("delete_game_mod", { gameId, modName }),
+
+  // Save Backups & Restore
+  listSaveBackups: (gameId: string) =>
+    invoke<SaveBackupInfo[]>("list_save_backups", { gameId }),
+  createSaveBackup: (gameId: string, label?: string | null) =>
+    invoke<SaveBackupInfo>("create_save_backup", {
+      gameId,
+      label: label || null,
+    }),
+  restoreSaveBackup: (gameId: string, backupPath: string) =>
+    invoke<SaveBackupInfo[]>("restore_save_backup", { gameId, backupPath }),
+  deleteSaveBackup: (gameId: string, backupPath: string) =>
+    invoke<SaveBackupInfo[]>("delete_save_backup", { gameId, backupPath }),
+  openBackupsFolder: (gameId: string) =>
+    invoke<void>("open_backups_folder", { gameId }),
+
+  // Prepare Wizard
+  runPrepareWizard: (
+    gameId: string,
+    inputs: Record<string, string>,
+    optionIds: string[]
+  ) => invoke<GameEntry>("run_prepare_wizard", { gameId, inputs, optionIds }),
+
+  pickFolder: async (title: string): Promise<string | null> => {
+    const res = await openDialog({ directory: true, multiple: false, title });
+    return typeof res === "string" ? res : null;
+  },
+
+  pickFile: async (
+    title: string,
+    extensions: string[]
+  ): Promise<string | null> => {
+    const res = await openDialog({
+      directory: false,
+      multiple: false,
+      title,
+      filters: [{ name: title, extensions }],
+    });
+    return typeof res === "string" ? res : null;
+  },
+
+  assetUrl: (filePath?: string | null): string | null => {
+    if (!filePath) return null;
+    return convertFileSrc(filePath);
+  },
+
+  onUpdateProgress: (cb: (ev: ProgressEvent) => void): Promise<UnlistenFn> =>
+    listen<ProgressEvent>("update-progress", (e) => cb(e.payload)),
+
+  onGameStatus: (cb: (ev: GameStatusEvent) => void): Promise<UnlistenFn> =>
+    listen<GameStatusEvent>("game-status", (e) => cb(e.payload)),
+};
+
+export function formatPlaytime(seconds: number, lang: "fr" | "en" = "fr"): string {
+  if (!seconds || seconds < 60) return lang === "en" ? "New" : "Nouveau";
+  const mins = Math.floor(seconds / 60);
+  if (mins < 60) return `${mins} min`;
+  const hours = Math.floor(mins / 60);
+  const rem = mins % 60;
+  if (lang === "en") {
+    return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
+  }
+  return rem > 0 ? `${hours} h ${rem} min` : `${hours} h`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} Ko`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} Mo`;
+  return `${(mb / 1024).toFixed(2)} Go`;
+}

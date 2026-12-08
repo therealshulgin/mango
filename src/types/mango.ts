@@ -1,0 +1,325 @@
+export type AdapterKind =
+  | "totk_recomp"
+  | "dkb_recomp"
+  | "longshot"
+  | "mkw_recomp"
+  | "odyssey_recomp"
+  | "las_recomp"
+  | "recomp_manifest"
+  | "manual";
+
+export interface GlobalGraphicsConfig {
+  display_mode: string;
+  resolution: string;
+  aspect_ratio: string;
+  fps_limit: string;
+  vsync: string;
+  upscaler: string;
+  upscaler_quality: string;
+  dlss_preset: string;
+  frame_gen: string;
+  hdr: string;
+  low_latency: string;
+  perf_overlay: string;
+  aniso: string;
+  game_language: string;
+  button_prompts: string;
+  audio_channels: string;
+}
+
+export interface GameGraphicsPreview {
+  game_id: string;
+  game_name: string;
+  platform: string;
+  has_ini: boolean;
+  ini_exists: boolean;
+  use_global_graphics: boolean;
+  overrides: [string, string][];
+}
+
+export interface ApplyGraphicsResult {
+  applied_games: number;
+  skipped_games: number;
+  errors: string[];
+}
+
+export interface MangoConfig {
+  scan_dirs: string[];
+  default_install_dir: string;
+  theme: "dark" | "light" | string;
+  sounds_enabled: boolean;
+  controller_layout: "nintendo" | "xbox" | string;
+  steamgriddb_api_key: string;
+  minimize_on_launch: boolean;
+  view_mode: "carousel" | "grid" | string;
+  language: "fr" | "en" | string;
+  global_graphics: GlobalGraphicsConfig;
+  catalog_url: string;
+}
+
+export interface AutoFetchResult {
+  library: GameEntry[];
+  updated_count: number;
+  failed: string[];
+}
+
+export interface SettingChoice {
+  label: string;
+  set: Record<string, string>;
+}
+
+export interface SettingDef {
+  id: string;
+  label: string;
+  group?: string | null;
+  help?: string | null;
+  choices: SettingChoice[];
+  defaults: Record<string, string>;
+}
+
+export interface UpdateInfo {
+  current_version?: string | null;
+  latest_version: string;
+  release_name: string;
+  published_at: string;
+  release_url: string;
+  download_url?: string | null;
+  asset_name?: string | null;
+  has_update: boolean;
+}
+
+export interface PrepareInputSpec {
+  id: string;
+  label: string;
+  role: string;
+  optional: boolean;
+  accepts_file: boolean;
+  accepts_folder: boolean;
+  extensions: string[];
+}
+
+export interface PrepareOptionSpec {
+  id: string;
+  label: string;
+  note?: string | null;
+  args: string[];
+  default_checked: boolean;
+  gpu?: string | null;
+}
+
+export interface GameEntry {
+  id: string;
+  name: string;
+  platform: string;
+  adapter: AdapterKind;
+  install_dir: string;
+  data_dir: string;
+  exe_path: string;
+  launch_args: string[];
+  launch_env: Record<string, string>;
+  repo?: string | null;
+  installed_version?: string | null;
+  game_version?: string | null;
+  ini_path?: string | null;
+  saves_dir?: string | null;
+  mods_dir?: string | null;
+  logs_dir?: string | null;
+  cover_path?: string | null;
+  icon_path?: string | null;
+  accent_color: string;
+  playtime_seconds: number;
+  last_played?: string | null;
+  settings_schema: SettingDef[];
+  prepare_program?: string | null;
+  prepare_args: string[];
+  prepare_label?: string | null;
+  prepare_done: string[];
+  prepare_inputs: PrepareInputSpec[];
+  prepare_options: PrepareOptionSpec[];
+  needs_prepare: boolean;
+  manual: boolean;
+  hidden: boolean;
+  use_global_graphics: boolean;
+  offline: boolean;
+}
+
+export interface ProgressEvent {
+  game_id: string;
+  title: string;
+  stage: string;
+  progress: number;
+  message: string;
+  log_line?: string | null;
+  done: boolean;
+  error?: string | null;
+}
+
+export interface GameStatusEvent {
+  game_id: string;
+  running: boolean;
+  playtime_seconds: number;
+  last_played?: string | null;
+}
+
+export interface CatalogItem {
+  id: string;
+  name: string;
+  project_name: string;
+  platform: string;
+  description: string;
+  repo: string;
+  website?: string | null;
+  adapter: AdapterKind;
+  default_folder_name: string;
+  accent_color: string;
+  tags: string[];
+}
+
+export interface CatalogResponse {
+  items: CatalogItem[];
+  source: "remote" | "cache" | "builtin" | string;
+  source_url?: string | null;
+  updated_at?: string | null;
+  warning?: string | null;
+}
+
+export interface SteamGridGame {
+  id: number;
+  name: string;
+  release_date?: number | null;
+}
+
+export interface SteamGridAsset {
+  id: number;
+  url: string;
+  thumb: string;
+  width: number;
+  height: number;
+  style?: string | null;
+  kind: string;
+}
+
+export interface AddManualGameRequest {
+  name: string;
+  platform: string;
+  install_dir: string;
+  exe_path: string;
+  launch_args: string[];
+  repo?: string | null;
+  ini_path?: string | null;
+  accent_color?: string | null;
+}
+
+export interface DiscoveredFolder {
+  path: string;
+  game_count: number;
+  sample_games: string[];
+  already_added: boolean;
+}
+
+export interface DllInfo {
+  name: string;
+  present: boolean;
+  path?: string | null;
+  version?: string | null;
+  size_bytes: number;
+}
+
+export interface GameRuntimeStatus {
+  game_id: string;
+  game_name: string;
+  platform: string;
+  target_dir: string;
+  target_dir_exists: boolean;
+  supports_dlss: boolean;
+  supports_dlss_fg: boolean;
+  supports_fsr4: boolean;
+  dlss: DllInfo;
+  dlss_fg: DllInfo;
+  fsr4: DllInfo;
+}
+
+export interface RuntimeVaultStatus {
+  vault_dir: string;
+  dlss: DllInfo;
+  dlss_fg: DllInfo;
+  fsr4_loader: DllInfo;
+  fsr4_upscaler: DllInfo;
+  fsr4_fg: DllInfo;
+}
+
+export interface RuntimeOverview {
+  vault: RuntimeVaultStatus;
+  games: GameRuntimeStatus[];
+}
+
+export interface RuntimeDeployResult {
+  deployed_games: number;
+  copied_files: number;
+  errors: string[];
+}
+
+export interface GpuInfo {
+  name: string;
+  driver_version: string;
+  vram_mb: number;
+}
+
+export interface SystemDiagnostics {
+  mango_version: string;
+  portable_mode: boolean;
+  data_dir: string;
+  os_info: string;
+  cpu_threads: number;
+  vulkan_present: boolean;
+  vcredist_present: boolean;
+  gpus: GpuInfo[];
+}
+
+export interface LogFileInfo {
+  name: string;
+  path: string;
+  size_bytes: number;
+  modified_iso: string;
+}
+
+export interface LogLine {
+  line_no: number;
+  level: "error" | "warn" | "info" | string;
+  text: string;
+}
+
+export interface GameLogsResponse {
+  files: LogFileInfo[];
+  selected_path?: string | null;
+  lines: LogLine[];
+  error_count: number;
+  warn_count: number;
+  total_lines: number;
+}
+
+export interface ModItem {
+  id: string;
+  name: string;
+  path: string;
+  enabled: boolean;
+  priority: number;
+  size_bytes: number;
+  file_count: number;
+}
+
+export interface ModListResponse {
+  mods_dir?: string | null;
+  uses_ini_order: boolean;
+  mods: ModItem[];
+}
+
+export interface SaveBackupInfo {
+  id: string;
+  filename: string;
+  path: string;
+  label: string;
+  created_at: string;
+  size_bytes: number;
+  auto_created: boolean;
+}

@@ -1,0 +1,112 @@
+<div align="center">
+
+<img src="src/assets/mango-logo.png" alt="Mango Logo" width="132" />
+
+# Mango
+
+**A fast, lightweight, Nintendo Switch 2–inspired library, settings manager & updater for static Nintendo Switch and Switch 2 PC recompilations.**
+
+[![Version](https://img.shields.io/badge/version-0.4.0-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Platform](https://img.shields.io/badge/platform-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
+[![Languages](https://img.shields.io/badge/UI-EN%20%7C%20FR-22C58B?style=for-the-badge)](#)
+
+**English** · [Français](README.fr.md)
+
+</div>
+
+---
+
+## What is Mango?
+
+**Mango** brings all your native PC static recompilations (*Tears of the Kingdom*, *Donkey Kong Bananza*, *Mario Kart World*, *Super Mario Odyssey*, *Ocarina of Time*, and more) together in a single, snappy **~6 MB native app**.
+
+Inspired by Nintendo's console home screen and modern emulator frontends, Mango lets you **launch, configure, mod, back up, prepare, and update** your recompilations without ever digging through folders, terminals, or `.ini` files.
+
+---
+
+## Features
+
+### Console-Inspired Library & Multi-Drive Discovery
+- **Switch 2 Carousel & Grid View** — Dark & Light themes, optional Switch UI sound effects, keyboard and controller navigation, and instant **English / French** switching.
+- **Universal Recursive Scanner** — Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
+- **Unplugged Drive Handling** — Games stored on external SSDs stay in your library with an **Offline** badge until the drive is reconnected.
+- **Seamless Windows Launching** — Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and clean stop controls.
+- **Portable Mode** — Place an empty `portable.txt` file next to `Mango.exe` to store all configuration, artwork, runtimes, and save backups in a local `data/` folder.
+
+### Global Graphics, Presets & DLSS / FSR 4 Runtime Vault
+- **Global Overrides ("Let game decide" vs "Override")** — Set display mode, resolution, aspect ratio, FPS cap, V-Sync, HDR10, upscaler (DLSS / FSR 3.1 / FSR 4), DLSS Preset (`K / J / M / L / E`), Frame Generation, Low Latency (Reflex / Anti-Lag 2), FPS overlay, anisotropic filtering, **game language, button prompts, and audio channels** once and apply them across all compatible recomps automatically on launch — or exclude specific games individually.
+- **1-Click Presets** — Instantly switch between *4K DLSS Quality*, *1440p 120 FPS*, *Handheld 40 FPS*, or *Let games decide*.
+- **DLSS & FSR 4 Runtime Vault** — Harvest your newest `nvngx_dlss.dll`, `nvngx_dlssg.dll`, and AMD FSR 4 DLLs from installed games (or import local `.dll` files), inspect exact PE versions, and deploy them across your entire library in one click.
+
+### Built-in Mod Manager & Save Backups
+- **Per-Game Mod Manager** — Toggle mods on/off, adjust load order priority (synced directly with `totk.ini` and `dkb.ini`, or `.disabled/` folders for other recomps), and install new mods from `.zip` archives or folders.
+- **Save Backups & Auto-Protection** — Create timestamped `.zip` save snapshots with custom notes, restore safely in one click (automatically creates a `pre-restore` snapshot first), and rely on **automatic `pre-update` backups** before every update pipeline.
+
+### Prepare Wizard, Updates Center & Catalog
+- **Visual Prepare Wizard** — Recomps that are downloaded but not yet compiled show an **Setup / À préparer** badge with a guided wizard to select your local game files, updates, DLC, keys, and build options (DLSS, FSR 4, etc.) while streaming build progress live.
+- **Updates Center** — Tracks GitHub & Forgejo releases across your library and runs headless update pipelines individually or all at once while preserving saves, mods, and dumps.
+- **Built-in & Remote Catalog** — Browse and download open-source Switch & Switch 2 recomp projects directly, or point Mango to a custom remote `catalog.json` URL (with 6-hour offline caching).
+
+### Official Artwork & Diagnostics
+- **Keyless Nintendo eShop Artwork** — Automatically fetches crisp 1:1 official Switch & Switch 2 covers with **zero API key required**, with optional **SteamGridDB** search, local image import, and HD multi-size `.ico` Desktop shortcuts.
+- **Logs & Diagnostics** — Inspect per-game `.log` files with Error/Warning filters, verify GPU / Vulkan / VC++ / DLSS readiness, and copy an anonymized Markdown diagnostic report in one click.
+
+---
+
+## Quick Start
+
+1. **Download** the latest `Mango.exe` from [Releases](https://github.com/therealshulgin/mango/releases) (or [build from source](#building-from-source)).
+2. **Launch `Mango.exe`** and open **Settings** (gear icon in the top-right):
+   - Click **Auto-detect drives** or **Add folder** to point Mango to your recompilation folder(s).
+   - *(Optional)* Configure **Graphics & DLSS** global overrides and harvest/deploy your DLSS/FSR runtimes.
+3. **Enjoy!** Covers fetch automatically, updates are checked in the background, and every game's `.ini`, mods, save backups, and logs are available from its detail drawer (`X` / `Space` / right-click).
+
+> **Tip — Portable Mode:** Create an empty file named `portable.txt` in the same folder as `Mango.exe`. Mango will automatically store all settings, artwork, runtimes, and save backups inside `./data/`.
+
+---
+
+## Supported Recompilations
+
+Mango ships with dedicated adapters for popular Switch & Switch 2 recompilations and automatically supports **any project providing a `recomplauncher.json` manifest**, as well as manual entries:
+
+| Project / Game | Platform | `.ini` & Global Graphics | Mod Manager | Save Backups | Auto-Update |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **The Legend of Zelda: Tears of the Kingdom** (`totk-pc-recomp`) | Switch | Yes | Native `.ini` order | Yes | Yes |
+| **Donkey Kong Bananza** (`dkb-pc-recomp`) | Switch 2 | Yes | Native `.ini` order | Yes | Yes |
+| **Mario Kart World** (`mkw-recomp`) | Switch 2 | Yes | Folder-based | Yes | Yes |
+| **Super Mario Odyssey** (`super-odyssey-pc-recomp`) | Switch | Yes | Folder-based | Yes | Yes |
+| **The Legend of Zelda: Ocarina of Time** (`HeyListen` / `Longshot`) | Switch 2 | Yes | Folder-based | Yes | Yes |
+| **The Legend of Zelda: Link's Awakening** (`LASRecomp`) | Switch | In-game | — | — | Manual |
+| **Any `recomplauncher.json` project** | Switch / Switch 2 | Dynamic schema | Folder-based | Yes | Yes |
+
+---
+
+## Building from Source
+
+### Prerequisites (Windows)
+- [Node.js](https://nodejs.org/) 20+
+- [Rust](https://rustup.rs/) (stable MSVC toolchain)
+- [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++**
+- Microsoft Edge WebView2 Runtime (pre-installed on Windows 10/11)
+
+### Commands
+
+```bash
+# Install frontend dependencies
+npm install
+
+# Run in development mode (hot reload)
+npm run tauri dev
+
+# Build optimized standalone release executable
+npx tauri build --no-bundle
+```
+
+The compiled executable is output to `src-tauri/target/release/mango.exe`.
+
+---
+
+## Disclaimer
+
+Mango is an independent open-source launcher and management frontend. **Mango does not include, host, or distribute any copyrighted game files, ROMs, dumps, decryption keys, or proprietary third-party runtime binaries.** Users must legally obtain and dump their own game copies from their own hardware. Nintendo Switch and Nintendo Switch 2 are trademarks of Nintendo Co., Ltd.

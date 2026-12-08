@@ -1,0 +1,261 @@
+import React, { useState } from "react";
+import { FolderOpen, PlusCircle, X } from "lucide-react";
+import { api } from "../lib/api";
+import { t, type Lang } from "../lib/i18n";
+import { sounds } from "../lib/sounds";
+import type { AddManualGameRequest } from "../types/mango";
+
+interface AddGameModalProps {
+  lang: Lang;
+  onClose: () => void;
+  onAdd: (req: AddManualGameRequest) => void;
+}
+
+export const AddGameModal: React.FC<AddGameModalProps> = ({
+  lang,
+  onClose,
+  onAdd,
+}) => {
+  const [name, setName] = useState("");
+  const [platform, setPlatform] = useState("Switch 2");
+  const [installDir, setInstallDir] = useState("");
+  const [exePath, setExePath] = useState("");
+  const [args, setArgs] = useState("");
+  const [repo, setRepo] = useState("");
+
+  const handlePickFolder = async () => {
+    const dir = await api.pickFolder(t(lang, "add.pickFolderTitle"));
+    if (!dir) return;
+    setInstallDir(dir);
+    if (!name) {
+      const base = dir.split(/[\\/]/).filter(Boolean).pop() || "";
+      setName(base);
+    }
+  };
+
+  const handlePickExe = async () => {
+    const file = await api.pickFile(t(lang, "add.pickExeTitle"), ["exe"]);
+    if (!file) return;
+    setExePath(file);
+    if (!installDir) {
+      const parts = file.split(/[\\/]/);
+      parts.pop();
+      setInstallDir(parts.join("\\"));
+    }
+    if (file.toLowerCase().includes("longshot") && !args) {
+      setArgs("--play");
+      if (!repo) {
+        setRepo("forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher");
+      }
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!installDir.trim() && !exePath.trim()) return;
+    sounds.confirm();
+    onAdd({
+      name: name.trim() || "Recomp Game",
+      platform,
+      install_dir: installDir.trim(),
+      exe_path: exePath.trim(),
+      launch_args: args.trim().split(/\s+/).filter(Boolean),
+      repo: repo.trim() || null,
+      ini_path: null,
+      accent_color: null,
+    });
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-lg rounded-3xl overflow-hidden animate-modal shadow-2xl"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid var(--border-strong)",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="px-6 py-4 flex items-center justify-between"
+          style={{ borderBottom: "1px solid var(--border-subtle)" }}
+        >
+          <div className="flex items-center gap-2 font-extrabold text-base">
+            <PlusCircle className="w-5 h-5 text-[#FF6B4A]" />
+            <span>{t(lang, "add.title")}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-full hover:bg-white/10 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold">
+              {t(lang, "add.folderLabel")}
+            </label>
+            <div className="flex gap-2">
+              <input
+                value={installDir}
+                onChange={(e) => setInstallDir(e.target.value)}
+                placeholder="D:\Games\Recomps\MyGame"
+                className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono outline-none"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              />
+              <button
+                type="button"
+                onClick={handlePickFolder}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-strong)",
+                }}
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>{t(lang, "add.folderBtn")}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold">
+              {t(lang, "add.exeLabel")}
+            </label>
+            <div className="flex gap-2">
+              <input
+                value={exePath}
+                onChange={(e) => setExePath(e.target.value)}
+                placeholder="C:\...\LongshotLauncher.exe"
+                className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono outline-none"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              />
+              <button
+                type="button"
+                onClick={handlePickExe}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-strong)",
+                }}
+              >
+                {t(lang, "add.exeBtn")}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2 space-y-1.5">
+              <label className="text-xs font-semibold">
+                {t(lang, "add.gameName")}
+              </label>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="The Legend of Zelda: Ocarina of Time"
+                className="w-full px-3.5 py-2 rounded-xl text-sm outline-none"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">
+                {t(lang, "add.platform")}
+              </label>
+              <select
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl text-sm outline-none cursor-pointer"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                <option value="Switch 2">Switch 2</option>
+                <option value="Switch">Switch</option>
+                <option value="PC">PC</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">
+                {t(lang, "add.args")}
+              </label>
+              <input
+                value={args}
+                onChange={(e) => setArgs(e.target.value)}
+                placeholder="--play"
+                className="w-full px-3.5 py-2 rounded-xl text-xs font-mono outline-none"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">
+                {t(lang, "add.repo")}
+              </label>
+              <input
+                value={repo}
+                onChange={(e) => setRepo(e.target.value)}
+                placeholder="owner/repo"
+                className="w-full px-3.5 py-2 rounded-xl text-xs font-mono outline-none"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div
+          className="px-6 py-4 flex justify-end gap-2"
+          style={{ borderTop: "1px solid var(--border-subtle)" }}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-2xl text-xs font-bold cursor-pointer"
+            style={{
+              background: "var(--bg-canvas)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            {t(lang, "add.cancel")}
+          </button>
+          <button
+            type="submit"
+            disabled={!installDir.trim() && !exePath.trim()}
+            className="px-5 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer disabled:opacity-40"
+            style={{
+              background:
+                "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+            }}
+          >
+            {t(lang, "add.submit")}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};

@@ -1,0 +1,353 @@
+import React, { useMemo, useState } from "react";
+import {
+  Check,
+  Cpu,
+  File,
+  FolderOpen,
+  Hammer,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { api } from "../lib/api";
+import { t, type Lang } from "../lib/i18n";
+import { sounds } from "../lib/sounds";
+import type { GameEntry, PrepareInputSpec } from "../types/mango";
+
+interface PrepareWizardModalProps {
+  game: GameEntry;
+  lang: Lang;
+  onClose: () => void;
+  onStartPrepare: (
+    game: GameEntry,
+    inputs: Record<string, string>,
+    optionIds: string[]
+  ) => void;
+}
+
+export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
+  game,
+  lang,
+  onClose,
+  onStartPrepare,
+}) => {
+  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [checkedOptions, setCheckedOptions] = useState<Set<string>>(() => {
+    const initial = new Set<string>();
+    for (const opt of game.prepare_options || []) {
+      if (opt.default_checked) initial.add(opt.id);
+    }
+    return initial;
+  });
+
+  const allRequiredFilled = useMemo(() => {
+    for (const spec of game.prepare_inputs || []) {
+      if (!spec.optional && !(inputs[spec.id] || "").trim()) {
+        return false;
+      }
+    }
+    return true;
+  }, [game.prepare_inputs, inputs]);
+
+  const pickInputFile = async (spec: PrepareInputSpec) => {
+    const exts = spec.extensions.length > 0 ? spec.extensions : ["*"];
+    const picked = await api.pickFile(spec.label.slice(0, 60), exts);
+    if (picked) {
+      sounds.tick();
+      setInputs((prev) => ({ ...prev, [spec.id]: picked }));
+    }
+  };
+
+  const pickInputFolder = async (spec: PrepareInputSpec) => {
+    const picked = await api.pickFolder(spec.label.slice(0, 60));
+    if (picked) {
+      sounds.tick();
+      setInputs((prev) => ({ ...prev, [spec.id]: picked }));
+    }
+  };
+
+  const toggleOption = (id: string) => {
+    sounds.tick();
+    setCheckedOptions((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleLaunchPrepare = () => {
+    if (!allRequiredFilled) return;
+    sounds.confirm();
+    onStartPrepare(game, inputs, Array.from(checkedOptions));
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl max-h-[86vh] flex flex-col rounded-3xl overflow-hidden shadow-2xl animate-fade-up"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid var(--border-strong)",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div
+          className="px-6 py-4 flex items-center justify-between gap-3 shrink-0"
+          style={{
+            background: `linear-gradient(135deg, ${game.accent_color}25 0%, transparent 75%)`,
+            borderBottom: "1px solid var(--border-subtle)",
+          }}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shrink-0"
+              style={{
+                background: "linear-gradient(135deg, #F59E0B, #FF5442)",
+              }}
+            >
+              <Hammer className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-extrabold truncate">
+                  {t(lang, "prep.title")} — {game.name}
+                </h2>
+              </div>
+              <p
+                className="text-xs truncate"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {game.prepare_label || t(lang, "prep.subtitle")}
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="p-2 rounded-full hover:bg-white/10 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-6 overflow-y-auto mango-scroll flex-1 space-y-5">
+          {/* Required & Optional Inputs */}
+          {game.prepare_inputs && game.prepare_inputs.length > 0 && (
+            <section className="space-y-3">
+              <div
+                className="text-[11px] font-extrabold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
+                {t(lang, "prep.inputsTitle")}
+              </div>
+
+              {game.prepare_inputs.map((spec) => {
+                const value = inputs[spec.id] || "";
+                return (
+                  <div
+                    key={spec.id}
+                    className="rounded-2xl p-4 space-y-2.5"
+                    style={{
+                      background: "var(--bg-canvas)",
+                      border: value
+                        ? "1px solid rgba(34, 197, 139, 0.4)"
+                        : "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-semibold leading-relaxed">
+                        {spec.label}
+                      </p>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0"
+                        style={
+                          spec.optional
+                            ? {
+                                background: "var(--bg-surface)",
+                                color: "var(--text-muted)",
+                              }
+                            : {
+                                background: "rgba(255, 107, 74, 0.16)",
+                                color: "#FF6B4A",
+                              }
+                        }
+                      >
+                        {spec.optional
+                          ? t(lang, "prep.optional")
+                          : t(lang, "prep.required")}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        value={value}
+                        onChange={(e) =>
+                          setInputs((prev) => ({
+                            ...prev,
+                            [spec.id]: e.target.value,
+                          }))
+                        }
+                        placeholder={t(lang, "prep.pathPlaceholder")}
+                        className="flex-1 min-w-[200px] px-3 py-2 rounded-xl text-xs font-mono outline-none"
+                        style={{
+                          background: "var(--bg-surface)",
+                          border: "1px solid var(--border-subtle)",
+                        }}
+                      />
+
+                      {spec.accepts_file && (
+                        <button
+                          onClick={() => pickInputFile(spec)}
+                          className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:brightness-110"
+                          style={{
+                            background: "var(--bg-surface)",
+                            border: "1px solid var(--border-strong)",
+                          }}
+                        >
+                          <File className="w-3.5 h-3.5 text-[#38BDF8]" />
+                          <span>{t(lang, "prep.pickFile")}</span>
+                        </button>
+                      )}
+
+                      {spec.accepts_folder && (
+                        <button
+                          onClick={() => pickInputFolder(spec)}
+                          className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:brightness-110"
+                          style={{
+                            background: "var(--bg-surface)",
+                            border: "1px solid var(--border-strong)",
+                          }}
+                        >
+                          <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                          <span>{t(lang, "prep.pickFolder")}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+
+          {/* Optional Build Flags (DLSS, FSR 4, etc.) */}
+          {game.prepare_options && game.prepare_options.length > 0 && (
+            <section className="space-y-2.5">
+              <div
+                className="text-[11px] font-extrabold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
+                {t(lang, "prep.optionsTitle")}
+              </div>
+
+              <div className="space-y-2">
+                {game.prepare_options.map((opt) => {
+                  const checked = checkedOptions.has(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => toggleOption(opt.id)}
+                      className="w-full text-left rounded-2xl p-3.5 flex items-start gap-3 cursor-pointer transition-all hover:brightness-105"
+                      style={{
+                        background: "var(--bg-canvas)",
+                        border: checked
+                          ? "1px solid rgba(255, 107, 74, 0.45)"
+                          : "1px solid var(--border-subtle)",
+                      }}
+                    >
+                      <div
+                        className="w-5 h-5 rounded-md flex items-center justify-center mt-0.5 shrink-0 transition-colors"
+                        style={
+                          checked
+                            ? {
+                                background:
+                                  "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                                color: "#fff",
+                              }
+                            : {
+                                background: "var(--bg-surface)",
+                                border: "1px solid var(--border-strong)",
+                              }
+                        }
+                      >
+                        {checked && <Check className="w-3.5 h-3.5" />}
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold">{opt.label}</span>
+                          {opt.gpu && (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider flex items-center gap-1"
+                              style={
+                                opt.gpu.toLowerCase() === "nvidia"
+                                  ? {
+                                      background: "rgba(34, 197, 94, 0.16)",
+                                      color: "#4ADE80",
+                                    }
+                                  : {
+                                      background: "rgba(239, 68, 68, 0.16)",
+                                      color: "#F87171",
+                                    }
+                              }
+                            >
+                              <Cpu className="w-2.5 h-2.5" />
+                              {opt.gpu.toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        {opt.note && (
+                          <p
+                            className="text-[11px] leading-snug"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            {opt.note}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div
+          className="px-6 py-4 flex items-center justify-end gap-2.5 shrink-0"
+          style={{ borderTop: "1px solid var(--border-subtle)" }}
+        >
+          <button
+            onClick={onClose}
+            className="px-4 py-2 rounded-2xl text-xs font-bold cursor-pointer hover:brightness-110"
+            style={{
+              background: "var(--bg-canvas)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            {t(lang, "prep.cancel")}
+          </button>
+
+          <button
+            onClick={handleLaunchPrepare}
+            disabled={!allRequiredFilled}
+            className="px-5 py-2 rounded-2xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer hover:brightness-110 shadow-md disabled:opacity-40"
+            style={{
+              background:
+                "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+            }}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{t(lang, "prep.start")}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

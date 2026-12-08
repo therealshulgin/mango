@@ -1,0 +1,112 @@
+<div align="center">
+
+<img src="src/assets/mango-logo.png" alt="Logo Mango" width="132" />
+
+# Mango
+
+**Un lanceur léger, rapide et élégant — inspiré de la Nintendo Switch 2 — pour gérer, configurer, modder et mettre à jour vos recompilations statiques Nintendo Switch & Switch 2 sur PC.**
+
+[![Version](https://img.shields.io/badge/version-0.4.0-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Plateforme](https://img.shields.io/badge/plateforme-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
+[![Langues](https://img.shields.io/badge/UI-FR%20%7C%20EN-22C58B?style=for-the-badge)](#)
+
+[English](README.md) · **Français**
+
+</div>
+
+---
+
+## Qu'est-ce que Mango ?
+
+**Mango** rassemble toutes vos recompilations PC natives (*Tears of the Kingdom*, *Donkey Kong Bananza*, *Mario Kart World*, *Super Mario Odyssey*, *Ocarina of Time*, etc.) dans une application native ultra-légère d'environ **6 Mo**.
+
+Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour Recomp' »**, Mango vous permet de **lancer, régler, modder, sauvegarder, préparer et mettre à jour** vos jeux sans jamais avoir à fouiller dans des dossiers, des fichiers `.ini` ou des terminaux.
+
+---
+
+## Fonctionnalités
+
+### Bibliothèque Console & Détection Multi-Disques
+- **Carrousel Switch 2 & Vue Grille** — Thèmes sombre et clair, sons d'interface Switch désactivables, navigation clavier et manette, interface bilingue **Français / Anglais**.
+- **Scanner récursif universel** — Ajoutez un ou plusieurs dossiers sur n'importe quel disque (ou cliquez sur **Détection auto des disques**) : Mango repère automatiquement vos recomp', leurs versions, exécutables, sauvegardes, mods et fichiers `.ini`.
+- **Gestion des disques externes** — Les jeux sur SSD débranché restent affichés avec un badge **Disque débranché** jusqu'au prochain branchement.
+- **Lancement Windows fluide** — Prise en charge transparente de l'élévation UAC pour les exécutables administrateur, suivi du temps de jeu et arrêt propre.
+- **Mode Portable** — Créez un fichier vide `portable.txt` à côté de `Mango.exe` pour stocker toute votre configuration, vos jaquettes, vos DLL DLSS/FSR et vos sauvegardes dans un dossier local `data/`.
+
+### Graphismes Globaux, Préréglages & Coffre DLSS / FSR 4
+- **Réglages globaux (« Laisser le jeu » ou « Écrase »)** — Choisissez mode d'affichage, résolution, format d'image, limite FPS, V-Sync, HDR10, upscaler (DLSS / FSR 3.1 / FSR 4), **Preset DLSS (`K / J / M / L / E`)**, Frame Generation, faible latence (Reflex / Anti-Lag 2), compteur FPS, filtrage anisotrope, **langue des jeux, icônes de boutons et sortie audio** : Mango les applique automatiquement au lancement (avec exclusion possible jeu par jeu).
+- **Préréglages en 1 clic** — Passez instantanément en *4K Qualité DLSS*, *1440p 120 FPS*, *Handheld 40 FPS* ou *Laisser aux jeux*.
+- **Coffre Runtimes DLSS & FSR 4** — Récupérez vos DLL les plus récentes (`nvngx_dlss.dll`, `nvngx_dlssg.dll`, AMD FSR 4) depuis vos jeux installés ou importez un `.dll` local, vérifiez leur version exacte et déployez-les sur toute votre bibliothèque en 1 clic.
+
+### Gestionnaire de Mods & Sauvegardes automatiques
+- **Gestionnaire de Mods (par jeu)** — Activez/désactivez chaque mod en un clic, réordonnez la priorité de chargement (synchronisée directement avec `totk.ini` et `dkb.ini`, ou via `.disabled/` pour les autres recomp'), et installez vos mods depuis un `.zip` ou un dossier.
+- **Sauvegardes & Protection auto** — Créez des instantanés `.zip` horodatés avec note libre, restaurez en 1 clic en toute sécurité (backup `pre-restore` automatique), et profitez d'un **backup `pre-update` automatique** avant chaque mise à jour.
+
+### Assistant de préparation, Centre de MAJ & Catalogue
+- **Assistant de préparation (Prepare Wizard)** — Les recomp' téléchargés mais pas encore compilés affichent un badge **À préparer** avec un assistant visuel pour sélectionner vos dumps, mises à jour, DLC, clés et options de compilation (DLSS, FSR 4…) avec progression en direct.
+- **Centre de Mises à jour** — Vérifie les releases GitHub & Forgejo de vos jeux et exécute les pipelines de mise à jour un par un ou tous ensemble tout en préservant vos sauvegardes, mods et dumps.
+- **Catalogue intégré & distant** — Parcourez et installez les projets Switch & Switch 2 open-source, ou branchez une URL `catalog.json` distante (avec cache hors ligne 6 h).
+
+### Jaquettes officielles & Diagnostics
+- **Jaquettes Nintendo eShop sans clé API** — Récupère automatiquement les jaquettes officielles 1:1 Switch & Switch 2 **sans aucune clé API**, complété par **SteamGridDB** (optionnel), l'import local et la création de raccourcis Bureau avec icône `.ico` HD multi-tailles.
+- **Logs & Diagnostics** — Lecteur de fichiers `.log` par jeu avec filtres Erreurs/Avertissements, vérification GPU / Vulkan / VC++ / DLSS et copie d'un rapport Markdown anonymisé en 1 clic.
+
+---
+
+## Démarrage rapide
+
+1. **Téléchargez** la dernière version de `Mango.exe` dans [Releases](https://github.com/therealshulgin/mango/releases) (ou [compilez depuis les sources](#compiler-depuis-les-sources)).
+2. **Lancez `Mango.exe`** puis ouvrez **Paramètres** (roue crantée en haut à droite) :
+   - Cliquez sur **Détection auto (disques)** ou **Ajouter un dossier** pour indiquer où se trouvent vos recomp'.
+   - *(Optionnel)* Configurez l'onglet **Graphismes & DLSS** pour définir vos réglages globaux et synchroniser vos DLL DLSS/FSR.
+3. **Jouez !** Les jaquettes se téléchargent automatiquement, les mises à jour sont vérifiées en arrière-plan, et tous les outils (`.ini`, Mods, Saves, Logs) sont accessibles depuis la fiche de chaque jeu (`X` / `Espace` / clic droit).
+
+> **Astuce — Mode Portable :** Créez un fichier vide nommé `portable.txt` dans le même dossier que `Mango.exe`. Mango stockera automatiquement toutes ses données dans `./data/`.
+
+---
+
+## Recompilations prises en charge
+
+Mango inclut des adaptateurs dédiés pour les principaux projets Switch & Switch 2, prend automatiquement en charge **tout projet muni d'un manifeste `recomplauncher.json`**, et permet l'ajout manuel de n'importe quel exécutable :
+
+| Projet / Jeu | Plateforme | `.ini` & Global | Mods | Backups Saves | MAJ Auto |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **The Legend of Zelda: Tears of the Kingdom** (`totk-pc-recomp`) | Switch | Oui | Ordre `.ini` natif | Oui | Oui |
+| **Donkey Kong Bananza** (`dkb-pc-recomp`) | Switch 2 | Oui | Ordre `.ini` natif | Oui | Oui |
+| **Mario Kart World** (`mkw-recomp`) | Switch 2 | Oui | Par dossier | Oui | Oui |
+| **Super Mario Odyssey** (`super-odyssey-pc-recomp`) | Switch | Oui | Par dossier | Oui | Oui |
+| **The Legend of Zelda: Ocarina of Time** (`HeyListen` / `Longshot`) | Switch 2 | Oui | Par dossier | Oui | Oui |
+| **The Legend of Zelda: Link's Awakening** (`LASRecomp`) | Switch | En jeu | — | — | Manuel |
+| **Tout projet `recomplauncher.json`** | Switch / Switch 2 | Dynamique | Par dossier | Oui | Oui |
+
+---
+
+## Compiler depuis les sources
+
+### Prérequis (Windows)
+- [Node.js](https://nodejs.org/) 20+
+- [Rust](https://rustup.rs/) (chaîne MSVC stable)
+- [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) avec la charge **Développement Desktop en C++**
+- Microsoft Edge WebView2 Runtime (inclus dans Windows 10/11)
+
+### Commandes
+
+```bash
+# Installer les dépendances frontend
+npm install
+
+# Lancer en mode développement (rechargement à chaud)
+npm run tauri dev
+
+# Compiler l'exécutable autonome optimisé
+npx tauri build --no-bundle
+```
+
+L'exécutable compilé est généré dans `src-tauri/target/release/mango.exe`.
+
+---
+
+## Avertissement légal
+
+Mango est un lanceur et gestionnaire open-source indépendant. **Mango n'inclut, n'héberge et ne distribue aucun fichier de jeu protégé par le droit d'auteur, aucune ROM, aucun dump, aucune clé de déchiffrement ni aucun binaire propriétaire tiers.** Vous devez fournir vos propres fichiers extraits légalement depuis votre console. Nintendo Switch et Nintendo Switch 2 sont des marques déposées de Nintendo Co., Ltd.

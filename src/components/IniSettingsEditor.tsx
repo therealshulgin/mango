@@ -1,0 +1,330 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { Check, Loader2, Save, SlidersHorizontal } from "lucide-react";
+import { api } from "../lib/api";
+import { t, type Lang } from "../lib/i18n";
+import { sounds } from "../lib/sounds";
+import type { GameEntry, SettingDef } from "../types/mango";
+
+interface IniSettingsEditorProps {
+  game: GameEntry;
+  lang: Lang;
+}
+
+function buildFallbackSchema(lang: Lang): SettingDef[] {
+  return [
+    {
+      id: "fullscreen",
+      label: t(lang, "ini.fallbackFullscreen"),
+      group: t(lang, "ini.fallbackDisplay"),
+      help: t(lang, "ini.fallbackFullscreenHelp"),
+      choices: [
+        {
+          label: t(lang, "ini.fallbackWindowed"),
+          set: { "display/fullscreen": "0" },
+        },
+        {
+          label: t(lang, "ini.fallbackFullscreen"),
+          set: { "display/fullscreen": "1" },
+        },
+      ],
+      defaults: { "display/fullscreen": "1" },
+    },
+    {
+      id: "fps_limit",
+      label: t(lang, "ini.fallbackFps"),
+      group: t(lang, "ini.fallbackPerf"),
+      help: t(lang, "ini.fallbackFpsHelp"),
+      choices: [
+        { label: "30", set: { "frame rate/fps_limit": "30" } },
+        { label: "60", set: { "frame rate/fps_limit": "60" } },
+        { label: "90", set: { "frame rate/fps_limit": "90" } },
+        { label: "120", set: { "frame rate/fps_limit": "120" } },
+        {
+          label: t(lang, "ini.fallbackDisplayRate"),
+          set: { "frame rate/fps_limit": "display" },
+        },
+      ],
+      defaults: { "frame rate/fps_limit": "60" },
+    },
+    {
+      id: "vk_present",
+      label: "V-Sync",
+      group: t(lang, "ini.fallbackDisplay"),
+      choices: [
+        { label: "Fast (Mailbox)", set: { "display/vk_present": "mailbox" } },
+        {
+          label: t(lang, "ini.fallbackEnabledFifo"),
+          set: { "display/vk_present": "fifo" },
+        },
+        {
+          label: t(lang, "ini.fallbackDisabled"),
+          set: { "display/vk_present": "immediate" },
+        },
+      ],
+      defaults: { "display/vk_present": "mailbox" },
+    },
+    {
+      id: "hdr",
+      label: "HDR10",
+      group: t(lang, "ini.fallbackDisplay"),
+      choices: [
+        { label: "Off", set: { "display/hdr": "0" } },
+        { label: "On", set: { "display/hdr": "1" } },
+      ],
+      defaults: { "display/hdr": "0" },
+    },
+  ];
+}
+
+export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
+  game,
+  lang,
+}) => {
+  const [iniValues, setIniValues] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [savedBanner, setSavedBanner] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const schema: SettingDef[] = useMemo(() => {
+    if (game.settings_schema && game.settings_schema.length > 0) {
+      return game.settings_schema;
+    }
+    if (game.ini_path) {
+      return buildFallbackSchema(lang);
+    }
+    return [];
+  }, [game.settings_schema, game.ini_path, lang]);
+
+  useEffect(() => {
+    if (!game.ini_path) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setPending({});
+    setError(null);
+    api
+      .readIni(game.ini_path)
+      .then((map) => setIniValues(map))
+      .catch((e) => setError(String(e)))
+      .finally(() => setLoading(false));
+  }, [game.ini_path]);
+
+  const currentVal = (rawKey: string, defVal?: string): string => {
+    if (pending[rawKey] !== undefined) return pending[rawKey];
+    const lc = rawKey.toLowerCase();
+    if (iniValues[lc] !== undefined) return iniValues[lc];
+    const bare = lc.includes("/") ? lc.split("/")[1] : lc;
+    if (iniValues[bare] !== undefined) return iniValues[bare];
+    return defVal ?? "";
+  };
+
+  const selectChoice = (setMap: Record<string, string>) => {
+    sounds.tick();
+    setPending((prev) => ({ ...prev, ...setMap }));
+    setSavedBanner(false);
+  };
+
+  const handleSave = async () => {
+    if (!game.ini_path || Object.keys(pending).length === 0) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.writeIni(game.ini_path, pending);
+      const refreshed = await api.readIni(game.ini_path);
+      setIniValues(refreshed);
+      setPending({});
+      setSavedBanner(true);
+      sounds.confirm();
+      setTimeout(() => setSavedBanner(false), 2500);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!game.ini_path) {
+    return (
+      <div
+        className="rounded-2xl p-5 text-sm text-center"
+        style={{
+          background: "var(--bg-canvas)",
+          border: "1px solid var(--border-subtle)",
+          color: "var(--text-secondary)",
+        }}
+      >
+        <SlidersHorizontal className="w-6 h-6 mx-auto mb-2 opacity-50" />
+        {t(lang, "ini.none")}
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-8 gap-2 text-sm opacity-75">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        <span>
+          {t(lang, "ini.reading", {
+            file: game.ini_path.split("\\").pop() || "",
+          })}
+        </span>
+      </div>
+    );
+  }
+
+  const hasChanges = Object.keys(pending).length > 0;
+
+  // Group settings cleanly
+  const groups = new Map<string, SettingDef[]>();
+  for (const s of schema) {
+    const g = s.group || t(lang, "ini.quickGroup");
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g)!.push(s);
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div
+          className="text-xs font-mono truncate max-w-[300px]"
+          style={{ color: "var(--text-muted)" }}
+          title={game.ini_path}
+        >
+          {game.ini_path.split("\\").pop()}
+        </div>
+
+        <button
+          onClick={handleSave}
+          disabled={!hasChanges || saving}
+          className="px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40"
+          style={{
+            background: savedBanner
+              ? "#22C55E"
+              : "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+            color: "#fff",
+          }}
+        >
+          {saving ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : savedBanner ? (
+            <Check className="w-3.5 h-3.5" />
+          ) : (
+            <Save className="w-3.5 h-3.5" />
+          )}
+          <span>
+            {savedBanner
+              ? t(lang, "ini.saved")
+              : hasChanges
+                ? t(lang, "ini.saveCount", {
+                    count: Object.keys(pending).length,
+                  })
+                : t(lang, "ini.upToDate")}
+          </span>
+        </button>
+      </div>
+
+      {error && (
+        <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+          {error}
+        </div>
+      )}
+
+      {Array.from(groups.entries()).map(([groupName, items]) => (
+        <div key={groupName} className="space-y-2.5">
+          <div
+            className="text-[11px] font-bold uppercase tracking-wider px-1"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {groupName}
+          </div>
+          {items.map((def) => {
+            const firstKey = Object.keys(def.choices[0]?.set || {})[0];
+            const activeChoiceIdx = def.choices.findIndex((ch) =>
+              Object.entries(ch.set).every(
+                ([k, v]) =>
+                  currentVal(k, def.defaults[k]).toLowerCase() ===
+                  v.toLowerCase()
+              )
+            );
+            return (
+              <div
+                key={def.id}
+                className="rounded-2xl p-3.5 space-y-2"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold">{def.label}</div>
+                    {def.help && (
+                      <div
+                        className="text-[11px] leading-snug mt-0.5"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        {def.help}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {def.choices.length <= 5 ? (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {def.choices.map((ch, idx) => {
+                      const selected = idx === activeChoiceIdx;
+                      return (
+                        <button
+                          key={ch.label}
+                          onClick={() => selectChoice(ch.set)}
+                          className="px-3 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer"
+                          style={
+                            selected
+                              ? {
+                                  background: "var(--accent-primary)",
+                                  color: "#fff",
+                                }
+                              : {
+                                  background: "var(--bg-surface)",
+                                  color: "var(--text-secondary)",
+                                  border: "1px solid var(--border-subtle)",
+                                }
+                          }
+                        >
+                          {ch.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <select
+                    value={activeChoiceIdx >= 0 ? activeChoiceIdx : 0}
+                    onChange={(e) => {
+                      const ch = def.choices[Number(e.target.value)];
+                      if (ch) selectChoice(ch.set);
+                    }}
+                    className="w-full px-3 py-1.5 rounded-xl text-xs font-semibold outline-none cursor-pointer"
+                    style={{
+                      background: "var(--bg-surface)",
+                      color: "var(--text-primary)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    {def.choices.map((ch, idx) => (
+                      <option key={ch.label + firstKey} value={idx}>
+                        {ch.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+};

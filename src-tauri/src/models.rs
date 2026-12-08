@@ -1,0 +1,442 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+fn default_language() -> String {
+    "fr".to_string()
+}
+
+fn default_game_choice() -> String {
+    "game".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GlobalGraphicsConfig {
+    /// "game" | "windowed" | "borderless" | "fullscreen"
+    #[serde(default = "default_game_choice")]
+    pub display_mode: String,
+    /// "game" | "720p" | "1080p" | "1440p" | "2160p" | "3440x1440" | "5120x1440"
+    #[serde(default = "default_game_choice")]
+    pub resolution: String,
+    /// "game" | "16:9" | "16:10" | "21:9" | "32:9" | "auto"
+    #[serde(default = "default_game_choice")]
+    pub aspect_ratio: String,
+    /// "game" | "30" | "60" | "90" | "120" | "144" | "display" | "unlimited"
+    #[serde(default = "default_game_choice")]
+    pub fps_limit: String,
+    /// "game" | "off" | "fast" | "on"
+    #[serde(default = "default_game_choice")]
+    pub vsync: String,
+    /// "game" | "off" | "dlss" | "fsr3" | "fsr4"
+    #[serde(default = "default_game_choice")]
+    pub upscaler: String,
+    /// "game" | "native" | "quality" | "balanced" | "performance" | "ultra_performance"
+    #[serde(default = "default_game_choice")]
+    pub upscaler_quality: String,
+    /// "game" | "default" | "k" | "j" | "m" | "l" | "e"
+    #[serde(default = "default_game_choice")]
+    pub dlss_preset: String,
+    /// "game" | "off" | "auto" | "2x" | "3x" | "4x"
+    #[serde(default = "default_game_choice")]
+    pub frame_gen: String,
+    /// "game" | "off" | "on"
+    #[serde(default = "default_game_choice")]
+    pub hdr: String,
+    /// "game" | "off" | "on" | "boost"
+    #[serde(default = "default_game_choice")]
+    pub low_latency: String,
+    /// "game" | "off" | "fps" | "full"
+    #[serde(default = "default_game_choice")]
+    pub perf_overlay: String,
+    /// "game" | "4" | "8" | "16"
+    #[serde(default = "default_game_choice")]
+    pub aniso: String,
+    /// "game" | "fr" | "en-US" | "en-GB" | "de" | "es" | "it" | "ja"
+    #[serde(default = "default_game_choice")]
+    pub game_language: String,
+    /// "game" | "nintendo" | "xbox" | "playstation" | "pc"
+    #[serde(default = "default_game_choice")]
+    pub button_prompts: String,
+    /// "game" | "auto" | "stereo" | "5.1"
+    #[serde(default = "default_game_choice")]
+    pub audio_channels: String,
+}
+
+impl Default for GlobalGraphicsConfig {
+    fn default() -> Self {
+        Self {
+            display_mode: "game".into(),
+            resolution: "game".into(),
+            aspect_ratio: "game".into(),
+            fps_limit: "game".into(),
+            vsync: "game".into(),
+            upscaler: "game".into(),
+            upscaler_quality: "game".into(),
+            dlss_preset: "game".into(),
+            frame_gen: "game".into(),
+            hdr: "game".into(),
+            low_latency: "game".into(),
+            perf_overlay: "game".into(),
+            aniso: "game".into(),
+            game_language: "game".into(),
+            button_prompts: "game".into(),
+            audio_channels: "game".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameGraphicsPreview {
+    pub game_id: String,
+    pub game_name: String,
+    pub platform: String,
+    pub has_ini: bool,
+    pub ini_exists: bool,
+    pub use_global_graphics: bool,
+    pub overrides: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplyGraphicsResult {
+    pub applied_games: usize,
+    pub skipped_games: usize,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MangoConfig {
+    pub scan_dirs: Vec<String>,
+    pub default_install_dir: String,
+    pub theme: String,
+    pub sounds_enabled: bool,
+    pub controller_layout: String,
+    pub steamgriddb_api_key: String,
+    pub minimize_on_launch: bool,
+    pub view_mode: String,
+    #[serde(default = "default_language")]
+    pub language: String,
+    #[serde(default)]
+    pub global_graphics: GlobalGraphicsConfig,
+    #[serde(default)]
+    pub catalog_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutoFetchResult {
+    pub library: Vec<GameEntry>,
+    pub updated_count: usize,
+    pub failed: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdapterKind {
+    TotkRecomp,
+    DkbRecomp,
+    Longshot,
+    MkwRecomp,
+    OdysseyRecomp,
+    LasRecomp,
+    RecompManifest,
+    Manual,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingChoice {
+    pub label: String,
+    pub set: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingDef {
+    pub id: String,
+    pub label: String,
+    pub group: Option<String>,
+    pub help: Option<String>,
+    pub choices: Vec<SettingChoice>,
+    pub defaults: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateInfo {
+    pub current_version: Option<String>,
+    pub latest_version: String,
+    pub release_name: String,
+    pub published_at: String,
+    pub release_url: String,
+    pub download_url: Option<String>,
+    pub asset_name: Option<String>,
+    pub has_update: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrepareInputSpec {
+    pub id: String,
+    pub label: String,
+    pub role: String,
+    pub optional: bool,
+    pub accepts_file: bool,
+    pub accepts_folder: bool,
+    pub extensions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrepareOptionSpec {
+    pub id: String,
+    pub label: String,
+    pub note: Option<String>,
+    pub args: Vec<String>,
+    pub default_checked: bool,
+    pub gpu: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameEntry {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub adapter: AdapterKind,
+    pub install_dir: String,
+    pub data_dir: String,
+    pub exe_path: String,
+    pub launch_args: Vec<String>,
+    pub launch_env: HashMap<String, String>,
+    pub repo: Option<String>,
+    pub installed_version: Option<String>,
+    pub game_version: Option<String>,
+    pub ini_path: Option<String>,
+    pub saves_dir: Option<String>,
+    pub mods_dir: Option<String>,
+    pub logs_dir: Option<String>,
+    pub cover_path: Option<String>,
+    pub icon_path: Option<String>,
+    pub accent_color: String,
+    pub playtime_seconds: u64,
+    pub last_played: Option<String>,
+    pub settings_schema: Vec<SettingDef>,
+    pub prepare_program: Option<String>,
+    pub prepare_args: Vec<String>,
+    #[serde(default)]
+    pub prepare_label: Option<String>,
+    #[serde(default)]
+    pub prepare_done: Vec<String>,
+    #[serde(default)]
+    pub prepare_inputs: Vec<PrepareInputSpec>,
+    #[serde(default)]
+    pub prepare_options: Vec<PrepareOptionSpec>,
+    #[serde(default)]
+    pub needs_prepare: bool,
+    pub manual: bool,
+    pub hidden: bool,
+    #[serde(default = "default_true")]
+    pub use_global_graphics: bool,
+    #[serde(default)]
+    pub offline: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProgressEvent {
+    pub game_id: String,
+    pub title: String,
+    pub stage: String,
+    pub progress: f64,
+    pub message: String,
+    pub log_line: Option<String>,
+    pub done: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameStatusEvent {
+    pub game_id: String,
+    pub running: bool,
+    pub playtime_seconds: u64,
+    pub last_played: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogItem {
+    pub id: String,
+    pub name: String,
+    pub project_name: String,
+    pub platform: String,
+    pub description: String,
+    pub repo: String,
+    pub website: Option<String>,
+    pub adapter: AdapterKind,
+    pub default_folder_name: String,
+    pub accent_color: String,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogResponse {
+    pub items: Vec<CatalogItem>,
+    /// "remote" | "cache" | "builtin"
+    pub source: String,
+    pub source_url: Option<String>,
+    pub updated_at: Option<String>,
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SteamGridGame {
+    pub id: u64,
+    pub name: String,
+    pub release_date: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SteamGridAsset {
+    pub id: u64,
+    pub url: String,
+    pub thumb: String,
+    pub width: u32,
+    pub height: u32,
+    pub style: Option<String>,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddManualGameRequest {
+    pub name: String,
+    pub platform: String,
+    pub install_dir: String,
+    pub exe_path: String,
+    pub launch_args: Vec<String>,
+    pub repo: Option<String>,
+    pub ini_path: Option<String>,
+    pub accent_color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoveredFolder {
+    pub path: String,
+    pub game_count: usize,
+    pub sample_games: Vec<String>,
+    pub already_added: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DllInfo {
+    pub name: String,
+    pub present: bool,
+    pub path: Option<String>,
+    pub version: Option<String>,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameRuntimeStatus {
+    pub game_id: String,
+    pub game_name: String,
+    pub platform: String,
+    pub target_dir: String,
+    pub target_dir_exists: bool,
+    pub supports_dlss: bool,
+    pub supports_dlss_fg: bool,
+    pub supports_fsr4: bool,
+    pub dlss: DllInfo,
+    pub dlss_fg: DllInfo,
+    pub fsr4: DllInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeVaultStatus {
+    pub vault_dir: String,
+    pub dlss: DllInfo,
+    pub dlss_fg: DllInfo,
+    pub fsr4_loader: DllInfo,
+    pub fsr4_upscaler: DllInfo,
+    pub fsr4_fg: DllInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeOverview {
+    pub vault: RuntimeVaultStatus,
+    pub games: Vec<GameRuntimeStatus>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeDeployResult {
+    pub deployed_games: usize,
+    pub copied_files: usize,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GpuInfo {
+    pub name: String,
+    pub driver_version: String,
+    pub vram_mb: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SystemDiagnostics {
+    pub mango_version: String,
+    pub portable_mode: bool,
+    pub data_dir: String,
+    pub os_info: String,
+    pub cpu_threads: usize,
+    pub vulkan_present: bool,
+    pub vcredist_present: bool,
+    pub gpus: Vec<GpuInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogFileInfo {
+    pub name: String,
+    pub path: String,
+    pub size_bytes: u64,
+    pub modified_iso: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogLine {
+    pub line_no: usize,
+    /// "error" | "warn" | "info"
+    pub level: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameLogsResponse {
+    pub files: Vec<LogFileInfo>,
+    pub selected_path: Option<String>,
+    pub lines: Vec<LogLine>,
+    pub error_count: usize,
+    pub warn_count: usize,
+    pub total_lines: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModItem {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub enabled: bool,
+    pub priority: usize,
+    pub size_bytes: u64,
+    pub file_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModListResponse {
+    pub mods_dir: Option<String>,
+    pub uses_ini_order: bool,
+    pub mods: Vec<ModItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveBackupInfo {
+    pub id: String,
+    pub filename: String,
+    pub path: String,
+    pub label: String,
+    pub created_at: String,
+    pub size_bytes: u64,
+    pub auto_created: bool,
+}
