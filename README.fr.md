@@ -9,7 +9,8 @@
 [![Version](https://img.shields.io/badge/version-0.4.0-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Plateforme](https://img.shields.io/badge/plateforme-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
-[![Langues](https://img.shields.io/badge/UI-FR%20%7C%20EN-22C58B?style=for-the-badge)](#)
+[![Licence](https://img.shields.io/badge/licence-GPL--3.0-22C58B?style=for-the-badge)](LICENSE)
+[![Langues](https://img.shields.io/badge/UI-FR%20%7C%20EN-6366F1?style=for-the-badge)](#)
 
 [English](README.md) · **Français**
 
@@ -104,6 +105,12 @@ npx tauri build --no-bundle
 ```
 
 L'exécutable compilé est généré dans `src-tauri/target/release/mango.exe`.
+
+---
+
+## Licence
+
+Mango est distribué sous licence **GNU General Public License v3.0 (GPL-3.0)** — voir le fichier [LICENSE](LICENSE) pour plus de détails.
 
 ---
 
