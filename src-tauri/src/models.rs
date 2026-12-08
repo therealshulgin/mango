@@ -123,6 +123,8 @@ pub struct MangoConfig {
     pub global_graphics: GlobalGraphicsConfig,
     #[serde(default)]
     pub catalog_url: String,
+    #[serde(default = "default_true")]
+    pub show_unprepared: bool,
 }
 
 impl Default for MangoConfig {

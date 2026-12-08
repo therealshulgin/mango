@@ -55,6 +55,7 @@ export interface MangoConfig {
   language: "fr" | "en" | string;
   global_graphics: GlobalGraphicsConfig;
   catalog_url: string;
+  show_unprepared: boolean;
 }
 
 export interface AutoFetchResult {

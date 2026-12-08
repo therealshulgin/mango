@@ -224,6 +224,10 @@ const DICT = {
     "set.layoutXbox": "Xbox (A bas)",
     "set.uiSounds": "Sons d'interface Switch",
     "set.minimizeOnLaunch": "Réduire Mango au lancement",
+    "set.showUnprepared": "Afficher les jeux à préparer (builders / .nup)",
+    "footer.unpreparedHidden": "{count} à préparer masqué(s)",
+    "footer.showUnpreparedToggle": "Afficher",
+    "footer.hideUnpreparedToggle": "Masquer « À préparer » ({count})",
     "set.cancel": "Annuler",
     "set.save": "Enregistrer",
 
@@ -695,6 +699,10 @@ const DICT = {
     "set.layoutXbox": "Xbox (A bottom)",
     "set.uiSounds": "Switch UI sounds",
     "set.minimizeOnLaunch": "Minimize Mango on launch",
+    "set.showUnprepared": "Show games needing setup (builders / .nup)",
+    "footer.unpreparedHidden": "{count} setup hidden",
+    "footer.showUnpreparedToggle": "Show",
+    "footer.hideUnpreparedToggle": "Hide setup ({count})",
     "set.cancel": "Cancel",
     "set.save": "Save",
 

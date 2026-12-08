@@ -54,6 +54,7 @@ const DEFAULT_CONFIG: MangoConfig = {
   language: "fr",
   global_graphics: { ...DEFAULT_GLOBAL_GRAPHICS },
   catalog_url: "",
+  show_unprepared: true,
 };
 
 const TAB_ORDER: MainTab[] = ["library", "catalog"];
@@ -233,6 +234,7 @@ export default function App() {
             ...(cfg.global_graphics || {}),
           },
           catalog_url: cfg.catalog_url || "",
+          show_unprepared: cfg.show_unprepared ?? true,
         };
         const initialLang = resolveLang(normalizedCfg.language);
         setConfig(normalizedCfg);
@@ -323,10 +325,16 @@ export default function App() {
     };
   }, [showToast, runAutoFetchArtwork, updateLib]);
 
+  const unpreparedCount = useMemo(
+    () => library.filter((g) => !g.hidden && g.needs_prepare).length,
+    [library]
+  );
+
   const visibleGames = useMemo(() => {
     const q = search.trim().toLowerCase();
     return library.filter((g) => {
       if (g.hidden) return false;
+      if (!config.show_unprepared && g.needs_prepare) return false;
       if (!q) return true;
       return (
         g.name.toLowerCase().includes(q) ||
@@ -334,7 +342,7 @@ export default function App() {
         (g.repo?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [library, search]);
+  }, [library, search, config.show_unprepared]);
 
   // Clamp selectedIdx when list changes
   useEffect(() => {
@@ -1445,13 +1453,41 @@ export default function App() {
           color: "var(--text-secondary)",
         }}
       >
-        <div className="flex items-center gap-4 font-semibold">
+        <div className="flex items-center gap-3 font-semibold">
           <span>
             {t(lang, "footer.summary", {
               games: visibleGames.length,
               dirs: config.scan_dirs.length,
             })}
           </span>
+          {unpreparedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                sounds.tick();
+                persistConfig({
+                  ...config,
+                  show_unprepared: !config.show_unprepared,
+                });
+              }}
+              className="px-2.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-all hover:brightness-110"
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border-subtle)",
+                color: config.show_unprepared
+                  ? "var(--text-muted)"
+                  : "var(--warning)",
+              }}
+            >
+              {config.show_unprepared
+                ? t(lang, "footer.hideUnpreparedToggle", {
+                    count: unpreparedCount,
+                  })
+                : `${t(lang, "footer.unpreparedHidden", {
+                    count: unpreparedCount,
+                  })} · ${t(lang, "footer.showUnpreparedToggle")}`}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-4 text-[11px] font-semibold">

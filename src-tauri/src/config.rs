@@ -100,6 +100,7 @@ pub fn default_config() -> MangoConfig {
         language: "fr".to_string(),
         global_graphics: GlobalGraphicsConfig::default(),
         catalog_url: String::new(),
+        show_unprepared: true,
     }
 }
 

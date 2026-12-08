@@ -475,11 +475,22 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .unwrap_or("");
     let name = clean_display_name(manifest_name, &folder_name, repo.as_deref());
 
-    let data_dir = if dir.join("game").is_dir() {
-        dir.join("game")
-    } else {
-        dir.to_path_buf()
-    };
+    let data_dir = read_text_trimmed(&dir.join("data-folder.txt"))
+        .map(|raw| {
+            let p = PathBuf::from(&raw);
+            let abs = if p.is_absolute() { p } else { dir.join(p) };
+            normalize_lexical(&abs)
+        })
+        .filter(|p| p.is_dir() && is_allowed_game_path(p, dir))
+        .or_else(|| {
+            let g = dir.join("game");
+            if g.is_dir() { Some(g) } else { None }
+        })
+        .or_else(|| {
+            let g = dir.join("_game");
+            if g.is_dir() { Some(g) } else { None }
+        })
+        .unwrap_or_else(|| dir.to_path_buf());
 
     let repo_lc = repo.as_deref().unwrap_or("").to_lowercase();
     let adapter = if repo_lc.contains("totk-pc-recomp") {
@@ -863,6 +874,8 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             AdapterKind::OdysseyRecomp => {
                 dir.join("extracted").join("exefs").join("main").is_file()
                     || data_dir.join("extracted").join("exefs").join("main").is_file()
+                    || dir.join("extracted").join("odyssey_game.dll").is_file()
+                    || data_dir.join("extracted").join("odyssey_game.dll").is_file()
                     || data_dir.join("setup-done.txt").is_file()
             }
             _ if prepare_done.is_empty() => exe_path.is_file(),
@@ -923,47 +936,87 @@ fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
         .to_string_lossy()
         .to_string();
 
-    // Longshot Launcher
-    for exe_name in ["LongshotLauncher.exe", "Longshot.exe"] {
-        let exe = dir.join(exe_name);
-        if exe.is_file() {
-            let (cover_path, icon_path) = find_local_image(dir, dir);
-            return Some(GameEntry {
-                id: stable_id(dir),
-                name: "The Legend of Zelda: Ocarina of Time".into(),
-                platform: "Switch 2".into(),
-                adapter: AdapterKind::Longshot,
-                install_dir: dir.to_string_lossy().to_string(),
-                data_dir: dir.to_string_lossy().to_string(),
-                exe_path: exe.to_string_lossy().to_string(),
-                launch_args: vec!["--play".into()],
-                launch_env: HashMap::new(),
-                repo: Some("forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher".into()),
-                installed_version: read_text_trimmed(&dir.join("VERSION")),
-                game_version: Some("Switch 2".into()),
-                ini_path: None,
-                saves_dir: None,
-                mods_dir: None,
-                logs_dir: None,
-                cover_path,
-                icon_path,
-                accent_color: "#38BDF8".into(),
-                playtime_seconds: 0,
-                last_played: None,
-                settings_schema: Vec::new(),
-                prepare_program: None,
-                prepare_args: Vec::new(),
-                prepare_label: None,
-                prepare_done: Vec::new(),
-                prepare_inputs: Vec::new(),
-                prepare_options: Vec::new(),
-                needs_prepare: false,
-                manual: false,
-                hidden: false,
-                use_global_graphics: true,
-                offline: false,
+    // Longshot Launcher (supports both fixed names and versioned binaries like LongshotLauncher-v2.1.0-windows-x64.exe)
+    let longshot_exe: Option<PathBuf> = ["LongshotLauncher.exe", "Longshot.exe"]
+        .iter()
+        .map(|n| dir.join(n))
+        .find(|p| p.is_file())
+        .or_else(|| {
+            let mut matches: Vec<PathBuf> = fs::read_dir(dir)
+                .ok()?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    if !p.is_file() {
+                        return false;
+                    }
+                    let lc = p
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_lowercase();
+                    lc.starts_with("longshotlauncher") && lc.ends_with(".exe")
+                })
+                .collect();
+            matches.sort();
+            matches.pop()
+        });
+
+    if let Some(exe) = longshot_exe {
+        let (cover_path, icon_path) = find_local_image(dir, dir);
+        let exe_ver = exe
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|name| {
+                let lower = name.to_lowercase();
+                let idx = lower.find("-v")?;
+                let rest = &name[idx + 2..];
+                let ver: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                    .collect();
+                let ver = ver.trim_end_matches('.').to_string();
+                if ver.is_empty() { None } else { Some(ver) }
             });
-        }
+        let mods_dir = [dir.join("longshot-builder").join("mods"), dir.join("mods")]
+            .into_iter()
+            .find(|p| p.is_dir())
+            .map(|p| p.to_string_lossy().to_string());
+        return Some(GameEntry {
+            id: stable_id(dir),
+            name: "The Legend of Zelda: Ocarina of Time".into(),
+            platform: "Switch 2".into(),
+            adapter: AdapterKind::Longshot,
+            install_dir: dir.to_string_lossy().to_string(),
+            data_dir: dir.to_string_lossy().to_string(),
+            exe_path: exe.to_string_lossy().to_string(),
+            launch_args: vec!["--play".into()],
+            launch_env: HashMap::new(),
+            repo: Some("forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher".into()),
+            installed_version: read_text_trimmed(&dir.join("VERSION")).or(exe_ver),
+            game_version: Some("Switch 2".into()),
+            ini_path: None,
+            saves_dir: None,
+            mods_dir,
+            logs_dir: None,
+            cover_path,
+            icon_path,
+            accent_color: "#38BDF8".into(),
+            playtime_seconds: 0,
+            last_played: None,
+            settings_schema: Vec::new(),
+            prepare_program: None,
+            prepare_args: Vec::new(),
+            prepare_label: None,
+            prepare_done: Vec::new(),
+            prepare_inputs: Vec::new(),
+            prepare_options: Vec::new(),
+            needs_prepare: false,
+            manual: false,
+            hidden: false,
+            use_global_graphics: true,
+            offline: false,
+        });
     }
 
     // LASRecomp (Link's Awakening Switch)
