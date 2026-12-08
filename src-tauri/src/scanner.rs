@@ -5,7 +5,7 @@ use crate::models::{
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 const IGNORED_SCAN_DIRS: &[&str] = &[
     "romfs",
@@ -55,13 +55,63 @@ fn should_skip_dir(dir: &Path) -> bool {
     lc.starts_with('.') || IGNORED_SCAN_DIRS.contains(&lc.as_str())
 }
 
+/// Returns `false` only when the drive letter or UNC share hosting `path_str` is unreachable.
 fn drive_root_exists(path_str: &str) -> bool {
-    let bytes = path_str.as_bytes();
-    if bytes.len() >= 2 && bytes[1] == b':' {
-        let root = format!("{}:\\", (bytes[0] as char).to_ascii_uppercase());
-        return Path::new(&root).is_dir();
+    match Path::new(path_str).components().next() {
+        Some(Component::Prefix(p)) => match p.kind() {
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+                Path::new(&format!("{}:\\", (d as char).to_ascii_uppercase())).is_dir()
+            }
+            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => Path::new(
+                &format!(
+                    "\\\\{}\\{}\\",
+                    server.to_string_lossy(),
+                    share.to_string_lossy()
+                ),
+            )
+            .is_dir(),
+            _ => true,
+        },
+        _ => true,
     }
-    true
+}
+
+/// Resolves `.` and `..` components without touching the disk.
+fn normalize_lexical(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn path_key(p: &Path) -> String {
+    normalize_lexical(p)
+        .to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+/// True when `child` lies strictly inside `root` (lexical, case-insensitive comparison).
+pub fn path_within(child: &Path, root: &Path) -> bool {
+    let c = path_key(child);
+    let r = path_key(root);
+    !r.is_empty() && c.len() > r.len() && c.starts_with(&r) && c.as_bytes()[r.len()] == b'\\'
+}
+
+/// True when a manifest-provided path stays inside the game folder or `%LOCALAPPDATA%`.
+pub fn is_allowed_game_path(path: &Path, install: &Path) -> bool {
+    path_within(path, install)
+        || dirs::data_local_dir()
+            .map(|l| path_within(path, &l))
+            .unwrap_or(false)
 }
 
 fn find_default_logs_dir(dir: &Path, data: &Path) -> Option<String> {
@@ -74,10 +124,11 @@ fn find_default_logs_dir(dir: &Path, data: &Path) -> Option<String> {
 }
 
 fn stable_id(dir: &Path) -> String {
-    let norm = dir
+    let lowered = dir
         .to_string_lossy()
         .to_lowercase()
         .replace('\\', "/");
+    let norm = lowered.trim_end_matches('/');
     // Simple deterministic FNV-1a 64-bit hex ID so rescans preserve playtime & artwork
     let mut hash: u64 = 0xcbf29ce484222325;
     for b in norm.as_bytes() {
@@ -98,31 +149,60 @@ fn expand_template(raw: &str, install: &Path, data: &Path) -> String {
         .replace('/', "\\")
 }
 
+/// Expands a manifest path template and anchors relative results to the install folder.
+fn anchor_path(raw: &str, install: &Path, data: &Path) -> Option<PathBuf> {
+    let expanded = expand_template(raw, install, data);
+    if expanded.trim().is_empty() {
+        return None;
+    }
+    let p = PathBuf::from(&expanded);
+    let abs = if p.is_absolute() { p } else { install.join(p) };
+    Some(normalize_lexical(&abs))
+}
+
+/// Like `anchor_path`, but rejects anything outside the game folder or `%LOCALAPPDATA%`.
+fn resolve_manifest_path(raw: &str, install: &Path, data: &Path) -> Option<PathBuf> {
+    anchor_path(raw, install, data).filter(|p| is_allowed_game_path(p, install))
+}
+
 fn resolve_conditional_path(list: &[Value], install: &Path, data: &Path) -> Option<String> {
     for item in list {
         if let Some(s) = item.as_str() {
-            let expanded = expand_template(s, install, data);
-            if Path::new(&expanded).exists() {
-                return Some(expanded);
+            if let Some(p) = resolve_manifest_path(s, install, data) {
+                if p.exists() {
+                    return Some(p.to_string_lossy().to_string());
+                }
             }
         } else if let Some(obj) = item.as_object() {
             let cond_ok = match obj.get("if").and_then(|v| v.as_str()) {
-                Some(cond) => Path::new(&expand_template(cond, install, data)).exists(),
+                Some(cond) => anchor_path(cond, install, data)
+                    .map(|p| p.exists())
+                    .unwrap_or(false),
                 None => true,
             };
             if cond_ok {
-                if let Some(p) = obj.get("path").and_then(|v| v.as_str()) {
-                    return Some(expand_template(p, install, data));
+                if let Some(p) = obj
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| resolve_manifest_path(s, install, data))
+                {
+                    return Some(p.to_string_lossy().to_string());
                 }
             }
         }
     }
-    // Fallback to first declared path even if not created yet
-    list.first().and_then(|item| {
+    // Fallback to the first declared (allowed) path even if not created yet
+    list.iter().find_map(|item| {
         item.as_str()
             .or_else(|| item.get("path").and_then(|v| v.as_str()))
-            .map(|s| expand_template(s, install, data))
+            .and_then(|s| resolve_manifest_path(s, install, data))
+            .map(|p| p.to_string_lossy().to_string())
     })
+}
+
+fn is_windows_program(name: &str) -> bool {
+    let lc = name.to_lowercase();
+    lc.ends_with(".exe") || lc.ends_with(".cmd") || lc.ends_with(".bat")
 }
 
 fn parse_settings_schema(manifest: &Value) -> Vec<SettingDef> {
@@ -426,18 +506,27 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         exe_path = Some(data_dir.join("dkb.exe"));
     }
 
+    // First declared Windows start program, kept even if it is not built yet
+    let mut declared_start: Option<PathBuf> = None;
     if let Some(start) = manifest.get("start") {
         if exe_path.is_none() {
             if let Some(programs) = start.get("program").and_then(|v| v.as_array()) {
                 for prog in programs {
-                    if let Some(p) = prog.as_str() {
-                        if p.to_lowercase().ends_with(".exe") {
-                            let candidate = dir.join(expand_template(p, dir, &data_dir));
-                            if candidate.is_file() {
-                                exe_path = Some(candidate);
-                                break;
-                            }
-                        }
+                    let Some(p) = prog.as_str() else {
+                        continue;
+                    };
+                    if !is_windows_program(p) {
+                        continue;
+                    }
+                    let Some(candidate) = resolve_manifest_path(p, dir, &data_dir) else {
+                        continue;
+                    };
+                    if candidate.is_file() {
+                        exe_path = Some(candidate);
+                        break;
+                    }
+                    if declared_start.is_none() {
+                        declared_start = Some(candidate);
                     }
                 }
             }
@@ -457,8 +546,6 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             }
         }
     }
-
-    let exe_path = exe_path?;
 
     // Detect installed version & game version
     let mut installed_version = read_text_trimmed(&dir.join("VERSION"))
@@ -556,16 +643,36 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .and_then(|list| resolve_conditional_path(list, dir, &data_dir))
         .or_else(|| find_default_logs_dir(dir, &data_dir));
 
-    let prepare_program = manifest
+    let prepare_candidates: Vec<PathBuf> = manifest
         .get("prepare")
         .and_then(|p| p.get("program"))
         .and_then(|v| v.as_array())
-        .and_then(|arr| {
+        .map(|arr| {
             arr.iter()
                 .filter_map(|x| x.as_str())
-                .find(|s| s.ends_with(".exe") || s.ends_with(".cmd") || s.ends_with(".bat"))
-                .map(|s| expand_template(s, dir, &data_dir))
-        });
+                .filter(|s| is_windows_program(s))
+                .filter_map(|s| resolve_manifest_path(s, dir, &data_dir))
+                .collect()
+        })
+        .unwrap_or_default();
+    let prepare_program = prepare_candidates
+        .iter()
+        .find(|p| p.is_file())
+        .or_else(|| prepare_candidates.first())
+        .map(|p| p.to_string_lossy().to_string());
+    let prepare_program_exists = prepare_program
+        .as_deref()
+        .map(|p| Path::new(p).is_file())
+        .unwrap_or(false);
+
+    // A manifest game whose binary is not built yet is still listed so the Prepare Wizard can build it
+    let exe_path = match exe_path {
+        Some(p) => p,
+        None => match declared_start {
+            Some(p) if prepare_program_exists => p,
+            _ => return None,
+        },
+    };
 
     let prepare_args: Vec<String> = manifest
         .get("prepare")
@@ -592,7 +699,8 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .map(|arr| {
             arr.iter()
                 .filter_map(|x| x.as_str())
-                .map(|s| expand_template(s, dir, &data_dir))
+                .filter_map(|s| anchor_path(s, dir, &data_dir))
+                .map(|p| p.to_string_lossy().to_string())
                 .collect()
         })
         .unwrap_or_default();
@@ -718,7 +826,7 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                 .map(|arr| {
                     arr.iter()
                         .filter_map(|v| v.as_str())
-                        .map(|s| s.to_string())
+                        .map(|s| expand_template(s, dir, &data_dir))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -742,7 +850,7 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     }
 
     // Determine accurately whether the game still needs initial preparation (zero false positives on repacks/manual builds)
-    let needs_prepare = if prepare_program.is_none() || prepare_done.is_empty() {
+    let needs_prepare = if prepare_program.is_none() {
         false
     } else {
         let already_built = match adapter {
@@ -757,6 +865,7 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                     || data_dir.join("extracted").join("exefs").join("main").is_file()
                     || data_dir.join("setup-done.txt").is_file()
             }
+            _ if prepare_done.is_empty() => exe_path.is_file(),
             _ => prepare_done.iter().all(|p| Path::new(p).exists()),
         };
         !already_built
@@ -985,7 +1094,7 @@ fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
     // Generic heuristic: single non-uninstaller .exe alongside exefs/ or romfs/
     if dir.join("exefs").is_dir() || dir.join("romfs").is_dir() {
         if let Ok(entries) = fs::read_dir(dir) {
-            let exes: Vec<PathBuf> = entries
+            let mut exes: Vec<PathBuf> = entries
                 .flatten()
                 .map(|e| e.path())
                 .filter(|p| {
@@ -998,12 +1107,30 @@ fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
                         .to_string_lossy()
                         .to_lowercase();
                     n.ends_with(".exe")
-                        && !n.starts_with("unins")
-                        && !n.contains("xlate")
-                        && !n.contains("setup")
+                        && !["unins", "vc_redist", "vcredist", "dxsetup"]
+                            .iter()
+                            .any(|x| n.starts_with(x))
+                        && !["xlate", "setup", "crashpad", "crash_handler", "python", "updater"]
+                            .iter()
+                            .any(|x| n.contains(x))
                 })
                 .collect();
-            if let Some(exe) = exes.first() {
+            exes.sort_by_key(|p| p.to_string_lossy().to_lowercase());
+            let simplify = |s: &str| -> String {
+                s.chars()
+                    .filter(|c| c.is_alphanumeric())
+                    .collect::<String>()
+                    .to_lowercase()
+            };
+            let folder_key = simplify(&folder_name);
+            let preferred = exes
+                .iter()
+                .find(|p| {
+                    let stem = simplify(&p.file_stem().unwrap_or_default().to_string_lossy());
+                    !stem.is_empty() && (folder_key.contains(&stem) || stem.contains(&folder_key))
+                })
+                .or_else(|| exes.first());
+            if let Some(exe) = preferred {
                 let (cover_path, icon_path) = find_local_image(dir, dir);
                 let (accent_color, platform) = infer_accent_and_platform(None, &folder_name);
                 return Some(GameEntry {
@@ -1108,9 +1235,15 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         results.push(merged);
     }
 
-    // Keep manual games, existing games still on disk, AND games on temporarily unplugged drives
+    // Keep manual games, existing games still on disk (including unprepared ones), AND games on unplugged drives
     for (_, mut prev) in existing_by_id {
-        if Path::new(&prev.exe_path).is_file() {
+        let prepare_ready = prev.needs_prepare
+            && prev
+                .prepare_program
+                .as_deref()
+                .map(|p| Path::new(p).is_file())
+                .unwrap_or(false);
+        if Path::new(&prev.exe_path).is_file() || prepare_ready {
             prev.offline = false;
             results.push(prev);
         } else if prev.manual || !drive_root_exists(&prev.exe_path) {
@@ -1218,7 +1351,7 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
             continue;
         }
         let mut found = Vec::new();
-        walk_detect_recursive(&root, 0, 3, &mut found, &mut seen_game_ids);
+        walk_detect_recursive(&root, 0, 4, &mut found, &mut seen_game_ids);
         for g in found {
             // Group by parent directory of each detected game folder (e.g. D:\Games\Recomps)
             let parent = Path::new(&g.install_dir)
@@ -1248,7 +1381,8 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
     out
 }
 
-fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
+/// Carries user-owned fields (playtime, artwork, visibility, manual edits) from `prev` onto a fresh scan.
+pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
     if let Some(old) = prev {
         fresh.playtime_seconds = old.playtime_seconds;
         fresh.last_played = old.last_played;
@@ -1265,9 +1399,20 @@ fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
             }
         }
         if old.manual {
+            fresh.manual = true;
             fresh.name = old.name;
             fresh.launch_args = old.launch_args;
             fresh.accent_color = old.accent_color;
+            fresh.platform = old.platform;
+            if !old.exe_path.trim().is_empty() && Path::new(&old.exe_path).is_file() {
+                fresh.exe_path = old.exe_path;
+            }
+            if let Some(repo) = old.repo.filter(|r| !r.trim().is_empty()) {
+                fresh.repo = Some(repo);
+            }
+            if let Some(ini) = old.ini_path.filter(|s| !s.trim().is_empty()) {
+                fresh.ini_path = Some(ini);
+            }
         }
     }
     fresh

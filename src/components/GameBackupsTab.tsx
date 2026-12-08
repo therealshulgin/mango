@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Archive,
   FolderOpen,
   History,
@@ -17,12 +18,14 @@ import type { GameEntry, SaveBackupInfo } from "../types/mango";
 interface GameBackupsTabProps {
   game: GameEntry;
   lang: Lang;
+  running?: boolean;
   onToast: (msg: string) => void;
 }
 
 export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
   game,
   lang,
+  running = false,
   onToast,
 }) => {
   const [backups, setBackups] = useState<SaveBackupInfo[]>([]);
@@ -30,16 +33,32 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
   const [busy, setBusy] = useState(false);
   const [label, setLabel] = useState("");
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
+  const restoreTimerRef = useRef<number | null>(null);
+  const deleteTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (restoreTimerRef.current !== null) {
+        window.clearTimeout(restoreTimerRef.current);
+      }
+      if (deleteTimerRef.current !== null) {
+        window.clearTimeout(deleteTimerRef.current);
+      }
+    };
+  }, []);
 
   const loadBackups = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     try {
       const list = await api.listSaveBackups(game.id);
-      setBackups(list);
+      if (seq === reqSeqRef.current) setBackups(list);
     } catch (e) {
-      onToast(formatBackendError(lang, e));
+      if (seq === reqSeqRef.current) onToast(formatBackendError(lang, e));
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [game.id, lang, onToast]);
 
@@ -63,14 +82,26 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
   };
 
   const handleRestore = async (b: SaveBackupInfo) => {
+    if (running) {
+      onToast(t(lang, "saves.runningBlocked"));
+      return;
+    }
     if (confirmRestore !== b.id) {
       setConfirmRestore(b.id);
-      setTimeout(() => {
+      if (restoreTimerRef.current !== null) {
+        window.clearTimeout(restoreTimerRef.current);
+      }
+      restoreTimerRef.current = window.setTimeout(() => {
         setConfirmRestore((prev) => (prev === b.id ? null : prev));
+        restoreTimerRef.current = null;
       }, 4000);
       return;
     }
     setConfirmRestore(null);
+    if (restoreTimerRef.current !== null) {
+      window.clearTimeout(restoreTimerRef.current);
+      restoreTimerRef.current = null;
+    }
     setBusy(true);
     try {
       const next = await api.restoreSaveBackup(game.id, b.path);
@@ -85,6 +116,23 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
   };
 
   const handleDelete = async (b: SaveBackupInfo) => {
+    if (confirmDelete !== b.id) {
+      sounds.tick();
+      setConfirmDelete(b.id);
+      if (deleteTimerRef.current !== null) {
+        window.clearTimeout(deleteTimerRef.current);
+      }
+      deleteTimerRef.current = window.setTimeout(() => {
+        setConfirmDelete((prev) => (prev === b.id ? null : prev));
+        deleteTimerRef.current = null;
+      }, 3500);
+      return;
+    }
+    setConfirmDelete(null);
+    if (deleteTimerRef.current !== null) {
+      window.clearTimeout(deleteTimerRef.current);
+      deleteTimerRef.current = null;
+    }
     sounds.back();
     setBusy(true);
     try {
@@ -141,9 +189,23 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
           color: "var(--text-secondary)",
         }}
       >
-        <ShieldCheck className="w-4 h-4 text-[#22C58B] shrink-0 mt-0.5" />
+        <ShieldCheck className="w-4 h-4 text-[var(--success)] shrink-0 mt-0.5" />
         <span>{t(lang, "saves.autoNote")}</span>
       </div>
+
+      {running && (
+        <div
+          className="rounded-2xl px-3.5 py-2.5 text-[11px] font-semibold flex items-center gap-2"
+          style={{
+            background: "rgba(245, 158, 11, 0.12)",
+            border: "1px solid rgba(245, 158, 11, 0.35)",
+            color: "var(--warning)",
+          }}
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{t(lang, "saves.runningBlocked")}</span>
+        </div>
+      )}
 
       {/* Create snapshot box */}
       <div
@@ -172,7 +234,7 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
             disabled={busy}
             className="flex-1 py-2 px-3 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110 disabled:opacity-50"
             style={{
-              background: "linear-gradient(135deg, #22C58B, #0EA5E9)",
+              background: "var(--success-gradient)",
             }}
           >
             {busy ? (
@@ -186,26 +248,36 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
           </button>
 
           <button
-            onClick={() => api.openFolder(game.saves_dir!)}
+            type="button"
+            onClick={() =>
+              api
+                .openFolder(game.saves_dir!)
+                .catch((e) => onToast(formatBackendError(lang, e)))
+            }
             className="py-2 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:brightness-110"
             style={{
               background: "var(--bg-surface)",
               border: "1px solid var(--border-subtle)",
             }}
           >
-            <FolderOpen className="w-3.5 h-3.5 text-emerald-400" />
+            <FolderOpen className="w-3.5 h-3.5 text-[var(--success)]" />
             <span>{t(lang, "saves.openSaves")}</span>
           </button>
 
           <button
-            onClick={() => api.openBackupsFolder(game.id)}
+            type="button"
+            onClick={() =>
+              api
+                .openBackupsFolder(game.id)
+                .catch((e) => onToast(formatBackendError(lang, e)))
+            }
             className="py-2 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:brightness-110"
             style={{
               background: "var(--bg-surface)",
               border: "1px solid var(--border-subtle)",
             }}
           >
-            <History className="w-3.5 h-3.5 text-[#38BDF8]" />
+            <History className="w-3.5 h-3.5 text-[var(--info)]" />
             <span>{t(lang, "saves.openBackups")}</span>
           </button>
         </div>
@@ -250,11 +322,11 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
                       b.auto_created
                         ? {
                             background: "rgba(56, 189, 248, 0.16)",
-                            color: "#38BDF8",
+                            color: "var(--info)",
                           }
                         : {
                             background: "rgba(245, 158, 11, 0.16)",
-                            color: "#FBBF24",
+                            color: "var(--warning)",
                           }
                     }
                   >
@@ -272,15 +344,17 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
                 >
                   <span>{formatDate(b.created_at)}</span>
                   <span>·</span>
-                  <span>{formatBytes(b.size_bytes)}</span>
+                  <span>{formatBytes(b.size_bytes, lang)}</span>
                 </div>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
+                  type="button"
                   onClick={() => handleRestore(b)}
-                  disabled={busy}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                  disabled={busy || running}
+                  title={running ? t(lang, "saves.runningBlocked") : undefined}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all disabled:opacity-40 ${
                     confirmRestore === b.id
                       ? "bg-amber-500 text-black"
                       : "hover:brightness-110"
@@ -303,12 +377,21 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => handleDelete(b)}
                   disabled={busy}
-                  className="p-1.5 rounded-xl text-red-400 hover:bg-red-500/15 cursor-pointer"
+                  className={`px-2 py-1.5 rounded-xl text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                    confirmDelete === b.id
+                      ? "bg-red-600 text-white"
+                      : "text-[var(--danger)] hover:bg-red-500/15"
+                  }`}
                   title={t(lang, "drawer.removeBtn")}
+                  aria-label={t(lang, "drawer.removeBtn")}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
+                  {confirmDelete === b.id && (
+                    <span>{t(lang, "saves.deleteConfirm")}</span>
+                  )}
                 </button>
               </div>
             </div>

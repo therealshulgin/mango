@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Cloud,
@@ -18,7 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { resolveLang, t } from "../lib/i18n";
+import { useDialog } from "../lib/dialog";
+import { formatBackendError, resolveLang, t } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type {
   DiscoveredFolder,
@@ -64,6 +65,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleGameGlobalGraphics,
   onToast,
 }) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialog(dialogRef);
+
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [draft, setDraft] = useState<MangoConfig>({
     ...config,
@@ -80,10 +84,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const activeGfxCount = countActiveGraphicsOverrides(config.global_graphics);
 
   useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    let cancelled = false;
     api
       .getSystemDiagnostics()
-      .then((s) => setSysDiag(s))
+      .then((s) => {
+        if (!cancelled) setSysDiag(s);
+      })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const countGamesInDir = (dir: string) => {
@@ -163,6 +177,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
+        tabIndex={-1}
         className={`w-full ${
           activeTab === "graphics" ? "max-w-5xl" : "max-w-2xl"
         } max-h-[88vh] rounded-3xl overflow-hidden flex flex-col animate-modal shadow-2xl transition-all duration-200`}
@@ -177,7 +196,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           style={{ borderBottom: "1px solid var(--border-subtle)" }}
         >
           <div className="flex items-center gap-4">
-            <h2 className="text-lg font-extrabold">{t(lang, "set.title")}</h2>
+            <h2 id="settings-modal-title" className="text-lg font-extrabold">
+              {t(lang, "set.title")}
+            </h2>
             <div
               className="flex p-1 rounded-full gap-1"
               style={{
@@ -196,7 +217,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   activeTab === "general"
                     ? {
                         background:
-                          "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                          "var(--accent-gradient)",
                         color: "#fff",
                       }
                     : { color: "var(--text-secondary)" }
@@ -216,7 +237,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   activeTab === "graphics"
                     ? {
                         background:
-                          "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                          "var(--accent-gradient)",
                         color: "#fff",
                       }
                     : { color: "var(--text-secondary)" }
@@ -230,7 +251,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     style={
                       activeTab === "graphics"
                         ? { background: "rgba(255,255,255,0.25)", color: "#fff" }
-                        : { background: "rgba(255,107,74,0.2)", color: "#FF6B4A" }
+                        : { background: "rgba(255,107,74,0.2)", color: "var(--accent-text)" }
                     }
                   >
                     {activeGfxCount}
@@ -241,8 +262,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10 cursor-pointer"
+            title={t(lang, "common.close")}
+            aria-label={t(lang, "common.close")}
+            className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -286,9 +310,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }}
                 >
                   {discovering ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#38BDF8]" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--info)]" />
                   ) : (
-                    <Radar className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    <Radar className="w-3.5 h-3.5 text-[var(--info)]" />
                   )}
                   <span>
                     {discovering
@@ -299,7 +323,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   onClick={handleAddScanDir}
                   className="px-3.5 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
-                  style={{ background: "var(--accent-primary)" }}
+                  style={{ background: "var(--accent-solid)" }}
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                   <span>{t(lang, "set.addDir")}</span>
@@ -315,7 +339,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   border: "1px solid rgba(56, 189, 248, 0.25)",
                 }}
               >
-                <div className="text-xs font-bold text-[#38BDF8]">
+                <div className="text-xs font-bold text-[var(--info)]">
                   {discovered.length > 0
                     ? t(lang, "set.discoveredTitle")
                     : t(lang, "set.discoveredNone")}
@@ -331,7 +355,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       style={{ background: "var(--bg-canvas)" }}
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-mono truncate">
+                        <div className="text-xs font-mono truncate select-text">
                           {f.path}
                         </div>
                         <div
@@ -351,10 +375,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           isAdded
                             ? {
                                 background: "rgba(34,197,94,0.15)",
-                                color: "#4ADE80",
+                                color: "var(--success)",
                               }
                             : {
-                                background: "var(--accent-primary)",
+                                background: "var(--accent-solid)",
                                 color: "#fff",
                               }
                         }
@@ -393,7 +417,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-mono truncate">{dir}</span>
+                      <span className="text-xs font-mono truncate select-text">
+                        {dir}
+                      </span>
                       <span
                         className="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0"
                         style={{
@@ -405,8 +431,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </span>
                     </div>
                     <button
+                      type="button"
                       onClick={() => handleRemoveScanDir(dir)}
-                      className="p-1.5 rounded-xl text-red-400 hover:bg-red-500/15 cursor-pointer"
+                      title={t(lang, "drawer.removeBtn")}
+                      aria-label={t(lang, "drawer.removeBtn")}
+                      className="p-1.5 rounded-xl text-[var(--danger)] hover:bg-red-500/15 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -452,7 +481,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Remote Catalog URL */}
           <section className="space-y-2">
             <h3 className="text-sm font-bold flex items-center gap-1.5">
-              <Cloud className="w-4 h-4 text-[#38BDF8]" />
+              <Cloud className="w-4 h-4 text-[var(--info)]" />
               <span>{t(lang, "set.catalogUrlTitle")}</span>
             </h3>
             <p className="text-xs" style={{ color: "var(--text-muted)" }}>
@@ -475,11 +504,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Covers & Artwork (Built-in Keyless Nintendo eShop + Optional SteamGridDB) */}
           <section className="space-y-2.5">
             <h3 className="text-sm font-bold flex items-center gap-1.5">
-              <KeyRound className="w-4 h-4 text-[#FF6B4A]" />
+              <KeyRound className="w-4 h-4 text-[var(--accent-text)]" />
               <span>{t(lang, "set.sgdbTitle")}</span>
             </h3>
 
-            <div className="rounded-2xl px-3.5 py-2.5 bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-semibold flex items-center gap-2">
+            <div className="rounded-2xl px-3.5 py-2.5 bg-emerald-500/10 border border-emerald-500/25 text-[var(--success)] text-xs font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{t(lang, "set.nintendoBuiltIn")}</span>
             </div>
@@ -491,7 +520,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => onFetchArtworkNow(draft, false, "auto")}
                 className="px-3.5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-40"
                 style={{
-                  background: "linear-gradient(135deg, #0EA5E9, #2DD4BF)",
+                  background: "var(--info-gradient)",
                 }}
               >
                 {fetchingArtwork ? (
@@ -552,12 +581,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {t(lang, "set.sgdbOptional")}
                 </span>
                 <button
+                  type="button"
                   onClick={() =>
-                    api.openExternalUrl(
-                      "https://www.steamgriddb.com/profile/preferences/api"
-                    )
+                    api
+                      .openExternalUrl(
+                        "https://www.steamgriddb.com/profile/preferences/api"
+                      )
+                      .catch((e) => onToast(formatBackendError(lang, e)))
                   }
-                  className="text-xs text-[#38BDF8] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
+                  className="text-xs text-[var(--info)] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
                 >
                   <span>{t(lang, "set.sgdbGetKey")}</span>
                   <ExternalLink className="w-3 h-3" />
@@ -592,7 +624,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }}
             >
               <div className="text-xs font-bold flex items-center gap-1.5">
-                <Globe className="w-4 h-4 text-[#38BDF8]" />
+                <Globe className="w-4 h-4 text-[var(--info)]" />
                 <span>{t(lang, "set.language")}</span>
               </div>
               <div className="flex gap-2">
@@ -609,7 +641,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="flex-1 py-1.5 px-2.5 rounded-xl text-xs font-semibold cursor-pointer"
                     style={
                       lang === opt.id
-                        ? { background: "var(--accent-primary)", color: "#fff" }
+                        ? { background: "var(--accent-solid)", color: "#fff" }
                         : {
                             background: "var(--bg-surface)",
                             color: "var(--text-secondary)",
@@ -630,7 +662,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }}
             >
               <div className="text-xs font-bold flex items-center gap-1.5">
-                <Gamepad2 className="w-4 h-4 text-[#2DD4BF]" />
+                <Gamepad2 className="w-4 h-4 text-[var(--teal)]" />
                 <span>{t(lang, "set.controllerLayout")}</span>
               </div>
               <div className="flex gap-2">
@@ -646,7 +678,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="flex-1 py-1.5 px-2.5 rounded-xl text-xs font-semibold cursor-pointer"
                     style={
                       draft.controller_layout === opt.id
-                        ? { background: "var(--accent-primary)", color: "#fff" }
+                        ? { background: "var(--accent-solid)", color: "#fff" }
                         : {
                             background: "var(--bg-surface)",
                             color: "var(--text-secondary)",
@@ -703,7 +735,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <div className="flex items-center justify-between font-bold">
                 <span className="flex items-center gap-1.5">
-                  <HardDrive className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  <HardDrive className="w-3.5 h-3.5 text-[var(--info)]" />
                   {t(lang, "set.systemStrip")} · v{sysDiag.mango_version}
                 </span>
                 <span
@@ -713,7 +745,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ? "rgba(56,189,248,0.16)"
                       : "var(--bg-surface)",
                     color: sysDiag.portable_mode
-                      ? "#38BDF8"
+                      ? "var(--info)"
                       : "var(--text-muted)",
                   }}
                 >
@@ -722,7 +754,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     : t(lang, "set.standardMode")}
                 </span>
               </div>
-              <div className="font-mono truncate opacity-75">
+              <div className="font-mono truncate opacity-75 select-text">
                 {sysDiag.data_dir}
               </div>
               {sysDiag.gpus.length > 0 && (
@@ -758,7 +790,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="px-6 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer"
               style={{
                 background:
-                  "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                  "var(--accent-gradient)",
               }}
             >
               {t(lang, "set.save")}

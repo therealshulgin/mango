@@ -9,8 +9,11 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+
+const MAX_LOG_READ_BYTES: u64 = 16 * 1024 * 1024;
 
 static GPU_CACHE: OnceLock<Vec<GpuInfo>> = OnceLock::new();
 
@@ -142,10 +145,13 @@ fn collect_game_log_files(game: &GameEntry) -> Vec<LogFileInfo> {
             continue;
         };
         for entry in entries.flatten() {
-            let p = entry.path();
-            if !p.is_file() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if !ft.is_file() {
                 continue;
             }
+            let p = entry.path();
             let ext_ok = p
                 .extension()
                 .and_then(|e| e.to_str())
@@ -187,16 +193,40 @@ fn collect_game_log_files(game: &GameEntry) -> Vec<LogFileInfo> {
     files.into_iter().map(|(_, info)| info).collect()
 }
 
+fn read_log_tail_bytes(path: &Path) -> Vec<u8> {
+    let Ok(mut f) = fs::File::open(path) else {
+        return Vec::new();
+    };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if len > MAX_LOG_READ_BYTES {
+        let _ = f.seek(SeekFrom::End(-(MAX_LOG_READ_BYTES as i64)));
+    }
+    let mut buf = Vec::with_capacity(len.min(MAX_LOG_READ_BYTES) as usize);
+    let _ = (&mut f).take(MAX_LOG_READ_BYTES).read_to_end(&mut buf);
+    buf
+}
+
 pub fn read_game_logs(
     game: &GameEntry,
     selected_path: Option<&str>,
     max_lines: usize,
 ) -> GameLogsResponse {
     let files = collect_game_log_files(game);
-    let target_path = selected_path
-        .map(|s| s.to_string())
-        .filter(|s| Path::new(s).is_file())
-        .or_else(|| files.first().map(|f| f.path.clone()));
+    // Only paths discovered inside this game's log directories are ever opened.
+    let target_path = match selected_path.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(sel) => {
+            let sel_canon = fs::canonicalize(sel).ok();
+            files
+                .iter()
+                .find(|f| {
+                    f.path.eq_ignore_ascii_case(sel)
+                        || (sel_canon.is_some() && fs::canonicalize(&f.path).ok() == sel_canon)
+                })
+                .or_else(|| files.first())
+                .map(|f| f.path.clone())
+        }
+        None => files.first().map(|f| f.path.clone()),
+    };
 
     let Some(path_str) = target_path else {
         return GameLogsResponse {
@@ -209,7 +239,7 @@ pub fn read_game_logs(
         };
     };
 
-    let raw = fs::read(&path_str).unwrap_or_default();
+    let raw = read_log_tail_bytes(Path::new(&path_str));
     let text = String::from_utf8_lossy(&raw);
     let all_lines: Vec<&str> = text.lines().collect();
     let total_lines = all_lines.len();
@@ -246,13 +276,106 @@ pub fn read_game_logs(
     }
 }
 
-fn anonymize_user(input: &str) -> String {
-    if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
-        if user.len() >= 2 {
-            return input.replace(&user, "<USER>");
+/// Case-insensitive UTF-8 substring replacement without repeated lowercase allocations.
+fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> String {
+    if needle.is_empty() {
+        return haystack.to_string();
+    }
+    let needle_folded: Vec<char> = needle.chars().flat_map(|c| c.to_lowercase()).collect();
+    if needle_folded.is_empty() {
+        return haystack.to_string();
+    }
+    let chars: Vec<(usize, char)> = haystack.char_indices().collect();
+    let mut out = String::with_capacity(haystack.len());
+    let mut last_copied = 0usize;
+    let mut i = 0usize;
+
+    while i < chars.len() {
+        let mut matched_end = None;
+        let mut nf_idx = 0usize;
+        let mut j = i;
+        while j < chars.len() && nf_idx < needle_folded.len() {
+            let mut ok = true;
+            for lc in chars[j].1.to_lowercase() {
+                if nf_idx >= needle_folded.len() || lc != needle_folded[nf_idx] {
+                    ok = false;
+                    break;
+                }
+                nf_idx += 1;
+            }
+            if !ok {
+                break;
+            }
+            j += 1;
+            if nf_idx == needle_folded.len() {
+                matched_end = Some(j);
+                break;
+            }
+        }
+
+        if let Some(end_idx) = matched_end {
+            let start_b = chars[i].0;
+            let end_b = chars
+                .get(end_idx)
+                .map(|&(b, _)| b)
+                .unwrap_or(haystack.len());
+            out.push_str(&haystack[last_copied..start_b]);
+            out.push_str(replacement);
+            last_copied = end_b;
+            i = end_idx;
+        } else {
+            i += 1;
         }
     }
-    input.to_string()
+    out.push_str(&haystack[last_copied..]);
+    out
+}
+
+fn anonymize_user(input: &str) -> String {
+    let mut out = input.to_string();
+
+    // 1. Redact full profile directory prefixes first (handles Microsoft accounts where
+    //    %USERPROFILE% folder differs from %USERNAME% and different drive letters/casing).
+    let mut profile_dirs: Vec<String> = Vec::new();
+    if let Ok(up) = std::env::var("USERPROFILE") {
+        let trimmed = up.trim().trim_end_matches(['\\', '/']);
+        if trimmed.len() >= 4 {
+            profile_dirs.push(trimmed.to_string());
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        let hs = home.to_string_lossy();
+        let trimmed = hs.trim().trim_end_matches(['\\', '/']);
+        if trimmed.len() >= 4 && !profile_dirs.iter().any(|p| p.eq_ignore_ascii_case(trimmed)) {
+            profile_dirs.push(trimmed.to_string());
+        }
+    }
+    for prof in profile_dirs {
+        let win_form = prof.replace('/', "\\");
+        let slash_form = prof.replace('\\', "/");
+        out = replace_case_insensitive(&out, &win_form, "<USER_HOME>");
+        out = replace_case_insensitive(&out, &slash_form, "<USER_HOME>");
+    }
+
+    // 2. Redact path-delimited username occurrences case-insensitively without corrupting
+    //    unrelated words when %USERNAME% is short (e.g. "Al", "Ed").
+    if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
+        let u = user.trim();
+        if !u.is_empty() {
+            for (pat, rep) in [
+                (format!("\\{}\\", u), "\\<USER>\\"),
+                (format!("/{}/", u), "/<USER>/"),
+                (format!("\\{}/", u), "\\<USER>/"),
+                (format!("/{}\\", u), "/<USER>\\"),
+            ] {
+                out = replace_case_insensitive(&out, &pat, rep);
+            }
+            if u.len() >= 4 {
+                out = replace_case_insensitive(&out, u, "<USER>");
+            }
+        }
+    }
+    out
 }
 
 /// Builds a clean, anonymized Markdown diagnostic report suitable for bug reports or Discord support.
@@ -326,7 +449,7 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
     if !overrides.is_empty() {
         out.push_str("\n### Active Mango Global Graphics Overrides\n```ini\n");
         for (k, v) in overrides {
-            out.push_str(&format!("{} = {}\n", k, v));
+            out.push_str(&format!("{} = {}\n", k, anonymize_user(&v)));
         }
         out.push_str("```\n");
     }

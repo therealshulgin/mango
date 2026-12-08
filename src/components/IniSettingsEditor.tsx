@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Save, SlidersHorizontal } from "lucide-react";
-import { api } from "../lib/api";
-import { t, type Lang } from "../lib/i18n";
+import { api, baseName } from "../lib/api";
+import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, SettingDef } from "../types/mango";
 
@@ -48,10 +48,13 @@ function buildFallbackSchema(lang: Lang): SettingDef[] {
     },
     {
       id: "vk_present",
-      label: "V-Sync",
+      label: t(lang, "gfx.vsync"),
       group: t(lang, "ini.fallbackDisplay"),
       choices: [
-        { label: "Fast (Mailbox)", set: { "display/vk_present": "mailbox" } },
+        {
+          label: t(lang, "gfx.fastMailbox"),
+          set: { "display/vk_present": "mailbox" },
+        },
         {
           label: t(lang, "ini.fallbackEnabledFifo"),
           set: { "display/vk_present": "fifo" },
@@ -65,11 +68,11 @@ function buildFallbackSchema(lang: Lang): SettingDef[] {
     },
     {
       id: "hdr",
-      label: "HDR10",
+      label: t(lang, "gfx.hdr"),
       group: t(lang, "ini.fallbackDisplay"),
       choices: [
-        { label: "Off", set: { "display/hdr": "0" } },
-        { label: "On", set: { "display/hdr": "1" } },
+        { label: t(lang, "gfx.off"), set: { "display/hdr": "0" } },
+        { label: t(lang, "gfx.on"), set: { "display/hdr": "1" } },
       ],
       defaults: { "display/hdr": "0" },
     },
@@ -86,6 +89,15 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
 
   const schema: SettingDef[] = useMemo(() => {
     if (game.settings_schema && game.settings_schema.length > 0) {
@@ -102,15 +114,25 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
       setLoading(false);
       return;
     }
+    let cancelled = false;
     setLoading(true);
     setPending({});
     setError(null);
     api
       .readIni(game.ini_path)
-      .then((map) => setIniValues(map))
-      .catch((e) => setError(String(e)))
-      .finally(() => setLoading(false));
-  }, [game.ini_path]);
+      .then((map) => {
+        if (!cancelled) setIniValues(map);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(formatBackendError(lang, e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [game.ini_path, lang]);
 
   const currentVal = (rawKey: string, defVal?: string): string => {
     if (pending[rawKey] !== undefined) return pending[rawKey];
@@ -138,9 +160,15 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
       setPending({});
       setSavedBanner(true);
       sounds.confirm();
-      setTimeout(() => setSavedBanner(false), 2500);
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+      savedTimerRef.current = window.setTimeout(() => {
+        setSavedBanner(false);
+        savedTimerRef.current = null;
+      }, 2500);
     } catch (e) {
-      setError(String(e));
+      setError(formatBackendError(lang, e));
     } finally {
       setSaving(false);
     }
@@ -168,7 +196,7 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
         <Loader2 className="w-4 h-4 animate-spin" />
         <span>
           {t(lang, "ini.reading", {
-            file: game.ini_path.split("\\").pop() || "",
+            file: baseName(game.ini_path),
           })}
         </span>
       </div>
@@ -189,11 +217,11 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div
-          className="text-xs font-mono truncate max-w-[300px]"
+          className="text-xs font-mono truncate max-w-[300px] select-text"
           style={{ color: "var(--text-muted)" }}
           title={game.ini_path}
         >
-          {game.ini_path.split("\\").pop()}
+          {baseName(game.ini_path)}
         </div>
 
         <button
@@ -202,8 +230,8 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
           className="px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40"
           style={{
             background: savedBanner
-              ? "#22C55E"
-              : "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+              ? "var(--success-solid)"
+              : "var(--accent-gradient)",
             color: "#fff",
           }}
         >
@@ -227,7 +255,7 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
       </div>
 
       {error && (
-        <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+        <div className="text-xs text-[var(--danger)] bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2 select-text">
           {error}
         </div>
       )}
@@ -284,7 +312,7 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
                           style={
                             selected
                               ? {
-                                  background: "var(--accent-primary)",
+                                  background: "var(--accent-solid)",
                                   color: "#fff",
                                 }
                               : {
@@ -301,7 +329,7 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
                   </div>
                 ) : (
                   <select
-                    value={activeChoiceIdx >= 0 ? activeChoiceIdx : 0}
+                    value={activeChoiceIdx}
                     onChange={(e) => {
                       const ch = def.choices[Number(e.target.value)];
                       if (ch) selectChoice(ch.set);
@@ -313,6 +341,11 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
                       border: "1px solid var(--border-subtle)",
                     }}
                   >
+                    {activeChoiceIdx < 0 && (
+                      <option value={-1} disabled>
+                        {t(lang, "ini.unknownValue")}
+                      </option>
+                    )}
                     {def.choices.map((ch, idx) => (
                       <option key={ch.label + firstKey} value={idx}>
                         {ch.label}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   Image as ImageIcon,
@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { useDialog } from "../lib/dialog";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, SteamGridAsset, SteamGridGame } from "../types/mango";
@@ -31,6 +32,10 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
   onGameUpdated,
   onOpenSettings,
 }) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialog(dialogRef);
+  const searchSeqRef = useRef(0);
+
   const [source, setSource] = useState<"nintendo" | "steamgriddb">("nintendo");
   const [query, setQuery] = useState(game.name);
   const [games, setGames] = useState<SteamGridGame[]>([]);
@@ -44,6 +49,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
   const runSearch = useCallback(
     async (searchText: string, src: "nintendo" | "steamgriddb") => {
       if (!searchText.trim()) return;
+      const seq = ++searchSeqRef.current;
       setLoading(true);
       setError(null);
       setAssets([]);
@@ -54,15 +60,18 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
             searchText.trim(),
             game.platform
           );
+          if (seq !== searchSeqRef.current) return;
           setAssets(imgs);
           if (imgs.length === 0) {
             setError(t(lang, "art.noResults"));
           }
         } else {
           const found = await api.sgdbSearchGames(searchText.trim());
+          if (seq !== searchSeqRef.current) return;
           setGames(found);
           if (found.length > 0) {
             const imgs = await api.sgdbGetArtwork(found[0].id);
+            if (seq !== searchSeqRef.current) return;
             setAssets(imgs);
             if (imgs.length === 0) {
               setError(t(lang, "art.noResults"));
@@ -72,9 +81,12 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
           }
         }
       } catch (err) {
+        if (seq !== searchSeqRef.current) return;
         setError(formatBackendError(lang, err));
       } finally {
-        setLoading(false);
+        if (seq === searchSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [lang, game.platform]
@@ -96,20 +108,26 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
   };
 
   const handlePickGame = async (g: SteamGridGame) => {
+    const seq = ++searchSeqRef.current;
     sounds.tick();
     setLoading(true);
     setError(null);
     try {
       const imgs = await api.sgdbGetArtwork(g.id);
+      if (seq !== searchSeqRef.current) return;
       setAssets(imgs);
     } catch (err) {
+      if (seq !== searchSeqRef.current) return;
       setError(formatBackendError(lang, err));
     } finally {
-      setLoading(false);
+      if (seq === searchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   const handleApplyUrl = async (url: string) => {
+    if (applyingUrl) return;
     setApplyingUrl(url);
     setError(null);
     try {
@@ -163,6 +181,11 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="artwork-modal-title"
+        tabIndex={-1}
         className="w-full max-w-3xl max-h-[85vh] rounded-3xl overflow-hidden flex flex-col animate-modal shadow-2xl"
         style={{
           background: "var(--bg-surface)",
@@ -186,15 +209,20 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
               <ImageIcon className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-bold text-base">{t(lang, "art.title")}</h2>
+              <h2 id="artwork-modal-title" className="font-bold text-base">
+                {t(lang, "art.title")}
+              </h2>
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                 {t(lang, "art.subtitle", { name: game.name })}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10 cursor-pointer"
+            title={t(lang, "common.close")}
+            aria-label={t(lang, "common.close")}
+            className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -209,8 +237,10 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
           }}
         >
           <button
+            type="button"
             onClick={handlePickLocal}
-            className="px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 cursor-pointer transition-all hover:brightness-110"
+            disabled={loading || Boolean(applyingUrl)}
+            className="px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50"
             style={{
               background: "var(--bg-surface)",
               border: "1px solid var(--border-strong)",
@@ -224,7 +254,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
             onClick={handleCreateShortcut}
             className="px-4 py-2 rounded-full text-xs font-bold text-white flex items-center gap-2 cursor-pointer transition-all hover:brightness-110"
             style={{
-              background: "linear-gradient(135deg, #0EA5E9, #2DD4BF)",
+              background: "var(--info-gradient)",
             }}
           >
             <MonitorUp className="w-3.5 h-3.5" />
@@ -245,7 +275,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
         </div>
 
         {shortcutStatus && (
-          <div className="mx-6 mt-3 px-4 py-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-2">
+          <div className="mx-6 mt-3 px-4 py-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-[var(--success)] text-xs font-semibold flex items-center gap-2 select-text">
             <Check className="w-4 h-4 shrink-0" />
             <span className="truncate">{shortcutStatus}</span>
           </div>
@@ -255,7 +285,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
         <div className="p-6 overflow-y-auto mango-scroll flex-1 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold">
-              <Sparkles className="w-4 h-4 text-[#FF6B4A]" />
+              <Sparkles className="w-4 h-4 text-[var(--accent-text)]" />
               <span>{t(lang, "art.sgdbTitle")}</span>
             </div>
 
@@ -281,7 +311,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
                   className="px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-all"
                   style={
                     source === src.id
-                      ? { background: "var(--accent-primary)", color: "#fff" }
+                      ? { background: "var(--accent-solid)", color: "#fff" }
                       : { color: "var(--text-secondary)" }
                   }
                 >
@@ -307,7 +337,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
                   onClose();
                   onOpenSettings();
                 }}
-                className="font-semibold text-[#38BDF8] hover:underline cursor-pointer"
+                className="font-semibold text-[var(--info)] hover:underline cursor-pointer"
               >
                 {t(lang, "art.addApiKey")}
               </button>
@@ -339,7 +369,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
               className="px-5 py-2 rounded-2xl text-sm font-bold text-white cursor-pointer disabled:opacity-50"
               style={{
                 background:
-                  "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                  "var(--accent-gradient)",
               }}
             >
               {loading ? (
@@ -351,7 +381,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
           </form>
 
           {error && (
-            <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-2xl px-4 py-3">
+            <div className="text-xs text-[var(--danger)] bg-red-500/10 border border-red-500/20 rounded-2xl px-4 py-3 select-text">
               {error}
             </div>
           )}
@@ -378,12 +408,15 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 pt-1">
               {assets.map((asset) => {
                 const busy = applyingUrl === asset.url;
+                const anyApplying = Boolean(applyingUrl);
                 return (
                   <button
+                    type="button"
                     key={asset.id + asset.url}
                     onClick={() => handleApplyUrl(asset.url)}
-                    disabled={busy}
-                    className="group relative aspect-square rounded-2xl overflow-hidden cursor-pointer transition-transform hover:scale-[1.03]"
+                    disabled={anyApplying}
+                    aria-label={`${t(lang, "art.apply")} (${asset.style || `${asset.width}×${asset.height}`})`}
+                    className="group relative aspect-square rounded-2xl overflow-hidden cursor-pointer transition-transform hover:scale-[1.03] disabled:opacity-60"
                     style={{
                       background: "var(--bg-canvas)",
                       border: "1px solid var(--border-subtle)",
@@ -394,7 +427,13 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
                       alt=""
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 text-white p-2 text-center">
+                    <div
+                      className={`absolute inset-0 bg-black/55 ${
+                        busy
+                          ? "opacity-100"
+                          : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                      } transition-opacity flex flex-col items-center justify-center gap-1 text-white p-2 text-center`}
+                    >
                       {busy ? (
                         <Loader2 className="w-6 h-6 animate-spin" />
                       ) : (

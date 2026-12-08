@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArrowUpCircle,
@@ -16,9 +16,11 @@ import {
   X,
 } from "lucide-react";
 import { api, formatPlaytime } from "../lib/api";
-import { t, type Lang } from "../lib/i18n";
+import { formatArgs, parseArgs } from "../lib/args";
+import { useDialog } from "../lib/dialog";
+import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
-import type { GameEntry, UpdateInfo } from "../types/mango";
+import type { AdapterKind, GameEntry, UpdateInfo } from "../types/mango";
 import { GameBackupsTab } from "./GameBackupsTab";
 import { GameDiagnosticsTab } from "./GameDiagnosticsTab";
 import { GameModsTab } from "./GameModsTab";
@@ -38,11 +40,34 @@ interface GameDetailDrawerProps {
   onOpenArtwork: () => void;
   onOpenPrepare: () => void;
   onCreateShortcut: () => void;
-  onRemove: () => void;
-  onSaveMeta: (updated: GameEntry) => void;
+  onRemove: () => Promise<void> | void;
+  onSaveMeta: (updated: GameEntry) => Promise<void> | void;
   onToggleGlobalGraphics: (enabled: boolean) => void;
   onOpenGlobalGraphics: () => void;
   onToast: (msg: string) => void;
+}
+
+function formatAdapterLabel(adapter: AdapterKind, lang: Lang): string {
+  switch (adapter) {
+    case "totk_recomp":
+      return "TotK Recomp";
+    case "dkb_recomp":
+      return "DKB Recomp";
+    case "longshot":
+      return "Longshot";
+    case "mkw_recomp":
+      return "MKW Recomp";
+    case "odyssey_recomp":
+      return "Odyssey Recomp";
+    case "las_recomp":
+      return "LAS Recomp";
+    case "recomp_manifest":
+      return "Recomp Manifest";
+    case "manual":
+      return t(lang, "drawer.adapterManual");
+    default:
+      return String(adapter).replace(/_/g, " ");
+  }
 }
 
 export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
@@ -65,19 +90,37 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   onOpenGlobalGraphics,
   onToast,
 }) => {
+  const asideRef = useRef<HTMLElement | null>(null);
+  useDialog(asideRef);
+
   const [tab, setTab] = useState<
     "overview" | "ini" | "mods" | "saves" | "diag" | "paths"
   >("overview");
   const [editName, setEditName] = useState(game.name);
-  const [editArgs, setEditArgs] = useState(game.launch_args.join(" "));
+  const [editArgs, setEditArgs] = useState(() => formatArgs(game.launch_args));
   const [editRepo, setEditRepo] = useState(game.repo || "");
   const [editExe, setEditExe] = useState(game.exe_path);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const removeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setEditName(game.name);
+    setEditArgs(formatArgs(game.launch_args));
+    setEditRepo(game.repo || "");
+    setEditExe(game.exe_path);
+    setConfirmRemove(false);
+  }, [game.id, game.name, game.launch_args, game.repo, game.exe_path]);
+
+  useEffect(() => {
+    return () => {
+      if (removeTimerRef.current !== null) {
+        window.clearTimeout(removeTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleSaveAdvanced = () => {
-    const args = editArgs
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
+    const args = parseArgs(editArgs);
     sounds.confirm();
     onSaveMeta({
       ...game,
@@ -89,12 +132,38 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
     });
   };
 
+  const handleRemoveClick = () => {
+    if (!confirmRemove) {
+      sounds.tick();
+      setConfirmRemove(true);
+      if (removeTimerRef.current !== null) {
+        window.clearTimeout(removeTimerRef.current);
+      }
+      removeTimerRef.current = window.setTimeout(() => {
+        setConfirmRemove(false);
+        removeTimerRef.current = null;
+      }, 3500);
+      return;
+    }
+    setConfirmRemove(false);
+    if (removeTimerRef.current !== null) {
+      window.clearTimeout(removeTimerRef.current);
+      removeTimerRef.current = null;
+    }
+    onRemove();
+  };
+
   return (
     <div
       className="fixed inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <aside
+        ref={asideRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawer-game-title"
+        tabIndex={-1}
         className="w-full max-w-[460px] h-full flex flex-col shadow-2xl animate-fade-up"
         style={{
           background: "var(--bg-surface)",
@@ -136,13 +205,19 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                   </span>
                 )}
               </div>
-              <h2 className="text-xl font-extrabold leading-tight tracking-tight">
+              <h2
+                id="drawer-game-title"
+                className="text-xl font-extrabold leading-tight tracking-tight"
+              >
                 {game.name}
               </h2>
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="p-2 rounded-full hover:bg-white/10 cursor-pointer shrink-0"
+              title={t(lang, "common.close")}
+              aria-label={t(lang, "common.close")}
+              className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -153,7 +228,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
             {running ? (
               <button
                 onClick={onStop}
-                className="flex-1 py-2.5 px-5 rounded-2xl text-sm font-bold text-white bg-red-500 hover:bg-red-600 flex items-center justify-center gap-2 cursor-pointer transition-all"
+                className="flex-1 py-2.5 px-5 rounded-2xl text-sm font-bold text-white bg-red-600 hover:bg-red-700 flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 <Square className="w-4 h-4 fill-current" />
                 <span>{t(lang, "drawer.stopGame")}</span>
@@ -163,7 +238,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                 onClick={onOpenPrepare}
                 className="flex-1 py-2.5 px-5 rounded-2xl text-sm font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-all hover:brightness-110 shadow-md"
                 style={{
-                  background: "linear-gradient(135deg, #F59E0B, #FF5442)",
+                  background: "var(--warning-gradient)",
                 }}
               >
                 <Hammer className="w-4 h-4" />
@@ -189,7 +264,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                 className="py-2.5 px-4 rounded-2xl text-sm font-bold flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50"
                 style={
                   updateInfo?.has_update
-                    ? { background: "#FF5442", color: "#fff" }
+                    ? { background: "var(--danger-solid)", color: "#fff" }
                     : {
                         background: "var(--bg-canvas)",
                         border: "1px solid var(--border-strong)",
@@ -265,7 +340,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                     border: "1px solid rgba(245, 158, 11, 0.35)",
                   }}
                 >
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-amber-300">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--warning)]">
                     <Hammer className="w-4 h-4 shrink-0" />
                     <span>{t(lang, "drawer.needsPrepareTitle")}</span>
                   </div>
@@ -279,7 +354,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                     onClick={onOpenPrepare}
                     className="w-full py-2 rounded-xl text-xs font-bold text-white cursor-pointer hover:brightness-110"
                     style={{
-                      background: "linear-gradient(135deg, #F59E0B, #FF5442)",
+                      background: "var(--warning-gradient)",
                     }}
                   >
                     {t(lang, "drawer.openPrepareWizard")}
@@ -320,7 +395,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                     {t(lang, "drawer.adapter")}
                   </div>
                   <div className="text-sm font-bold mt-1 truncate">
-                    {game.adapter.replace("_", " ")}
+                    {formatAdapterLabel(game.adapter, lang)}
                   </div>
                 </div>
               </div>
@@ -349,7 +424,11 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                           })}
                     </span>
                     <button
-                      onClick={() => api.openExternalUrl(updateInfo.release_url)}
+                      onClick={() =>
+                        api
+                          .openExternalUrl(updateInfo.release_url)
+                          .catch((e) => onToast(formatBackendError(lang, e)))
+                      }
                       className="text-xs flex items-center gap-1 opacity-80 hover:opacity-100 cursor-pointer"
                     >
                       <span>{t(lang, "drawer.releaseNotes")}</span>
@@ -360,7 +439,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                     <button
                       onClick={onRunUpdate}
                       disabled={updating}
-                      className="w-full py-2 rounded-xl text-xs font-bold text-white bg-[#FF5442] hover:brightness-110 cursor-pointer disabled:opacity-50"
+                      className="w-full py-2 rounded-xl text-xs font-bold text-white bg-[var(--danger-solid)] hover:brightness-110 cursor-pointer disabled:opacity-50"
                     >
                       {t(lang, "drawer.runPipeline")}
                     </button>
@@ -386,7 +465,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                       border: "1px solid var(--border-subtle)",
                     }}
                   >
-                    <ImageIcon className="w-4 h-4 text-[#FF6B4A]" />
+                    <ImageIcon className="w-4 h-4 text-[var(--accent-text)]" />
                     <span>{t(lang, "drawer.artwork")}</span>
                   </button>
 
@@ -398,19 +477,23 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                       border: "1px solid var(--border-subtle)",
                     }}
                   >
-                    <MonitorUp className="w-4 h-4 text-[#38BDF8]" />
+                    <MonitorUp className="w-4 h-4 text-[var(--info)]" />
                     <span>{t(lang, "drawer.shortcut")}</span>
                   </button>
 
                   <button
-                    onClick={() => api.openFolder(game.install_dir)}
+                    onClick={() =>
+                      api
+                        .openFolder(game.install_dir)
+                        .catch((e) => onToast(formatBackendError(lang, e)))
+                    }
                     className="p-3 rounded-2xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer hover:brightness-110 transition-all"
                     style={{
                       background: "var(--bg-canvas)",
                       border: "1px solid var(--border-subtle)",
                     }}
                   >
-                    <FolderOpen className="w-4 h-4 text-amber-400" />
+                    <FolderOpen className="w-4 h-4 text-[var(--warning)]" />
                     <span>{t(lang, "drawer.gameFolder")}</span>
                   </button>
 
@@ -426,7 +509,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                         border: "1px solid var(--border-subtle)",
                       }}
                     >
-                      <Archive className="w-4 h-4 text-emerald-400" />
+                      <Archive className="w-4 h-4 text-[var(--success)]" />
                       <span>{t(lang, "drawer.saves")}</span>
                     </button>
                   )}
@@ -443,7 +526,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                         border: "1px solid var(--border-subtle)",
                       }}
                     >
-                      <Wrench className="w-4 h-4 text-purple-400" />
+                      <Wrench className="w-4 h-4 text-[var(--violet)]" />
                       <span>{t(lang, "drawer.mods")}</span>
                     </button>
                   )}
@@ -457,7 +540,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                         border: "1px solid var(--border-subtle)",
                       }}
                     >
-                      <SlidersHorizontal className="w-4 h-4 text-cyan-400" />
+                      <SlidersHorizontal className="w-4 h-4 text-[var(--info)]" />
                       <span>{t(lang, "drawer.iniSettings")}</span>
                     </button>
                   )}
@@ -494,7 +577,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                         game.use_global_graphics
                           ? {
                               background: "rgba(34, 197, 94, 0.16)",
-                              color: "#4ADE80",
+                              color: "var(--success)",
                               border: "1px solid rgba(34, 197, 94, 0.35)",
                             }
                           : {
@@ -523,7 +606,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                       onClose();
                       onOpenGlobalGraphics();
                     }}
-                    className="text-[11px] font-bold text-[#38BDF8] hover:underline cursor-pointer"
+                    className="text-[11px] font-bold text-[var(--info)] hover:underline cursor-pointer"
                   >
                     {t(lang, "gfx.openGlobal")}
                   </button>
@@ -538,7 +621,12 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
           )}
 
           {tab === "saves" && (
-            <GameBackupsTab game={game} lang={lang} onToast={onToast} />
+            <GameBackupsTab
+              game={game}
+              lang={lang}
+              running={running}
+              onToast={onToast}
+            />
           )}
 
           {tab === "diag" && (
@@ -596,7 +684,13 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold">
-                  {t(lang, "drawer.launchArgs")} (ex: <code>--play</code>)
+                  {t(lang, "drawer.launchArgs")}{" "}
+                  <span
+                    className="font-normal"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    {t(lang, "drawer.launchArgsHint")}
+                  </span>
                 </label>
                 <input
                   value={editArgs}
@@ -632,7 +726,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                 className="w-full py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer"
                 style={{
                   background:
-                    "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                    "var(--accent-gradient)",
                 }}
               >
                 {t(lang, "drawer.saveChanges")}
@@ -647,7 +741,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                     border: "1px solid var(--border-strong)",
                   }}
                 >
-                  <Hammer className="w-3.5 h-3.5 text-amber-400" />
+                  <Hammer className="w-3.5 h-3.5 text-[var(--warning)]" />
                   <span>{t(lang, "drawer.rebuildBtn")}</span>
                 </button>
               )}
@@ -660,11 +754,20 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                   {t(lang, "drawer.removeDesc")}
                 </div>
                 <button
-                  onClick={onRemove}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-red-400 bg-red-500/10 hover:bg-red-500/20 flex items-center gap-1.5 cursor-pointer"
+                  type="button"
+                  onClick={handleRemoveClick}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shrink-0 ${
+                    confirmRemove
+                      ? "bg-red-600 text-white"
+                      : "text-[var(--danger)] bg-red-500/10 hover:bg-red-500/20"
+                  }`}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>{t(lang, "drawer.removeBtn")}</span>
+                  <span>
+                    {confirmRemove
+                      ? t(lang, "drawer.removeConfirm")
+                      : t(lang, "drawer.removeBtn")}
+                  </span>
                 </button>
               </div>
             </div>

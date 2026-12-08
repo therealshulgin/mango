@@ -101,7 +101,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="text-[11px] font-medium tabular-nums"
               style={{ color: "var(--text-muted)" }}
             >
-              Recomp OS · v0.4.0
+              Recomp OS · v0.4.1
             </div>
           </div>
         </div>
@@ -124,7 +124,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               activeTab === "library"
                 ? {
                     background:
-                      "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                      "var(--accent-gradient)",
                   }
                 : { color: "var(--text-secondary)" }
             }
@@ -143,7 +143,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               activeTab === "catalog"
                 ? {
                     background:
-                      "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                      "var(--accent-gradient)",
                   }
                 : { color: "var(--text-secondary)" }
             }
@@ -196,7 +196,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               />
               <span>{t(lang, "topbar.updates")}</span>
               {updateCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold text-white bg-[#FF5442]">
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold text-white bg-[var(--danger-solid)]">
                   {updateCount}
                 </span>
               )}
@@ -339,7 +339,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium"
             style={{
               background: "rgba(45, 212, 191, 0.14)",
-              color: "#2DD4BF",
+              color: "var(--teal)",
             }}
           >
             <Gamepad2 className="w-3.5 h-3.5" />

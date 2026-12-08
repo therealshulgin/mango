@@ -1,6 +1,8 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { FolderOpen, PlusCircle, X } from "lucide-react";
 import { api } from "../lib/api";
+import { parseArgs } from "../lib/args";
+import { useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { AddManualGameRequest } from "../types/mango";
@@ -16,6 +18,8 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
   onClose,
   onAdd,
 }) => {
+  const dialogRef = useRef<HTMLFormElement | null>(null);
+  useDialog(dialogRef);
   const [name, setName] = useState("");
   const [platform, setPlatform] = useState("Switch 2");
   const [installDir, setInstallDir] = useState("");
@@ -55,11 +59,11 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
     if (!installDir.trim() && !exePath.trim()) return;
     sounds.confirm();
     onAdd({
-      name: name.trim() || "Recomp Game",
+      name: name.trim() || t(lang, "add.defaultName"),
       platform,
       install_dir: installDir.trim(),
       exe_path: exePath.trim(),
-      launch_args: args.trim().split(/\s+/).filter(Boolean),
+      launch_args: parseArgs(args),
       repo: repo.trim() || null,
       ini_path: null,
       accent_color: null,
@@ -73,6 +77,11 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
       onClick={onClose}
     >
       <form
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-game-modal-title"
+        tabIndex={-1}
         onSubmit={handleSubmit}
         className="w-full max-w-lg rounded-3xl overflow-hidden animate-modal shadow-2xl"
         style={{
@@ -86,13 +95,15 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
           style={{ borderBottom: "1px solid var(--border-subtle)" }}
         >
           <div className="flex items-center gap-2 font-extrabold text-base">
-            <PlusCircle className="w-5 h-5 text-[#FF6B4A]" />
-            <span>{t(lang, "add.title")}</span>
+            <PlusCircle className="w-5 h-5 text-[var(--accent-text)]" />
+            <span id="add-game-modal-title">{t(lang, "add.title")}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10 cursor-pointer"
+            title={t(lang, "common.close")}
+            aria-label={t(lang, "common.close")}
+            className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -249,7 +260,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
             className="px-5 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer disabled:opacity-40"
             style={{
               background:
-                "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                "var(--accent-gradient)",
             }}
           >
             {t(lang, "add.submit")}

@@ -25,10 +25,13 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const pct = Math.round(event.progress * 100);
+  const toggleLabel = t(lang, expanded ? "banner.hideLogs" : "banner.showLogs");
 
   return (
     <div
-      className="fixed bottom-16 right-6 z-50 w-[390px] rounded-3xl overflow-hidden shadow-2xl animate-fade-up"
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-16 right-6 z-[60] w-[390px] max-w-[calc(100vw-3rem)] rounded-3xl overflow-hidden shadow-2xl animate-fade-up"
       style={{
         background: "var(--bg-surface)",
         border: "1px solid var(--border-strong)",
@@ -36,19 +39,26 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
     >
       <div className="p-4 space-y-2.5">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-start gap-2.5 min-w-0">
             {event.error ? (
-              <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
+              <AlertCircle className="w-5 h-5 text-[var(--danger)] shrink-0 mt-0.5" />
             ) : event.done ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-5 h-5 text-[var(--success)] shrink-0 mt-0.5" />
             ) : (
-              <Loader2 className="w-5 h-5 text-[#FF6B4A] animate-spin shrink-0" />
+              <Loader2 className="w-5 h-5 text-[var(--accent-text)] animate-spin shrink-0 mt-0.5" />
             )}
             <div className="min-w-0">
               <div className="text-sm font-bold truncate">{event.title}</div>
               <div
-                className="text-xs truncate"
-                style={{ color: "var(--text-secondary)" }}
+                className={
+                  event.error
+                    ? "text-xs break-words whitespace-pre-wrap select-text max-h-24 overflow-y-auto mango-scroll"
+                    : "text-xs truncate"
+                }
+                style={{
+                  color: event.error ? "var(--danger)" : "var(--text-secondary)",
+                }}
+                title={event.error || event.message}
               >
                 {event.error || event.message}
               </div>
@@ -58,9 +68,12 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
           <div className="flex items-center gap-1 shrink-0">
             {logs.length > 0 && (
               <button
+                type="button"
                 onClick={() => setExpanded((v) => !v)}
-                className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
-                title={t(lang, "banner.showLogs")}
+                className="p-1.5 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
+                title={toggleLabel}
+                aria-label={toggleLabel}
+                aria-expanded={expanded}
               >
                 {expanded ? (
                   <ChevronDown className="w-4 h-4" />
@@ -71,8 +84,11 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             )}
             {(event.done || event.error) && (
               <button
+                type="button"
                 onClick={onDismiss}
-                className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
+                title={t(lang, "common.close")}
+                aria-label={t(lang, "common.close")}
+                className="p-1.5 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -91,9 +107,9 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
               style={{
                 width: `${pct}%`,
                 background: event.error
-                  ? "#EF4444"
+                  ? "var(--danger-solid)"
                   : event.done
-                    ? "#22C55E"
+                    ? "var(--success-solid)"
                     : "linear-gradient(90deg, #38E8FF, #FF6B4A)",
               }}
             />
@@ -106,7 +122,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
 
       {expanded && logs.length > 0 && (
         <div
-          className="px-4 py-3 max-h-40 overflow-y-auto mango-scroll font-mono text-[10px] space-y-0.5"
+          className="px-4 py-3 max-h-40 overflow-y-auto mango-scroll font-mono text-[10px] space-y-0.5 select-text"
           style={{
             background: "var(--bg-canvas)",
             borderTop: "1px solid var(--border-subtle)",

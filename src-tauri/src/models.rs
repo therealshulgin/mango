@@ -107,6 +107,7 @@ pub struct ApplyGraphicsResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MangoConfig {
     pub scan_dirs: Vec<String>,
     pub default_install_dir: String,
@@ -122,6 +123,14 @@ pub struct MangoConfig {
     pub global_graphics: GlobalGraphicsConfig,
     #[serde(default)]
     pub catalog_url: String,
+}
+
+impl Default for MangoConfig {
+    /// Missing fields in an older or hand-edited `config.json` fall back to these defaults
+    /// instead of failing the whole parse.
+    fn default() -> Self {
+        crate::config::default_config()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

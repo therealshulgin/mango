@@ -1,10 +1,12 @@
-use crate::config::save_library;
+use crate::config::{app_data_dir, save_library};
 use crate::models::{GameEntry, GameStatusEvent};
 use chrono::Utc;
+use serde::Serialize;
 use std::collections::HashMap;
-use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
@@ -21,81 +23,277 @@ pub struct AppState {
     pub running: Arc<Mutex<HashMap<String, RunningProcess>>>,
 }
 
-fn ps_quote(s: &str) -> String {
-    s.replace('\'', "''")
+fn lock_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Removes an uncommitted launch reservation from `state.running` if spawning or UAC fails/cancels.
+struct LaunchReservation {
+    running: Arc<Mutex<HashMap<String, RunningProcess>>>,
+    game_id: String,
+    committed: bool,
+}
+
+impl Drop for LaunchReservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            lock_recover(&self.running).remove(&self.game_id);
+        }
+    }
+}
+
+/// Cleans up temporary UAC specification files on drop.
+struct TempFilesGuard(Vec<PathBuf>);
+
+impl Drop for TempFilesGuard {
+    fn drop(&mut self) {
+        for p in &self.0 {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+/// Quotes a single Windows command-line argument following `CommandLineToArgvW` rules
+/// (doubling consecutive backslashes before `"` and before the closing `"`).
+#[allow(dead_code)]
+pub fn quote_windows_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.chars().any(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '"')) {
+        return arg.to_string();
+    }
+    let mut out = String::with_capacity(arg.len() + 4);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            for _ in 0..(backslashes * 2 + 1) {
+                out.push('\\');
+            }
+            out.push('"');
+            backslashes = 0;
+        } else {
+            for _ in 0..backslashes {
+                out.push('\\');
+            }
+            out.push(ch);
+            backslashes = 0;
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        out.push('\\');
+    }
+    out.push('"');
+    out
 }
 
 fn format_windows_args(args: &[String]) -> String {
     args.iter()
-        .map(|a| {
-            if a.is_empty() || a.contains([' ', '\t', '"']) {
-                format!("\"{}\"", a.replace('"', "\\\""))
-            } else {
-                a.clone()
-            }
-        })
+        .map(|a| quote_windows_arg(a))
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-/// Launches an executable requiring Windows elevation (os error 740 / RUNASADMIN / UAC manifest)
-/// via ShellExecute `RunAs`, waits for UAC confirmation, captures the real game PID, and keeps
-/// waiting asynchronously until the elevated game exits so playtime tracking still works.
+#[derive(Serialize)]
+struct ElevatedLaunchSpec<'a> {
+    exe: &'a str,
+    cwd: &'a str,
+    args: String,
+    env: HashMap<String, String>,
+    pid_file: String,
+}
+
+/// Static PowerShell script for direct UAC elevation when `launch_env` is empty.
+/// Reads every input from `$env:MANGO_*` — zero string interpolation.
+const PS_ELEVATE_DIRECT: &str = r#"$ErrorActionPreference = 'Stop'
+try {
+  $splat = @{
+    FilePath = $env:MANGO_EXE
+    WorkingDirectory = $env:MANGO_WORKDIR
+    Verb = 'RunAs'
+    PassThru = $true
+  }
+  if ($env:MANGO_ARGS -and $env:MANGO_ARGS.Length -gt 0) {
+    $splat['ArgumentList'] = $env:MANGO_ARGS
+  }
+  $p = Start-Process @splat
+  $gp = 0
+  if ($p) { try { $gp = [int]$p.Id } catch {} }
+  [Console]::Out.WriteLine("STARTED:$gp")
+  [Console]::Out.Flush()
+  if ($p) { $p.WaitForExit() }
+} catch {
+  $native = 0
+  if ($_.Exception.InnerException -and ($_.Exception.InnerException -is [System.ComponentModel.Win32Exception])) {
+    $native = $_.Exception.InnerException.NativeErrorCode
+  } elseif ($_.Exception -is [System.ComponentModel.Win32Exception]) {
+    $native = $_.Exception.NativeErrorCode
+  }
+  [Console]::Error.WriteLine($_.Exception.Message)
+  if ($native -eq 1223) { exit 1223 }
+  exit 1
+}"#;
+
+/// Static runner executed INSIDE the elevated PowerShell session when `launch_env` is non-empty,
+/// because `ShellExecuteEx("runas")` does not inherit environment variables from an unelevated caller.
+const PS_ELEVATED_ENV_RUNNER: &str = r#"param([string]$SpecPath)
+$ErrorActionPreference = 'Stop'
+$raw = [System.IO.File]::ReadAllText($SpecPath, [System.Text.Encoding]::UTF8)
+Remove-Item -LiteralPath $SpecPath -Force -ErrorAction SilentlyContinue
+$spec = $raw | ConvertFrom-Json
+if ($spec.env) {
+  foreach ($prop in $spec.env.PSObject.Properties) {
+    [System.Environment]::SetEnvironmentVariable($prop.Name, [string]$prop.Value, 'Process')
+  }
+}
+$splat = @{
+  FilePath = [string]$spec.exe
+  WorkingDirectory = [string]$spec.cwd
+  PassThru = $true
+}
+if ($spec.args -and ([string]$spec.args).Length -gt 0) {
+  $splat['ArgumentList'] = [string]$spec.args
+}
+$gp = Start-Process @splat
+$pidVal = 0
+if ($gp) { try { $pidVal = [int]$gp.Id } catch {} }
+[System.IO.File]::WriteAllText([string]$spec.pid_file, "$pidVal", [System.Text.Encoding]::ASCII)
+if ($gp) { $gp.WaitForExit() }
+"#;
+
+/// Static outer watcher that elevates `PS_ELEVATED_ENV_RUNNER`, retrieves the real game PID, and waits.
+const PS_ELEVATE_WITH_ENV_OUTER: &str = r#"$ErrorActionPreference = 'Stop'
+try {
+  $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $env:MANGO_ELEV_ARGS -Verb RunAs -WindowStyle Hidden -PassThru
+  $gp = 0
+  for ($i = 0; $i -lt 100; $i++) {
+    if ([System.IO.File]::Exists($env:MANGO_PID_FILE)) {
+      $txt = [System.IO.File]::ReadAllText($env:MANGO_PID_FILE).Trim()
+      Remove-Item -LiteralPath $env:MANGO_PID_FILE -Force -ErrorAction SilentlyContinue
+      [int]::TryParse($txt, [ref]$gp) | Out-Null
+      break
+    }
+    if ($p -and $p.HasExited) { break }
+    Start-Sleep -Milliseconds 50
+  }
+  if ($gp -le 0 -and $p) { try { $gp = [int]$p.Id } catch {} }
+  Remove-Item -LiteralPath $env:MANGO_RUNNER_FILE -Force -ErrorAction SilentlyContinue
+  [Console]::Out.WriteLine("STARTED:$gp")
+  [Console]::Out.Flush()
+  if ($p) { $p.WaitForExit() }
+} catch {
+  $native = 0
+  if ($_.Exception.InnerException -and ($_.Exception.InnerException -is [System.ComponentModel.Win32Exception])) {
+    $native = $_.Exception.InnerException.NativeErrorCode
+  } elseif ($_.Exception -is [System.ComponentModel.Win32Exception]) {
+    $native = $_.Exception.NativeErrorCode
+  }
+  [Console]::Error.WriteLine($_.Exception.Message)
+  if ($native -eq 1223) { exit 1223 }
+  exit 1
+}"#;
+
+/// Static PowerShell script for elevated `taskkill` — reads PID from `$env:MANGO_KILL_PID`.
+const PS_ELEVATED_TASKKILL: &str = r#"$ErrorActionPreference = 'Stop'
+try {
+  $targetPid = [uint32]$env:MANGO_KILL_PID
+  $p = Start-Process -FilePath 'taskkill.exe' -ArgumentList "/PID $targetPid /T /F" -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+  if ($p -and $p.ExitCode -ne 0 -and $p.ExitCode -ne 128) {
+    exit $p.ExitCode
+  }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1223
+}"#;
+
+/// Launches an executable requiring Windows elevation (`os error 740`) via `RunAs`,
+/// waits for UAC confirmation (up to 120s), captures the real game PID, and stays alive
+/// asynchronously until the elevated game exits so playtime tracking works.
 async fn spawn_elevated_windows(
     exe_path: &Path,
     work_dir: &Path,
     launch_args: &[String],
     launch_env: &HashMap<String, String>,
 ) -> Result<(tokio::process::Child, u32), String> {
-    let mut script = String::from("$ErrorActionPreference = 'Stop'; ");
-    for (k, v) in launch_env {
-        let safe_k: String = k
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
-        if !safe_k.is_empty() {
-            script.push_str(&format!("$env:{} = '{}'; ", safe_k, ps_quote(v)));
-        }
-    }
+    let clean_env: HashMap<String, String> = launch_env
+        .iter()
+        .filter(|(k, _)| {
+            !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
 
-    let arg_part = if launch_args.is_empty() {
-        String::new()
-    } else {
-        format!(" -ArgumentList '{}'", ps_quote(&format_windows_args(launch_args)))
-    };
-
-    script.push_str(&format!(
-        "try {{ \
-           $p = Start-Process -FilePath '{}' -WorkingDirectory '{}'{} -Verb RunAs -PassThru; \
-           $gp = 0; \
-           if ($p) {{ try {{ $gp = $p.Id }} catch {{}} }}; \
-           [Console]::Out.WriteLine(\"STARTED:$gp\"); \
-           [Console]::Out.Flush(); \
-           if ($p) {{ $p.WaitForExit() }} \
-         }} catch {{ \
-           [Console]::Error.WriteLine($_.Exception.Message); \
-           exit 1223 \
-         }}",
-        ps_quote(&exe_path.to_string_lossy()),
-        ps_quote(&work_dir.to_string_lossy()),
-        arg_part
-    ));
+    let formatted_args = format_windows_args(launch_args);
+    let mut temp_guard = TempFilesGuard(Vec::new());
 
     let mut ps = Command::new("powershell.exe");
-    ps.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        &script,
-    ])
-    .stdout(std::process::Stdio::piped())
-    .stderr(std::process::Stdio::piped());
+    ps.kill_on_drop(true)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+
+    if clean_env.is_empty() {
+        ps.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            PS_ELEVATE_DIRECT,
+        ])
+        .env("MANGO_EXE", exe_path.as_os_str())
+        .env("MANGO_WORKDIR", work_dir.as_os_str())
+        .env("MANGO_ARGS", &formatted_args);
+    } else {
+        let dir = app_data_dir();
+        let nonce = uuid::Uuid::new_v4().simple().to_string();
+        let spec_path = dir.join(format!(".uac-spec-{}.json", nonce));
+        let runner_path = dir.join(format!(".uac-runner-{}.ps1", nonce));
+        let pid_path = dir.join(format!(".uac-pid-{}.txt", nonce));
+
+        let spec = ElevatedLaunchSpec {
+            exe: &exe_path.to_string_lossy(),
+            cwd: &work_dir.to_string_lossy(),
+            args: formatted_args,
+            env: clean_env,
+            pid_file: pid_path.to_string_lossy().to_string(),
+        };
+        let spec_json = serde_json::to_string(&spec).map_err(|e| e.to_string())?;
+        fs::write(&spec_path, spec_json).map_err(|e| e.to_string())?;
+        fs::write(&runner_path, PS_ELEVATED_ENV_RUNNER).map_err(|e| {
+            let _ = fs::remove_file(&spec_path);
+            e.to_string()
+        })?;
+        temp_guard.0.push(spec_path.clone());
+        temp_guard.0.push(runner_path.clone());
+        temp_guard.0.push(pid_path.clone());
+
+        let elev_args = format_windows_args(&[
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-ExecutionPolicy".into(),
+            "Bypass".into(),
+            "-WindowStyle".into(),
+            "Hidden".into(),
+            "-File".into(),
+            runner_path.to_string_lossy().to_string(),
+            spec_path.to_string_lossy().to_string(),
+        ]);
+
+        ps.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            PS_ELEVATE_WITH_ENV_OUTER,
+        ])
+        .env("MANGO_ELEV_ARGS", &elev_args)
+        .env("MANGO_PID_FILE", pid_path.as_os_str())
+        .env("MANGO_RUNNER_FILE", runner_path.as_os_str());
+    }
 
     #[cfg(windows)]
     {
-        // CREATE_NO_WINDOW so no PowerShell console flashes
         ps.creation_flags(0x08000000);
     }
 
@@ -110,25 +308,42 @@ async fn spawn_elevated_windows(
     let mut stderr = child.stderr.take();
 
     let mut reader = BufReader::new(stdout).lines();
-    match reader.next_line().await {
-        Ok(Some(line)) if line.trim().starts_with("STARTED:") => {
-            let pid = line
+    let first_line = tokio::time::timeout(Duration::from_secs(120), reader.next_line()).await;
+
+    match first_line {
+        Ok(Ok(Some(line))) if line.trim().starts_with("STARTED:") => {
+            let parsed_pid = line
                 .trim()
                 .strip_prefix("STARTED:")
                 .and_then(|s| s.parse::<u32>().ok())
-                .unwrap_or_else(|| child.id().unwrap_or(0));
+                .filter(|&p| p > 0);
+            let pid = parsed_pid
+                .or_else(|| child.id().filter(|&p| p > 0))
+                .unwrap_or(0);
+            // Temp files are removed by the runner/outer script; clean any remnants now
+            drop(temp_guard);
             Ok((child, pid))
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            Err("Délai d'attente UAC dépassé.".into())
         }
         _ => {
             let mut err_buf = String::new();
             if let Some(ref mut se) = stderr {
-                let _ = se.read_to_string(&mut err_buf).await;
+                let _ = tokio::time::timeout(Duration::from_secs(3), se.read_to_string(&mut err_buf))
+                    .await;
             }
-            let _ = child.wait().await;
+            let status = child.wait().await.ok();
+            let exit_code = status.and_then(|s| s.code());
             let trimmed = err_buf.trim();
-            if trimmed.is_empty()
-                || trimmed.to_lowercase().contains("cancel")
-                || trimmed.to_lowercase().contains("annul")
+            let lc = trimmed.to_lowercase();
+            if exit_code == Some(1223)
+                || trimmed.is_empty()
+                || lc.contains("cancel")
+                || lc.contains("annul")
+                || lc.contains("1223")
             {
                 Err("UAC_CANCELLED".into())
             } else {
@@ -136,6 +351,21 @@ async fn spawn_elevated_windows(
             }
         }
     }
+}
+
+fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a Path {
+    if let Some(parent) = exe_path.parent().filter(|p| !p.as_os_str().is_empty() && p.is_dir()) {
+        return parent;
+    }
+    let data = Path::new(&game.data_dir);
+    if !data.as_os_str().is_empty() && data.is_dir() {
+        return data;
+    }
+    let install = Path::new(&game.install_dir);
+    if !install.as_os_str().is_empty() && install.is_dir() {
+        return install;
+    }
+    Path::new(".")
 }
 
 pub async fn launch_game_process(
@@ -149,22 +379,42 @@ pub async fn launch_game_process(
     }
 
     let state = app.state::<AppState>();
-    {
-        let running = state.running.lock().map_err(|e| e.to_string())?;
+    let mut reservation = {
+        let mut running = lock_recover(&state.running);
         if running.contains_key(&game.id) {
             return Err("ALREADY_RUNNING".into());
         }
-    }
+        running.insert(
+            game.id.clone(),
+            RunningProcess {
+                pid: 0,
+                started_at: Instant::now(),
+                elevated: false,
+            },
+        );
+        LaunchReservation {
+            running: Arc::clone(&state.running),
+            game_id: game.id.clone(),
+            committed: false,
+        }
+    };
 
-    let work_dir = exe_path
-        .parent()
-        .unwrap_or_else(|| Path::new(&game.data_dir));
+    let work_dir = resolve_working_directory(exe_path, &game);
+    let is_batch = exe_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.eq_ignore_ascii_case("cmd") || s.eq_ignore_ascii_case("bat"))
+        .unwrap_or(false);
 
     let mut cmd = Command::new(exe_path);
     cmd.current_dir(work_dir);
     cmd.args(&game.launch_args);
     for (k, v) in &game.launch_env {
         cmd.env(k, v);
+    }
+    #[cfg(windows)]
+    if is_batch {
+        cmd.creation_flags(0x08000000);
     }
 
     let (mut child, pid, elevated) = match cmd.spawn() {
@@ -185,7 +435,7 @@ pub async fn launch_game_process(
     let game_id = game.id.clone();
 
     let current_playtime = {
-        let mut lib = state.library.lock().map_err(|e| e.to_string())?;
+        let mut lib = lock_recover(&state.library);
         let mut pt = game.playtime_seconds;
         if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
             entry.last_played = Some(now_iso.clone());
@@ -196,7 +446,7 @@ pub async fn launch_game_process(
     };
 
     {
-        let mut running = state.running.lock().map_err(|e| e.to_string())?;
+        let mut running = lock_recover(&state.running);
         running.insert(
             game_id.clone(),
             RunningProcess {
@@ -205,6 +455,7 @@ pub async fn launch_game_process(
                 elevated,
             },
         );
+        reservation.committed = true;
     }
 
     let _ = app.emit(
@@ -213,7 +464,7 @@ pub async fn launch_game_process(
             game_id: game_id.clone(),
             running: true,
             playtime_seconds: current_playtime,
-            last_played: Some(now_iso.clone()),
+            last_played: Some(now_iso),
         },
     );
 
@@ -229,7 +480,7 @@ pub async fn launch_game_process(
         let _ = child.wait().await;
         let state = app_clone.state::<AppState>();
         let elapsed = {
-            let mut running = state.running.lock().unwrap();
+            let mut running = lock_recover(&state.running);
             running
                 .remove(&gid)
                 .map(|r| r.started_at.elapsed().as_secs())
@@ -237,7 +488,7 @@ pub async fn launch_game_process(
         };
 
         let (total_playtime, last_played) = {
-            let mut lib = state.library.lock().unwrap();
+            let mut lib = lock_recover(&state.library);
             let mut pt = 0u64;
             let mut lp = None;
             if let Some(entry) = lib.iter_mut().find(|g| g.id == gid) {
@@ -259,7 +510,8 @@ pub async fn launch_game_process(
             },
         );
 
-        if minimize {
+        // Avoid stealing focus back from a real game window if `exe_path` was a fast-exiting bootstrapper
+        if minimize && elapsed >= 5 {
             if let Some(win) = app_clone.get_webview_window("main") {
                 let _ = win.unminimize();
                 let _ = win.set_focus();
@@ -270,47 +522,98 @@ pub async fn launch_game_process(
     Ok(())
 }
 
-pub fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), String> {
+async fn run_taskkill(pid: u32, force: bool) -> Result<std::process::Output, std::io::Error> {
+    let pid_str = pid.to_string();
+    let mut tk = Command::new("taskkill.exe");
+    tk.kill_on_drop(true);
+    if force {
+        tk.args(["/PID", &pid_str, "/T", "/F"]);
+    } else {
+        tk.args(["/PID", &pid_str, "/T"]);
+    }
+    #[cfg(windows)]
+    {
+        tk.creation_flags(0x08000000);
+    }
+    tk.output().await
+}
+
+pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), String> {
     let state = app.state::<AppState>();
     let target = {
-        let running = state.running.lock().map_err(|e| e.to_string())?;
+        let running = lock_recover(&state.running);
         running.get(game_id).map(|r| (r.pid, r.elevated))
     };
-    if let Some((pid, elevated)) = target {
-        if pid > 0 {
-            let mut tk = std::process::Command::new("taskkill");
-            tk.args(["/PID", &pid.to_string(), "/T", "/F"]);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                tk.creation_flags(0x08000000);
-            }
-            let res = tk.output();
-            let succeeded = res.as_ref().map(|o| o.status.success()).unwrap_or(false);
-            if !succeeded && elevated {
-                let ps_cmd = format!(
-                    "Start-Process -FilePath 'taskkill.exe' -ArgumentList '/PID {} /T /F' -Verb RunAs -WindowStyle Hidden -Wait",
-                    pid
-                );
-                let mut ps = std::process::Command::new("powershell.exe");
-                ps.args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-WindowStyle",
-                    "Hidden",
-                    "-Command",
-                    &ps_cmd,
-                ]);
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    ps.creation_flags(0x08000000);
+    let Some((pid, elevated)) = target else {
+        return Err("NOT_RUNNING".into());
+    };
+    if pid == 0 {
+        return Err("Le jeu est encore en cours d'initialisation (réessaie dans un instant).".into());
+    }
+
+    // 1. Try graceful close (`WM_CLOSE` without `/F`) so the game can flush saves & INI cleanly
+    if !elevated {
+        if let Ok(graceful) = run_taskkill(pid, false).await {
+            if graceful.status.success() || graceful.status.code() == Some(128) {
+                for _ in 0..8 {
+                    tokio::time::sleep(Duration::from_millis(180)).await;
+                    if !lock_recover(&state.running).contains_key(game_id) {
+                        return Ok(());
+                    }
                 }
-                let _ = ps.output();
             }
         }
-        Ok(())
-    } else {
-        Err("NOT_RUNNING".into())
     }
+
+    // 2. Forced termination (`/T /F`)
+    let forced = run_taskkill(pid, true).await;
+    let succeeded = forced
+        .as_ref()
+        .map(|o| o.status.success() || o.status.code() == Some(128))
+        .unwrap_or(false);
+    if succeeded || !lock_recover(&state.running).contains_key(game_id) {
+        return Ok(());
+    }
+
+    // 3. Elevated fallback via static PowerShell (`-Verb RunAs`) when stopping an elevated game
+    if elevated {
+        let mut ps = Command::new("powershell.exe");
+        ps.kill_on_drop(true)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                PS_ELEVATED_TASKKILL,
+            ])
+            .env("MANGO_KILL_PID", pid.to_string());
+        #[cfg(windows)]
+        {
+            ps.creation_flags(0x08000000);
+        }
+        let out = ps
+            .output()
+            .await
+            .map_err(|e| format!("Échec de l'arrêt élevé : {}", e))?;
+        if out.status.success() || !lock_recover(&state.running).contains_key(game_id) {
+            return Ok(());
+        }
+        if out.status.code() == Some(1223) {
+            return Err("UAC_CANCELLED".into());
+        }
+        let err_msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err_msg.is_empty() {
+            "Impossible d'arrêter le processus élevé.".into()
+        } else {
+            err_msg
+        });
+    }
+
+    let detail = forced
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("taskkill a échoué pour le PID {}", pid));
+    Err(detail)
 }

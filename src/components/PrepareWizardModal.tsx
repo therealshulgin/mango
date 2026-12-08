@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Check,
   Cpu,
@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, PrepareInputSpec } from "../types/mango";
@@ -16,6 +17,7 @@ import type { GameEntry, PrepareInputSpec } from "../types/mango";
 interface PrepareWizardModalProps {
   game: GameEntry;
   lang: Lang;
+  busy?: boolean;
   onClose: () => void;
   onStartPrepare: (
     game: GameEntry,
@@ -27,9 +29,12 @@ interface PrepareWizardModalProps {
 export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   game,
   lang,
+  busy = false,
   onClose,
   onStartPrepare,
 }) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialog(dialogRef);
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [checkedOptions, setCheckedOptions] = useState<Set<string>>(() => {
     const initial = new Set<string>();
@@ -76,7 +81,7 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   };
 
   const handleLaunchPrepare = () => {
-    if (!allRequiredFilled) return;
+    if (!allRequiredFilled || busy) return;
     sounds.confirm();
     onStartPrepare(game, inputs, Array.from(checkedOptions));
   };
@@ -87,6 +92,11 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="prepare-modal-title"
+        tabIndex={-1}
         className="w-full max-w-2xl max-h-[86vh] flex flex-col rounded-3xl overflow-hidden shadow-2xl animate-fade-up"
         style={{
           background: "var(--bg-surface)",
@@ -106,14 +116,17 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
             <div
               className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shrink-0"
               style={{
-                background: "linear-gradient(135deg, #F59E0B, #FF5442)",
+                background: "var(--warning-gradient)",
               }}
             >
               <Hammer className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-extrabold truncate">
+                <h2
+                  id="prepare-modal-title"
+                  className="text-base font-extrabold truncate"
+                >
                   {t(lang, "prep.title")} — {game.name}
                 </h2>
               </div>
@@ -127,8 +140,11 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10 cursor-pointer shrink-0"
+            title={t(lang, "common.close")}
+            aria-label={t(lang, "common.close")}
+            className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -173,7 +189,7 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                               }
                             : {
                                 background: "rgba(255, 107, 74, 0.16)",
-                                color: "#FF6B4A",
+                                color: "var(--accent-text)",
                               }
                         }
                       >
@@ -209,7 +225,7 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                             border: "1px solid var(--border-strong)",
                           }}
                         >
-                          <File className="w-3.5 h-3.5 text-[#38BDF8]" />
+                          <File className="w-3.5 h-3.5 text-[var(--info)]" />
                           <span>{t(lang, "prep.pickFile")}</span>
                         </button>
                       )}
@@ -223,7 +239,7 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                             border: "1px solid var(--border-strong)",
                           }}
                         >
-                          <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                          <FolderOpen className="w-3.5 h-3.5 text-[var(--warning)]" />
                           <span>{t(lang, "prep.pickFolder")}</span>
                         </button>
                       )}
@@ -251,6 +267,8 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                     <button
                       key={opt.id}
                       type="button"
+                      role="checkbox"
+                      aria-checked={checked}
                       onClick={() => toggleOption(opt.id)}
                       className="w-full text-left rounded-2xl p-3.5 flex items-start gap-3 cursor-pointer transition-all hover:brightness-105"
                       style={{
@@ -266,7 +284,7 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                           checked
                             ? {
                                 background:
-                                  "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                                  "var(--accent-gradient)",
                                 color: "#fff",
                               }
                             : {
@@ -288,11 +306,11 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                                 opt.gpu.toLowerCase() === "nvidia"
                                   ? {
                                       background: "rgba(34, 197, 94, 0.16)",
-                                      color: "#4ADE80",
+                                      color: "var(--success)",
                                     }
                                   : {
                                       background: "rgba(239, 68, 68, 0.16)",
-                                      color: "#F87171",
+                                      color: "var(--danger)",
                                     }
                               }
                             >
@@ -320,32 +338,39 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
 
         {/* Footer */}
         <div
-          className="px-6 py-4 flex items-center justify-end gap-2.5 shrink-0"
+          className="px-6 py-4 flex flex-wrap items-center justify-between gap-2.5 shrink-0"
           style={{ borderTop: "1px solid var(--border-subtle)" }}
         >
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-2xl text-xs font-bold cursor-pointer hover:brightness-110"
-            style={{
-              background: "var(--bg-canvas)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            {t(lang, "prep.cancel")}
-          </button>
+          <div className="text-xs font-semibold text-[var(--warning)]">
+            {busy ? t(lang, "prep.busy") : null}
+          </div>
 
-          <button
-            onClick={handleLaunchPrepare}
-            disabled={!allRequiredFilled}
-            className="px-5 py-2 rounded-2xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer hover:brightness-110 shadow-md disabled:opacity-40"
-            style={{
-              background:
-                "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
-            }}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>{t(lang, "prep.start")}</span>
-          </button>
+          <div className="flex items-center gap-2.5 ml-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-2xl text-xs font-bold cursor-pointer hover:brightness-110"
+              style={{
+                background: "var(--bg-canvas)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              {t(lang, "prep.cancel")}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLaunchPrepare}
+              disabled={!allRequiredFilled || busy}
+              className="px-5 py-2 rounded-2xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer hover:brightness-110 shadow-md disabled:opacity-40"
+              style={{
+                background: "var(--accent-gradient)",
+              }}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{t(lang, "prep.start")}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

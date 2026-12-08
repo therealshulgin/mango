@@ -51,7 +51,10 @@ export const api = {
     invoke<void>("write_ini", { path, updates }),
 
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
-  openExternalUrl: (url: string) => openUrl(url),
+  openExternalUrl: async (url: string) => {
+    if (!isWebUrl(url)) throw new Error(`Invalid URL: ${url}`);
+    await openUrl(url);
+  },
 
   checkGameUpdate: (gameId: string) =>
     invoke<UpdateInfo>("check_game_update", { gameId }),
@@ -218,11 +221,26 @@ export function formatPlaytime(seconds: number, lang: "fr" | "en" = "fr"): strin
   return rem > 0 ? `${hours} h ${rem} min` : `${hours} h`;
 }
 
-export function formatBytes(bytes: number): string {
-  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+export function formatBytes(bytes: number, lang: "fr" | "en" = "fr"): string {
+  const units = lang === "en" ? ["B", "KB", "MB", "GB"] : ["o", "Ko", "Mo", "Go"];
+  if (!bytes || bytes < 1024) return `${bytes || 0} ${units[0]}`;
   const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} Ko`;
+  if (kb < 1024) return `${kb.toFixed(1)} ${units[1]}`;
   const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(1)} Mo`;
-  return `${(mb / 1024).toFixed(2)} Go`;
+  if (mb < 1024) return `${mb.toFixed(1)} ${units[2]}`;
+  return `${(mb / 1024).toFixed(2)} ${units[3]}`;
+}
+
+/** Last path component, for both `\` and `/` separators. */
+export function baseName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() || path;
+}
+
+export function isWebUrl(url: string, httpsOnly = false): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || (!httpsOnly && u.protocol === "http:");
+  } catch {
+    return false;
+  }
 }

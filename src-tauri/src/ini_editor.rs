@@ -1,6 +1,10 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
+
+/// Serializes every read-modify-write cycle so concurrent IPC calls cannot clobber each other.
+static INI_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 /// Splits `"section/key"` -> `(Some("section"), "key")`, or `"key"` -> `(None, "key")`.
 fn split_key(spec: &str) -> (Option<&str>, &str) {
@@ -11,8 +15,32 @@ fn split_key(spec: &str) -> (Option<&str>, &str) {
     }
 }
 
+/// Removes a trailing `; comment` / `# comment` that is preceded by whitespace and outside double quotes.
+fn strip_inline_comment(raw: &str) -> &str {
+    let mut in_quotes = false;
+    let mut prev_ws = false;
+    for (i, c) in raw.char_indices() {
+        match c {
+            '"' => in_quotes = !in_quotes,
+            ';' | '#' if !in_quotes && prev_ws => return raw[..i].trim_end(),
+            _ => {}
+        }
+        prev_ws = c.is_whitespace();
+    }
+    raw
+}
+
+fn section_name(trimmed: &str) -> Option<String> {
+    if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2 {
+        Some(trimmed[1..trimmed.len() - 1].trim().to_lowercase())
+    } else {
+        None
+    }
+}
+
 /// Reads active (uncommented) key/value pairs from an INI file.
 /// Returns a map keyed both by `"key"` (lowercase) and `"section/key"` (lowercase).
+/// A bare `"key"` resolves to the global (section-less) value if any, else the first occurrence.
 pub fn read_ini_map(path: &Path) -> Result<HashMap<String, String>, String> {
     if !path.is_file() {
         return Ok(HashMap::new());
@@ -26,72 +54,170 @@ pub fn read_ini_map(path: &Path) -> Result<HashMap<String, String>, String> {
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
             continue;
         }
-        if line.starts_with('[') && line.ends_with(']') {
-            current_section = Some(line[1..line.len() - 1].trim().to_lowercase());
+        if let Some(sec) = section_name(line) {
+            current_section = Some(sec);
             continue;
         }
         if let Some((k, v)) = line.split_once('=') {
             let key = k.trim().to_lowercase();
-            let val = v.trim().trim_matches('"').to_string();
-            values.insert(key.clone(), val.clone());
-            if let Some(sec) = &current_section {
-                values.insert(format!("{}/{}", sec, key), val);
+            let val = strip_inline_comment(v.trim()).trim().trim_matches('"').to_string();
+            match &current_section {
+                Some(sec) => {
+                    values.insert(format!("{}/{}", sec, key), val.clone());
+                    values.entry(key).or_insert(val);
+                }
+                None => {
+                    values.insert(key, val);
+                }
             }
         }
     }
     Ok(values)
 }
 
+fn write_atomic(path: &Path, output: &str) -> Result<(), String> {
+    if let Ok(meta) = fs::metadata(path) {
+        if meta.permissions().readonly() {
+            return Err(format!(
+                "Le fichier {} est en lecture seule.",
+                path.display()
+            ));
+        }
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "config.ini".into());
+    let tmp = parent.join(format!(
+        ".{}.{}.mango.tmp",
+        file_name,
+        uuid::Uuid::new_v4().simple()
+    ));
+    if let Err(e) = fs::write(&tmp, output) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+
+    // Antivirus scanners or the game itself may briefly hold the target open on Windows.
+    let mut last_err = None;
+    for attempt in 0..4 {
+        match fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let retryable = matches!(e.raw_os_error(), Some(5) | Some(32) | Some(33));
+                last_err = Some(e);
+                if !retryable || attempt == 3 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(120));
+            }
+        }
+    }
+    let _ = fs::remove_file(&tmp);
+    Err(match last_err {
+        Some(e) if matches!(e.raw_os_error(), Some(32) | Some(33)) => format!(
+            "Le fichier {} est utilisé par un autre programme (le jeu est-il lancé ?) : {}",
+            path.display(),
+            e
+        ),
+        Some(e) => e.to_string(),
+        None => "Écriture INI échouée".into(),
+    })
+}
+
 /// Non-destructively updates INI keys while preserving all comments, blank lines, and ordering.
 pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Result<(), String> {
+    for (k, v) in updates {
+        if k.contains(['\r', '\n']) || v.contains(['\r', '\n']) {
+            return Err("Clé ou valeur INI invalide (retour à la ligne interdit).".into());
+        }
+        let (_, key) = split_key(k);
+        if key.is_empty() || key.contains(['=', '[', ']']) {
+            return Err(format!("Clé INI invalide : {}", k));
+        }
+    }
+
+    let _guard = INI_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
     let original = if path.is_file() {
         fs::read_to_string(path).map_err(|e| e.to_string())?
     } else {
         String::new()
     };
+    let newline = if original.contains("\r\n") || (original.is_empty() && cfg!(windows)) {
+        "\r\n"
+    } else {
+        "\n"
+    };
 
     let mut lines: Vec<String> = original.lines().map(|l| l.to_string()).collect();
 
-    for (raw_spec, new_val) in updates {
+    // Apply in a stable order so repeated runs produce identical files
+    let mut specs: Vec<(&String, &String)> = updates.iter().collect();
+    specs.sort_by(|a, b| a.0.cmp(b.0));
+
+    for (raw_spec, new_val) in specs {
         let (target_section, target_key) = split_key(raw_spec);
-        let target_key_lc = target_key.to_lowercase();
         let target_sec_lc = target_section.map(|s| s.to_lowercase());
 
-        // 1. Try replacing the last active line matching target_key (and section if specified)
         let mut active_idx: Option<usize> = None;
         let mut commented_idx: Option<usize> = None;
+        // Section-less specs prefer a global key, then fall back to the first match in any section
+        let mut global_active: Option<usize> = None;
+        let mut global_commented: Option<usize> = None;
+        let mut any_active: Option<usize> = None;
         let mut section_header_idx: Option<usize> = None;
+        let mut first_section_idx: Option<usize> = None;
         let mut current_sec: Option<String> = None;
 
         for (i, raw_line) in lines.iter().enumerate() {
             let trimmed = raw_line.trim().trim_start_matches('\u{feff}');
-            if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                let sec_name = trimmed[1..trimmed.len() - 1].trim().to_lowercase();
+            if let Some(sec_name) = section_name(trimmed) {
+                if first_section_idx.is_none() {
+                    first_section_idx = Some(i);
+                }
                 if target_sec_lc.as_deref() == Some(sec_name.as_str()) {
                     section_header_idx = Some(i);
                 }
                 current_sec = Some(sec_name);
                 continue;
             }
-            let section_matches = match &target_sec_lc {
+            let in_target = match &target_sec_lc {
                 Some(want) => current_sec.as_deref() == Some(want.as_str()),
-                None => true,
+                None => current_sec.is_none(),
             };
-            if !section_matches {
-                continue;
-            }
             if trimmed.starts_with('#') || trimmed.starts_with(';') {
-                let uncommented = trimmed.trim_start_matches(|c| c == '#' || c == ';' || c == ' ');
+                let uncommented = trimmed.trim_start_matches(['#', ';', ' ']);
                 if let Some((k, _)) = uncommented.split_once('=') {
-                    if k.trim().eq_ignore_ascii_case(&target_key_lc) {
-                        commented_idx = Some(i);
+                    if k.trim().eq_ignore_ascii_case(target_key) && in_target {
+                        if target_sec_lc.is_some() {
+                            commented_idx = Some(i);
+                        } else {
+                            global_commented = Some(i);
+                        }
                     }
                 }
             } else if let Some((k, _)) = trimmed.split_once('=') {
-                if k.trim().eq_ignore_ascii_case(&target_key_lc) {
-                    active_idx = Some(i);
+                if k.trim().eq_ignore_ascii_case(target_key) {
+                    if in_target {
+                        if target_sec_lc.is_some() {
+                            active_idx = Some(i);
+                        } else {
+                            global_active = Some(i);
+                        }
+                    } else if target_sec_lc.is_none() && any_active.is_none() {
+                        any_active = Some(i);
+                    }
                 }
             }
+        }
+        if target_sec_lc.is_none() {
+            active_idx = global_active.or(any_active);
+            commented_idx = global_commented;
         }
 
         let formatted = format!("{} = {}", target_key, new_val);
@@ -102,8 +228,18 @@ pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Resu
             lines.insert(idx + 1, formatted);
         } else if let Some(sec_idx) = section_header_idx {
             lines.insert(sec_idx + 1, formatted);
+        } else if target_section.is_none() {
+            // Global keys must live before the first [section] header
+            match first_section_idx {
+                Some(0) if lines[0].starts_with('\u{feff}') => {
+                    lines[0] = lines[0].trim_start_matches('\u{feff}').to_string();
+                    lines.insert(0, format!("\u{feff}{}", formatted));
+                }
+                Some(first) => lines.insert(first, formatted),
+                None => lines.push(formatted),
+            }
         } else {
-            if !lines.is_empty() && !lines.last().unwrap().trim().is_empty() {
+            if lines.last().map(|l| !l.trim().is_empty()).unwrap_or(false) {
                 lines.push(String::new());
             }
             if let Some(sec) = target_section {
@@ -116,8 +252,6 @@ pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Resu
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let output = lines.join("\n") + "\n";
-    let tmp = path.with_extension("ini.mango.tmp");
-    fs::write(&tmp, output).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
+    let output = lines.join(newline) + newline;
+    write_atomic(path, &output)
 }

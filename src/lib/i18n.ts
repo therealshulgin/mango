@@ -454,6 +454,29 @@ const DICT = {
     "err.noApiKey": "Ajoute d'abord ta clé API SteamGridDB dans les Paramètres.",
     "err.noSavesDir": "Aucun dossier de sauvegardes trouvé pour ce jeu.",
     "err.noSaveFiles": "Le dossier de sauvegardes est vide (lance le jeu une fois d'abord).",
+    "err.gameRunning": "Ferme d'abord le jeu : cette action est impossible pendant qu'il tourne.",
+    "err.gameBusy": "Une autre opération est déjà en cours pour ce jeu.",
+    "err.pathNotAllowed": "Chemin refusé : il n'appartient à aucun jeu enregistré.",
+    "err.gameNotFound": "Jeu introuvable dans la bibliothèque.",
+    "err.exeNotFound": "Exécutable introuvable : {path}",
+
+    // Shared
+    "common.close": "Fermer",
+    "toast.opBusy": "Une autre installation, mise à jour ou préparation est déjà en cours.",
+    "toast.updateAllSummary": "{ok} mis à jour, {failed} échec(s)",
+    "drawer.removeConfirm": "Confirmer ?",
+    "drawer.launchArgsHint": "(ex. : --play, guillemets pour les espaces)",
+    "drawer.adapterManual": "Ajout manuel",
+    "saves.deleteConfirm": "Supprimer ?",
+    "saves.runningBlocked": "Ferme le jeu avant de restaurer une sauvegarde.",
+    "prep.busy": "Une autre opération est en cours : attends qu'elle se termine.",
+    "cat.empty": "Aucun projet ne correspond à ces filtres.",
+    "cat.noDefaultDir": "Choisir un dossier d'installation",
+    "cat.invalidUrl": "Lien ignoré : seules les adresses https:// sont ouvertes.",
+    "add.defaultName": "Jeu recomp'",
+    "ini.unknownValue": "— Valeur actuelle non reconnue —",
+    "mods.toggle": "Activer ou désactiver {name}",
+    "banner.hideLogs": "Masquer les logs",
   },
   en: {
     // TopBar
@@ -902,6 +925,29 @@ const DICT = {
     "err.noApiKey": "Add your SteamGridDB API key in Settings first.",
     "err.noSavesDir": "No save folder found for this game.",
     "err.noSaveFiles": "Save folder is empty (launch the game once first).",
+    "err.gameRunning": "Close the game first: this action is not possible while it is running.",
+    "err.gameBusy": "Another operation is already running for this game.",
+    "err.pathNotAllowed": "Path refused: it does not belong to any registered game.",
+    "err.gameNotFound": "Game not found in the library.",
+    "err.exeNotFound": "Executable not found: {path}",
+
+    // Shared
+    "common.close": "Close",
+    "toast.opBusy": "Another install, update or preparation is already running.",
+    "toast.updateAllSummary": "{ok} updated, {failed} failed",
+    "drawer.removeConfirm": "Confirm?",
+    "drawer.launchArgsHint": "(e.g. --play, use quotes for spaces)",
+    "drawer.adapterManual": "Manual entry",
+    "saves.deleteConfirm": "Delete?",
+    "saves.runningBlocked": "Close the game before restoring a backup.",
+    "prep.busy": "Another operation is running: wait for it to finish.",
+    "cat.empty": "No project matches these filters.",
+    "cat.noDefaultDir": "Choose an install folder",
+    "cat.invalidUrl": "Link ignored: only https:// addresses are opened.",
+    "add.defaultName": "Recomp game",
+    "ini.unknownValue": "— Current value not recognized —",
+    "mods.toggle": "Enable or disable {name}",
+    "banner.hideLogs": "Hide logs",
   },
 } as const;
 
@@ -922,13 +968,21 @@ export function t(
 }
 
 export function formatBackendError(lang: Lang, raw: unknown): string {
-  const s = String(raw);
+  const s = raw instanceof Error ? raw.message : String(raw);
   if (s.includes("UAC_CANCELLED")) return t(lang, "err.uacCancelled");
   if (s.includes("ALREADY_RUNNING")) return t(lang, "err.alreadyRunning");
   if (s.includes("NOT_RUNNING")) return t(lang, "err.notRunning");
+  if (s.includes("GAME_RUNNING")) return t(lang, "err.gameRunning");
+  if (s.includes("GAME_BUSY")) return t(lang, "err.gameBusy");
+  if (s.includes("PATH_NOT_ALLOWED")) return t(lang, "err.pathNotAllowed");
   if (s.includes("NO_API_KEY")) return t(lang, "err.noApiKey");
   if (s.includes("NO_SAVES_DIR")) return t(lang, "err.noSavesDir");
   if (s.includes("NO_SAVE_FILES")) return t(lang, "err.noSaveFiles");
+  if (s === "Jeu introuvable" || s === "Game not found") {
+    return t(lang, "err.gameNotFound");
+  }
+  const exe = /^Executable not found: (.+)$/.exec(s);
+  if (exe) return t(lang, "err.exeNotFound", { path: exe[1] });
   return s;
 }
 

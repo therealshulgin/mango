@@ -8,6 +8,78 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const MAX_IMAGE_SIDE: u32 = 8192;
+const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Game ids end up in cache file names; only the formats Mango generates are accepted
+/// (`game-<hex>`, `manual-<uuid>`, `cat-<catalog id>`).
+pub fn is_safe_game_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn ensure_safe_game_id(id: &str) -> Result<(), String> {
+    if is_safe_game_id(id) {
+        Ok(())
+    } else {
+        Err("INVALID_GAME_ID".into())
+    }
+}
+
+fn image_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(512 * 1024 * 1024);
+    limits
+}
+
+fn check_dimensions(w: u32, h: u32) -> Result<(), String> {
+    if w == 0 || h == 0 {
+        return Err("Invalid image: empty".into());
+    }
+    if w > MAX_IMAGE_SIDE || h > MAX_IMAGE_SIDE {
+        return Err(format!(
+            "Image too large ({}x{}, max {}x{})",
+            w, h, MAX_IMAGE_SIDE, MAX_IMAGE_SIDE
+        ));
+    }
+    Ok(())
+}
+
+/// Decodes an in-memory image after checking its header dimensions, so a small file
+/// declaring a huge canvas cannot exhaust memory.
+fn decode_image_bytes(bytes: &[u8]) -> Result<DynamicImage, String> {
+    let probe = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("Image decode failed: {}", e))?;
+    let (w, h) = probe
+        .into_dimensions()
+        .map_err(|e| format!("Image decode failed: {}", e))?;
+    check_dimensions(w, h)?;
+    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("Image decode failed: {}", e))?;
+    reader.limits(image_limits());
+    reader
+        .decode()
+        .map_err(|e| format!("Image decode failed: {}", e))
+}
+
+fn read_image_file(path: &Path) -> Result<Vec<u8>, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("Invalid image: {}", e))?;
+    if !meta.is_file() {
+        return Err("File not found".into());
+    }
+    if meta.len() > MAX_IMAGE_BYTES {
+        return Err("Image file too large (max 20 MB)".into());
+    }
+    fs::read(path).map_err(|e| format!("Invalid image: {}", e))
+}
+
 /// Applies a clean Nintendo Switch–style rounded-square alpha mask to a square RGBA image.
 fn apply_rounded_corners(img: &mut RgbaImage, radius_ratio: f32) {
     let (w, h) = img.dimensions();
@@ -95,36 +167,55 @@ fn extract_largest_ico_png(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn open_image_robust(path: &Path) -> Result<DynamicImage, String> {
+    let raw = read_image_file(path)?;
     if path
         .extension()
         .and_then(|e| e.to_str())
         .map(|s| s.eq_ignore_ascii_case("ico"))
         .unwrap_or(false)
     {
-        if let Ok(raw) = fs::read(path) {
-            if let Some(png_bytes) = extract_largest_ico_png(&raw) {
-                if let Ok(img) = image::load_from_memory(&png_bytes) {
-                    return Ok(img);
-                }
+        if let Some(png_bytes) = extract_largest_ico_png(&raw) {
+            if let Ok(img) = decode_image_bytes(&png_bytes) {
+                return Ok(img);
             }
         }
     }
-    image::open(path).map_err(|e| format!("Invalid image: {}", e))
+    decode_image_bytes(&raw).map_err(|e| format!("Invalid image: {}", e))
 }
 
+/// Cheap validity check (header only) used to decide whether existing artwork is usable.
 pub fn can_decode_local_image(path: &Path) -> bool {
-    if !path.is_file() {
+    let Ok(raw) = read_image_file(path) else {
         return false;
-    }
-    open_image_robust(path).is_ok()
+    };
+    let bytes = if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.eq_ignore_ascii_case("ico"))
+        .unwrap_or(false)
+    {
+        extract_largest_ico_png(&raw).unwrap_or(raw)
+    } else {
+        raw
+    };
+    image::ImageReader::new(Cursor::new(&bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|r| r.into_dimensions().ok())
+        .map(|(w, h)| check_dimensions(w, h).is_ok())
+        .unwrap_or(false)
 }
 
 /// Center-crops any image to a square and produces a high-DPI multi-resolution Windows `.ico`
 /// (256, 128, 64, 48, 32, 16 px PNG-in-ICO frames).
 pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> Result<PathBuf, String> {
+    ensure_safe_game_id(game_id)?;
     let img = open_image_robust(src_image_path)?;
     let (w, h) = img.dimensions();
     let side = w.min(h);
+    if side == 0 {
+        return Err("Invalid image: empty".into());
+    }
     let x0 = (w - side) / 2;
     let y0 = (h - side) / 2;
     let cropped = img.crop_imm(x0, y0, side, side);
@@ -172,34 +263,56 @@ pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> R
     }
 
     let out_path = icons_dir().join(format!("{}.ico", game_id));
-    fs::write(&out_path, ico_bytes).map_err(|e| format!("Écriture .ico échouée: {}", e))?;
+    crate::config::write_atomic(&out_path, &ico_bytes)
+        .map_err(|e| format!("Écriture .ico échouée: {}", e))?;
     Ok(out_path)
 }
 
-fn save_cover_png(game_id: &str, img: &DynamicImage) -> Result<PathBuf, String> {
-    let dir = artwork_dir();
-    let prefix = format!("{}-", game_id);
-    let legacy = format!("{}.png", game_id);
-    if let Ok(entries) = fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            let fname = entry.file_name().to_string_lossy().to_string();
-            if fname == legacy || (fname.starts_with(&prefix) && fname.ends_with(".png")) {
-                let _ = fs::remove_file(entry.path());
-            }
-        }
+/// True for `<game_id>.png` (legacy) and `<game_id>-<millis>.png` cache names only, so that
+/// ids sharing a prefix (`cat-totk` / `cat-totk-recomp`) never delete each other's covers.
+fn is_cover_file_of(fname: &str, game_id: &str) -> bool {
+    if fname == format!("{}.png", game_id) {
+        return true;
     }
+    fname
+        .strip_prefix(game_id)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .and_then(|rest| rest.strip_suffix(".png"))
+        .map(|stamp| !stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_digit()))
+        .unwrap_or(false)
+}
+
+fn save_cover_png(game_id: &str, img: &DynamicImage) -> Result<PathBuf, String> {
+    ensure_safe_game_id(game_id)?;
+    let dir = artwork_dir();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let cover_path = dir.join(format!("{}-{}.png", game_id, stamp));
-    img.save_with_format(&cover_path, ImageFormat::Png)
+    let mut buf = Cursor::new(Vec::new());
+    img.write_to(&mut buf, ImageFormat::Png)
         .map_err(|e| format!("Failed to save cover: {}", e))?;
+    crate::config::write_atomic(&cover_path, buf.get_ref())
+        .map_err(|e| format!("Failed to save cover: {}", e))?;
+
+    // Remove older covers only once the new one is safely on disk
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let fname = entry.file_name().to_string_lossy().to_string();
+            if entry.path() != cover_path && is_cover_file_of(&fname, game_id) {
+                if let Err(e) = fs::remove_file(entry.path()) {
+                    eprintln!("[mango] could not remove old cover {}: {}", fname, e);
+                }
+            }
+        }
+    }
     Ok(cover_path)
 }
 
 /// Imports a local image file as the game's cover (saved as PNG in Mango cache) and creates its HD .ico.
 pub fn import_local_artwork(game_id: &str, source_path: &Path) -> Result<(String, String), String> {
+    ensure_safe_game_id(game_id)?;
     let img = open_image_robust(source_path)?;
     let cover_path = save_cover_png(game_id, &img)?;
     let ico_path = generate_hd_ico(&cover_path, game_id, true)?;
@@ -209,45 +322,99 @@ pub fn import_local_artwork(game_id: &str, source_path: &Path) -> Result<(String
     ))
 }
 
-/// Downloads an image from URL into Mango artwork cache and generates its HD .ico.
+/// Downloads an image (public https only, 20 MB max) into Mango artwork cache and generates its HD .ico.
 pub async fn download_artwork(game_id: &str, url: &str) -> Result<(String, String), String> {
-    let client = reqwest::Client::builder()
-        .user_agent("Mango-Recomp-Launcher/0.1")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let bytes = client
-        .get(url)
+    ensure_safe_game_id(game_id)?;
+    let parsed = crate::net::validate_public_https_url(url).await?;
+    let client = crate::net::http_client(30)?;
+    let resp = client
+        .get(parsed)
         .send()
         .await
         .map_err(|e| format!("Download failed: {}", e))?
         .error_for_status()
-        .map_err(|e| format!("HTTP error: {}", e))?
-        .bytes()
-        .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("HTTP error: {}", e))?;
+    let bytes = crate::net::read_body_limited(resp, MAX_IMAGE_BYTES as usize).await?;
 
-    let img = image::load_from_memory(&bytes).map_err(|e| format!("Image decode failed: {}", e))?;
-    let cover_path = save_cover_png(game_id, &img)?;
-    let ico_path = generate_hd_ico(&cover_path, game_id, true)?;
-    Ok((
-        cover_path.to_string_lossy().to_string(),
-        ico_path.to_string_lossy().to_string(),
-    ))
+    let gid = game_id.to_string();
+    tokio::task::spawn_blocking(move || {
+        let img = decode_image_bytes(&bytes)?;
+        let cover_path = save_cover_png(&gid, &img)?;
+        let ico_path = generate_hd_ico(&cover_path, &gid, true)?;
+        Ok((
+            cover_path.to_string_lossy().to_string(),
+            ico_path.to_string_lossy().to_string(),
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
+
+/// Quotes one argument following the `CommandLineToArgvW` rules (backslashes doubled only
+/// before a quote or the closing quote).
+pub fn quote_windows_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\u{b}', '"']) {
+        return arg.to_string();
+    }
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                out.extend(std::iter::repeat('\\').take(backslashes * 2 + 1));
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                out.extend(std::iter::repeat('\\').take(backslashes));
+                out.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    out.extend(std::iter::repeat('\\').take(backslashes * 2));
+    out.push('"');
+    out
+}
+
+fn safe_shortcut_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => ' ',
+            c if c.is_control() => ' ',
+            _ => c,
+        })
+        .collect();
+    let joined = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed: String = joined
+        .trim_matches(|c: char| c == '.' || c == ' ')
+        .chars()
+        .take(100)
+        .collect();
+    if crate::catalog::is_safe_folder_name(&trimmed) {
+        trimmed
+    } else {
+        "Mango Game".into()
+    }
+}
+
+/// Static script: every dynamic value is read from the environment, never spliced into code.
+const SHORTCUT_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
+    $ws = New-Object -ComObject WScript.Shell; \
+    $s = $ws.CreateShortcut($env:MANGO_LNK); \
+    $s.TargetPath = $env:MANGO_TARGET; \
+    $s.WorkingDirectory = $env:MANGO_WORKDIR; \
+    if ($env:MANGO_ARGS) { $s.Arguments = $env:MANGO_ARGS }; \
+    if ($env:MANGO_ICON) { $s.IconLocation = $env:MANGO_ICON + ',0' }; \
+    $s.Save()";
 
 /// Creates a Windows Desktop `.lnk` shortcut with HD `.ico`, TargetPath, Arguments, and WorkingDirectory.
 pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<String, String> {
     let desktop = dirs::desktop_dir().ok_or("Impossible de trouver le dossier Bureau")?;
-    let safe_name: String = game
-        .name
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => ' ',
-            _ => c,
-        })
-        .collect();
-    let safe_name = safe_name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let lnk_path = desktop.join(format!("{}.lnk", safe_name));
+    let lnk_path = desktop.join(format!("{}.lnk", safe_shortcut_name(&game.name)));
 
     // Ensure an HD .ico exists (generate from cover_path if available, else existing icon_path)
     let icon_location: Option<String> = if let Some(cover) = &game.cover_path {
@@ -272,38 +439,35 @@ pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<S
     let args_str = game
         .launch_args
         .iter()
-        .map(|a| {
-            if a.contains(' ') {
-                format!("\"{}\"", a)
-            } else {
-                a.clone()
-            }
-        })
+        .map(|a| quote_windows_arg(a))
         .collect::<Vec<_>>()
         .join(" ");
 
-    let esc = |s: &str| s.replace('\'', "''");
-    let mut ps = format!(
-        "$ws = New-Object -ComObject WScript.Shell; \
-         $s = $ws.CreateShortcut('{}'); \
-         $s.TargetPath = '{}'; \
-         $s.WorkingDirectory = '{}'; ",
-        esc(&lnk_path.to_string_lossy()),
-        esc(&game.exe_path),
-        esc(&working_dir)
+    let mut ps = Command::new("powershell.exe");
+    ps.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+        SHORTCUT_SCRIPT,
+    ])
+    .env("MANGO_LNK", &lnk_path)
+    .env("MANGO_TARGET", &game.exe_path)
+    .env("MANGO_WORKDIR", &working_dir)
+    .env("MANGO_ARGS", &args_str)
+    .env(
+        "MANGO_ICON",
+        icon_location
+            .filter(|ico| Path::new(ico).is_file())
+            .unwrap_or_default(),
     );
-    if !args_str.is_empty() {
-        ps.push_str(&format!("$s.Arguments = '{}'; ", esc(&args_str)));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        ps.creation_flags(0x08000000);
     }
-    if let Some(ico) = icon_location {
-        if Path::new(&ico).is_file() {
-            ps.push_str(&format!("$s.IconLocation = '{},0'; ", esc(&ico)));
-        }
-    }
-    ps.push_str("$s.Save()");
-
-    let output = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &ps])
+    let output = ps
         .output()
         .map_err(|e| format!("Impossible d'exécuter PowerShell: {}", e))?;
 
@@ -318,10 +482,7 @@ pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame
     if api_key.trim().is_empty() {
         return Err("Configure d'abord ta clé API SteamGridDB dans les Paramètres (gratuite sur steamgriddb.com/profile/preferences/api).".into());
     }
-    let client = reqwest::Client::builder()
-        .user_agent("Mango-Recomp-Launcher/0.1")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = crate::net::http_client(15)?;
     let encoded: String = query
         .bytes()
         .map(|b| match b {
@@ -367,10 +528,7 @@ pub async fn sgdb_get_assets(api_key: &str, sgdb_game_id: u64) -> Result<Vec<Ste
     if api_key.trim().is_empty() {
         return Err("Clé API SteamGridDB manquante.".into());
     }
-    let client = reqwest::Client::builder()
-        .user_agent("Mango-Recomp-Launcher/0.1")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = crate::net::http_client(15)?;
 
     let mut results = Vec::new();
 
@@ -505,10 +663,7 @@ pub async fn nintendo_search_artwork(
         return Ok(Vec::new());
     }
 
-    let client = reqwest::Client::builder()
-        .user_agent("Mango-Recomp-Launcher/0.2")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = crate::net::http_client(15)?;
 
     let encoded: String = cleaned
         .bytes()
@@ -737,41 +892,56 @@ pub async fn auto_fetch_artwork_for_game(
 /// Reads an image file (including `.ico` with non-standard headers) and returns a browser-ready data URL.
 pub fn read_image_as_data_url(path: &Path) -> Result<String, String> {
     use base64::Engine;
-    if !path.is_file() {
-        return Err("File not found".into());
-    }
+    let raw = read_image_file(path)?;
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_lowercase();
     if ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" {
-        let bytes = fs::read(path).map_err(|e| e.to_string())?;
-        let mime = match ext.as_str() {
-            "png" => "image/png",
-            "webp" => "image/webp",
-            _ => "image/jpeg",
+        let probe = image::ImageReader::new(Cursor::new(&raw))
+            .with_guessed_format()
+            .map_err(|e| format!("Invalid image: {}", e))?;
+        let fmt = probe.format();
+        let (w, h) = probe
+            .into_dimensions()
+            .map_err(|e| format!("Invalid image: {}", e))?;
+        check_dimensions(w, h)?;
+        let mime = match fmt {
+            Some(ImageFormat::Png) => "image/png",
+            Some(ImageFormat::WebP) => "image/webp",
+            Some(ImageFormat::Jpeg) => "image/jpeg",
+            _ => return Err("Unsupported or mismatched image header".into()),
         };
-        let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(raw);
         return Ok(format!("data:{};base64,{}", mime, b64));
     }
     if ext == "ico" {
-        let raw = fs::read(path).map_err(|e| e.to_string())?;
         if let Some(png_bytes) = extract_largest_ico_png(&raw) {
-            let b64 = base64::engine::general_purpose::STANDARD.encode(png_bytes);
-            return Ok(format!("data:image/png;base64,{}", b64));
+            if let Ok(probe) = image::ImageReader::new(Cursor::new(&png_bytes)).with_guessed_format() {
+                if let Ok((w, h)) = probe.into_dimensions() {
+                    if check_dimensions(w, h).is_ok() {
+                        let b64 = base64::engine::general_purpose::STANDARD.encode(png_bytes);
+                        return Ok(format!("data:image/png;base64,{}", b64));
+                    }
+                }
+            }
         }
-        if let Ok(img) = image::load_from_memory(&raw) {
+        if let Ok(img) = decode_image_bytes(&raw) {
             let mut buf = Cursor::new(Vec::new());
             if img.write_to(&mut buf, ImageFormat::Png).is_ok() {
                 let b64 = base64::engine::general_purpose::STANDARD.encode(buf.into_inner());
                 return Ok(format!("data:image/png;base64,{}", b64));
             }
         }
-        let b64 = base64::engine::general_purpose::STANDARD.encode(raw);
-        return Ok(format!("data:image/x-icon;base64,{}", b64));
+        // Only serve raw x-icon bytes when the ICO directory header itself is valid
+        if raw.len() >= 22 && raw[0..4] == [0, 0, 1, 0] {
+            let b64 = base64::engine::general_purpose::STANDARD.encode(raw);
+            return Ok(format!("data:image/x-icon;base64,{}", b64));
+        }
+        return Err("Invalid .ico file".into());
     }
-    let img = open_image_robust(path)?;
+    let img = decode_image_bytes(&raw)?;
     let mut buf = Cursor::new(Vec::new());
     img.write_to(&mut buf, ImageFormat::Png)
         .map_err(|e| e.to_string())?;

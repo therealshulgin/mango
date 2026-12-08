@@ -26,7 +26,8 @@ import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { TopBar, type MainTab } from "./components/TopBar";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { UpdatesModal } from "./components/UpdatesModal";
-import { api, formatPlaytime } from "./lib/api";
+import { api, baseName, formatPlaytime } from "./lib/api";
+import { activateFocused, moveFocus, topDialog } from "./lib/dialog";
 import { useGamepad, type PadAction } from "./lib/gamepad";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import { sounds } from "./lib/sounds";
@@ -59,6 +60,9 @@ const TAB_ORDER: MainTab[] = ["library", "catalog"];
 
 export default function App() {
   const [config, setConfig] = useState<MangoConfig>(DEFAULT_CONFIG);
+  const configRef = useRef<MangoConfig>(config);
+  configRef.current = config;
+
   const [library, setLibrary] = useState<GameEntry[]>([]);
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
@@ -79,22 +83,68 @@ export default function App() {
     null
   );
 
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [artworkOpen, setArtworkOpen] = useState(false);
+  // Target game IDs (never indices) so concurrent library re-sorts cannot retarget an open drawer/modal
+  const [detailGameId, setDetailGameId] = useState<string | null>(null);
+  const [artworkGameId, setArtworkGameId] = useState<string | null>(null);
+  const [prepareGameId, setPrepareGameId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [prepareGame, setPrepareGame] = useState<GameEntry | null>(null);
 
   const [progressEv, setProgressEv] = useState<ProgressEvent | null>(null);
   const [progressLogs, setProgressLogs] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
 
   const carouselRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const catalogContainerRef = useRef<HTMLDivElement | null>(null);
   const tileRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const toastTimerRef = useRef<number | null>(null);
+  const opLockRef = useRef<string | null>(null);
+  const progressTargetRef = useRef<string | null>(null);
+  const launchingRef = useRef<Set<string>>(new Set());
+  const launchTimersRef = useRef<number[]>([]);
 
   const lang: Lang = resolveLang(config.language);
+
+  const detailGame = useMemo(
+    () => (detailGameId ? library.find((g) => g.id === detailGameId) ?? null : null),
+    [library, detailGameId]
+  );
+  const artworkGame = useMemo(
+    () => (artworkGameId ? library.find((g) => g.id === artworkGameId) ?? null : null),
+    [library, artworkGameId]
+  );
+  const prepareGame = useMemo(
+    () => (prepareGameId ? library.find((g) => g.id === prepareGameId) ?? null : null),
+    [library, prepareGameId]
+  );
+
+  // Close game-targeted modals if the entry disappears from the library
+  useEffect(() => {
+    if (detailGameId && !detailGame) setDetailGameId(null);
+    if (artworkGameId && !artworkGame) setArtworkGameId(null);
+    if (prepareGameId && !prepareGame) setPrepareGameId(null);
+  }, [
+    detailGameId,
+    detailGame,
+    artworkGameId,
+    artworkGame,
+    prepareGameId,
+    prepareGame,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      for (const id of launchTimersRef.current) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
 
   const updateLib = useCallback((next: GameEntry[]) => {
     setLibrary(next);
@@ -102,9 +152,13 @@ export default function App() {
   }, []);
 
   const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToast(msg);
-    setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
     }, 3600);
   }, []);
 
@@ -146,17 +200,19 @@ export default function App() {
     [showToast, updateLib]
   );
 
-  // Apply dark / light Switch 2 theme attribute + sync sounds
+  // Apply dark / light Switch 2 theme attribute, document language + sync sounds
   useEffect(() => {
     document.documentElement.setAttribute(
       "data-theme",
       config.theme === "light" ? "light" : "dark"
     );
+    document.documentElement.lang = lang;
     sounds.enabled = config.sounds_enabled;
-  }, [config.theme, config.sounds_enabled]);
+  }, [config.theme, config.sounds_enabled, lang]);
 
-  // Initial load + Tauri event listeners
+  // Initial load + Tauri event listeners (StrictMode-safe)
   useEffect(() => {
+    let disposed = false;
     let unlistenProg: (() => void) | undefined;
     let unlistenStatus: (() => void) | undefined;
 
@@ -168,6 +224,7 @@ export default function App() {
           api.fetchCatalog(false),
           api.getRunningGames(),
         ]);
+        if (disposed) return;
         const normalizedCfg: MangoConfig = {
           ...DEFAULT_CONFIG,
           ...cfg,
@@ -188,28 +245,53 @@ export default function App() {
         setCheckingUpdates(true);
         api
           .checkAllUpdates()
-          .then((res) => setUpdates(res))
+          .then((res) => {
+            if (!disposed) setUpdates(res);
+          })
           .catch(() => {})
-          .finally(() => setCheckingUpdates(false));
+          .finally(() => {
+            if (!disposed) setCheckingUpdates(false);
+          });
 
         // Automatically fetch any missing/unreadable covers using built-in keyless Nintendo eShop (+ SteamGridDB fallback)
         runAutoFetchArtwork(false, initialLang, true, "auto");
       } catch (e) {
-        showToast(t("fr", "toast.initError", { err: String(e) }));
+        if (!disposed) {
+          const fallbackLang = resolveLang(
+            typeof navigator !== "undefined" ? navigator.language : "fr"
+          );
+          showToast(
+            t(fallbackLang, "toast.initError", {
+              err: formatBackendError(fallbackLang, e),
+            })
+          );
+        }
       }
     })();
 
     api
       .onUpdateProgress((ev) => {
+        if (disposed) return;
+        if (
+          progressTargetRef.current &&
+          ev.game_id !== progressTargetRef.current
+        ) {
+          return;
+        }
         setProgressEv(ev);
         if (ev.log_line) {
           setProgressLogs((prev) => [...prev.slice(-120), ev.log_line!]);
         }
       })
-      .then((fn) => (unlistenProg = fn));
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenProg = fn;
+      })
+      .catch(() => {});
 
     api
       .onGameStatus((ev) => {
+        if (disposed) return;
         setRunningIds((prev) => {
           const next = new Set(prev);
           if (ev.running) next.add(ev.game_id);
@@ -228,9 +310,14 @@ export default function App() {
           )
         );
       })
-      .then((fn) => (unlistenStatus = fn));
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenStatus = fn;
+      })
+      .catch(() => {});
 
     return () => {
+      disposed = true;
       unlistenProg?.();
       unlistenStatus?.();
     };
@@ -251,6 +338,7 @@ export default function App() {
 
   // Clamp selectedIdx when list changes
   useEffect(() => {
+    tileRefs.current.length = visibleGames.length;
     if (selectedIdx >= visibleGames.length && visibleGames.length > 0) {
       setSelectedIdx(visibleGames.length - 1);
     }
@@ -258,51 +346,73 @@ export default function App() {
 
   const focusedGame = visibleGames[selectedIdx] ?? null;
 
-  // Smoothly scroll focused Switch tile into center of carousel
+  // Smoothly scroll focused Switch tile into view in both carousel and grid views
   useEffect(() => {
-    if (activeTab !== "library" || config.view_mode !== "carousel") return;
+    if (activeTab !== "library") return;
     const node = tileRefs.current[selectedIdx];
-    if (node) {
+    if (!node) return;
+    if (config.view_mode === "carousel") {
       node.scrollIntoView({
         behavior: "smooth",
         inline: "center",
         block: "nearest",
+      });
+    } else {
+      node.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+        inline: "nearest",
       });
     }
   }, [selectedIdx, activeTab, config.view_mode]);
 
   const persistConfig = useCallback(
     async (next: MangoConfig, rescan = false, fetchArtwork = false) => {
+      const prev = configRef.current;
       const nextLang = resolveLang(next.language);
       const catalogUrlChanged =
-        (next.catalog_url || "").trim() !== (config.catalog_url || "").trim();
+        (next.catalog_url || "").trim() !== (prev.catalog_url || "").trim();
       setConfig(next);
       try {
         await api.saveConfig(next);
-        if (catalogUrlChanged) {
-          setRefreshingCatalog(true);
+      } catch (e) {
+        setConfig(prev);
+        showToast(formatBackendError(nextLang, e));
+        return;
+      }
+
+      if (catalogUrlChanged) {
+        setRefreshingCatalog(true);
+        try {
           const catResp = await api.fetchCatalog(true);
           setCatalog(catResp.items);
           setCatalogMeta(catResp);
+        } catch (e) {
+          showToast(formatBackendError(nextLang, e));
+        } finally {
           setRefreshingCatalog(false);
         }
-        if (rescan) {
-          setScanning(true);
+      }
+
+      if (rescan) {
+        setScanning(true);
+        try {
           const refreshed = await api.scanLibrary();
           updateLib(refreshed);
-          setScanning(false);
           showToast(
             t(nextLang, "toast.detectedGames", { count: refreshed.length })
           );
           await runAutoFetchArtwork(false, nextLang, true, "auto");
-        } else if (fetchArtwork) {
-          await runAutoFetchArtwork(false, nextLang, false, "auto");
+        } catch (e) {
+          showToast(formatBackendError(nextLang, e));
+        } finally {
+          setScanning(false);
         }
-      } catch (e) {
-        showToast(formatBackendError(nextLang, e));
+      } else if (fetchArtwork) {
+        await runAutoFetchArtwork(false, nextLang, false, "auto");
       }
     },
-    [config.catalog_url, showToast, runAutoFetchArtwork, updateLib]
+    [showToast, runAutoFetchArtwork, updateLib]
   );
 
   const handleRefreshCatalog = useCallback(async () => {
@@ -322,11 +432,19 @@ export default function App() {
 
   const handleSaveCatalogUrl = useCallback(
     async (url: string) => {
-      const next = { ...config, catalog_url: url };
+      const prev = configRef.current;
+      const next = { ...prev, catalog_url: url };
       setConfig(next);
       setRefreshingCatalog(true);
       try {
         await api.saveConfig(next);
+      } catch (e) {
+        setConfig(prev);
+        setRefreshingCatalog(false);
+        showToast(formatBackendError(lang, e));
+        return;
+      }
+      try {
         const catResp = await api.fetchCatalog(true);
         setCatalog(catResp.items);
         setCatalogMeta(catResp);
@@ -337,7 +455,7 @@ export default function App() {
         setRefreshingCatalog(false);
       }
     },
-    [config, lang, showToast]
+    [lang, showToast]
   );
 
   const handleFetchArtworkFromSettings = useCallback(
@@ -346,12 +464,18 @@ export default function App() {
       force: boolean,
       provider: "auto" | "nintendo" | "steamgriddb"
     ) => {
-      const nextLang = resolveLang(draftCfg.language);
-      setConfig(draftCfg);
+      const prev = configRef.current;
+      const merged: MangoConfig = {
+        ...draftCfg,
+        global_graphics: prev.global_graphics,
+      };
+      const nextLang = resolveLang(merged.language);
+      setConfig(merged);
       try {
-        await api.saveConfig(draftCfg);
+        await api.saveConfig(merged);
         await runAutoFetchArtwork(force, nextLang, false, provider);
       } catch (e) {
+        setConfig(prev);
         showToast(formatBackendError(nextLang, e));
       }
     },
@@ -360,15 +484,17 @@ export default function App() {
 
   const handleGlobalGraphicsChange = useCallback(
     async (nextGfx: GlobalGraphicsConfig) => {
-      const nextCfg = { ...config, global_graphics: nextGfx };
+      const prev = configRef.current;
+      const nextCfg = { ...prev, global_graphics: nextGfx };
       setConfig(nextCfg);
       try {
         await api.saveConfig(nextCfg);
       } catch (e) {
+        setConfig(prev);
         showToast(formatBackendError(lang, e));
       }
     },
-    [config, lang, showToast]
+    [lang, showToast]
   );
 
   const handleApplyGlobalGraphicsAll = useCallback(
@@ -376,7 +502,7 @@ export default function App() {
       try {
         const res = await api.applyGlobalGraphicsAll(gfxCfg);
         if (res.errors.length > 0) {
-          showToast(res.errors[0]);
+          showToast(formatBackendError(lang, res.errors[0]));
         } else if (res.applied_games > 0) {
           showToast(t(lang, "toast.gfxApplied", { count: res.applied_games }));
         } else {
@@ -439,17 +565,29 @@ export default function App() {
     async (game: GameEntry) => {
       if (game.needs_prepare && game.prepare_program) {
         sounds.confirm();
-        setPrepareGame(game);
+        setPrepareGameId(game.id);
         return;
       }
+      if (runningIds.has(game.id) || launchingRef.current.has(game.id)) {
+        return;
+      }
+      launchingRef.current.add(game.id);
       sounds.launch();
       try {
         await api.launchGame(game.id);
       } catch (e) {
         showToast(formatBackendError(lang, e));
+      } finally {
+        const timerId = window.setTimeout(() => {
+          launchingRef.current.delete(game.id);
+          launchTimersRef.current = launchTimersRef.current.filter(
+            (id) => id !== timerId
+          );
+        }, 600);
+        launchTimersRef.current.push(timerId);
       }
     },
-    [lang, showToast]
+    [lang, runningIds, showToast]
   );
 
   const handleStartPrepare = useCallback(
@@ -458,9 +596,14 @@ export default function App() {
       inputs: Record<string, string>,
       optionIds: string[]
     ) => {
-      if (updatingGameId) return;
-      setPrepareGame(null);
-      setDetailOpen(false);
+      if (opLockRef.current) {
+        showToast(t(lang, "toast.opBusy"));
+        return;
+      }
+      opLockRef.current = game.id;
+      progressTargetRef.current = game.id;
+      setPrepareGameId(null);
+      setDetailGameId(null);
       setUpdatingGameId(game.id);
       setProgressLogs([]);
       setProgressEv({
@@ -490,10 +633,12 @@ export default function App() {
           error: formatBackendError(lang, e),
         });
       } finally {
+        opLockRef.current = null;
+        progressTargetRef.current = null;
         setUpdatingGameId(null);
       }
     },
-    [updatingGameId, lang, showToast]
+    [lang, showToast]
   );
 
   const handleStop = useCallback(
@@ -509,8 +654,13 @@ export default function App() {
   );
 
   const handleRunUpdate = useCallback(
-    async (game: GameEntry) => {
-      if (updatingGameId) return;
+    async (game: GameEntry): Promise<boolean> => {
+      if (opLockRef.current) {
+        showToast(t(lang, "toast.opBusy"));
+        return false;
+      }
+      opLockRef.current = game.id;
+      progressTargetRef.current = game.id;
       sounds.confirm();
       setUpdatingGameId(game.id);
       setProgressLogs([]);
@@ -536,6 +686,7 @@ export default function App() {
           return copy;
         });
         showToast(t(lang, "toast.updated", { name: game.name }));
+        return true;
       } catch (e) {
         setProgressEv({
           game_id: game.id,
@@ -546,16 +697,24 @@ export default function App() {
           done: true,
           error: formatBackendError(lang, e),
         });
+        return false;
       } finally {
+        opLockRef.current = null;
+        progressTargetRef.current = null;
         setUpdatingGameId(null);
       }
     },
-    [updatingGameId, lang, showToast]
+    [lang, showToast]
   );
 
   const handleInstallCatalog = useCallback(
     async (item: CatalogItem, customDir?: string) => {
-      if (installingCatalogId) return;
+      if (opLockRef.current) {
+        showToast(t(lang, "toast.opBusy"));
+        return;
+      }
+      opLockRef.current = item.id;
+      progressTargetRef.current = item.id;
       sounds.confirm();
       setInstallingCatalogId(item.id);
       setProgressLogs([]);
@@ -589,10 +748,12 @@ export default function App() {
           error: formatBackendError(lang, e),
         });
       } finally {
+        opLockRef.current = null;
+        progressTargetRef.current = null;
         setInstallingCatalogId(null);
       }
     },
-    [installingCatalogId, lang, showToast, runAutoFetchArtwork]
+    [lang, showToast, runAutoFetchArtwork]
   );
 
   const handleCreateShortcut = useCallback(
@@ -602,7 +763,7 @@ export default function App() {
         sounds.confirm();
         showToast(
           t(lang, "toast.shortcutCreated", {
-            file: p.split("\\").pop() || p,
+            file: baseName(p),
           })
         );
       } catch (e) {
@@ -628,20 +789,43 @@ export default function App() {
 
   const handleUpdateAll = useCallback(
     async (gamesToUpdate: GameEntry[]) => {
+      if (opLockRef.current) {
+        showToast(t(lang, "toast.opBusy"));
+        return;
+      }
+      let ok = 0;
+      let failed = 0;
       for (const g of gamesToUpdate) {
-        await handleRunUpdate(g);
+        const success = await handleRunUpdate(g);
+        if (success) ok += 1;
+        else failed += 1;
+      }
+      if (gamesToUpdate.length > 1 && failed > 0) {
+        showToast(t(lang, "toast.updateAllSummary", { ok, failed }));
       }
     },
-    [handleRunUpdate]
+    [handleRunUpdate, lang, showToast]
   );
 
   const anyModalOpen =
-    detailOpen ||
-    artworkOpen ||
+    Boolean(detailGame) ||
+    Boolean(artworkGame) ||
+    Boolean(prepareGame) ||
     settingsOpen ||
     updatesOpen ||
-    addOpen ||
-    Boolean(prepareGame);
+    addOpen;
+
+  const pipelineBusy = Boolean(updatingGameId || installingCatalogId);
+
+  const getGridColumns = useCallback(() => {
+    const el = gridRef.current;
+    if (!el) return 1;
+    const cols = window
+      .getComputedStyle(el)
+      .gridTemplateColumns.split(" ")
+      .filter(Boolean).length;
+    return Math.max(1, cols);
+  }, []);
 
   // Unified Nintendo Switch 2 navigation handler (Keyboard + Gamepad)
   const handleNavAction = useCallback(
@@ -649,13 +833,13 @@ export default function App() {
       if (action === "back") {
         if (prepareGame) {
           sounds.back();
-          setPrepareGame(null);
-        } else if (artworkOpen) {
+          setPrepareGameId(null);
+        } else if (artworkGame) {
           sounds.back();
-          setArtworkOpen(false);
-        } else if (detailOpen) {
+          setArtworkGameId(null);
+        } else if (detailGame) {
           sounds.back();
-          setDetailOpen(false);
+          setDetailGameId(null);
         } else if (updatesOpen) {
           sounds.back();
           setUpdatesOpen(false);
@@ -669,7 +853,18 @@ export default function App() {
         return;
       }
 
-      if (anyModalOpen) return;
+      if (anyModalOpen) {
+        const dlg = topDialog();
+        if (!dlg) return;
+        if (action === "left" || action === "up") {
+          if (moveFocus(dlg, -1)) sounds.tick();
+        } else if (action === "right" || action === "down") {
+          if (moveFocus(dlg, 1)) sounds.tick();
+        } else if (action === "confirm") {
+          activateFocused(dlg);
+        }
+        return;
+      }
 
       if (action === "prevTab" || action === "nextTab") {
         sounds.tick();
@@ -684,23 +879,56 @@ export default function App() {
         return;
       }
 
+      if (activeTab === "catalog") {
+        const cat = catalogContainerRef.current;
+        if (!cat) return;
+        if (action === "left" || action === "up") {
+          if (moveFocus(cat, -1)) sounds.tick();
+        } else if (action === "right" || action === "down") {
+          if (moveFocus(cat, 1)) sounds.tick();
+        } else if (action === "confirm") {
+          activateFocused(cat);
+        }
+        return;
+      }
+
       if (activeTab !== "library" || visibleGames.length === 0) return;
 
       if (action === "left") {
-        sounds.tick();
-        setSelectedIdx((i) => Math.max(0, i - 1));
+        setSelectedIdx((i) => {
+          const next = Math.max(0, i - 1);
+          if (next !== i) sounds.tick();
+          return next;
+        });
       } else if (action === "right") {
-        sounds.tick();
-        setSelectedIdx((i) => Math.min(visibleGames.length - 1, i + 1));
+        setSelectedIdx((i) => {
+          const next = Math.min(visibleGames.length - 1, i + 1);
+          if (next !== i) sounds.tick();
+          return next;
+        });
+      } else if (action === "up" && config.view_mode === "grid") {
+        const cols = getGridColumns();
+        setSelectedIdx((i) => {
+          const next = i - cols >= 0 ? i - cols : i;
+          if (next !== i) sounds.tick();
+          return next;
+        });
+      } else if (action === "down" && config.view_mode === "grid") {
+        const cols = getGridColumns();
+        setSelectedIdx((i) => {
+          const next = Math.min(visibleGames.length - 1, i + cols);
+          if (next !== i) sounds.tick();
+          return next;
+        });
       } else if (action === "confirm" && focusedGame) {
         if (runningIds.has(focusedGame.id)) {
-          setDetailOpen(true);
+          setDetailGameId(focusedGame.id);
         } else {
           handleLaunch(focusedGame);
         }
       } else if (action === "details" && focusedGame) {
         sounds.confirm();
-        setDetailOpen(true);
+        setDetailGameId(focusedGame.id);
       } else if (action === "update") {
         sounds.confirm();
         setUpdatesOpen(true);
@@ -708,14 +936,16 @@ export default function App() {
     },
     [
       prepareGame,
-      artworkOpen,
-      detailOpen,
+      artworkGame,
+      detailGame,
       updatesOpen,
       settingsOpen,
       addOpen,
       anyModalOpen,
       activeTab,
       visibleGames.length,
+      config.view_mode,
+      getGridColumns,
       focusedGame,
       runningIds,
       handleLaunch,
@@ -728,9 +958,19 @@ export default function App() {
     enabled: true,
   });
 
-  // Keyboard shortcuts mirroring controller actions
+  // Keyboard shortcuts mirroring controller actions without hijacking native buttons or modal inputs
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+      if (anyModalOpen) {
+        if (e.key === "Escape" && !e.repeat) {
+          e.preventDefault();
+          handleNavAction("back");
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -741,20 +981,32 @@ export default function App() {
         if (e.key === "Escape") target.blur();
         return;
       }
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        handleNavAction("left");
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        handleNavAction("right");
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        handleNavAction("confirm");
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        handleNavAction("back");
-      } else if (e.key.toLowerCase() === "x" || e.key === " ") {
-        if (!anyModalOpen && activeTab === "library") {
+
+      const onNativeInteractive = Boolean(
+        target?.closest('button, a, [role="switch"]')
+      );
+
+      if (activeTab === "library") {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          handleNavAction("left");
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          handleNavAction("right");
+        } else if (e.key === "ArrowUp" && config.view_mode === "grid") {
+          e.preventDefault();
+          handleNavAction("up");
+        } else if (e.key === "ArrowDown" && config.view_mode === "grid") {
+          e.preventDefault();
+          handleNavAction("down");
+        } else if (e.key === "Enter" && !e.repeat && !onNativeInteractive) {
+          e.preventDefault();
+          handleNavAction("confirm");
+        } else if (
+          !e.repeat &&
+          (e.key.toLowerCase() === "x" ||
+            (e.key === " " && !onNativeInteractive))
+        ) {
           e.preventDefault();
           handleNavAction("details");
         }
@@ -762,7 +1014,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleNavAction, anyModalOpen, activeTab]);
+  }, [handleNavAction, anyModalOpen, activeTab, config.view_mode]);
 
   const updateCount = useMemo(
     () => Object.values(updates).filter((u) => u.has_update).length,
@@ -859,6 +1111,8 @@ export default function App() {
           search={search}
           defaultInstallDir={config.default_install_dir}
           installingId={installingCatalogId}
+          busy={pipelineBusy}
+          containerRef={catalogContainerRef}
           onInstall={handleInstallCatalog}
           onRefreshCatalog={handleRefreshCatalog}
           onSaveCatalogUrl={handleSaveCatalogUrl}
@@ -893,16 +1147,21 @@ export default function App() {
           </div>
           <div className="flex gap-3 mt-2">
             <button
-              onClick={() => setSettingsOpen(true)}
+              type="button"
+              onClick={() => {
+                sounds.confirm();
+                setSettingsTab("general");
+                setSettingsOpen(true);
+              }}
               className="px-5 py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer"
               style={{
-                background:
-                  "linear-gradient(135deg, var(--accent-primary), #FF8E3C)",
+                background: "var(--accent-gradient)",
               }}
             >
               {t(lang, "home.configureFolders")}
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab("catalog")}
               className="px-5 py-2.5 rounded-2xl text-sm font-bold cursor-pointer"
               style={{
@@ -951,8 +1210,9 @@ export default function App() {
                   }}
                   onLaunch={() => handleLaunch(game)}
                   onOpenDetails={() => {
+                    setSelectedIdx(idx);
                     sounds.confirm();
-                    setDetailOpen(true);
+                    setDetailGameId(game.id);
                   }}
                 />
               </div>
@@ -962,6 +1222,7 @@ export default function App() {
             <div className="flex flex-col items-center shrink-0 pt-10 pb-4 px-1">
               <div className="h-8 mb-2.5" />
               <button
+                type="button"
                 onClick={() => {
                   sounds.confirm();
                   setAddOpen(true);
@@ -988,21 +1249,23 @@ export default function App() {
                 {/* Play / Prepare / Stop hero pill */}
                 {runningIds.has(focusedGame.id) ? (
                   <button
+                    type="button"
                     onClick={() => handleStop(focusedGame)}
-                    className="h-12 px-7 rounded-full text-sm font-extrabold text-white bg-red-500 hover:bg-red-600 flex items-center gap-2 shadow-lg cursor-pointer transition-all hover:scale-105"
+                    className="h-12 px-7 rounded-full text-sm font-extrabold text-white bg-red-600 hover:bg-red-700 flex items-center gap-2 shadow-lg cursor-pointer transition-all hover:scale-105"
                   >
                     <Square className="w-4 h-4 fill-current" />
                     <span>{t(lang, "home.stop")}</span>
                   </button>
                 ) : focusedGame.needs_prepare && focusedGame.prepare_program ? (
                   <button
+                    type="button"
                     onClick={() => {
                       sounds.confirm();
-                      setPrepareGame(focusedGame);
+                      setPrepareGameId(focusedGame.id);
                     }}
                     className="h-12 px-8 rounded-full text-sm font-extrabold text-white flex items-center gap-2 shadow-lg cursor-pointer transition-all hover:scale-105 hover:brightness-110"
                     style={{
-                      background: "linear-gradient(135deg, #F59E0B, #FF5442)",
+                      background: "var(--warning-gradient)",
                     }}
                   >
                     <Hammer className="w-4 h-4" />
@@ -1010,10 +1273,11 @@ export default function App() {
                   </button>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => handleLaunch(focusedGame)}
                     className="h-12 px-8 rounded-full text-sm font-extrabold text-white flex items-center gap-2 shadow-lg cursor-pointer transition-all hover:scale-105 hover:brightness-110"
                     style={{
-                      background: `linear-gradient(135deg, ${focusedGame.accent_color}, #FF6B4A)`,
+                      background: `linear-gradient(135deg, ${focusedGame.accent_color}, var(--accent-solid))`,
                     }}
                   >
                     <Play className="w-4 h-4 fill-current" />
@@ -1026,10 +1290,10 @@ export default function App() {
                   {
                     icon: SlidersHorizontal,
                     label: t(lang, "home.dockOptions"),
-                    color: "#38BDF8",
+                    color: "var(--info)",
                     onClick: () => {
                       sounds.confirm();
-                      setDetailOpen(true);
+                      setDetailGameId(focusedGame.id);
                     },
                   },
                   {
@@ -1040,43 +1304,46 @@ export default function App() {
                         })
                       : t(lang, "home.dockUpdates"),
                     color: updates[focusedGame.id]?.has_update
-                      ? "#FF5442"
-                      : "#22C58B",
+                      ? "var(--danger)"
+                      : "var(--success)",
                     badge: updates[focusedGame.id]?.has_update,
                     onClick: () => {
                       if (updates[focusedGame.id]?.has_update) {
                         handleRunUpdate(focusedGame);
                       } else {
                         sounds.confirm();
-                        setDetailOpen(true);
+                        setDetailGameId(focusedGame.id);
                       }
                     },
                   },
                   {
                     icon: ImageIcon,
                     label: t(lang, "home.dockArtwork"),
-                    color: "#F59E0B",
+                    color: "var(--warning)",
                     onClick: () => {
                       sounds.confirm();
-                      setArtworkOpen(true);
+                      setArtworkGameId(focusedGame.id);
                     },
                   },
                   {
                     icon: MonitorUp,
                     label: t(lang, "home.dockShortcut"),
-                    color: "#A78BFA",
+                    color: "var(--violet)",
                     onClick: () => handleCreateShortcut(focusedGame),
                   },
                   {
                     icon: FolderOpen,
                     label: t(lang, "home.dockFolder"),
-                    color: "#94A3B8",
-                    onClick: () => api.openFolder(focusedGame.install_dir),
+                    color: "var(--text-secondary)",
+                    onClick: () =>
+                      api
+                        .openFolder(focusedGame.install_dir)
+                        .catch((e) => showToast(formatBackendError(lang, e))),
                   },
                   {
                     icon: Settings,
                     label: t(lang, "home.dockSettings"),
-                    color: "#94A3B8",
+                    color: "var(--text-secondary)",
                     onClick: () => {
                       sounds.confirm();
                       setSettingsTab("general");
@@ -1087,9 +1354,11 @@ export default function App() {
                   const Icon = btn.icon;
                   return (
                     <button
+                      type="button"
                       key={btn.label}
                       onClick={btn.onClick}
                       title={btn.label}
+                      aria-label={btn.label}
                       className="relative w-12 h-12 rounded-full flex items-center justify-center cursor-pointer transition-all hover:scale-110 hover:-translate-y-0.5 shadow-md"
                       style={{
                         background: "var(--bg-surface)",
@@ -1099,7 +1368,7 @@ export default function App() {
                     >
                       <Icon className="w-5 h-5" />
                       {btn.badge && (
-                        <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#FF5442] border-2 border-[var(--bg-canvas)]" />
+                        <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[var(--danger-solid)] border-2 border-[var(--bg-canvas)]" />
                       )}
                     </button>
                   );
@@ -1130,27 +1399,38 @@ export default function App() {
       ) : (
         /* "All Software" Grid View */
         <main className="flex-1 overflow-y-auto mango-scroll px-8 py-6 relative z-10">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5 pb-10">
+          <div
+            ref={gridRef}
+            className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5 pb-10"
+          >
             {visibleGames.map((game, idx) => (
-              <GameTile
+              <div
                 key={game.id}
-                game={game}
-                lang={lang}
-                focused={idx === selectedIdx}
-                running={runningIds.has(game.id)}
-                updateInfo={updates[game.id]}
-                size="grid"
-                onFocus={() => {
-                  sounds.tick();
-                  setSelectedIdx(idx);
+                ref={(el) => {
+                  tileRefs.current[idx] = el;
                 }}
-                onLaunch={() => handleLaunch(game)}
-                onOpenDetails={() => {
-                  setSelectedIdx(idx);
-                  sounds.confirm();
-                  setDetailOpen(true);
-                }}
-              />
+              >
+                <GameTile
+                  game={game}
+                  lang={lang}
+                  focused={idx === selectedIdx}
+                  running={runningIds.has(game.id)}
+                  updateInfo={updates[game.id]}
+                  size="grid"
+                  onFocus={() => {
+                    if (idx !== selectedIdx) {
+                      sounds.tick();
+                      setSelectedIdx(idx);
+                    }
+                  }}
+                  onLaunch={() => handleLaunch(game)}
+                  onOpenDetails={() => {
+                    setSelectedIdx(idx);
+                    sounds.confirm();
+                    setDetailGameId(game.id);
+                  }}
+                />
+              </div>
             ))}
           </div>
         </main>
@@ -1176,73 +1456,63 @@ export default function App() {
 
         <div className="flex items-center gap-4 text-[11px] font-semibold">
           <span className="flex items-center gap-1.5">
-            <kbd className="px-1.5 py-0.5 rounded-full bg-white/10 font-bold">
+            <kbd
+              className="px-1.5 py-0.5 rounded-full font-bold"
+              style={{ background: "var(--kbd-bg)" }}
+            >
               {t(lang, "footer.keyEnter")}
             </kbd>
             {t(lang, "footer.launch")}
           </span>
           <span className="flex items-center gap-1.5">
-            <kbd className="px-1.5 py-0.5 rounded-full bg-white/10 font-bold">
+            <kbd
+              className="px-1.5 py-0.5 rounded-full font-bold"
+              style={{ background: "var(--kbd-bg)" }}
+            >
               {t(lang, "footer.keyOptions")}
             </kbd>
             {t(lang, "footer.options")}
           </span>
           <span className="flex items-center gap-1.5">
-            <kbd className="px-1.5 py-0.5 rounded-full bg-white/10 font-bold">
+            <kbd
+              className="px-1.5 py-0.5 rounded-full font-bold"
+              style={{ background: "var(--kbd-bg)" }}
+            >
               L / R
             </kbd>
             {t(lang, "footer.catalog")}
           </span>
           <span className="flex items-center gap-1.5">
-            <kbd className="px-1.5 py-0.5 rounded-full bg-white/10 font-bold">
-              ← →
+            <kbd
+              className="px-1.5 py-0.5 rounded-full font-bold"
+              style={{ background: "var(--kbd-bg)" }}
+            >
+              {config.view_mode === "grid" ? "← → ↑ ↓" : "← →"}
             </kbd>
             {t(lang, "footer.navigate")}
           </span>
         </div>
       </footer>
 
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full text-xs font-bold shadow-2xl animate-fade-up"
-          style={{
-            background: "var(--text-primary)",
-            color: "var(--bg-canvas)",
-          }}
-        >
-          {toast}
-        </div>
-      )}
-
-      {/* Live Update / Install Progress Banner */}
-      {progressEv && (
-        <UpdateBanner
-          lang={lang}
-          event={progressEv}
-          logs={progressLogs}
-          onDismiss={() => setProgressEv(null)}
-        />
-      )}
-
       {/* Drawers & Modals */}
-      {detailOpen && focusedGame && (
+      {detailGame && (
         <GameDetailDrawer
-          game={focusedGame}
+          key={detailGame.id}
+          game={detailGame}
           lang={lang}
-          running={runningIds.has(focusedGame.id)}
-          updateInfo={updates[focusedGame.id]}
-          updating={updatingGameId === focusedGame.id}
+          running={runningIds.has(detailGame.id)}
+          updateInfo={updates[detailGame.id]}
+          updating={updatingGameId === detailGame.id}
           onClose={() => {
             sounds.back();
-            setDetailOpen(false);
+            setDetailGameId(null);
           }}
-          onLaunch={() => handleLaunch(focusedGame)}
-          onStop={() => handleStop(focusedGame)}
+          onLaunch={() => handleLaunch(detailGame)}
+          onStop={() => handleStop(detailGame)}
           onCheckUpdate={async () => {
             try {
-              const info = await api.checkGameUpdate(focusedGame.id);
-              setUpdates((prev) => ({ ...prev, [focusedGame.id]: info }));
+              const info = await api.checkGameUpdate(detailGame.id);
+              setUpdates((prev) => ({ ...prev, [detailGame.id]: info }));
               showToast(
                 info.has_update
                   ? t(lang, "toast.newVersion", { ver: info.latest_version })
@@ -1254,30 +1524,39 @@ export default function App() {
               showToast(formatBackendError(lang, e));
             }
           }}
-          onRunUpdate={() => handleRunUpdate(focusedGame)}
+          onRunUpdate={() => handleRunUpdate(detailGame)}
           onOpenArtwork={() => {
             sounds.confirm();
-            setArtworkOpen(true);
+            setArtworkGameId(detailGame.id);
           }}
           onOpenPrepare={() => {
             sounds.confirm();
-            setPrepareGame(focusedGame);
+            setPrepareGameId(detailGame.id);
           }}
-          onCreateShortcut={() => handleCreateShortcut(focusedGame)}
+          onCreateShortcut={() => handleCreateShortcut(detailGame)}
           onRemove={async () => {
-            sounds.back();
-            const lib = await api.removeGame(focusedGame.id);
-            updateLib(lib);
-            setDetailOpen(false);
-            showToast(t(lang, "toast.removed", { name: focusedGame.name }));
+            try {
+              sounds.back();
+              const removedName = detailGame.name;
+              const lib = await api.removeGame(detailGame.id);
+              updateLib(lib);
+              setDetailGameId(null);
+              showToast(t(lang, "toast.removed", { name: removedName }));
+            } catch (e) {
+              showToast(formatBackendError(lang, e));
+            }
           }}
           onSaveMeta={async (updated) => {
-            const lib = await api.updateGameMetadata(updated);
-            updateLib(lib);
-            showToast(t(lang, "toast.changesSaved"));
+            try {
+              const lib = await api.updateGameMetadata(updated);
+              updateLib(lib);
+              showToast(t(lang, "toast.changesSaved"));
+            } catch (e) {
+              showToast(formatBackendError(lang, e));
+            }
           }}
           onToggleGlobalGraphics={(enabled) =>
-            handleToggleGameGlobalGraphics(focusedGame.id, enabled)
+            handleToggleGameGlobalGraphics(detailGame.id, enabled)
           }
           onOpenGlobalGraphics={() => {
             setSettingsTab("graphics");
@@ -1287,14 +1566,15 @@ export default function App() {
         />
       )}
 
-      {artworkOpen && focusedGame && (
+      {artworkGame && (
         <ArtworkPickerModal
-          game={focusedGame}
+          key={artworkGame.id}
+          game={artworkGame}
           lang={lang}
           hasApiKey={Boolean(config.steamgriddb_api_key.trim())}
           onClose={() => {
             sounds.back();
-            setArtworkOpen(false);
+            setArtworkGameId(null);
           }}
           onGameUpdated={(updated) => {
             setLibrary((prev) =>
@@ -1303,7 +1583,10 @@ export default function App() {
             setLibraryVersion((v) => v + 1);
             showToast(t(lang, "toast.artworkUpdated"));
           }}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => {
+            setSettingsTab("general");
+            setSettingsOpen(true);
+          }}
         />
       )}
 
@@ -1314,6 +1597,7 @@ export default function App() {
           updates={updates}
           checking={checkingUpdates}
           updatingGameId={updatingGameId}
+          busy={pipelineBusy}
           onClose={() => {
             sounds.back();
             setUpdatesOpen(false);
@@ -1327,6 +1611,7 @@ export default function App() {
             setUpdatesOpen(false);
             handleUpdateAll(list);
           }}
+          onToast={showToast}
         />
       )}
 
@@ -1363,14 +1648,41 @@ export default function App() {
 
       {prepareGame && (
         <PrepareWizardModal
+          key={prepareGame.id}
           game={prepareGame}
           lang={lang}
+          busy={pipelineBusy}
           onClose={() => {
             sounds.back();
-            setPrepareGame(null);
+            setPrepareGameId(null);
           }}
           onStartPrepare={handleStartPrepare}
         />
+      )}
+
+      {/* Live Update / Install Progress Banner (above modals) */}
+      {progressEv && (
+        <UpdateBanner
+          lang={lang}
+          event={progressEv}
+          logs={progressLogs}
+          onDismiss={() => setProgressEv(null)}
+        />
+      )}
+
+      {/* Toast Notification (above modals) */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-5 py-2.5 rounded-full text-xs font-bold shadow-2xl animate-fade-up max-w-[90vw] truncate"
+          style={{
+            background: "var(--text-primary)",
+            color: "var(--bg-canvas)",
+          }}
+        >
+          {toast}
+        </div>
       )}
     </div>
   );

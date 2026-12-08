@@ -36,27 +36,50 @@ fn resolve_pixel_dims(resolution: &str, aspect_ratio: &str) -> Option<&'static s
     }
 }
 
+fn word_tokens(s: &str) -> Vec<String> {
+    s.to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '.'))
+        .map(|t| t.trim_matches('.').to_string())
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// Whole-word (token sequence) match, ignoring hits negated by a preceding "non"/"no"/"not".
+fn label_has_words(label: &str, keyword: &str) -> bool {
+    let hay = word_tokens(label);
+    let needle = word_tokens(keyword);
+    if needle.is_empty() || needle.len() > hay.len() {
+        return false;
+    }
+    (0..=hay.len() - needle.len()).any(|i| {
+        hay[i..i + needle.len()] == needle[..]
+            && !(i > 0 && matches!(hay[i - 1].as_str(), "non" | "no" | "not"))
+    })
+}
+
+/// Applies the first schema choice matching the keywords. Returns whether a choice was applied.
 fn match_schema_choice(
     schema: &[SettingDef],
     id_keywords: &[&str],
     choice_keywords: &[&str],
     out: &mut BTreeMap<String, String>,
-) {
+) -> bool {
     for def in schema {
         let probe = format!("{} {}", def.id, def.label).to_lowercase();
         if !id_keywords.iter().any(|kw| probe.contains(kw)) {
             continue;
         }
-        for ch in &def.choices {
-            let cl = ch.label.to_lowercase();
-            if choice_keywords.iter().any(|kw| cl.contains(kw)) {
+        // Keyword order expresses preference, so test each keyword against every choice first
+        for kw in choice_keywords {
+            if let Some(ch) = def.choices.iter().find(|ch| label_has_words(&ch.label, kw)) {
                 for (k, v) in &ch.set {
                     out.insert(k.clone(), v.clone());
                 }
-                return;
+                return true;
             }
         }
     }
+    false
 }
 
 /// Computes the exact INI key/value overrides for a given game based on Mango's GlobalGraphicsConfig.
@@ -107,9 +130,7 @@ pub fn compute_overrides_for_game(
                     _ => ("60", false),
                 };
                 out.insert("frame rate/fps_limit".into(), lim.into());
-                if high {
-                    out.insert("frame rate/realtime".into(), "1".into());
-                }
+                out.insert("frame rate/realtime".into(), if high { "1" } else { "0" }.into());
             }
             if is_active(&cfg.vsync) {
                 let v = match cfg.vsync.as_str() {
@@ -244,9 +265,7 @@ pub fn compute_overrides_for_game(
                     _ => ("60", false),
                 };
                 out.insert("frame rate/fps_limit".into(), lim.into());
-                if high {
-                    out.insert("frame rate/realtime".into(), "1".into());
-                }
+                out.insert("frame rate/realtime".into(), if high { "1" } else { "0" }.into());
             }
             if is_active(&cfg.vsync) {
                 let v = match cfg.vsync.as_str() {
@@ -258,14 +277,24 @@ pub fn compute_overrides_for_game(
                 out.insert("display/vk_present".into(), v.into());
             }
             if is_active(&cfg.upscaler) {
-                let u = match cfg.upscaler.as_str() {
-                    "off" => "fsr",
-                    "dlss" => "dlss",
-                    "fsr3" => "fsr3",
-                    "fsr4" => "fsr4",
-                    _ => "fsr",
-                };
-                out.insert("display/upscaler".into(), u.into());
+                // DKB has no true "off" upscaler: plain FSR at native scale is the closest match
+                let from_schema = cfg.upscaler == "off"
+                    && match_schema_choice(
+                        &game.settings_schema,
+                        &["upscal"],
+                        &["off", "native", "none", "bilinear"],
+                        &mut out,
+                    );
+                if !from_schema {
+                    let u = match cfg.upscaler.as_str() {
+                        "off" => "fsr",
+                        "dlss" => "dlss",
+                        "fsr3" => "fsr3",
+                        "fsr4" => "fsr4",
+                        _ => "fsr",
+                    };
+                    out.insert("display/upscaler".into(), u.into());
+                }
             }
             if is_active(&cfg.upscaler_quality) {
                 let q = match cfg.upscaler_quality.as_str() {
@@ -383,12 +412,22 @@ pub fn compute_overrides_for_game(
                 out.insert("display/vk_present".into(), v.into());
             }
             if is_active(&cfg.upscaler) {
-                let u = if cfg.upscaler == "off" {
-                    "bilinear"
-                } else {
-                    "fsr"
+                let kws: &[&str] = match cfg.upscaler.as_str() {
+                    "off" => &["bilinear", "off"],
+                    "dlss" => &["dlss"],
+                    "fsr3" => &["fsr 3", "fsr3", "fsr"],
+                    "fsr4" => &["fsr 4", "fsr4"],
+                    _ => &[],
                 };
-                out.insert("display/upscaler".into(), u.into());
+                if !match_schema_choice(&game.settings_schema, &["upscal"], kws, &mut out) {
+                    let u = match cfg.upscaler.as_str() {
+                        "off" => "bilinear",
+                        "dlss" => "dlss",
+                        "fsr4" => "fsr4",
+                        _ => "fsr",
+                    };
+                    out.insert("display/upscaler".into(), u.into());
+                }
             }
             if is_active(&cfg.dlss_preset) {
                 out.insert("display/dlss_preset".into(), cfg.dlss_preset.clone());
@@ -435,14 +474,23 @@ pub fn compute_overrides_for_game(
                 out.insert("aspect".into(), a.into());
             }
             if is_active(&cfg.fps_limit) {
-                let f = match cfg.fps_limit.as_str() {
-                    "30" | "40" | "60" => "60",
-                    "90" => "90",
-                    "120" => "120",
-                    "144" => "144",
-                    _ => "display",
-                };
-                out.insert("frame_rate".into(), f.into());
+                let from_schema = matches!(cfg.fps_limit.as_str(), "30" | "40")
+                    && match_schema_choice(
+                        &game.settings_schema,
+                        &["frame_rate", "fps", "frame rate"],
+                        &[cfg.fps_limit.as_str()],
+                        &mut out,
+                    );
+                if !from_schema {
+                    let f = match cfg.fps_limit.as_str() {
+                        "30" | "40" | "60" => "60",
+                        "90" => "90",
+                        "120" => "120",
+                        "144" => "144",
+                        _ => "display",
+                    };
+                    out.insert("frame_rate".into(), f.into());
+                }
             }
             if is_active(&cfg.vsync) {
                 let v = match cfg.vsync.as_str() {
@@ -490,9 +538,7 @@ pub fn compute_overrides_for_game(
                     _ => ("0", false),
                 };
                 out.insert("frame_rate_limit".into(), f.into());
-                if rt {
-                    out.insert("game_speed".into(), "1".into());
-                }
+                out.insert("game_speed".into(), if rt { "1" } else { "0" }.into());
             }
             if is_active(&cfg.vsync) {
                 match cfg.vsync.as_str() {
@@ -736,7 +782,7 @@ pub fn preview_for_library(
 ) -> Vec<GameGraphicsPreview> {
     games
         .iter()
-        .filter(|g| !g.hidden)
+        .filter(|g| !g.hidden && !g.offline)
         .map(|g| {
             let ini_exists = g
                 .ini_path
@@ -769,7 +815,7 @@ pub fn apply_to_library(games: &[GameEntry], cfg: &GlobalGraphicsConfig) -> Appl
     let mut skipped_games = 0usize;
     let mut errors = Vec::new();
 
-    for game in games.iter().filter(|g| !g.hidden) {
+    for game in games.iter().filter(|g| !g.hidden && !g.offline) {
         match apply_to_game(game, cfg) {
             Ok(true) => applied_games += 1,
             Ok(false) => skipped_games += 1,

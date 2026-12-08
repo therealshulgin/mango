@@ -4,6 +4,7 @@ use crate::models::{
     RuntimeVaultStatus,
 };
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 pub const DLL_DLSS: &str = "nvngx_dlss.dll";
@@ -12,39 +13,131 @@ pub const DLL_FSR_LOADER: &str = "amd_fidelityfx_loader_vk.dll";
 pub const DLL_FSR_UPSCALER: &str = "amd_fidelityfx_upscaler_vk.dll";
 pub const DLL_FSR_FG: &str = "amd_fidelityfx_framegeneration_vk.dll";
 
-/// Reads the Windows PE `VS_FIXEDFILEINFO` file version directly from a `.dll` binary
-/// without spawning external processes. Looks for the 4-byte signature `0xFEEF04BD`
-/// (`BD 04 EF FE` in little-endian).
+const MAX_RSRC_READ_BYTES: usize = 16 * 1024 * 1024;
+const VS_VERSION_INFO_UTF16LE: [u8; 32] = [
+    b'V', 0, b'S', 0, b'_', 0, b'V', 0, b'E', 0, b'R', 0, b'S', 0, b'I', 0, b'O', 0, b'N', 0,
+    b'_', 0, b'I', 0, b'N', 0, b'F', 0, b'O', 0, 0, 0,
+];
+
+/// Validates that `path` starts with a DOS `MZ` header pointing to a valid `PE\0\0` signature.
+pub fn is_valid_pe_file(path: &Path) -> bool {
+    let Ok(mut f) = fs::File::open(path) else {
+        return false;
+    };
+    let file_len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if file_len < 96 {
+        return false;
+    }
+    let mut dos = [0u8; 64];
+    if f.read_exact(&mut dos).is_err() || &dos[0..2] != b"MZ" {
+        return false;
+    }
+    let pe_off = u32::from_le_bytes([dos[0x3C], dos[0x3D], dos[0x3E], dos[0x3F]]) as u64;
+    if pe_off.saturating_add(24) > file_len || f.seek(SeekFrom::Start(pe_off)).is_err() {
+        return false;
+    }
+    let mut sig = [0u8; 4];
+    f.read_exact(&mut sig).is_ok() && &sig == b"PE\0\0"
+}
+
+/// Reads only the `.rsrc` section of a PE binary so 50-150 MB upscaler DLLs are never loaded whole in RAM.
+fn read_pe_rsrc_section(path: &Path) -> Option<Vec<u8>> {
+    let mut f = fs::File::open(path).ok()?;
+    let file_len = f.metadata().ok()?.len();
+    if file_len < 96 {
+        return None;
+    }
+    let mut dos = [0u8; 64];
+    f.read_exact(&mut dos).ok()?;
+    if &dos[0..2] != b"MZ" {
+        return None;
+    }
+    let pe_off = u32::from_le_bytes([dos[0x3C], dos[0x3D], dos[0x3E], dos[0x3F]]) as u64;
+    if pe_off.saturating_add(24) > file_len {
+        return None;
+    }
+    f.seek(SeekFrom::Start(pe_off)).ok()?;
+    let mut nt_hdr = [0u8; 24];
+    f.read_exact(&mut nt_hdr).ok()?;
+    if &nt_hdr[0..4] != b"PE\0\0" {
+        return None;
+    }
+    let num_sections = u16::from_le_bytes([nt_hdr[6], nt_hdr[7]]) as usize;
+    let opt_hdr_size = u16::from_le_bytes([nt_hdr[20], nt_hdr[21]]) as u64;
+    if num_sections == 0 || num_sections > 96 || opt_hdr_size > 4096 {
+        return None;
+    }
+    let sections_off = pe_off.checked_add(24)?.checked_add(opt_hdr_size)?;
+    let table_bytes = num_sections.checked_mul(40)?;
+    if sections_off.checked_add(table_bytes as u64)? > file_len {
+        return None;
+    }
+    f.seek(SeekFrom::Start(sections_off)).ok()?;
+    let mut sec_table = vec![0u8; table_bytes];
+    f.read_exact(&mut sec_table).ok()?;
+
+    for chunk in sec_table.chunks_exact(40) {
+        let name = &chunk[0..8];
+        let trimmed_name = name.split(|&b| b == 0).next().unwrap_or(&[]);
+        if trimmed_name != b".rsrc" {
+            continue;
+        }
+        let raw_size = u32::from_le_bytes([chunk[16], chunk[17], chunk[18], chunk[19]]) as usize;
+        let raw_ptr = u32::from_le_bytes([chunk[20], chunk[21], chunk[22], chunk[23]]) as u64;
+        if raw_size == 0 || raw_ptr >= file_len {
+            return None;
+        }
+        let avail = (file_len - raw_ptr) as usize;
+        let to_read = raw_size.min(avail).min(MAX_RSRC_READ_BYTES);
+        f.seek(SeekFrom::Start(raw_ptr)).ok()?;
+        let mut buf = vec![0u8; to_read];
+        f.read_exact(&mut buf).ok()?;
+        return Some(buf);
+    }
+    None
+}
+
+/// Reads the Windows PE `VS_FIXEDFILEINFO` file version directly from a `.dll`'s `.rsrc` section
+/// without spawning external processes or reading multi-megabyte code/weights sections.
 pub fn read_pe_file_version(path: &Path) -> Option<String> {
-    let bytes = fs::read(path).ok()?;
+    let bytes = read_pe_rsrc_section(path)?;
     let sig: [u8; 4] = [0xBD, 0x04, 0xEF, 0xFE];
-    // Scan from the end first because `.rsrc` usually sits near the tail of PE binaries
-    let pos = bytes
-        .windows(4)
-        .rposition(|w| w == sig)?;
-    if pos + 20 > bytes.len() {
-        return None;
+    let struc_ver: [u8; 4] = [0x00, 0x00, 0x01, 0x00]; // dwStrucVersion == 0x00010000
+
+    // VS_FIXEDFILEINFO is 52 bytes, 4-byte aligned, and immediately preceded by UTF-16LE "VS_VERSION_INFO\0"
+    let mut pos = 0usize;
+    while pos + 52 <= bytes.len() {
+        if bytes[pos..pos + 4] == sig && bytes[pos + 4..pos + 8] == struc_ver {
+            let key_window_start = pos.saturating_sub(40);
+            let has_key = bytes[key_window_start..pos]
+                .windows(VS_VERSION_INFO_UTF16LE.len())
+                .any(|w| w == VS_VERSION_INFO_UTF16LE);
+            if has_key {
+                let ms = u32::from_le_bytes([
+                    bytes[pos + 8],
+                    bytes[pos + 9],
+                    bytes[pos + 10],
+                    bytes[pos + 11],
+                ]);
+                let ls = u32::from_le_bytes([
+                    bytes[pos + 12],
+                    bytes[pos + 13],
+                    bytes[pos + 14],
+                    bytes[pos + 15],
+                ]);
+                let major = (ms >> 16) & 0xFFFF;
+                let minor = ms & 0xFFFF;
+                let build = (ls >> 16) & 0xFFFF;
+                let rev = ls & 0xFFFF;
+                if major == 0 && minor == 0 && build == 0 && rev == 0 {
+                    return None;
+                }
+                return Some(format!("{}.{}.{}.{}", major, minor, build, rev));
+            }
+        }
+        pos += 4;
     }
-    let ms = u32::from_le_bytes([
-        bytes[pos + 8],
-        bytes[pos + 9],
-        bytes[pos + 10],
-        bytes[pos + 11],
-    ]);
-    let ls = u32::from_le_bytes([
-        bytes[pos + 12],
-        bytes[pos + 13],
-        bytes[pos + 14],
-        bytes[pos + 15],
-    ]);
-    let major = (ms >> 16) & 0xFFFF;
-    let minor = ms & 0xFFFF;
-    let build = (ls >> 16) & 0xFFFF;
-    let rev = ls & 0xFFFF;
-    if major == 0 && minor == 0 && build == 0 && rev == 0 {
-        return None;
-    }
-    Some(format!("{}.{}.{}.{}", major, minor, build, rev))
+    None
 }
 
 fn parse_ver_tuple(ver: Option<&str>) -> (u32, u32, u32, u32) {
@@ -83,6 +176,55 @@ fn inspect_dll(dir: &Path, filename: &str) -> DllInfo {
     }
 }
 
+fn is_ngx_dir(dir: &Path) -> bool {
+    dir.file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.eq_ignore_ascii_case("ngx"))
+        .unwrap_or(false)
+}
+
+fn inspect_dll_with_fallback(target: &Path, filename: &str) -> DllInfo {
+    let primary = inspect_dll(target, filename);
+    if primary.present || is_ngx_dir(target) {
+        return primary;
+    }
+    let ngx = target.join("ngx");
+    if ngx.is_dir() {
+        let fallback = inspect_dll(&ngx, filename);
+        if fallback.present {
+            return fallback;
+        }
+    }
+    primary
+}
+
+fn same_canonical_path(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => a == b,
+    }
+}
+
+fn copy_dll_safe(src: &Path, dst: &Path) -> Result<(), String> {
+    if same_canonical_path(src, dst) {
+        return Ok(());
+    }
+    let parent = dst
+        .parent()
+        .ok_or_else(|| format!("Invalid destination: {}", dst.display()))?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let fname = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "dll".into());
+    let tmp = parent.join(format!(".{}.tmp-{}", fname, uuid::Uuid::new_v4()));
+    fs::copy(src, &tmp).map_err(|e| e.to_string())?;
+    if let Err(e) = fs::rename(&tmp, dst) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
 /// Determines the exact target folder where each recomp expects `nvngx_dlss.dll` / FSR DLLs.
 pub fn runtime_target_dir(game: &GameEntry) -> PathBuf {
     let is_hookshot = game
@@ -132,12 +274,26 @@ fn game_runtime_capabilities(game: &GameEntry) -> (bool, bool, bool) {
         AdapterKind::LasRecomp => (false, false, false),
         _ if is_hookshot => (true, true, true),
         _ => {
-            // Inspect schema to see if DLSS or FSR is mentioned
-            let mentions_dlss = game
-                .settings_schema
-                .iter()
-                .any(|s| s.label.to_lowercase().contains("dlss") || s.label.to_lowercase().contains("upscal"));
-            (mentions_dlss, false, mentions_dlss)
+            // Inspect both settings_schema and prepare_options for upscaler / frame-gen capabilities
+            let schema_has = |kw: &str| {
+                game.settings_schema.iter().any(|s| {
+                    s.id.to_lowercase().contains(kw)
+                        || s.label.to_lowercase().contains(kw)
+                        || s.choices.iter().any(|c| c.label.to_lowercase().contains(kw))
+                })
+            };
+            let prep_has = |kw: &str| {
+                game.prepare_options.iter().any(|o| {
+                    o.id.to_lowercase().contains(kw)
+                        || o.label.to_lowercase().contains(kw)
+                        || o.args.iter().any(|a| a.to_lowercase().contains(kw))
+                })
+            };
+            let has = |kw: &str| schema_has(kw) || prep_has(kw);
+            let dlss = has("dlss") || has("upscal");
+            let dlss_fg = has("dlssg") || has("frame_gen") || has("frame gen") || has("framegen");
+            let fsr4 = has("fsr") || has("upscal");
+            (dlss, dlss_fg, fsr4)
         }
     }
 }
@@ -147,10 +303,17 @@ pub fn inspect_game_runtimes(game: &GameEntry) -> GameRuntimeStatus {
     let target_exists = target.is_dir();
     let (supports_dlss, supports_dlss_fg, supports_fsr4) = game_runtime_capabilities(game);
 
-    // Some recomps also accept DLLs in `ngx/` beside the executable; check target first then fallback
-    let dlss = inspect_dll(&target, DLL_DLSS);
-    let dlss_fg = inspect_dll(&target, DLL_DLSSG);
-    let fsr4 = inspect_dll(&target, DLL_FSR_UPSCALER);
+    // Check target folder first, then `<target>/ngx/` fallback
+    let dlss = inspect_dll_with_fallback(&target, DLL_DLSS);
+    let dlss_fg = inspect_dll_with_fallback(&target, DLL_DLSSG);
+    let fsr_loader = inspect_dll_with_fallback(&target, DLL_FSR_LOADER);
+    let mut fsr4 = inspect_dll_with_fallback(&target, DLL_FSR_UPSCALER);
+    if !fsr_loader.present {
+        fsr4.present = false;
+        fsr4.path = None;
+        fsr4.version = None;
+        fsr4.size_bytes = 0;
+    }
 
     GameRuntimeStatus {
         game_id: game.id.clone(),
@@ -217,21 +380,34 @@ pub fn import_dll_to_vault(source_path: &Path) -> Result<DllInfo, String> {
         }
     };
 
-    let dest = runtimes_dir().join(canonical);
-    fs::copy(source_path, &dest).map_err(|e| format!("Failed to copy DLL: {}", e))?;
-    Ok(inspect_dll(&runtimes_dir(), canonical))
+    if !is_valid_pe_file(source_path) {
+        return Err(format!(
+            "'{}' is not a valid Windows PE DLL binary.",
+            fname
+        ));
+    }
+
+    let vdir = runtimes_dir();
+    let dest = vdir.join(canonical);
+    copy_dll_safe(source_path, &dest).map_err(|e| format!("Failed to copy DLL: {}", e))?;
+    Ok(inspect_dll(&vdir, canonical))
 }
 
 /// Harvests the newest available DLSS / DLSS-FG / FSR 4 DLLs from installed games and
 /// RecompLauncher's shared cache into Mango's central runtime vault.
 pub fn harvest_newest_from_library(games: &[GameEntry]) -> Result<usize, String> {
     let vdir = runtimes_dir();
-    let mut search_dirs: Vec<PathBuf> = games
-        .iter()
-        .filter(|g| !g.hidden && !g.offline)
-        .map(runtime_target_dir)
-        .filter(|d| d.is_dir())
-        .collect();
+    let mut search_dirs: Vec<PathBuf> = Vec::new();
+    for g in games.iter().filter(|g| !g.hidden && !g.offline) {
+        let dir = runtime_target_dir(g);
+        if dir.is_dir() {
+            let ngx = dir.join("ngx");
+            if !is_ngx_dir(&dir) && ngx.is_dir() {
+                search_dirs.push(ngx);
+            }
+            search_dirs.push(dir);
+        }
+    }
 
     if let Some(local) = dirs::data_local_dir() {
         for rel in [
@@ -266,6 +442,9 @@ pub fn harvest_newest_from_library(games: &[GameEntry]) -> Result<usize, String>
             if !cand.is_file() {
                 continue;
             }
+            if !is_valid_pe_file(&cand) {
+                continue;
+            }
             let ver = read_pe_file_version(&cand);
             let ver_tuple = parse_ver_tuple(ver.as_deref());
             let sz = fs::metadata(&cand).map(|m| m.len()).unwrap_or(0);
@@ -283,8 +462,9 @@ pub fn harvest_newest_from_library(games: &[GameEntry]) -> Result<usize, String>
 
         if let Some(src) = best_path {
             let dst = vdir.join(dll_name);
-            if src != dst {
-                fs::copy(&src, &dst).map_err(|e| format!("Failed to harvest {}: {}", dll_name, e))?;
+            if !same_canonical_path(&src, &dst) {
+                copy_dll_safe(&src, &dst)
+                    .map_err(|e| format!("Failed to harvest {}: {}", dll_name, e))?;
                 copied += 1;
             }
         }
@@ -329,13 +509,25 @@ pub fn deploy_to_game(
     }
 
     let mut copied = 0usize;
+    let ngx_sub = if !is_ngx_dir(&target) {
+        let sub = target.join("ngx");
+        sub.is_dir().then_some(sub)
+    } else {
+        None
+    };
+
     for dll in to_copy {
         let src = vdir.join(dll);
-        if !src.is_file() {
+        if !src.is_file() || !is_valid_pe_file(&src) {
             continue;
         }
-        let dst = target.join(dll);
-        fs::copy(&src, &dst).map_err(|e| format!("{} ({}): {}", game.name, dll, e))?;
+        // If the game already stores this DLL inside `<target>/ngx/` (and not `<target>/`),
+        // deploy into `<target>/ngx/` so the active copy is the one updated.
+        let dst = match &ngx_sub {
+            Some(ngx) if !target.join(dll).is_file() && ngx.join(dll).is_file() => ngx.join(dll),
+            _ => target.join(dll),
+        };
+        copy_dll_safe(&src, &dst).map_err(|e| format!("{} ({}): {}", game.name, dll, e))?;
         copied += 1;
     }
 

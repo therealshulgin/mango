@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowUpCircle, Hammer, HardDrive, Play } from "lucide-react";
 import { api, formatPlaytime } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
@@ -28,6 +28,8 @@ export const GameTile: React.FC<GameTileProps> = ({
   onOpenDetails,
 }) => {
   const [imgSrc, setImgSrc] = useState<string | null>(null);
+  const pointerFocusedRef = useRef(false);
+  const wasFocusedOnPressRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,14 +113,27 @@ export const GameTile: React.FC<GameTileProps> = ({
       <div
         role="button"
         tabIndex={0}
-        onClick={() => {
-          if (focused) {
+        data-game-tile="true"
+        aria-label={game.name}
+        aria-current={focused ? "true" : undefined}
+        onPointerDown={() => {
+          pointerFocusedRef.current = true;
+          wasFocusedOnPressRef.current = focused;
+        }}
+        onFocus={() => {
+          const fromPointer = pointerFocusedRef.current;
+          pointerFocusedRef.current = false;
+          if (!fromPointer && !focused) {
+            onFocus();
+          }
+        }}
+        onClick={(e) => {
+          if (e.detail === 0 ? focused : wasFocusedOnPressRef.current) {
             onLaunch();
           } else {
             onFocus();
           }
         }}
-        onDoubleClick={onLaunch}
         onContextMenu={(e) => {
           e.preventDefault();
           onFocus();
@@ -188,7 +203,7 @@ export const GameTile: React.FC<GameTileProps> = ({
               ver: updateInfo.latest_version,
             })}
             className="absolute top-3 right-3 px-2 py-0.5 rounded-full text-[10px] font-bold text-white flex items-center gap-1 shadow-lg"
-            style={{ background: "#FF5442" }}
+            style={{ background: "var(--danger-solid)" }}
           >
             <ArrowUpCircle className="w-3 h-3" />
             <span>{t(lang, "tile.updatePill")}</span>
@@ -197,17 +212,17 @@ export const GameTile: React.FC<GameTileProps> = ({
 
         {/* Running / Offline / Needs Prepare indicator */}
         {running ? (
-          <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-emerald-500/95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
+          <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-emerald-700/95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
             <Play className="w-3.5 h-3.5 fill-current animate-pulse" />
             <span>{t(lang, "tile.running")}</span>
           </div>
         ) : game.offline ? (
-          <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-black/75 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
+          <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-black/80 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
             <HardDrive className="w-3.5 h-3.5" />
             <span>{t(lang, "tile.offline")}</span>
           </div>
         ) : game.needs_prepare ? (
-          <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-amber-500/95 text-black text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
+          <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-amber-400/95 text-slate-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
             <Hammer className="w-3.5 h-3.5" />
             <span>{t(lang, "tile.needsPrepare")}</span>
           </div>
@@ -220,7 +235,7 @@ export const GameTile: React.FC<GameTileProps> = ({
               {formatPlaytime(game.playtime_seconds, lang)}
             </span>
             {game.installed_version && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20 text-white backdrop-blur-md tabular-nums">
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/55 text-white backdrop-blur-md tabular-nums">
                 {game.installed_version.split("+")[0]}
               </span>
             )}
@@ -231,7 +246,9 @@ export const GameTile: React.FC<GameTileProps> = ({
       {/* Grid mode always shows compact title below */}
       {size === "grid" && (
         <div className="mt-2.5 w-full px-1 text-center">
-          <div className="text-sm font-bold truncate">{game.name}</div>
+          <div className="text-sm font-bold truncate" title={game.name}>
+            {game.name}
+          </div>
           <div
             className="text-[11px] tabular-nums"
             style={{ color: "var(--text-muted)" }}

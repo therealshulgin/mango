@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -11,8 +11,8 @@ import {
   Loader2,
   RefreshCw,
 } from "lucide-react";
-import { api } from "../lib/api";
-import { t, type Lang } from "../lib/i18n";
+import { api, formatBytes } from "../lib/api";
+import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type {
   GameEntry,
@@ -44,43 +44,76 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [deploying, setDeploying] = useState(false);
+  const logSeqRef = useRef(0);
+  const rtSeqRef = useRef(0);
+  const copiedTimerRef = useRef<number | null>(null);
 
-  const loadAll = useCallback(
-    async (fileOverride?: string | null) => {
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getSystemDiagnostics()
+      .then((sys) => {
+        if (!cancelled) setSysDiag(sys);
+      })
+      .catch((e) => {
+        if (!cancelled) onToast(formatBackendError(lang, e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lang, onToast]);
+
+  const loadRuntimes = useCallback(async () => {
+    const seq = ++rtSeqRef.current;
+    try {
+      const rtOverview = await api.inspectRuntimes();
+      if (seq !== rtSeqRef.current) return;
+      const match =
+        rtOverview.games.find((g) => g.game_id === game.id) ?? null;
+      setRuntimeStatus(match);
+      setVaultHasAny(
+        rtOverview.vault.dlss.present ||
+          rtOverview.vault.dlss_fg.present ||
+          rtOverview.vault.fsr4_upscaler.present
+      );
+    } catch (e) {
+      if (seq === rtSeqRef.current) onToast(formatBackendError(lang, e));
+    }
+  }, [game.id, lang, onToast]);
+
+  const loadLogs = useCallback(
+    async (filePath: string | null) => {
+      const seq = ++logSeqRef.current;
       setLoadingLogs(true);
       try {
-        const [sys, rtOverview, logRes] = await Promise.all([
-          api.getSystemDiagnostics(),
-          api.inspectRuntimes(),
-          api.readGameLogs(game.id, fileOverride ?? selectedFile, 450),
-        ]);
-        setSysDiag(sys);
-        const match =
-          rtOverview.games.find((g) => g.game_id === game.id) ?? null;
-        setRuntimeStatus(match);
-        setVaultHasAny(
-          rtOverview.vault.dlss.present ||
-            rtOverview.vault.dlss_fg.present ||
-            rtOverview.vault.fsr4_upscaler.present
-        );
+        const logRes = await api.readGameLogs(game.id, filePath, 450);
+        if (seq !== logSeqRef.current) return;
         setLogs(logRes);
-        if (!fileOverride && logRes.selected_path) {
+        if (!filePath && logRes.selected_path) {
           setSelectedFile(logRes.selected_path);
         }
       } catch (e) {
-        onToast(String(e));
+        if (seq === logSeqRef.current) onToast(formatBackendError(lang, e));
       } finally {
-        setLoadingLogs(false);
+        if (seq === logSeqRef.current) setLoadingLogs(false);
       }
     },
-    [game.id, selectedFile, onToast]
+    [game.id, lang, onToast]
   );
 
   useEffect(() => {
     setSelectedFile(null);
-    loadAll(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game.id]);
+    loadRuntimes();
+    loadLogs(null);
+  }, [game.id, loadRuntimes, loadLogs]);
 
   const filteredLines = useMemo(() => {
     if (!logs) return [];
@@ -96,9 +129,15 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
       sounds.confirm();
       setCopied(true);
       onToast(t(lang, "diag.reportCopied"));
-      setTimeout(() => setCopied(false), 2400);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 2400);
     } catch (e) {
-      onToast(String(e));
+      onToast(formatBackendError(lang, e));
     } finally {
       setCopying(false);
     }
@@ -111,12 +150,12 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
       if (count > 0) {
         sounds.confirm();
         onToast(t(lang, "gfx.rtDeployedOne", { files: count }));
-        await loadAll(selectedFile);
+        await loadRuntimes();
       } else {
         onToast(t(lang, "gfx.rtVaultEmpty"));
       }
     } catch (e) {
-      onToast(String(e));
+      onToast(formatBackendError(lang, e));
     } finally {
       setDeploying(false);
     }
@@ -140,8 +179,8 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
             className="px-3 py-1 rounded-full text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer hover:brightness-110 disabled:opacity-50"
             style={{
               background: copied
-                ? "#22C55E"
-                : "linear-gradient(135deg, #0EA5E9, #2DD4BF)",
+                ? "var(--success-solid)"
+                : "var(--info-gradient)",
             }}
           >
             {copying ? (
@@ -159,7 +198,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
           <div className="space-y-2 text-[11px]">
             {sysDiag.gpus.length > 0 && (
               <div
-                className="font-mono truncate"
+                className="font-mono truncate select-text"
                 style={{ color: "var(--text-secondary)" }}
                 title={sysDiag.gpus
                   .map((g) => `${g.name} (${g.driver_version})`)
@@ -176,7 +215,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                   background: sysDiag.vulkan_present
                     ? "rgba(34,197,94,0.14)"
                     : "rgba(239,68,68,0.15)",
-                  color: sysDiag.vulkan_present ? "#4ADE80" : "#F87171",
+                  color: sysDiag.vulkan_present ? "var(--success)" : "var(--danger)",
                 }}
               >
                 {sysDiag.vulkan_present ? (
@@ -192,7 +231,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                   background: sysDiag.vcredist_present
                     ? "rgba(34,197,94,0.14)"
                     : "rgba(239,68,68,0.15)",
-                  color: sysDiag.vcredist_present ? "#4ADE80" : "#F87171",
+                  color: sysDiag.vcredist_present ? "var(--success)" : "var(--danger)",
                 }}
               >
                 {sysDiag.vcredist_present ? (
@@ -210,7 +249,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                     background: runtimeStatus.dlss.present
                       ? "rgba(34,197,94,0.14)"
                       : "rgba(245,158,11,0.14)",
-                    color: runtimeStatus.dlss.present ? "#4ADE80" : "#FBBF24",
+                    color: runtimeStatus.dlss.present ? "var(--success)" : "var(--warning)",
                   }}
                 >
                   DLSS{" "}
@@ -228,7 +267,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                       ? "rgba(34,197,94,0.14)"
                       : "rgba(148,163,184,0.14)",
                     color: runtimeStatus.dlss_fg.present
-                      ? "#4ADE80"
+                      ? "var(--success)"
                       : "var(--text-muted)",
                   }}
                 >
@@ -247,7 +286,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                       ? "rgba(34,197,94,0.14)"
                       : "rgba(148,163,184,0.14)",
                     color: runtimeStatus.fsr4.present
-                      ? "#4ADE80"
+                      ? "var(--success)"
                       : "var(--text-muted)",
                   }}
                 >
@@ -275,7 +314,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                   {deploying ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Download className="w-3.5 h-3.5 text-[#FF6B4A]" />
+                    <Download className="w-3.5 h-3.5 text-[var(--accent-text)]" />
                   )}
                   <span>{t(lang, "gfx.rtDeployOne")}</span>
                 </button>
@@ -288,13 +327,18 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="text-xs font-bold flex items-center gap-1.5">
-            <FileText className="w-3.5 h-3.5 text-[#38BDF8]" />
+            <FileText className="w-3.5 h-3.5 text-[var(--info)]" />
             <span>{t(lang, "diag.logsTitle")}</span>
           </div>
           <div className="flex items-center gap-1.5">
             {game.logs_dir && (
               <button
-                onClick={() => api.openFolder(game.logs_dir!)}
+                type="button"
+                onClick={() =>
+                  api
+                    .openFolder(game.logs_dir!)
+                    .catch((e) => onToast(formatBackendError(lang, e)))
+                }
                 className="px-2.5 py-1 rounded-full text-[10px] font-semibold flex items-center gap-1 cursor-pointer hover:brightness-110"
                 style={{
                   background: "var(--bg-canvas)",
@@ -307,9 +351,11 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
               </button>
             )}
             <button
-              onClick={() => loadAll(selectedFile)}
+              type="button"
+              onClick={() => loadLogs(selectedFile)}
               disabled={loadingLogs}
               title={t(lang, "diag.refresh")}
+              aria-label={t(lang, "diag.refresh")}
               className="p-1.5 rounded-full cursor-pointer hover:brightness-110"
               style={{
                 background: "var(--bg-canvas)",
@@ -332,7 +378,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                 onChange={(e) => {
                   const p = e.target.value;
                   setSelectedFile(p);
-                  loadAll(p);
+                  loadLogs(p);
                 }}
                 className="flex-1 min-w-[140px] px-3 py-1.5 rounded-xl text-xs font-mono outline-none cursor-pointer"
                 style={{
@@ -343,7 +389,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
               >
                 {logs.files.map((f) => (
                   <option key={f.path} value={f.path}>
-                    {f.name} ({Math.max(1, Math.round(f.size_bytes / 1024))} Ko)
+                    {f.name} ({formatBytes(f.size_bytes, lang)})
                   </option>
                 ))}
               </select>
@@ -377,10 +423,10 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                         ? {
                             background:
                               tab.id === "error"
-                                ? "#EF4444"
+                                ? "var(--danger-solid)"
                                 : tab.id === "warn"
-                                  ? "#F59E0B"
-                                  : "var(--accent-primary)",
+                                  ? "var(--warning-solid)"
+                                  : "var(--accent-solid)",
                             color: "#fff",
                           }
                         : {
@@ -397,7 +443,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
             </div>
 
             <div
-              className="rounded-2xl p-3 max-h-[340px] overflow-y-auto mango-scroll font-mono text-[10px] leading-relaxed space-y-0.5"
+              className="rounded-2xl p-3 max-h-[340px] overflow-y-auto mango-scroll font-mono text-[10px] leading-relaxed space-y-0.5 select-text"
               style={{
                 background: "var(--bg-canvas)",
                 border: "1px solid var(--border-subtle)",
@@ -418,9 +464,9 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                     style={{
                       color:
                         line.level === "error"
-                          ? "#F87171"
+                          ? "var(--danger)"
                           : line.level === "warn"
-                            ? "#FBBF24"
+                            ? "var(--warning)"
                             : "var(--text-secondary)",
                     }}
                   >
