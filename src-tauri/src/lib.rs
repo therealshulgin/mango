@@ -3,6 +3,7 @@ mod backups;
 mod catalog;
 mod config;
 mod diagnostics;
+mod dumps;
 mod graphics;
 mod ini_editor;
 mod launcher;
@@ -187,7 +188,7 @@ mod updater;
 use crate::launcher::AppState;
 use crate::models::{
     AdapterKind, AddManualGameRequest, ApplyGraphicsResult, AutoFetchResult, CatalogItem,
-    CatalogItemStatus, CatalogResponse, DiscoveredFolder, DllInfo, GameEntry, GameGraphicsPreview, GameLogsResponse,
+    CatalogItemStatus, CatalogResponse, DiscoveredFolder, DllInfo, DumpCandidate, GameEntry, GameGraphicsPreview, GameLogsResponse,
     GlobalGraphicsConfig, MangoConfig, ModListResponse, RuntimeDeployResult, RuntimeOverview,
     SaveBackupInfo, SteamGridAsset, SteamGridGame, SystemDiagnostics, UpdateInfo,
 };
@@ -1492,6 +1493,33 @@ fn open_backups_folder(state: State<AppState>, game_id: String) -> Result<(), St
     Ok(())
 }
 
+/// The player's files that fit each input of a game's prepare wizard, found in the dump folders
+/// (subfolders included) and, for keys, in the emulators' folders.
+#[tauri::command]
+async fn find_dump_candidates(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<HashMap<String, Vec<DumpCandidate>>, String> {
+    let dirs = lock_recover(&state.config).dump_dirs.clone();
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("Jeu introuvable")?
+    };
+    tokio::task::spawn_blocking(move || {
+        dumps::find_candidates(
+            &game.name,
+            Path::new(&game.install_dir),
+            &game.prepare_inputs,
+            &dirs,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn run_prepare_wizard(
     app: AppHandle,
@@ -1540,6 +1568,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_config,
             save_config,
+            find_dump_candidates,
             get_library,
             scan_library,
             add_manual_game,

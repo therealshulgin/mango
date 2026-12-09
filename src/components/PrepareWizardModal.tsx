@@ -1,23 +1,28 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Cpu,
   File,
   FolderOpen,
+  FolderPlus,
   Hammer,
+  Loader2,
   Sparkles,
   X,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, baseName } from "../lib/api";
 import { useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
-import type { GameEntry, PrepareInputSpec } from "../types/mango";
+import type { DumpCandidate, GameEntry, PrepareInputSpec } from "../types/mango";
 
 interface PrepareWizardModalProps {
   game: GameEntry;
   lang: Lang;
   busy?: boolean;
+  /** Dump folders from the settings, searched (subfolders included) to fill in the inputs. */
+  dumpDirs: string[];
+  onAddDumpDir: () => void;
   onClose: () => void;
   onStartPrepare: (
     game: GameEntry,
@@ -30,6 +35,8 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   game,
   lang,
   busy = false,
+  dumpDirs,
+  onAddDumpDir,
   onClose,
   onStartPrepare,
 }) => {
@@ -43,6 +50,73 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
     }
     return initial;
   });
+
+  // Rows Mango can look for (not a project's own file such as a firmware folder)
+  const searchable = useMemo(
+    () =>
+      (game.prepare_inputs || []).some(
+        (s) => s.role !== "other" && s.role !== "runtime"
+      ),
+    [game.prepare_inputs]
+  );
+  const dumpKey = dumpDirs.join("\n");
+  const [candidates, setCandidates] = useState<Record<string, DumpCandidate[]>>({});
+  const [searching, setSearching] = useState(searchable);
+
+  // Look for the player's files in their dump folders, and fill in the rows found for sure
+  useEffect(() => {
+    if (!searchable) return;
+    let cancelled = false;
+    setSearching(true);
+    api
+      .findDumpCandidates(game.id)
+      .then((found) => {
+        if (cancelled) return;
+        setCandidates(found);
+        setInputs((prev) => {
+          const next = { ...prev };
+          for (const [id, list] of Object.entries(found)) {
+            const best = list[0];
+            if (best?.confident && !(next[id] || "").trim()) next[id] = best.path;
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setCandidates({});
+      })
+      .finally(() => {
+        if (!cancelled) setSearching(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [game.id, searchable, dumpKey]);
+
+  const samePath = (a: string, b: string) =>
+    a.trim().toLowerCase() === b.trim().toLowerCase();
+
+  const foundLabel = (c: DumpCandidate) => {
+    if (c.reason === "emulator") {
+      return t(lang, "prep.foundEmulator", { name: c.source || "" });
+    }
+    const reason =
+      c.reason === "verified"
+        ? t(lang, "prep.reasonVerified")
+        : c.reason === "id"
+          ? t(lang, "prep.reasonId")
+          : c.reason === "file"
+            ? t(lang, "prep.reasonFile")
+            : c.reason === "keys"
+              ? t(lang, "prep.reasonKeys")
+              : t(lang, "prep.reasonName");
+    return t(lang, "prep.found", { reason });
+  };
+
+  const pickCandidate = (spec: PrepareInputSpec, c: DumpCandidate) => {
+    sounds.tick();
+    setInputs((prev) => ({ ...prev, [spec.id]: c.path }));
+  };
 
   const allRequiredFilled = useMemo(() => {
     for (const spec of game.prepare_inputs || []) {
@@ -155,15 +229,64 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
           {/* Required & Optional Inputs */}
           {game.prepare_inputs && game.prepare_inputs.length > 0 && (
             <section className="space-y-3">
-              <div
-                className="text-[11px] font-extrabold uppercase tracking-wider"
-                style={{ color: "var(--text-muted)" }}
-              >
-                {t(lang, "prep.inputsTitle")}
+              <div className="flex items-center justify-between gap-2">
+                <div
+                  className="text-[11px] font-extrabold uppercase tracking-wider"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  {t(lang, "prep.inputsTitle")}
+                </div>
+                {searching ? (
+                  <div
+                    className="flex items-center gap-1.5 text-[11px] font-semibold"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--info)]" />
+                    <span>{t(lang, "prep.searching")}</span>
+                  </div>
+                ) : searchable &&
+                  dumpDirs.length > 0 &&
+                  Object.keys(candidates).length === 0 ? (
+                  <div
+                    className="text-[11px] font-semibold"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    {t(lang, "prep.nothingFound")}
+                  </div>
+                ) : null}
               </div>
+
+              {searchable && !searching && dumpDirs.length === 0 && (
+                <div
+                  className="rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                  style={{
+                    background: "rgba(56, 189, 248, 0.08)",
+                    border: "1px solid rgba(56, 189, 248, 0.25)",
+                  }}
+                >
+                  <p
+                    className="text-xs leading-relaxed flex-1 min-w-[220px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {t(lang, "prep.dumpTip")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onAddDumpDir}
+                    className="px-3.5 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shrink-0 hover:brightness-110"
+                    style={{ background: "var(--accent-solid)" }}
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    <span>{t(lang, "prep.addDumpDir")}</span>
+                  </button>
+                </div>
+              )}
 
               {game.prepare_inputs.map((spec) => {
                 const value = inputs[spec.id] || "";
+                const found = candidates[spec.id] || [];
+                const current = value ? found.find((c) => samePath(c.path, value)) : undefined;
+                const others = found.filter((c) => !samePath(c.path, value)).slice(0, 3);
                 return (
                   <div
                     key={spec.id}
@@ -244,6 +367,49 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                         </button>
                       )}
                     </div>
+
+                    {current && (
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--success)] min-w-0">
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span className="font-bold truncate" title={current.path}>
+                          {baseName(current.path)}
+                        </span>
+                        <span className="shrink-0">· {foundLabel(current)}</span>
+                      </div>
+                    )}
+
+                    {others.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="text-[11px] font-semibold"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {value ? t(lang, "prep.alsoFound") : t(lang, "prep.foundSome")}
+                        </span>
+                        {others.map((c) => (
+                          <button
+                            key={c.path}
+                            type="button"
+                            title={c.path}
+                            onClick={() => pickCandidate(spec, c)}
+                            className="px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 cursor-pointer hover:brightness-110 max-w-[280px]"
+                            style={{
+                              background: "var(--bg-surface)",
+                              border: "1px solid var(--border-strong)",
+                            }}
+                          >
+                            {c.folder ? (
+                              <FolderOpen className="w-3 h-3 shrink-0 text-[var(--warning)]" />
+                            ) : (
+                              <File className="w-3 h-3 shrink-0 text-[var(--info)]" />
+                            )}
+                            <span className="truncate">
+                              {c.source ? `${baseName(c.path)} · ${c.source}` : baseName(c.path)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}

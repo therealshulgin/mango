@@ -125,6 +125,10 @@ pub struct MangoConfig {
     pub catalog_url: String,
     #[serde(default = "default_true")]
     pub show_unprepared: bool,
+    /// Where the player keeps their dumps (ROMs, ISOs, .nup, XCI/NSP...), searched with their
+    /// subfolders to fill in the prepare wizard.
+    #[serde(default)]
+    pub dump_dirs: Vec<String>,
 }
 
 impl Default for MangoConfig {
@@ -184,6 +188,23 @@ pub struct UpdateInfo {
     /// True when the project has no stable release with a Windows build, so an alpha/beta one is used.
     #[serde(default)]
     pub prerelease: bool,
+}
+
+/// A file or folder of the player's that fits one input of the prepare wizard.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DumpCandidate {
+    pub path: String,
+    /// An extracted game (a folder holding exefs and romfs).
+    pub folder: bool,
+    /// verified (a known good dump), id (title or cartridge ID), file (the name the project
+    /// expects), name (the game's name), keys (prod.keys / title.keys found in the dump folders),
+    /// emulator (keys from an emulator's folder).
+    pub reason: String,
+    /// The emulator the keys come from, for `emulator`.
+    pub source: Option<String>,
+    /// Sure enough to fill the input on its own.
+    pub confident: bool,
+    pub size: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

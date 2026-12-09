@@ -72,6 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [draft, setDraft] = useState<MangoConfig>({
     ...config,
     scan_dirs: [...config.scan_dirs],
+    dump_dirs: [...(config.dump_dirs ?? [])],
     language: resolveLang(config.language),
     catalog_url: config.catalog_url || "",
   });
@@ -144,6 +145,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ...draft,
       scan_dirs: draft.scan_dirs.filter((d) => d !== dir),
     });
+  };
+
+  const handleAddDumpDir = async () => {
+    const dir = await api.pickFolder(t(lang, "set.pickDumpDir"));
+    if (!dir) return;
+    if (!draft.dump_dirs.some((d) => d.toLowerCase() === dir.toLowerCase())) {
+      sounds.tick();
+      setDraft((prev) => ({ ...prev, dump_dirs: [...prev.dump_dirs, dir] }));
+    }
+  };
+
+  const handleRemoveDumpDir = (dir: string) => {
+    sounds.back();
+    setDraft((prev) => ({
+      ...prev,
+      dump_dirs: prev.dump_dirs.filter((d) => d !== dir),
+    }));
   };
 
   const handlePickDefaultInstall = async () => {
@@ -442,6 +460,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 );
               })}
+            </div>
+          </section>
+
+          {/* Dump folders, searched (subfolders included) by the prepare wizard */}
+          <section className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-bold">
+                  {t(lang, "set.dumpDirsTitle")}
+                </h3>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  {t(lang, "set.dumpDirsDesc")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddDumpDir}
+                className="px-3.5 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shrink-0"
+                style={{ background: "var(--accent-solid)" }}
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>{t(lang, "set.addDir")}</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {draft.dump_dirs.length === 0 && (
+                <div
+                  className="rounded-2xl p-4 text-xs text-center"
+                  style={{
+                    background: "var(--bg-canvas)",
+                    color: "var(--text-muted)",
+                  }}
+                >
+                  {t(lang, "set.noDumpDirs")} <code>D:\Dumps</code>.
+                </div>
+              )}
+              {draft.dump_dirs.map((dir) => (
+                <div
+                  key={dir}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl"
+                  style={{
+                    background: "var(--bg-canvas)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <span className="text-xs font-mono truncate select-text">
+                    {dir}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveDumpDir(dir)}
+                    title={t(lang, "drawer.removeBtn")}
+                    aria-label={t(lang, "drawer.removeBtn")}
+                    className="p-1.5 rounded-xl text-[var(--danger)] hover:bg-red-500/15 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
             </div>
           </section>
 

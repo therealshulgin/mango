@@ -103,6 +103,7 @@ pub fn default_config() -> MangoConfig {
         view_mode: "carousel".to_string(),
         language: "fr".to_string(),
         global_graphics: GlobalGraphicsConfig::default(),
+        dump_dirs: Vec::new(),
         catalog_url: String::new(),
         show_unprepared: true,
     }

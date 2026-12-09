@@ -118,7 +118,7 @@ export const GameTile: React.FC<GameTileProps> = ({
         role="button"
         tabIndex={0}
         data-game-tile="true"
-        aria-label={game.name}
+        aria-label={projectLabel ? `${game.name} · ${projectLabel}` : game.name}
         aria-current={focused ? "true" : undefined}
         onPointerDown={() => {
           pointerFocusedRef.current = true;

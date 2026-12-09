@@ -208,6 +208,11 @@ const DICT = {
     "set.pickDefaultInstall":
       "Dossier d'installation par défaut pour les nouveaux recomp'",
     "set.browse": "Parcourir",
+    "set.dumpDirsTitle": "Dossiers de dumps (ROM, ISO, .nup…)",
+    "set.dumpDirsDesc":
+      "Quand une recomp' a besoin de tes fichiers pour être préparée, Mango les cherche ici, sous-dossiers compris : ROM, ISO, .nup, XCI/NSP, jeux extraits et prod.keys.",
+    "set.noDumpDirs": "Aucun dossier de dumps. Ajoute par exemple",
+    "set.pickDumpDir": "Ajouter un dossier de dumps",
     "set.sgdbTitle": "Jaquettes & Icônes HD (Nintendo eShop + SteamGridDB)",
     "set.nintendoBuiltIn":
       "Source officielle Nintendo eShop (Switch & Switch 2) intégrée — aucune clé API requise.",
@@ -453,6 +458,20 @@ const DICT = {
     "prep.starting": "Démarrage...",
     "prep.finished": "{name} est préparé et prêt à jouer !",
     "prep.failed": "La préparation a échoué",
+    "prep.searching": "Recherche dans tes dumps…",
+    "prep.nothingFound": "Rien trouvé dans tes dossiers de dumps",
+    "prep.dumpTip":
+      "Indique où sont rangés tes dumps (ROM, ISO, .nup…) : Mango y retrouvera ces fichiers tout seul, sous-dossiers compris.",
+    "prep.addDumpDir": "Ajouter un dossier de dumps",
+    "prep.found": "trouvé dans tes dumps ({reason})",
+    "prep.foundEmulator": "trouvé dans le dossier de {name}",
+    "prep.reasonVerified": "copie vérifiée",
+    "prep.reasonId": "identifiant du jeu",
+    "prep.reasonFile": "nom attendu",
+    "prep.reasonName": "d'après son nom",
+    "prep.reasonKeys": "clés de ta console",
+    "prep.foundSome": "Trouvé dans tes dumps :",
+    "prep.alsoFound": "Aussi trouvé :",
 
     "err.uacCancelled": "Lancement annulé : élévation administrateur refusée (UAC).",
     "err.alreadyRunning": "Ce jeu est déjà en cours d'exécution.",
@@ -714,6 +733,11 @@ const DICT = {
       "Where Mango downloads new recompilers from the catalog.",
     "set.pickDefaultInstall": "Default install folder for new recomps",
     "set.browse": "Browse",
+    "set.dumpDirsTitle": "Dump folders (ROMs, ISOs, .nup…)",
+    "set.dumpDirsDesc":
+      "When a recomp needs your files to be prepared, Mango looks for them here, subfolders included: ROMs, ISOs, .nup, XCI/NSP, extracted games and prod.keys.",
+    "set.noDumpDirs": "No dump folders yet. For example add",
+    "set.pickDumpDir": "Add a dump folder",
     "set.sgdbTitle": "Covers & HD Icons (Nintendo eShop + SteamGridDB)",
     "set.nintendoBuiltIn":
       "Official Nintendo eShop (Switch & Switch 2) built in — no API key required.",
@@ -959,6 +983,20 @@ const DICT = {
     "prep.starting": "Starting...",
     "prep.finished": "{name} is prepared and ready to play!",
     "prep.failed": "Preparation failed",
+    "prep.searching": "Looking through your dumps…",
+    "prep.nothingFound": "Nothing found in your dump folders",
+    "prep.dumpTip":
+      "Tell Mango where you keep your dumps (ROMs, ISOs, .nup…): it will find these files on its own, subfolders included.",
+    "prep.addDumpDir": "Add a dump folder",
+    "prep.found": "found in your dumps ({reason})",
+    "prep.foundEmulator": "found in {name}'s folder",
+    "prep.reasonVerified": "verified copy",
+    "prep.reasonId": "game ID",
+    "prep.reasonFile": "expected file name",
+    "prep.reasonName": "by its name",
+    "prep.reasonKeys": "your console's keys",
+    "prep.foundSome": "Found in your dumps:",
+    "prep.alsoFound": "Also found:",
 
     "err.uacCancelled": "Launch cancelled: administrator elevation declined (UAC).",
     "err.alreadyRunning": "This game is already running.",

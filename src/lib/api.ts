@@ -10,6 +10,7 @@ import type {
   CatalogItemStatus,
   CatalogResponse,
   DiscoveredFolder,
+  DumpCandidate,
   DllInfo,
   GameEntry,
   GameGraphicsPreview,
@@ -176,6 +177,8 @@ export const api = {
     invoke<void>("open_backups_folder", { gameId }),
 
   // Prepare Wizard
+  findDumpCandidates: (gameId: string) =>
+    invoke<Record<string, DumpCandidate[]>>("find_dump_candidates", { gameId }),
   runPrepareWizard: (
     gameId: string,
     inputs: Record<string, string>,

@@ -64,6 +64,7 @@ const DEFAULT_CONFIG: MangoConfig = {
   global_graphics: { ...DEFAULT_GLOBAL_GRAPHICS },
   catalog_url: "",
   show_unprepared: true,
+  dump_dirs: [],
 };
 
 const TAB_ORDER: MainTab[] = ["library", "catalog"];
@@ -905,6 +906,17 @@ export default function App() {
     },
     [handleRunUpdate, lang, showToast]
   );
+
+  // Adds a dump folder from the prepare wizard, which then looks through it
+  const handleAddDumpDir = useCallback(async () => {
+    const dir = await api.pickFolder(t(lang, "set.pickDumpDir"));
+    if (!dir) return;
+    const current = configRef.current;
+    const dirs = current.dump_dirs ?? [];
+    if (dirs.some((d) => d.toLowerCase() === dir.toLowerCase())) return;
+    sounds.confirm();
+    persistConfig({ ...current, dump_dirs: [...dirs, dir] });
+  }, [lang, persistConfig]);
 
   const anyModalOpen =
     Boolean(openGroup) ||
@@ -1871,6 +1883,8 @@ export default function App() {
           game={prepareGame}
           lang={lang}
           busy={pipelineBusy}
+          dumpDirs={config.dump_dirs ?? []}
+          onAddDumpDir={handleAddDumpDir}
           onClose={() => {
             sounds.back();
             setPrepareGameId(null);

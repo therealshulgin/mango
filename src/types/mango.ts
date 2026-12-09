@@ -56,6 +56,8 @@ export interface MangoConfig {
   global_graphics: GlobalGraphicsConfig;
   catalog_url: string;
   show_unprepared: boolean;
+  /** Where the player keeps their dumps, searched (subfolders included) by the prepare wizard. */
+  dump_dirs: string[];
 }
 
 export interface AutoFetchResult {
@@ -89,6 +91,20 @@ export interface UpdateInfo {
   has_update: boolean;
   /** True when the project has no stable Windows release, so an alpha/beta one is used. */
   prerelease?: boolean;
+}
+
+/** A file or folder of the player's that fits one input of the prepare wizard. */
+export interface DumpCandidate {
+  path: string;
+  /** An extracted game (a folder holding exefs and romfs). */
+  folder: boolean;
+  /** verified, id, file, name, keys (found in the dump folders) or emulator (keys of an emulator). */
+  reason: "verified" | "id" | "file" | "name" | "keys" | "emulator" | string;
+  /** The emulator the keys come from. */
+  source?: string | null;
+  /** Sure enough to fill the input on its own. */
+  confident: boolean;
+  size: number;
 }
 
 export interface PrepareInputSpec {
