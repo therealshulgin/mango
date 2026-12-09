@@ -1405,7 +1405,16 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         if Path::new(&prev.exe_path).is_file() || prepare_ready {
             prev.offline = false;
             results.push(prev);
-        } else if prev.manual || !drive_root_exists(&prev.exe_path) {
+        } else if prev.manual
+            || !drive_root_exists(&prev.exe_path)
+            // Its folder is still there (exe quarantined by an antivirus, being rebuilt...), or
+            // the folder holding it is gone with it (drive letter given to another disk, volume
+            // not mounted): kept aside, so its play time and artwork come back with it
+            || Path::new(&prev.install_dir).is_dir()
+            || Path::new(&prev.install_dir)
+                .parent()
+                .is_some_and(|parent| !parent.is_dir())
+        {
             prev.offline = true;
             results.push(prev);
         }
@@ -1703,6 +1712,37 @@ mod tests {
         );
         let entry = scan_single_folder(&game).expect("manifest game");
         assert_eq!(entry.mods_dir, Some(game.join("mods").to_string_lossy().to_string()));
+    }
+
+    #[test]
+    fn a_game_whose_exe_goes_missing_keeps_its_play_time() {
+        // An antivirus quarantine, a rebuild, a drive letter given to another disk (DATA-03)
+        let tmp = TempDir::new();
+        let games = tmp.0.join("Games");
+        let game_dir = games.join("Donkey Kong Bananza");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+        let dirs = vec![games.to_string_lossy().to_string()];
+        let mut lib = scan_and_merge(&dirs, &[]);
+        assert_eq!(lib.len(), 1);
+        lib[0].playtime_seconds = 324_000;
+
+        // The exe goes missing while its folder stays, then comes back
+        fs::remove_file(game_dir.join("dkb.exe")).unwrap();
+        let lib = scan_and_merge(&dirs, &lib);
+        assert_eq!((lib.len(), lib[0].offline), (1, true));
+        fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+        let lib = scan_and_merge(&dirs, &lib);
+        assert_eq!((lib.len(), lib[0].playtime_seconds, lib[0].offline), (1, 324_000, false));
+
+        // The whole library folder goes missing (volume not mounted)
+        fs::remove_dir_all(&games).unwrap();
+        let lib = scan_and_merge(&dirs, &lib);
+        assert_eq!((lib.len(), lib[0].offline), (1, true));
+
+        // A game folder deleted on purpose is dropped
+        fs::create_dir_all(&games).unwrap();
+        assert!(scan_and_merge(&dirs, &lib).is_empty());
     }
 
     #[test]

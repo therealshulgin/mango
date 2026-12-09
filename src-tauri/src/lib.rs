@@ -606,16 +606,31 @@ async fn add_manual_game(
 
     let out = {
         let mut lib = lock_recover(&state.library);
-        if let Some(existing) = lib.iter_mut().find(|g| g.id == entry.id) {
-            *existing = entry;
-        } else {
-            lib.push(entry);
-        }
+        upsert_manual_entry(&mut lib, entry);
         config::save_library(&lib)?;
         lib.clone()
     };
     sync_asset_scope(&app, &out);
     Ok(out)
+}
+
+/// Re-adding a folder Mango already tracks keeps the player's own data (play time, last session,
+/// artwork, graphics opt-out) and shows the game again, while the name, executable and arguments
+/// typed in the dialog still win.
+fn upsert_manual_entry(lib: &mut Vec<GameEntry>, entry: GameEntry) {
+    if let Some(existing) = lib.iter_mut().find(|g| g.id == entry.id) {
+        // Not manual for the merge, so that the values just typed are the ones kept
+        let prev = GameEntry {
+            manual: false,
+            ..existing.clone()
+        };
+        let mut merged = scanner::merge_one(entry, Some(prev));
+        merged.manual = true;
+        merged.hidden = false;
+        *existing = merged;
+    } else {
+        lib.push(entry);
+    }
 }
 
 #[tauri::command]
@@ -1622,4 +1637,44 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mango");
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn re_adding_a_tracked_folder_keeps_the_player_s_data() {
+        // EXEC-03: play time, last session, artwork and graphics opt-out used to be reset
+        let dir = std::env::temp_dir().join(format!("mango-manual-{}", uuid::Uuid::new_v4()));
+        let game_dir = dir.join("Donkey Kong Bananza");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+        let cover = dir.join("cover.png");
+        std::fs::write(&cover, b"png").unwrap();
+
+        let mut tracked = scanner::scan_single_folder(&game_dir).unwrap();
+        tracked.playtime_seconds = 36_000;
+        tracked.last_played = Some("2026-12-01T20:00:00+00:00".into());
+        tracked.cover_path = Some(cover.to_string_lossy().to_string());
+        tracked.use_global_graphics = false;
+        tracked.hidden = true;
+        let mut lib = vec![tracked.clone()];
+
+        // The same folder, added again with a name and arguments typed in the dialog
+        let mut typed = scanner::scan_single_folder(&game_dir).unwrap();
+        typed.name = "DKB".into();
+        typed.launch_args = vec!["--fullscreen".into()];
+        typed.manual = true;
+        upsert_manual_entry(&mut lib, typed);
+
+        assert_eq!(lib.len(), 1);
+        let g = &lib[0];
+        assert_eq!(g.name, "DKB");
+        assert_eq!(g.launch_args, vec!["--fullscreen".to_string()]);
+        assert_eq!(g.playtime_seconds, 36_000);
+        assert_eq!(g.last_played, tracked.last_played);
+        assert_eq!(g.cover_path, tracked.cover_path);
+        assert!(!g.use_global_graphics && g.manual && !g.hidden);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
