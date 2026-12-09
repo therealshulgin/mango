@@ -1,10 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddGameModal } from "./components/AddGameModal";
 import { ArtworkPickerModal } from "./components/ArtworkPickerModal";
 import { CatalogGameSheet } from "./components/CatalogGameSheet";
 import { CatalogView } from "./components/CatalogView";
 import { GameDetailDrawer } from "./components/GameDetailDrawer";
 import { HintBar } from "./components/HintBar";
+import { CarouselView } from "./components/library/CarouselView";
+import { EmptyLibrary } from "./components/library/EmptyLibrary";
+import { GridView } from "./components/library/GridView";
+import { PlatformEmpty } from "./components/library/PlatformEmpty";
 import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
@@ -12,47 +16,26 @@ import { TopBar, type MainTab } from "./components/TopBar";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { UpdatesModal } from "./components/UpdatesModal";
 import { WindowBoundary } from "./components/WindowBoundary";
-import { CarouselView } from "./components/library/CarouselView";
-import { EmptyLibrary } from "./components/library/EmptyLibrary";
-import { GridView } from "./components/library/GridView";
-import { PlatformEmpty } from "./components/library/PlatformEmpty";
-import { countActiveGraphicsOverrides, DEFAULT_GLOBAL_GRAPHICS } from "./lib/graphics";
+import { useAppBootstrap } from "./hooks/useAppBootstrap";
+import { useAppNavigation } from "./hooks/useAppNavigation";
+import { useLibraryActions } from "./hooks/useLibraryActions";
+import { useSettingsActions } from "./hooks/useSettingsActions";
 import { api, baseName, isWebUrl } from "./lib/api";
 import { gameKey, groupCatalog } from "./lib/catalogGroups";
-import { activateFocused, moveFocus, topDialog } from "./lib/dialog";
-import { useGamepad, type PadAction } from "./lib/gamepad";
+import { DEFAULT_CONFIG } from "./lib/config";
+import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import { countByPlatform, type PlatformFilterValue } from "./lib/platforms";
 import { sounds } from "./lib/sounds";
 import type {
-  AddManualGameRequest,
   CatalogItem,
   CatalogItemStatus,
   CatalogResponse,
   GameEntry,
-  GlobalGraphicsConfig,
   MangoConfig,
   ProgressEvent,
   UpdateInfo,
 } from "./types/mango";
-
-const DEFAULT_CONFIG: MangoConfig = {
-  scan_dirs: [],
-  default_install_dir: "",
-  theme: "dark",
-  sounds_enabled: true,
-  controller_layout: "nintendo",
-  steamgriddb_api_key: "",
-  minimize_on_launch: false,
-  view_mode: "carousel",
-  language: "fr",
-  global_graphics: { ...DEFAULT_GLOBAL_GRAPHICS },
-  catalog_url: "",
-  show_unprepared: true,
-  dump_dirs: [],
-};
-
-const TAB_ORDER: MainTab[] = ["library", "catalog"];
 
 /**
  * Installed but never prepared: hidden unless the player shows them. A game that only needs to be
@@ -228,138 +211,26 @@ export default function App() {
     sounds.enabled = config.sounds_enabled;
   }, [config.theme, config.sounds_enabled, lang]);
 
-  // Initial load + Tauri event listeners (StrictMode-safe)
-  useEffect(() => {
-    let disposed = false;
-    let unlistenProg: (() => void) | undefined;
-    let unlistenStatus: (() => void) | undefined;
-
-    (async () => {
-      try {
-        // The catalog may wait on the network (remote URL): never hold the config back for it
-        const catalogSeq = ++catalogSeqRef.current;
-        api
-          .fetchCatalog(false)
-          .then((catResp) => {
-            if (disposed || catalogSeq !== catalogSeqRef.current) return;
-            setCatalog(catResp.items);
-            setCatalogMeta(catResp);
-          })
-          .catch(() => {});
-        const [cfg, lib, running] = await Promise.all([
-          api.getConfig(),
-          api.getLibrary(),
-          api.getRunningGames(),
-        ]);
-        if (disposed) return;
-        const normalizedCfg: MangoConfig = {
-          ...DEFAULT_CONFIG,
-          ...cfg,
-          global_graphics: {
-            ...DEFAULT_GLOBAL_GRAPHICS,
-            ...(cfg.global_graphics || {}),
-          },
-          catalog_url: cfg.catalog_url || "",
-          show_unprepared: cfg.show_unprepared ?? true,
-        };
-        const initialLang = resolveLang(normalizedCfg.language);
-        configRef.current = normalizedCfg;
-        configLoadedRef.current = true;
-        setConfig(normalizedCfg);
-        setConfigLoaded(true);
-        updateLib(lib);
-        setRunningIds(new Set(running));
-
-        // Silently check updates in the background on startup
-        setCheckingUpdates(true);
-        api
-          .checkAllUpdates()
-          .then((res) => {
-            if (!disposed) setUpdates(res);
-          })
-          .catch(() => {})
-          .finally(() => {
-            if (!disposed) setCheckingUpdates(false);
-          });
-
-        // Automatically fetch any missing/unreadable covers using built-in keyless Nintendo eShop (+ SteamGridDB fallback)
-        runAutoFetchArtwork(false, initialLang, true, "auto");
-      } catch (e) {
-        if (!disposed) {
-          const fallbackLang = resolveLang(
-            typeof navigator !== "undefined" ? navigator.language : "fr"
-          );
-          showToast(
-            t(fallbackLang, "toast.initError", {
-              err: formatBackendError(fallbackLang, e),
-            })
-          );
-        }
-      }
-    })();
-
-    api
-      .onUpdateProgress((ev) => {
-        if (disposed) return;
-        if (
-          progressTargetRef.current &&
-          ev.game_id !== progressTargetRef.current
-        ) {
-          return;
-        }
-        // Error events carry the raw backend error (sometimes a `CODE|value` string)
-        setProgressEv(
-          ev.error
-            ? {
-                ...ev,
-                message: formatBackendError(langRef.current, ev.message),
-                error: formatBackendError(langRef.current, ev.error),
-              }
-            : ev
-        );
-        if (ev.log_line) {
-          setProgressLogs((prev) => [...prev.slice(-120), ev.log_line!]);
-        }
-      })
-      .then((fn) => {
-        if (disposed) fn();
-        else unlistenProg = fn;
-      })
-      .catch(() => {});
-
-    api
-      .onGameStatus((ev) => {
-        if (disposed) return;
-        setRunningIds((prev) => {
-          const next = new Set(prev);
-          if (ev.running) next.add(ev.game_id);
-          else next.delete(ev.game_id);
-          return next;
-        });
-        setLibrary((prev) =>
-          prev.map((g) =>
-            g.id === ev.game_id
-              ? {
-                  ...g,
-                  playtime_seconds: ev.playtime_seconds,
-                  last_played: ev.last_played ?? g.last_played,
-                }
-              : g
-          )
-        );
-      })
-      .then((fn) => {
-        if (disposed) fn();
-        else unlistenStatus = fn;
-      })
-      .catch(() => {});
-
-    return () => {
-      disposed = true;
-      unlistenProg?.();
-      unlistenStatus?.();
-    };
-  }, [showToast, runAutoFetchArtwork, updateLib]);
+  useAppBootstrap({
+    catalogSeqRef,
+    setCatalog,
+    setCatalogMeta,
+    configRef,
+    configLoadedRef,
+    setConfig,
+    setConfigLoaded,
+    updateLib,
+    setRunningIds,
+    setCheckingUpdates,
+    setUpdates,
+    runAutoFetchArtwork,
+    showToast,
+    progressTargetRef,
+    setProgressEv,
+    langRef,
+    setProgressLogs,
+    setLibrary,
+  });
 
   const unpreparedCount = useMemo(
     () => library.filter((g) => !g.hidden && neverPrepared(g)).length,
@@ -451,485 +322,69 @@ export default function App() {
     }
   }, [selectedIdx, activeTab, config.view_mode]);
 
-  const persistConfig = useCallback(
-    async (next: MangoConfig, rescan = false, fetchArtwork = false) => {
-      if (!configLoadedRef.current) return;
-      const prev = configRef.current;
-      const nextLang = resolveLang(next.language);
-      const catalogUrlChanged =
-        (next.catalog_url || "").trim() !== (prev.catalog_url || "").trim();
-      setConfig(next);
-      try {
-        await api.saveConfig(next);
-      } catch (e) {
-        setConfig(prev);
-        showToast(formatBackendError(nextLang, e));
-        return;
-      }
+  const {
+    persistConfig,
+    handleRefreshCatalog,
+    handleSaveCatalogUrl,
+    handleToggleGameGlobalGraphics,
+    handleFetchArtworkFromSettings,
+    handleGlobalGraphicsChange,
+    handleApplyGlobalGraphicsAll,
+  } = useSettingsActions({
+    configLoadedRef,
+    configRef,
+    setConfig,
+    showToast,
+    setRefreshingCatalog,
+    catalogSeqRef,
+    setCatalog,
+    setCatalogMeta,
+    setScanning,
+    updateLib,
+    runAutoFetchArtwork,
+    setCheckingCatalogStatus,
+    setCatalogStatus,
+    activeTab,
+    catalogStatusRequestedRef,
+    lang,
+  });
 
-      if (catalogUrlChanged) {
-        setRefreshingCatalog(true);
-        try {
-          ++catalogSeqRef.current;
-          const catResp = await api.fetchCatalog(true);
-          setCatalog(catResp.items);
-          setCatalogMeta(catResp);
-        } catch (e) {
-          showToast(formatBackendError(nextLang, e));
-        } finally {
-          setRefreshingCatalog(false);
-        }
-      }
-
-      if (rescan) {
-        setScanning(true);
-        try {
-          const refreshed = await api.scanLibrary();
-          updateLib(refreshed);
-          showToast(
-            t(nextLang, "toast.detectedGames", { count: refreshed.length })
-          );
-          await runAutoFetchArtwork(false, nextLang, true, "auto");
-        } catch (e) {
-          showToast(formatBackendError(nextLang, e));
-        } finally {
-          setScanning(false);
-        }
-      } else if (fetchArtwork) {
-        await runAutoFetchArtwork(false, nextLang, false, "auto");
-      }
-    },
-    [showToast, runAutoFetchArtwork, updateLib]
-  );
-
-  /** Flags catalog projects whose repository vanished or that have no release (cached 12 h). */
-  const refreshCatalogStatus = useCallback(async (force: boolean) => {
-    setCheckingCatalogStatus(true);
-    try {
-      setCatalogStatus(await api.checkCatalogStatus(force));
-    } catch {
-      // Offline or rate limited: items simply show no availability badge
-    } finally {
-      setCheckingCatalogStatus(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (activeTab === "catalog" && !catalogStatusRequestedRef.current) {
-      catalogStatusRequestedRef.current = true;
-      refreshCatalogStatus(false);
-    }
-  }, [activeTab, refreshCatalogStatus]);
-
-  const handleRefreshCatalog = useCallback(async () => {
-    sounds.tick();
-    setRefreshingCatalog(true);
-    try {
-      ++catalogSeqRef.current;
-      const catResp = await api.fetchCatalog(true);
-      setCatalog(catResp.items);
-      setCatalogMeta(catResp);
-      showToast(t(lang, "cat.refreshed", { count: catResp.items.length }));
-      refreshCatalogStatus(true);
-    } catch (e) {
-      showToast(formatBackendError(lang, e));
-    } finally {
-      setRefreshingCatalog(false);
-    }
-  }, [lang, showToast, refreshCatalogStatus]);
-
-  const handleSaveCatalogUrl = useCallback(
-    async (url: string) => {
-      if (!configLoadedRef.current) return;
-      const prev = configRef.current;
-      const next = { ...prev, catalog_url: url };
-      setConfig(next);
-      setRefreshingCatalog(true);
-      try {
-        await api.saveConfig(next);
-      } catch (e) {
-        setConfig(prev);
-        setRefreshingCatalog(false);
-        showToast(formatBackendError(lang, e));
-        return;
-      }
-      try {
-        ++catalogSeqRef.current;
-        const catResp = await api.fetchCatalog(true);
-        setCatalog(catResp.items);
-        setCatalogMeta(catResp);
-        showToast(t(lang, "cat.refreshed", { count: catResp.items.length }));
-        refreshCatalogStatus(false);
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      } finally {
-        setRefreshingCatalog(false);
-      }
-    },
-    [lang, showToast, refreshCatalogStatus]
-  );
-
-  const handleFetchArtworkFromSettings = useCallback(
-    async (
-      draftCfg: MangoConfig,
-      force: boolean,
-      provider: "auto" | "nintendo" | "steamgriddb"
-    ) => {
-      if (!configLoadedRef.current) return;
-      const prev = configRef.current;
-      const merged: MangoConfig = {
-        ...draftCfg,
-        global_graphics: prev.global_graphics,
-      };
-      const nextLang = resolveLang(merged.language);
-      setConfig(merged);
-      try {
-        await api.saveConfig(merged);
-        await runAutoFetchArtwork(force, nextLang, false, provider);
-      } catch (e) {
-        setConfig(prev);
-        showToast(formatBackendError(nextLang, e));
-      }
-    },
-    [runAutoFetchArtwork, showToast]
-  );
-
-  const handleGlobalGraphicsChange = useCallback(
-    async (nextGfx: GlobalGraphicsConfig) => {
-      if (!configLoadedRef.current) return;
-      const prev = configRef.current;
-      const nextCfg = { ...prev, global_graphics: nextGfx };
-      setConfig(nextCfg);
-      try {
-        await api.saveConfig(nextCfg);
-      } catch (e) {
-        setConfig(prev);
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, showToast]
-  );
-
-  const handleApplyGlobalGraphicsAll = useCallback(
-    async (gfxCfg: GlobalGraphicsConfig) => {
-      try {
-        const res = await api.applyGlobalGraphicsAll(gfxCfg);
-        if (res.errors.length > 0) {
-          showToast(formatBackendError(lang, res.errors[0]));
-        } else if (res.applied_games > 0) {
-          showToast(t(lang, "toast.gfxApplied", { count: res.applied_games }));
-        } else {
-          showToast(t(lang, "toast.gfxNothingToApply"));
-        }
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, showToast]
-  );
-
-  const handleToggleGameGlobalGraphics = useCallback(
-    async (gameId: string, enabled: boolean) => {
-      try {
-        const refreshed = await api.setGameUseGlobalGraphics(gameId, enabled);
-        updateLib(refreshed);
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, showToast, updateLib]
-  );
-
-  const handleScan = useCallback(async () => {
-    sounds.tick();
-    setScanning(true);
-    try {
-      const lib = await api.scanLibrary();
-      updateLib(lib);
-      showToast(t(lang, "toast.scanDone", { count: lib.length }));
-      runAutoFetchArtwork(false, lang, true, "auto");
-    } catch (e) {
-      showToast(formatBackendError(lang, e));
-    } finally {
-      setScanning(false);
-    }
-  }, [lang, showToast, runAutoFetchArtwork, updateLib]);
-
-  const handleCheckUpdates = useCallback(async () => {
-    sounds.tick();
-    setCheckingUpdates(true);
-    try {
-      const map = await api.checkAllUpdates();
-      setUpdates(map);
-      const count = Object.values(map).filter((u) => u.has_update).length;
-      showToast(
-        count > 0
-          ? t(lang, "toast.updatesAvailable", { count })
-          : t(lang, "toast.allUpToDate")
-      );
-    } catch (e) {
-      showToast(formatBackendError(lang, e));
-    } finally {
-      setCheckingUpdates(false);
-    }
-  }, [lang, showToast]);
-
-  const handleLaunch = useCallback(
-    async (game: GameEntry) => {
-      if (game.needs_prepare && game.prepare_program) {
-        sounds.confirm();
-        setPrepareGameId(game.id);
-        return;
-      }
-      if (runningIds.has(game.id) || launchingRef.current.has(game.id)) {
-        return;
-      }
-      launchingRef.current.add(game.id);
-      sounds.launch();
-      try {
-        await api.launchGame(game.id);
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      } finally {
-        const timerId = window.setTimeout(() => {
-          launchingRef.current.delete(game.id);
-          launchTimersRef.current = launchTimersRef.current.filter(
-            (id) => id !== timerId
-          );
-        }, 600);
-        launchTimersRef.current.push(timerId);
-      }
-    },
-    [lang, runningIds, showToast]
-  );
-
-  const handleStartPrepare = useCallback(
-    async (
-      game: GameEntry,
-      inputs: Record<string, string>,
-      optionIds: string[]
-    ) => {
-      if (opLockRef.current) {
-        showToast(t(lang, "toast.opBusy"));
-        return;
-      }
-      opLockRef.current = game.id;
-      progressTargetRef.current = game.id;
-      setPrepareGameId(null);
-      setDetailGameId(null);
-      setUpdatingGameId(game.id);
-      setProgressLogs([]);
-      setProgressEv({
-        game_id: game.id,
-        title: game.name,
-        stage: "build",
-        progress: 0.03,
-        message: game.prepare_label || t(lang, "prep.starting"),
-        done: false,
-      });
-      try {
-        const updated = await api.runPrepareWizard(game.id, inputs, optionIds);
-        setLibrary((prev) =>
-          prev.map((g) => (g.id === updated.id ? updated : g))
-        );
-        setLibraryVersion((v) => v + 1);
-        sounds.confirm();
-        showToast(t(lang, "prep.finished", { name: game.name }));
-      } catch (e) {
-        setProgressEv({
-          game_id: game.id,
-          title: game.name,
-          stage: "error",
-          progress: 1,
-          message: t(lang, "prep.failed"),
-          done: true,
-          error: formatBackendError(lang, e),
-        });
-      } finally {
-        opLockRef.current = null;
-        progressTargetRef.current = null;
-        setUpdatingGameId(null);
-      }
-    },
-    [lang, showToast]
-  );
-
-  const handleStop = useCallback(
-    async (game: GameEntry) => {
-      sounds.back();
-      try {
-        await api.stopGame(game.id);
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, showToast]
-  );
-
-  const handleRunUpdate = useCallback(
-    async (game: GameEntry): Promise<boolean> => {
-      if (opLockRef.current) {
-        showToast(t(lang, "toast.opBusy"));
-        return false;
-      }
-      opLockRef.current = game.id;
-      progressTargetRef.current = game.id;
-      sounds.confirm();
-      setUpdatingGameId(game.id);
-      setProgressLogs([]);
-      setProgressEv({
-        game_id: game.id,
-        title: game.name,
-        stage: "check",
-        progress: 0.02,
-        message: t(lang, "toast.updateStart"),
-        done: false,
-      });
-      try {
-        const updated = await api.runUpdatePipeline(game.id);
-        setLibrary((prev) =>
-          prev.map((g) => (g.id === updated.id ? updated : g))
-        );
-        setLibraryVersion((v) => v + 1);
-        setUpdates((prev) => {
-          const copy = { ...prev };
-          if (copy[game.id]) {
-            copy[game.id] = { ...copy[game.id], has_update: false };
-          }
-          return copy;
-        });
-        showToast(t(lang, "toast.updated", { name: game.name }));
-        return true;
-      } catch (e) {
-        setProgressEv({
-          game_id: game.id,
-          title: game.name,
-          stage: "error",
-          progress: 1,
-          message: t(lang, "toast.updateFailed"),
-          done: true,
-          error: formatBackendError(lang, e),
-        });
-        return false;
-      } finally {
-        opLockRef.current = null;
-        progressTargetRef.current = null;
-        setUpdatingGameId(null);
-      }
-    },
-    [lang, showToast]
-  );
-
-  const handleInstallCatalog = useCallback(
-    async (item: CatalogItem, customDir?: string) => {
-      if (opLockRef.current) {
-        showToast(t(lang, "toast.opBusy"));
-        return;
-      }
-      opLockRef.current = item.id;
-      progressTargetRef.current = item.id;
-      sounds.confirm();
-      setInstallingCatalogId(item.id);
-      setProgressLogs([]);
-      setProgressEv({
-        game_id: item.id,
-        title: item.name,
-        stage: "check",
-        progress: 0.03,
-        message: t(lang, "toast.installPrep"),
-        done: false,
-      });
-      try {
-        const entry = await api.installFromCatalog(item.id, customDir);
-        setLibrary((prev) => {
-          const exists = prev.some((g) => g.id === entry.id);
-          return exists
-            ? prev.map((g) => (g.id === entry.id ? entry : g))
-            : [entry, ...prev];
-        });
-        setLibraryVersion((v) => v + 1);
-        showToast(t(lang, "toast.installed", { name: item.name }));
-        runAutoFetchArtwork(false, lang, true, "auto");
-      } catch (e) {
-        setProgressEv({
-          game_id: item.id,
-          title: item.name,
-          stage: "error",
-          progress: 1,
-          message: t(lang, "toast.installFailed"),
-          done: true,
-          error: formatBackendError(lang, e),
-        });
-      } finally {
-        opLockRef.current = null;
-        progressTargetRef.current = null;
-        setInstallingCatalogId(null);
-      }
-    },
-    [lang, showToast, runAutoFetchArtwork]
-  );
-
-  const handleCreateShortcut = useCallback(
-    async (game: GameEntry) => {
-      try {
-        const p = await api.createShortcut(game.id, true);
-        sounds.confirm();
-        showToast(
-          t(lang, "toast.shortcutCreated", {
-            file: baseName(p),
-          })
-        );
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, showToast]
-  );
-
-  const handleAddManual = useCallback(
-    async (req: AddManualGameRequest) => {
-      try {
-        const lib = await api.addManualGame(req);
-        updateLib(lib);
-        showToast(t(lang, "toast.addedToMango", { name: req.name }));
-        runAutoFetchArtwork(false, lang, true, "auto");
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, showToast, runAutoFetchArtwork, updateLib]
-  );
-
-  const handleUpdateAll = useCallback(
-    async (gamesToUpdate: GameEntry[]) => {
-      if (opLockRef.current) {
-        showToast(t(lang, "toast.opBusy"));
-        return;
-      }
-      let ok = 0;
-      let failed = 0;
-      for (const g of gamesToUpdate) {
-        const success = await handleRunUpdate(g);
-        if (success) ok += 1;
-        else failed += 1;
-      }
-      if (gamesToUpdate.length > 1 && failed > 0) {
-        showToast(t(lang, "toast.updateAllSummary", { ok, failed }));
-      }
-    },
-    [handleRunUpdate, lang, showToast]
-  );
-
-  // Adds a dump folder from the prepare wizard, which then looks through it
-  const handleAddDumpDir = useCallback(async () => {
-    const dir = await api.pickFolder(t(lang, "set.pickDumpDir"));
-    if (!dir) return;
-    const current = configRef.current;
-    const dirs = current.dump_dirs ?? [];
-    if (dirs.some((d) => d.toLowerCase() === dir.toLowerCase())) return;
-    sounds.confirm();
-    persistConfig({ ...current, dump_dirs: [...dirs, dir] });
-  }, [lang, persistConfig]);
+  const {
+    handleLaunch,
+    handleScan,
+    handleInstallCatalog,
+    handleStop,
+    handleRunUpdate,
+    handleCreateShortcut,
+    handleCheckUpdates,
+    handleUpdateAll,
+    handleAddManual,
+    handleAddDumpDir,
+    handleStartPrepare,
+  } = useLibraryActions({
+    setScanning,
+    updateLib,
+    showToast,
+    lang,
+    runAutoFetchArtwork,
+    setCheckingUpdates,
+    setUpdates,
+    setPrepareGameId,
+    runningIds,
+    launchingRef,
+    launchTimersRef,
+    opLockRef,
+    progressTargetRef,
+    setDetailGameId,
+    setUpdatingGameId,
+    setProgressLogs,
+    setProgressEv,
+    setLibrary,
+    setLibraryVersion,
+    setInstallingCatalogId,
+    configRef,
+    persistConfig,
+  });
 
   const anyModalOpen =
     Boolean(openGroup) ||
@@ -942,208 +397,33 @@ export default function App() {
 
   const pipelineBusy = Boolean(updatingGameId || installingCatalogId);
 
-  const getGridColumns = useCallback(() => {
-    const el = gridRef.current;
-    if (!el) return 1;
-    const cols = window
-      .getComputedStyle(el)
-      .gridTemplateColumns.split(" ")
-      .filter(Boolean).length;
-    return Math.max(1, cols);
-  }, []);
-
-  // Unified Nintendo Switch 2 navigation handler (Keyboard + Gamepad)
-  const handleNavAction = useCallback(
-    (action: PadAction) => {
-      if (action === "back") {
-        if (openGroup) {
-          sounds.back();
-          setOpenGameKey(null);
-        } else if (prepareGame) {
-          sounds.back();
-          setPrepareGameId(null);
-        } else if (artworkGame) {
-          sounds.back();
-          setArtworkGameId(null);
-        } else if (detailGame) {
-          sounds.back();
-          setDetailGameId(null);
-        } else if (updatesOpen) {
-          sounds.back();
-          setUpdatesOpen(false);
-        } else if (settingsOpen) {
-          sounds.back();
-          setSettingsOpen(false);
-        } else if (addOpen) {
-          sounds.back();
-          setAddOpen(false);
-        }
-        return;
-      }
-
-      if (anyModalOpen) {
-        const dlg = topDialog();
-        if (!dlg) return;
-        if (action === "left" || action === "up") {
-          if (moveFocus(dlg, -1)) sounds.tick();
-        } else if (action === "right" || action === "down") {
-          if (moveFocus(dlg, 1)) sounds.tick();
-        } else if (action === "confirm") {
-          activateFocused(dlg);
-        }
-        return;
-      }
-
-      if (action === "prevTab" || action === "nextTab") {
-        sounds.tick();
-        setActiveTab((prev) => {
-          const idx = TAB_ORDER.indexOf(prev);
-          const nextIdx =
-            action === "nextTab"
-              ? (idx + 1) % TAB_ORDER.length
-              : (idx - 1 + TAB_ORDER.length) % TAB_ORDER.length;
-          return TAB_ORDER[nextIdx];
-        });
-        return;
-      }
-
-      if (activeTab === "catalog") {
-        const cat = catalogContainerRef.current;
-        if (!cat) return;
-        if (action === "left" || action === "up") {
-          if (moveFocus(cat, -1)) sounds.tick();
-        } else if (action === "right" || action === "down") {
-          if (moveFocus(cat, 1)) sounds.tick();
-        } else if (action === "confirm") {
-          activateFocused(cat);
-        }
-        return;
-      }
-
-      if (activeTab !== "library" || visibleGames.length === 0) return;
-
-      if (action === "left") {
-        setSelectedIdx((i) => {
-          const next = Math.max(0, i - 1);
-          if (next !== i) sounds.tick();
-          return next;
-        });
-      } else if (action === "right") {
-        setSelectedIdx((i) => {
-          const next = Math.min(visibleGames.length - 1, i + 1);
-          if (next !== i) sounds.tick();
-          return next;
-        });
-      } else if (action === "up" && config.view_mode === "grid") {
-        const cols = getGridColumns();
-        setSelectedIdx((i) => {
-          const next = i - cols >= 0 ? i - cols : i;
-          if (next !== i) sounds.tick();
-          return next;
-        });
-      } else if (action === "down" && config.view_mode === "grid") {
-        const cols = getGridColumns();
-        setSelectedIdx((i) => {
-          const next = Math.min(visibleGames.length - 1, i + cols);
-          if (next !== i) sounds.tick();
-          return next;
-        });
-      } else if (action === "confirm" && focusedGame) {
-        if (runningIds.has(focusedGame.id)) {
-          setDetailGameId(focusedGame.id);
-        } else {
-          handleLaunch(focusedGame);
-        }
-      } else if (action === "details" && focusedGame) {
-        sounds.confirm();
-        setDetailGameId(focusedGame.id);
-      } else if (action === "update") {
-        sounds.confirm();
-        setUpdatesOpen(true);
-      }
-    },
-    [
-      openGroup,
-      prepareGame,
-      artworkGame,
-      detailGame,
-      updatesOpen,
-      settingsOpen,
-      addOpen,
-      anyModalOpen,
-      activeTab,
-      visibleGames.length,
-      config.view_mode,
-      getGridColumns,
-      focusedGame,
-      runningIds,
-      handleLaunch,
-    ]
-  );
-
-  const { padName } = useGamepad({
-    layout: config.controller_layout,
-    onAction: handleNavAction,
-    enabled: true,
+  const { padName } = useAppNavigation({
+    gridRef,
+    openGroup,
+    setOpenGameKey,
+    prepareGame,
+    setPrepareGameId,
+    artworkGame,
+    setArtworkGameId,
+    detailGame,
+    setDetailGameId,
+    updatesOpen,
+    setUpdatesOpen,
+    settingsOpen,
+    setSettingsOpen,
+    addOpen,
+    setAddOpen,
+    anyModalOpen,
+    setActiveTab,
+    activeTab,
+    catalogContainerRef,
+    visibleGames,
+    setSelectedIdx,
+    config,
+    focusedGame,
+    runningIds,
+    handleLaunch,
   });
-
-  // Keyboard shortcuts mirroring controller actions without hijacking native buttons or modal inputs
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.altKey || e.metaKey) return;
-
-      if (anyModalOpen) {
-        if (e.key === "Escape" && !e.repeat) {
-          e.preventDefault();
-          handleNavAction("back");
-        }
-        return;
-      }
-
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT")
-      ) {
-        if (e.key === "Escape") target.blur();
-        return;
-      }
-
-      const onNativeInteractive = Boolean(
-        target?.closest('button, a, [role="switch"]')
-      );
-
-      if (activeTab === "library") {
-        if (e.key === "ArrowLeft") {
-          e.preventDefault();
-          handleNavAction("left");
-        } else if (e.key === "ArrowRight") {
-          e.preventDefault();
-          handleNavAction("right");
-        } else if (e.key === "ArrowUp" && config.view_mode === "grid") {
-          e.preventDefault();
-          handleNavAction("up");
-        } else if (e.key === "ArrowDown" && config.view_mode === "grid") {
-          e.preventDefault();
-          handleNavAction("down");
-        } else if (e.key === "Enter" && !e.repeat && !onNativeInteractive) {
-          e.preventDefault();
-          handleNavAction("confirm");
-        } else if (
-          !e.repeat &&
-          (e.key.toLowerCase() === "x" ||
-            (e.key === " " && !onNativeInteractive))
-        ) {
-          e.preventDefault();
-          handleNavAction("details");
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleNavAction, anyModalOpen, activeTab, config.view_mode]);
 
   const updateCount = useMemo(
     () => Object.values(updates).filter((u) => u.has_update).length,

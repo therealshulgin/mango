@@ -1,0 +1,193 @@
+import React, { useEffect } from "react";
+import { api } from "../lib/api";
+import { DEFAULT_CONFIG } from "../lib/config";
+import { DEFAULT_GLOBAL_GRAPHICS } from "../lib/graphics";
+import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
+import type {
+  CatalogItem,
+  CatalogResponse,
+  GameEntry,
+  MangoConfig,
+  ProgressEvent,
+  UpdateInfo,
+} from "../types/mango";
+
+interface UseAppBootstrapParams {
+  catalogSeqRef: React.RefObject<number>;
+  setCatalog: React.Dispatch<React.SetStateAction<CatalogItem[]>>;
+  setCatalogMeta: React.Dispatch<React.SetStateAction<CatalogResponse | null>>;
+  configRef: React.RefObject<MangoConfig>;
+  configLoadedRef: React.RefObject<boolean>;
+  setConfig: React.Dispatch<React.SetStateAction<MangoConfig>>;
+  setConfigLoaded: React.Dispatch<React.SetStateAction<boolean>>;
+  updateLib: (next: GameEntry[]) => void;
+  setRunningIds: React.Dispatch<React.SetStateAction<Set<string>>>;
+  setCheckingUpdates: React.Dispatch<React.SetStateAction<boolean>>;
+  setUpdates: React.Dispatch<React.SetStateAction<Record<string, UpdateInfo>>>;
+  runAutoFetchArtwork: (force: boolean, activeLang: Lang, silentIfZero?: boolean, provider?: "auto" | "nintendo" | "steamgriddb") => Promise<void>;
+  showToast: (msg: string) => void;
+  progressTargetRef: React.RefObject<string | null>;
+  setProgressEv: React.Dispatch<React.SetStateAction<ProgressEvent | null>>;
+  langRef: React.RefObject<Lang>;
+  setProgressLogs: React.Dispatch<React.SetStateAction<string[]>>;
+  setLibrary: React.Dispatch<React.SetStateAction<GameEntry[]>>;
+}
+
+/**
+ * Startup: reads the config, the library and the running games, loads the catalog without waiting
+ * for it, checks updates and missing covers in the background, then follows the backend progress
+ * and running-game events until Mango closes.
+ */
+export function useAppBootstrap({
+  catalogSeqRef,
+  setCatalog,
+  setCatalogMeta,
+  configRef,
+  configLoadedRef,
+  setConfig,
+  setConfigLoaded,
+  updateLib,
+  setRunningIds,
+  setCheckingUpdates,
+  setUpdates,
+  runAutoFetchArtwork,
+  showToast,
+  progressTargetRef,
+  setProgressEv,
+  langRef,
+  setProgressLogs,
+  setLibrary,
+}: UseAppBootstrapParams) {
+  // Initial load + Tauri event listeners (StrictMode-safe)
+  useEffect(() => {
+    let disposed = false;
+    let unlistenProg: (() => void) | undefined;
+    let unlistenStatus: (() => void) | undefined;
+
+    (async () => {
+      try {
+        // The catalog may wait on the network (remote URL): never hold the config back for it
+        const catalogSeq = ++catalogSeqRef.current;
+        api
+          .fetchCatalog(false)
+          .then((catResp) => {
+            if (disposed || catalogSeq !== catalogSeqRef.current) return;
+            setCatalog(catResp.items);
+            setCatalogMeta(catResp);
+          })
+          .catch(() => {});
+        const [cfg, lib, running] = await Promise.all([
+          api.getConfig(),
+          api.getLibrary(),
+          api.getRunningGames(),
+        ]);
+        if (disposed) return;
+        const normalizedCfg: MangoConfig = {
+          ...DEFAULT_CONFIG,
+          ...cfg,
+          global_graphics: {
+            ...DEFAULT_GLOBAL_GRAPHICS,
+            ...(cfg.global_graphics || {}),
+          },
+          catalog_url: cfg.catalog_url || "",
+          show_unprepared: cfg.show_unprepared ?? true,
+        };
+        const initialLang = resolveLang(normalizedCfg.language);
+        configRef.current = normalizedCfg;
+        configLoadedRef.current = true;
+        setConfig(normalizedCfg);
+        setConfigLoaded(true);
+        updateLib(lib);
+        setRunningIds(new Set(running));
+
+        // Silently check updates in the background on startup
+        setCheckingUpdates(true);
+        api
+          .checkAllUpdates()
+          .then((res) => {
+            if (!disposed) setUpdates(res);
+          })
+          .catch(() => {})
+          .finally(() => {
+            if (!disposed) setCheckingUpdates(false);
+          });
+
+        // Automatically fetch any missing/unreadable covers using built-in keyless Nintendo eShop (+ SteamGridDB fallback)
+        runAutoFetchArtwork(false, initialLang, true, "auto");
+      } catch (e) {
+        if (!disposed) {
+          const fallbackLang = resolveLang(
+            typeof navigator !== "undefined" ? navigator.language : "fr"
+          );
+          showToast(
+            t(fallbackLang, "toast.initError", {
+              err: formatBackendError(fallbackLang, e),
+            })
+          );
+        }
+      }
+    })();
+
+    api
+      .onUpdateProgress((ev) => {
+        if (disposed) return;
+        if (
+          progressTargetRef.current &&
+          ev.game_id !== progressTargetRef.current
+        ) {
+          return;
+        }
+        // Error events carry the raw backend error (sometimes a `CODE|value` string)
+        setProgressEv(
+          ev.error
+            ? {
+                ...ev,
+                message: formatBackendError(langRef.current, ev.message),
+                error: formatBackendError(langRef.current, ev.error),
+              }
+            : ev
+        );
+        if (ev.log_line) {
+          setProgressLogs((prev) => [...prev.slice(-120), ev.log_line!]);
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenProg = fn;
+      })
+      .catch(() => {});
+
+    api
+      .onGameStatus((ev) => {
+        if (disposed) return;
+        setRunningIds((prev) => {
+          const next = new Set(prev);
+          if (ev.running) next.add(ev.game_id);
+          else next.delete(ev.game_id);
+          return next;
+        });
+        setLibrary((prev) =>
+          prev.map((g) =>
+            g.id === ev.game_id
+              ? {
+                  ...g,
+                  playtime_seconds: ev.playtime_seconds,
+                  last_played: ev.last_played ?? g.last_played,
+                }
+              : g
+          )
+        );
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenStatus = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      unlistenProg?.();
+      unlistenStatus?.();
+    };
+  }, [showToast, runAutoFetchArtwork, updateLib]);
+}

@@ -1,0 +1,19 @@
+import type { MangoConfig } from "../types/mango";
+import { DEFAULT_GLOBAL_GRAPHICS } from "./graphics";
+
+/** Mango settings before config.json is read, and the values of the fields it lacks. */
+export const DEFAULT_CONFIG: MangoConfig = {
+  scan_dirs: [],
+  default_install_dir: "",
+  theme: "dark",
+  sounds_enabled: true,
+  controller_layout: "nintendo",
+  steamgriddb_api_key: "",
+  minimize_on_launch: false,
+  view_mode: "carousel",
+  language: "fr",
+  global_graphics: { ...DEFAULT_GLOBAL_GRAPHICS },
+  catalog_url: "",
+  show_unprepared: true,
+  dump_dirs: [],
+};
