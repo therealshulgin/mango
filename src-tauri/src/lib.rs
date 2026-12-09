@@ -565,6 +565,7 @@ async fn add_manual_game(
         prepare_inputs: Vec::new(),
         prepare_options: Vec::new(),
         needs_prepare: false,
+        prepared_version: None,
         manual: true,
         hidden: false,
         use_global_graphics: true,

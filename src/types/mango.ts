@@ -156,6 +156,8 @@ export interface GameEntry {
   prepare_inputs: PrepareInputSpec[];
   prepare_options: PrepareOptionSpec[];
   needs_prepare: boolean;
+  /** The installed version the last successful preparation was made for. */
+  prepared_version?: string | null;
   manual: boolean;
   hidden: boolean;
   use_global_graphics: boolean;

@@ -264,6 +264,10 @@ pub struct GameEntry {
     pub prepare_options: Vec<PrepareOptionSpec>,
     #[serde(default)]
     pub needs_prepare: bool,
+    /// The installed version the last successful preparation was made for: a new release has to
+    /// be prepared again before it plays.
+    #[serde(default)]
+    pub prepared_version: Option<String>,
     pub manual: bool,
     pub hidden: bool,
     #[serde(default = "default_true")]

@@ -1022,6 +1022,7 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         prepare_inputs,
         prepare_options,
         needs_prepare,
+        prepared_version: None,
         manual: false,
         hidden: false,
         use_global_graphics: true,
@@ -1118,6 +1119,7 @@ fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             prepare_inputs: Vec::new(),
             prepare_options: Vec::new(),
             needs_prepare: false,
+            prepared_version: None,
             manual: false,
             hidden: false,
             use_global_graphics: true,
@@ -1159,6 +1161,7 @@ fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             prepare_inputs: Vec::new(),
             prepare_options: Vec::new(),
             needs_prepare: false,
+            prepared_version: None,
             manual: false,
             hidden: false,
             use_global_graphics: true,
@@ -1201,6 +1204,7 @@ fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             prepare_inputs: Vec::new(),
             prepare_options: Vec::new(),
             needs_prepare: false,
+            prepared_version: None,
             manual: false,
             hidden: false,
             use_global_graphics: true,
@@ -1243,6 +1247,7 @@ fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             prepare_inputs: Vec::new(),
             prepare_options: Vec::new(),
             needs_prepare: false,
+            prepared_version: None,
             manual: false,
             hidden: false,
             use_global_graphics: true,
@@ -1322,6 +1327,7 @@ fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
                     prepare_inputs: Vec::new(),
                     prepare_options: Vec::new(),
                     needs_prepare: false,
+                    prepared_version: None,
                     manual: false,
                     hidden: false,
                     use_global_graphics: true,
@@ -1552,6 +1558,28 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
 /// Carries user-owned fields (playtime, artwork, visibility, manual edits) from `prev` onto a fresh scan.
 pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
     if let Some(old) = prev {
+        // A preparation builds the game for one release: a new release has to be prepared again
+        // before it plays. Entries from before this field count as prepared for their version.
+        let prepared = old.prepared_version.clone().or_else(|| {
+            (old.prepare_program.is_some() && !old.needs_prepare)
+                .then(|| old.installed_version.clone())
+                .flatten()
+        });
+        // TotK and DKB rebuild themselves after an update (their own setup keeps the inputs)
+        let generic = matches!(
+            fresh.adapter,
+            AdapterKind::MkwRecomp | AdapterKind::OdysseyRecomp | AdapterKind::RecompManifest
+        );
+        if generic
+            && fresh.prepare_program.is_some()
+            && prepared.is_some()
+            && fresh.installed_version.is_some()
+            && fresh.installed_version != prepared
+        {
+            fresh.needs_prepare = true;
+        }
+        fresh.prepared_version = prepared;
+
         fresh.playtime_seconds = old.playtime_seconds;
         fresh.last_played = old.last_played;
         fresh.hidden = old.hidden;
@@ -1743,6 +1771,38 @@ mod tests {
         // A game folder deleted on purpose is dropped
         fs::create_dir_all(&games).unwrap();
         assert!(scan_and_merge(&dirs, &lib).is_empty());
+    }
+
+    #[test]
+    fn a_new_release_has_to_be_prepared_again() {
+        // NET-05: an update used to rerun the preparation blind, without the player's dump
+        let tmp = TempDir::new();
+        let game = tmp.manifest_game(
+            "someone/game-recomp",
+            serde_json::json!({
+                "prepare": { "program": ["setup.exe"], "done": ["{install}/built.txt"] },
+                "inputs": [{ "id": "game", "formats": [{ "type": "file", "extensions": ["nup"] }] }],
+            }),
+        );
+        fs::write(game.join("setup.exe"), b"MZ").unwrap();
+        fs::write(game.join("built.txt"), "ok").unwrap();
+        fs::write(game.join("VERSION"), "v1").unwrap();
+
+        // Prepared for v1, before prepared_version existed
+        let v1 = scan_single_folder(&game).unwrap();
+        assert!(!v1.needs_prepare);
+        assert_eq!(v1.installed_version.as_deref(), Some("v1"));
+        let merged = merge_one(scan_single_folder(&game).unwrap(), Some(v1));
+        assert!(!merged.needs_prepare);
+        assert_eq!(merged.prepared_version.as_deref(), Some("v1"));
+
+        // v2 installed over it: the old build marker is still there, but v2 must be prepared
+        fs::write(game.join("VERSION"), "v2").unwrap();
+        let v2 = merge_one(scan_single_folder(&game).unwrap(), Some(merged));
+        assert!(v2.needs_prepare);
+        assert_eq!(v2.prepared_version.as_deref(), Some("v1"));
+        // ...at every scan, until it is
+        assert!(merge_one(scan_single_folder(&game).unwrap(), Some(v2)).needs_prepare);
     }
 
     #[test]

@@ -419,6 +419,10 @@ fn release_http_failure(repo: &str, resp: &reqwest::Response) -> String {
 }
 
 /// GETs a release API document; `Ok(None)` when the server answers 404.
+/// A release document, or the list of the 30 latest ones, stays far below this: a list of 30
+/// releases with long notes weighs a few hundred KiB.
+const MAX_RELEASE_JSON_BYTES: usize = 8 * 1024 * 1024;
+
 async fn get_release_json(
     client: &reqwest::Client,
     url: &str,
@@ -436,7 +440,11 @@ async fn get_release_json(
     if !resp.status().is_success() {
         return Err(release_http_failure(repo, &resp));
     }
-    resp.json::<Value>().await.map(Some).map_err(|e| e.to_string())
+    // A Forgejo host is any server a catalog names: never read its answer without a cap
+    let body = crate::net::read_body_limited(resp, MAX_RELEASE_JSON_BYTES).await?;
+    serde_json::from_slice::<Value>(&body)
+        .map(Some)
+        .map_err(|e| e.to_string())
 }
 
 /// Finds the release to install: the project's latest stable release when it has a Windows
@@ -476,17 +484,22 @@ pub async fn fetch_latest_release(
         return Err(format!("RELEASE_NO_WINDOWS|{}", repo));
     };
 
-    let tag = json
+    // Both end up in the interface and in library.json: bounded
+    let tag: String = json
         .get("tag_name")
         .and_then(|v| v.as_str())
         .unwrap_or("unknown")
-        .to_string();
-    let release_name = json
+        .chars()
+        .take(128)
+        .collect();
+    let release_name: String = json
         .get("name")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .unwrap_or(&tag)
-        .to_string();
+        .chars()
+        .take(200)
+        .collect();
     let published_at = ["published_at", "created_at"]
         .iter()
         .find_map(|k| json.get(*k).and_then(|v| v.as_str()))
@@ -1143,6 +1156,14 @@ async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> Result<GameE
     // Re-check right before writing into install_dir in case the game was launched during download
     ensure_game_not_running(app, &game.id)?;
 
+    // A release installed without a manifest: its program, relative to the game folder, which the
+    // new release may have renamed (a version in its name, an installer...)
+    let old_program = Path::new(&game.exe_path)
+        .strip_prefix(&install_dir)
+        .ok()
+        .map(Path::to_path_buf);
+    let mut renamed_program: Option<PathBuf> = None;
+
     if asset_name.to_lowercase().ends_with(".zip") {
         emit_progress(
             app,
@@ -1178,9 +1199,19 @@ async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> Result<GameE
         tokio::task::spawn_blocking(move || overlay_release(&ur, &idir))
             .await
             .map_err(|e| e.to_string())??;
+        let still_shipped = old_program
+            .as_ref()
+            .is_some_and(|rel| unpacked_root.join(rel).is_file());
+        if !still_shipped {
+            renamed_program = find_fallback_exe(&unpacked_root, &[game.name.as_str()])
+                .and_then(|p| p.file_name().map(|f| install_dir.join(f)));
+        }
     } else if asset_name.to_lowercase().ends_with(".exe") {
         let target = install_dir.join(&asset_name);
         fs::copy(&archive_path, &target).map_err(|e| e.to_string())?;
+        if old_program.as_deref() != Some(Path::new(&asset_name)) {
+            renamed_program = Some(target);
+        }
     }
 
     // Run adapter-specific headless rebuild step
@@ -1238,7 +1269,12 @@ async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> Result<GameE
             }
         }
         AdapterKind::MkwRecomp | AdapterKind::OdysseyRecomp | AdapterKind::RecompManifest => {
-            if let Some(updated_scan) = scan_single_folder(&install_dir) {
+            if let Some(updated_scan) = scan_single_folder(&install_dir)
+                // A preparation that needs the player's files (dump, keys) cannot run blind: the
+                // game is marked "to prepare" instead (merge_one, prepared_version), and the
+                // prepare wizard opens on the next Play, filled in from the dump folders
+                .filter(|scan| scan.prepare_inputs.iter().all(|i| i.optional))
+            {
                 if let Some(prog) = updated_scan.prepare_program {
                     let prog_path = if Path::new(&prog).is_absolute() {
                         PathBuf::from(&prog)
@@ -1271,7 +1307,17 @@ async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> Result<GameE
         _ => {}
     }
 
-    let fresh = scan_single_folder(&install_dir).unwrap_or_else(|| game.clone());
+    let scanned = scan_single_folder(&install_dir);
+    let bare_release = scanned.is_none();
+    let mut fresh = scanned.unwrap_or_else(|| game.clone());
+    if bare_release {
+        // Without a manifest only the release knows its version (and its program, if renamed):
+        // keeping the old one made the same update come back forever
+        fresh.installed_version = Some(info.latest_version.clone());
+        if let Some(exe) = renamed_program.filter(|p| p.is_file()) {
+            fresh.exe_path = exe.to_string_lossy().to_string();
+        }
+    }
     let updated = persist_merged_game(app, fresh, &game, Some(&info.latest_version))?;
 
     emit_progress(
@@ -1560,6 +1606,7 @@ async fn install_catalog_project_inner(
                 prepare_inputs: Vec::new(),
                 prepare_options: Vec::new(),
                 needs_prepare: false,
+                prepared_version: None,
                 manual: true,
                 hidden: false,
                 use_global_graphics: true,
@@ -1719,7 +1766,18 @@ async fn run_prepare_wizard_inner(
     .await?;
 
     let fresh = scan_single_folder(&install_dir).unwrap_or_else(|| game.clone());
-    let updated = persist_merged_game(app, fresh, &game, game.installed_version.as_deref())?;
+    let mut updated = persist_merged_game(app, fresh, &game, game.installed_version.as_deref())?;
+    // Prepared for this release: only a new one will ask for it again
+    {
+        let state = app.state::<AppState>();
+        let mut lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = lib.iter_mut().find(|g| g.id == updated.id) {
+            slot.prepared_version = slot.installed_version.clone();
+            slot.needs_prepare = false;
+            updated = slot.clone();
+        }
+        save_library(&lib)?;
+    }
 
     emit_progress(
         app,

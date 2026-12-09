@@ -69,6 +69,12 @@ const DEFAULT_CONFIG: MangoConfig = {
 
 const TAB_ORDER: MainTab[] = ["library", "catalog"];
 
+/**
+ * Installed but never prepared: hidden unless the player shows them. A game that only needs to be
+ * prepared again for a new release stays in the library, with its "To prepare" badge.
+ */
+const neverPrepared = (g: GameEntry) => g.needs_prepare && !g.prepared_version;
+
 /** Keeps a render error inside one window: that window closes, the rest of Mango stays usable. */
 class WindowBoundary extends React.Component<
   { onError: (error: unknown) => void; children: React.ReactNode },
@@ -388,7 +394,7 @@ export default function App() {
   }, [showToast, runAutoFetchArtwork, updateLib]);
 
   const unpreparedCount = useMemo(
-    () => library.filter((g) => !g.hidden && g.needs_prepare).length,
+    () => library.filter((g) => !g.hidden && neverPrepared(g)).length,
     [library]
   );
 
@@ -396,7 +402,7 @@ export default function App() {
   const shownGames = useMemo(
     () =>
       library.filter(
-        (g) => !g.hidden && (config.show_unprepared || !g.needs_prepare)
+        (g) => !g.hidden && (config.show_unprepared || !neverPrepared(g))
       ),
     [library, config.show_unprepared]
   );
