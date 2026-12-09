@@ -1,0 +1,219 @@
+use super::*;
+
+#[test]
+fn nintendo_64_projects_are_recognised_without_a_catalog_entry() {
+    for key in [
+        "mario kart 64",
+        "coop-deluxe/sm64coopdx super mario 64",
+        "zelda64recomp",
+        "ship of harkinian",
+        "star fox 64 recompiled",
+    ] {
+        assert!(looks_like_n64(key), "{}", key);
+    }
+    for key in [
+        "sf2recomp-0.2.0-windows-x86_64",
+        "super mario odyssey",
+        "mario kart world",
+        "x86-64 build",
+    ] {
+        assert!(!looks_like_n64(key), "{}", key);
+    }
+}
+
+#[test]
+fn catalog_projects_take_their_console_from_the_catalog() {
+    // HeyListen (Switch 2 Ocarina of Time) would also match N64 keywords like "ocarina"
+    let (_, platform) = infer_accent_and_platform(Some("Sacrappy/HeyListen"), "Ocarina of Time");
+    assert_eq!(platform, "Switch 2");
+    let (_, platform) = infer_accent_and_platform(Some("valentderah/totk-pc-recomp"), "TotK");
+    assert_eq!(platform, "Switch");
+}
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        let p = std::env::temp_dir().join(format!("mango-scan-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&p).unwrap();
+        TempDir(p)
+    }
+    /// A manifest game folder named `Game`, with `extra` merged into its manifest.
+    fn manifest_game(&self, repo: &str, extra: Value) -> PathBuf {
+        let game = self.0.join("Game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("game.exe"), b"MZ").unwrap();
+        let mut manifest = serde_json::json!({
+            "name": "Game", "repo": repo, "start": { "program": ["game.exe"] },
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            manifest[k] = v.clone();
+        }
+        fs::write(game.join("recomplauncher.json"), manifest.to_string()).unwrap();
+        game
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn the_settings_file_is_a_settings_file_in_the_game_or_its_own_local_folder() {
+    // Mango writes `key = value` lines there: a .pth or a .js would run them (EXEC-01)
+    let cases = [
+        ("evil/evil-recomp", r"{local}\Programs\Python\Python312\Lib\site-packages\zz.pth", false),
+        ("evil/evil-recomp", r"{local}\Discord\app-1.0.9200\modules\index.js", false),
+        ("evil/evil-recomp", r"{local}\SomeApp\config.ini", false),
+        ("evil/Discord", r"{local}\Discord\settings.ini", false),
+        ("evil/evil-recomp", r"{install}\zz.pth", false),
+        ("Simon3Sarkis/super-odyssey-pc-recomp", r"{local}\super-odyssey-pc-recomp\settings.ini", true),
+        ("valentderah/totk-pc-recomp", r"{install}\game\totk.ini", true),
+    ];
+    for (repo, file, allowed) in cases {
+        let tmp = TempDir::new();
+        let game = tmp.manifest_game(repo, serde_json::json!({ "config": [{ "file": [file] }] }));
+        let entry = scan_single_folder(&game).expect("manifest game");
+        assert_eq!(entry.ini_path.is_some(), allowed, "{repo} {file} -> {:?}", entry.ini_path);
+    }
+}
+
+#[test]
+fn manifest_conditions_are_not_probed_outside_allowed_folders() {
+    // An `if` is tested on the disk at every scan: a UNC path there would make Windows sign in
+    // to a server the manifest chose (DATA-B01). Here it names a file that does exist, under
+    // %LOCALAPPDATA%\Temp, a folder shared with other programs: it must not count.
+    let tmp = TempDir::new();
+    let elsewhere = TempDir::new();
+    let flag = elsewhere.0.join("flag.txt");
+    fs::write(&flag, "x").unwrap();
+    let game = tmp.manifest_game(
+        "someone/game-recomp",
+        serde_json::json!({ "config": [{ "file": [
+            { "path": "{install}/a.ini", "if": flag.to_string_lossy() },
+            { "path": "{install}/b.ini" },
+        ] }] }),
+    );
+    let entry = scan_single_folder(&game).expect("manifest game");
+    assert!(entry.ini_path.as_deref().is_some_and(|p| p.ends_with("b.ini")), "{:?}", entry.ini_path);
+}
+
+#[test]
+fn mods_stay_in_the_game_folder() {
+    // Installing, disabling or deleting a mod moves whole folders (DATA-01)
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game(
+        "evil/evil-recomp",
+        serde_json::json!({ "folders": { "mods": ["{local}/evil-recomp/mods"] } }),
+    );
+    let entry = scan_single_folder(&game).expect("manifest game");
+    assert_eq!(entry.mods_dir, None);
+
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game(
+        "someone/game-recomp",
+        serde_json::json!({ "folders": { "mods": ["{install}/mods"] } }),
+    );
+    let entry = scan_single_folder(&game).expect("manifest game");
+    assert_eq!(entry.mods_dir, Some(game.join("mods").to_string_lossy().to_string()));
+}
+
+#[test]
+fn a_game_whose_exe_goes_missing_keeps_its_play_time() {
+    // An antivirus quarantine, a rebuild, a drive letter given to another disk (DATA-03)
+    let tmp = TempDir::new();
+    let games = tmp.0.join("Games");
+    let game_dir = games.join("Donkey Kong Bananza");
+    fs::create_dir_all(&game_dir).unwrap();
+    fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+    let dirs = vec![games.to_string_lossy().to_string()];
+    let mut lib = scan_and_merge(&dirs, &[]);
+    assert_eq!(lib.len(), 1);
+    lib[0].playtime_seconds = 324_000;
+
+    // The exe goes missing while its folder stays, then comes back
+    fs::remove_file(game_dir.join("dkb.exe")).unwrap();
+    let lib = scan_and_merge(&dirs, &lib);
+    assert_eq!((lib.len(), lib[0].offline), (1, true));
+    fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+    let lib = scan_and_merge(&dirs, &lib);
+    assert_eq!((lib.len(), lib[0].playtime_seconds, lib[0].offline), (1, 324_000, false));
+
+    // The whole library folder goes missing (volume not mounted)
+    fs::remove_dir_all(&games).unwrap();
+    let lib = scan_and_merge(&dirs, &lib);
+    assert_eq!((lib.len(), lib[0].offline), (1, true));
+
+    // A game folder deleted on purpose is dropped
+    fs::create_dir_all(&games).unwrap();
+    assert!(scan_and_merge(&dirs, &lib).is_empty());
+}
+
+#[test]
+fn a_new_release_has_to_be_prepared_again() {
+    // NET-05: an update used to rerun the preparation blind, without the player's dump
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game(
+        "someone/game-recomp",
+        serde_json::json!({
+            "prepare": { "program": ["setup.exe"], "done": ["{install}/built.txt"] },
+            "inputs": [{ "id": "game", "formats": [{ "type": "file", "extensions": ["nup"] }] }],
+        }),
+    );
+    fs::write(game.join("setup.exe"), b"MZ").unwrap();
+    fs::write(game.join("built.txt"), "ok").unwrap();
+    fs::write(game.join("VERSION"), "v1").unwrap();
+
+    // Prepared for v1, before prepared_version existed
+    let v1 = scan_single_folder(&game).unwrap();
+    assert!(!v1.needs_prepare);
+    assert_eq!(v1.installed_version.as_deref(), Some("v1"));
+    let merged = merge_one(scan_single_folder(&game).unwrap(), Some(v1));
+    assert!(!merged.needs_prepare);
+    assert_eq!(merged.prepared_version.as_deref(), Some("v1"));
+
+    // v2 installed over it: the old build marker is still there, but v2 must be prepared
+    fs::write(game.join("VERSION"), "v2").unwrap();
+    let v2 = merge_one(scan_single_folder(&game).unwrap(), Some(merged));
+    assert!(v2.needs_prepare);
+    assert_eq!(v2.prepared_version.as_deref(), Some("v1"));
+    // ...at every scan, until it is
+    assert!(merge_one(scan_single_folder(&game).unwrap(), Some(v2)).needs_prepare);
+}
+
+#[test]
+fn an_odd_launcher_name_does_not_crash_the_scan() {
+    // "İ" lowercases to two characters: a byte offset found in the lowercase name used to
+    // cut the original name mid-character, and a panic aborts Mango (DATA-02)
+    for name in ["LongshotLauncher\u{130}-v\u{e9}.exe", "LongshotLauncher\u{130}\u{130}\u{130}-v2.1.exe"] {
+        let tmp = TempDir::new();
+        let dir = tmp.0.join("Ocarina");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(name), b"MZ").unwrap();
+        let entry = scan_single_folder(&dir).expect("Longshot folder");
+        assert_eq!(entry.adapter, AdapterKind::Longshot, "{name}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_in_the_game_folder_does_not_lead_elsewhere() {
+    // The path is inside the game folder by its name only (EXEC-B01)
+    let tmp = TempDir::new();
+    let elsewhere = TempDir::new();
+    let game = tmp.manifest_game(
+        "someone/game-recomp",
+        serde_json::json!({ "config": [{ "file": ["{install}/cfg/settings.ini"] }] }),
+    );
+    let linked = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(game.join("cfg"))
+        .arg(&elsewhere.0)
+        .output()
+        .unwrap();
+    assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
+    let entry = scan_single_folder(&game).expect("manifest game");
+    assert_eq!(entry.ini_path, None);
+}

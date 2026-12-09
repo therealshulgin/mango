@@ -1,0 +1,199 @@
+//! Where a manifest may point Mango, and how its path templates ({install}, {data}, {local})
+//! resolve.
+
+use super::*;
+
+/// Returns `false` only when the drive letter or UNC share hosting `path_str` is unreachable.
+pub(super) fn drive_root_exists(path_str: &str) -> bool {
+    match Path::new(path_str).components().next() {
+        Some(Component::Prefix(p)) => match p.kind() {
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+                Path::new(&format!("{}:\\", (d as char).to_ascii_uppercase())).is_dir()
+            }
+            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => Path::new(
+                &format!(
+                    "\\\\{}\\{}\\",
+                    server.to_string_lossy(),
+                    share.to_string_lossy()
+                ),
+            )
+            .is_dir(),
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
+/// Resolves `.` and `..` components without touching the disk.
+pub(super) fn normalize_lexical(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+pub(super) fn path_key(p: &Path) -> String {
+    normalize_lexical(p)
+        .to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+/// True when `child` lies strictly inside `root` (lexical, case-insensitive comparison).
+pub fn path_within(child: &Path, root: &Path) -> bool {
+    let c = path_key(child);
+    let r = path_key(root);
+    !r.is_empty() && c.len() > r.len() && c.starts_with(&r) && c.as_bytes()[r.len()] == b'\\'
+}
+
+/// First-level folders of `%LOCALAPPDATA%` that belong to Windows or to other programs. A recomp
+/// keeps its files in a folder of its own there (`{local}\heylisten\...`), never in one of these.
+pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
+    "microsoft", "packages", "programs", "temp", "google", "mozilla", "discord", "nvidia",
+    "nvidia corporation", "amd", "intel", "steam", "comms", "connecteddevicesplatform",
+    "crashdumps", "d3dscache", "virtualstore", "package cache", "pip", "npm-cache",
+    "recomplauncher", "mango",
+];
+
+/// `%LOCALAPPDATA%` and the first folder below it that `path` lies in (lowercase), if any.
+pub(super) fn local_app_folder(path: &Path) -> Option<(PathBuf, String)> {
+    let local = dirs::data_local_dir()?;
+    if !path_within(path, &local) {
+        return None;
+    }
+    // `path_within` checked that the key goes on after the root with a backslash
+    let (key, root) = (path_key(path), path_key(&local));
+    let first = key[root.len() + 1..].split('\\').next().unwrap_or("").to_string();
+    Some((local, first))
+}
+
+/// True when a path stays inside the game folder, or inside a folder of `%LOCALAPPDATA%` that is
+/// not one of Windows' or another program's. Second barrier before running a prepare program:
+/// the scanner itself only keeps what `is_allowed_manifest_path` accepts.
+pub fn is_allowed_game_path(path: &Path, install: &Path) -> bool {
+    path_within(path, install)
+        || local_app_folder(path)
+            .is_some_and(|(_, first)| !SHARED_LOCAL_DIRS.contains(&first.as_str()))
+}
+
+/// Where a manifest may point Mango: inside the game folder, or inside the project's own
+/// `%LOCALAPPDATA%` folder, named after its repository (`{local}\heylisten` for
+/// Sacrappy/HeyListen), never a folder shared with Windows or other programs. The real location is
+/// checked on the disk too, so a junction or a symbolic link cannot lead anywhere else.
+pub(super) fn is_allowed_manifest_path(path: &Path, install: &Path, repo: Option<&str>) -> bool {
+    if path_within(path, install) {
+        return stays_in_root_on_disk(path, install);
+    }
+    let Some((local, first)) = local_app_folder(path) else {
+        return false;
+    };
+    let Some(project) = repo
+        .and_then(|r| r.rsplit('/').next())
+        .map(|p| p.trim().to_lowercase())
+    else {
+        return false;
+    };
+    first == project
+        && crate::catalog::is_safe_folder_name(&first)
+        && !SHARED_LOCAL_DIRS.contains(&first.as_str())
+        && stays_in_root_on_disk(path, &local.join(&first))
+}
+
+/// Lexical checks cannot see junctions or symbolic links: the real location must stay in `root`.
+pub(super) fn stays_in_root_on_disk(path: &Path, root: &Path) -> bool {
+    match (crate::resolve_canonical_or_missing(path), fs::canonicalize(root)) {
+        (Some(real), Ok(real_root)) => crate::path_starts_with_ci(&real, &real_root),
+        // The root does not exist yet: nothing below it can lead anywhere else
+        (Some(_), Err(_)) => true,
+        (None, _) => false,
+    }
+}
+
+pub(super) fn expand_template(raw: &str, install: &Path, data: &Path) -> String {
+    let local = dirs::data_local_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .to_string_lossy()
+        .to_string();
+    raw.replace("{install}", &install.to_string_lossy())
+        .replace("{data}", &data.to_string_lossy())
+        .replace("{local}", &local)
+        .replace('/', "\\")
+}
+
+/// Expands a manifest path template and anchors relative results to the install folder.
+pub(super) fn anchor_path(raw: &str, install: &Path, data: &Path) -> Option<PathBuf> {
+    let expanded = expand_template(raw, install, data);
+    if expanded.trim().is_empty() {
+        return None;
+    }
+    let p = PathBuf::from(&expanded);
+    let abs = if p.is_absolute() { p } else { install.join(p) };
+    Some(normalize_lexical(&abs))
+}
+
+/// Like `anchor_path`, but only where a manifest may point Mango (`is_allowed_manifest_path`).
+pub(super) fn resolve_manifest_path(
+    raw: &str,
+    install: &Path,
+    data: &Path,
+    repo: Option<&str>,
+) -> Option<PathBuf> {
+    anchor_path(raw, install, data).filter(|p| is_allowed_manifest_path(p, install, repo))
+}
+
+/// The first path of a manifest list that exists (or whose `if` holds), else the first one
+/// declared. With `folder`, a path that is a file is passed over: HeyListen's `saves` list ends
+/// with its `hookshot_options.ini`, which must never become the saves folder.
+pub(super) fn resolve_conditional_path(
+    list: &[Value],
+    install: &Path,
+    data: &Path,
+    repo: Option<&str>,
+    folder: bool,
+) -> Option<String> {
+    let fits = |p: &Path| !(folder && p.is_file());
+    for item in list {
+        if let Some(s) = item.as_str() {
+            if let Some(p) = resolve_manifest_path(s, install, data, repo) {
+                if p.exists() && fits(&p) {
+                    return Some(p.to_string_lossy().to_string());
+                }
+            }
+        } else if let Some(obj) = item.as_object() {
+            // Confined like the paths themselves: probing a UNC path would make Windows sign in
+            // to a server the manifest chose, at every scan
+            let cond_ok = match obj.get("if").and_then(|v| v.as_str()) {
+                Some(cond) => resolve_manifest_path(cond, install, data, repo)
+                    .map(|p| p.exists())
+                    .unwrap_or(false),
+                None => true,
+            };
+            if cond_ok {
+                if let Some(p) = obj
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| resolve_manifest_path(s, install, data, repo))
+                    .filter(|p| fits(p))
+                {
+                    return Some(p.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    // Fallback to the first declared (allowed) path even if not created yet
+    list.iter().find_map(|item| {
+        item.as_str()
+            .or_else(|| item.get("path").and_then(|v| v.as_str()))
+            .and_then(|s| resolve_manifest_path(s, install, data, repo))
+            .filter(|p| fits(p))
+            .map(|p| p.to_string_lossy().to_string())
+    })
+}

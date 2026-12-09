@@ -1,0 +1,617 @@
+//! Games described by a recomplauncher.json manifest.
+
+use super::*;
+
+pub(super) fn find_default_logs_dir(dir: &Path, data: &Path) -> Option<String> {
+    for cand in [data.join("logs"), dir.join("logs")] {
+        if cand.is_dir() {
+            return Some(cand.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+pub(super) fn is_windows_program(name: &str) -> bool {
+    let lc = name.to_lowercase();
+    lc.ends_with(".exe") || lc.ends_with(".cmd") || lc.ends_with(".bat")
+}
+
+pub(super) fn parse_settings_schema(manifest: &Value) -> Vec<SettingDef> {
+    let mut out = Vec::new();
+    let Some(arr) = manifest.get("settings").and_then(|v| v.as_array()) else {
+        return out;
+    };
+    for s in arr {
+        let Some(id) = s.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let label = s
+            .get("label")
+            .and_then(|v| v.as_str())
+            .unwrap_or(id)
+            .to_string();
+        let group = s.get("group").and_then(|v| v.as_str()).map(|x| x.to_string());
+        let help = s.get("help").and_then(|v| v.as_str()).map(|x| x.to_string());
+
+        let mut choices = Vec::new();
+        if let Some(ch_arr) = s.get("choices").and_then(|v| v.as_array()) {
+            for ch in ch_arr {
+                let ch_label = ch
+                    .get("label")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let mut set_map = HashMap::new();
+                if let Some(set_obj) = ch.get("set").and_then(|v| v.as_object()) {
+                    for (k, v) in set_obj {
+                        let val_str = v
+                            .as_str()
+                            .map(|x| x.to_string())
+                            .unwrap_or_else(|| v.to_string().trim_matches('"').to_string());
+                        set_map.insert(k.clone(), val_str);
+                    }
+                }
+                choices.push(SettingChoice {
+                    label: ch_label,
+                    set: set_map,
+                });
+            }
+        }
+
+        let mut defaults = HashMap::new();
+        if let Some(def_obj) = s.get("defaults").and_then(|v| v.as_object()) {
+            for (k, v) in def_obj {
+                let val_str = v
+                    .as_str()
+                    .map(|x| x.to_string())
+                    .unwrap_or_else(|| v.to_string().trim_matches('"').to_string());
+                defaults.insert(k.clone(), val_str);
+            }
+        }
+
+        if !choices.is_empty() {
+            out.push(SettingDef {
+                id: id.to_string(),
+                label,
+                group,
+                help,
+                choices,
+                defaults,
+            });
+        }
+    }
+    out
+}
+
+pub(super) fn find_local_image(dir: &Path, data: &Path) -> (Option<String>, Option<String>) {
+    let mut cover: Option<String> = None;
+    let mut icon: Option<String> = None;
+
+    let search_dirs = [dir, data, &dir.join("runtime")];
+    for d in search_dirs {
+        if let Ok(entries) = fs::read_dir(d) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if !p.is_file() {
+                    continue;
+                }
+                let name = p
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_lowercase();
+                if cover.is_none()
+                    && (name == "cover.png"
+                        || name == "cover.jpg"
+                        || name == "cover.webp"
+                        || name == "icon.png"
+                        || name == "boxart.png")
+                {
+                    cover = Some(p.to_string_lossy().to_string());
+                }
+                if icon.is_none() && name.ends_with(".ico") {
+                    icon = Some(p.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    (cover, icon)
+}
+
+pub(super) fn read_text_trimmed(path: &Path) -> Option<String> {
+    fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+pub(super) fn read_version_from_log(log_path: &Path) -> Option<String> {
+    let text = fs::read_to_string(log_path).ok()?;
+    for line in text.lines().take(25) {
+        if let Some(idx) = line.find("version:") {
+            let rest = line[idx + 8..].trim();
+            return Some(rest.to_string());
+        }
+    }
+    None
+}
+
+pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
+    let manifest_path = dir.join("recomplauncher.json");
+    let text = fs::read_to_string(&manifest_path).ok()?;
+    let manifest: Value = serde_json::from_str(&text).ok()?;
+
+    let folder_name = dir
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let repo = manifest
+        .get("repo")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let manifest_name = manifest
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let name = clean_display_name(manifest_name, &folder_name, repo.as_deref());
+
+    let data_dir = read_text_trimmed(&dir.join("data-folder.txt"))
+        .map(|raw| {
+            let p = PathBuf::from(&raw);
+            let abs = if p.is_absolute() { p } else { dir.join(p) };
+            normalize_lexical(&abs)
+        })
+        // Confinement first: `is_dir` on a UNC path would already reach that server
+        .filter(|p| is_allowed_manifest_path(p, dir, repo.as_deref()) && p.is_dir())
+        .or_else(|| {
+            let g = dir.join("game");
+            if g.is_dir() { Some(g) } else { None }
+        })
+        .or_else(|| {
+            let g = dir.join("_game");
+            if g.is_dir() { Some(g) } else { None }
+        })
+        .unwrap_or_else(|| dir.to_path_buf());
+
+    let repo_lc = repo.as_deref().unwrap_or("").to_lowercase();
+    let adapter = if repo_lc.contains("totk-pc-recomp") {
+        AdapterKind::TotkRecomp
+    } else if repo_lc.contains("dkb-pc-recomp") {
+        AdapterKind::DkbRecomp
+    } else if repo_lc.contains("mkw-recomp") {
+        AdapterKind::MkwRecomp
+    } else if repo_lc.contains("odyssey") {
+        AdapterKind::OdysseyRecomp
+    } else {
+        AdapterKind::RecompManifest
+    };
+
+    // Resolve executable & launch args
+    let mut exe_path: Option<PathBuf> = None;
+    let mut launch_args: Vec<String> = Vec::new();
+    let mut launch_env: HashMap<String, String> = HashMap::new();
+
+    // Prefer direct game binary for TotK & DKB when built so launching is instant without setup wrapper flashing
+    if adapter == AdapterKind::TotkRecomp && data_dir.join("totk.exe").is_file() {
+        exe_path = Some(data_dir.join("totk.exe"));
+    } else if adapter == AdapterKind::DkbRecomp && data_dir.join("dkb.exe").is_file() {
+        exe_path = Some(data_dir.join("dkb.exe"));
+    }
+
+    // First declared Windows start program, kept even if it is not built yet
+    let mut declared_start: Option<PathBuf> = None;
+    if let Some(start) = manifest.get("start") {
+        if exe_path.is_none() {
+            if let Some(programs) = start.get("program").and_then(|v| v.as_array()) {
+                for prog in programs {
+                    let Some(p) = prog.as_str() else {
+                        continue;
+                    };
+                    if !is_windows_program(p) {
+                        continue;
+                    }
+                    let Some(candidate) = resolve_manifest_path(p, dir, &data_dir, repo.as_deref())
+                    else {
+                        continue;
+                    };
+                    if candidate.is_file() {
+                        exe_path = Some(candidate);
+                        break;
+                    }
+                    if declared_start.is_none() {
+                        declared_start = Some(candidate);
+                    }
+                }
+            }
+            if let Some(args) = start.get("args").and_then(|v| v.as_array()) {
+                for a in args {
+                    if let Some(s) = a.as_str() {
+                        launch_args.push(expand_template(s, dir, &data_dir));
+                    }
+                }
+            }
+        }
+        if let Some(env_obj) = start.get("env").and_then(|v| v.as_object()) {
+            for (k, v) in env_obj {
+                if let Some(vs) = v.as_str() {
+                    launch_env.insert(k.clone(), expand_template(vs, dir, &data_dir));
+                }
+            }
+        }
+    }
+
+    // Detect installed version & game version
+    let mut installed_version = read_text_trimmed(&dir.join("VERSION"))
+        .or_else(|| read_text_trimmed(&dir.join("version.txt")))
+        .or_else(|| read_text_trimmed(&dir.join("tools").join("version.txt")))
+        .or_else(|| read_text_trimmed(&data_dir.join("VERSION")))
+        .or_else(|| read_text_trimmed(&data_dir.join("version.txt")));
+    let mut game_version: Option<String> = None;
+
+    if let Ok(t) = fs::read_to_string(data_dir.join("totk-install.json")) {
+        if let Ok(v) = serde_json::from_str::<Value>(&t) {
+            if let Some(r) = v.get("release").and_then(|x| x.as_str()) {
+                installed_version = Some(r.to_string());
+            }
+            if let Some(gv) = v.get("version").and_then(|x| x.as_str()) {
+                game_version = Some(gv.to_string());
+            }
+        }
+    }
+    if let Ok(t) = fs::read_to_string(data_dir.join("dkb-install.json")) {
+        if let Ok(v) = serde_json::from_str::<Value>(&t) {
+            if let Some(r) = v.get("release").and_then(|x| x.as_str()) {
+                installed_version = Some(r.to_string());
+            }
+            if let Some(g) = v.get("game").and_then(|x| x.as_str()) {
+                game_version = Some(if g == "dkb458752" {
+                    "3.2.0".into()
+                } else {
+                    g.to_string()
+                });
+            }
+        }
+    }
+    if installed_version.is_none() {
+        if let Some(prep) = manifest.get("prepare") {
+            if let Some(v) = prep.get("version").and_then(|x| x.as_str()) {
+                installed_version = Some(v.to_string());
+            } else if let Some(args) = prep.get("args").and_then(|x| x.as_array()) {
+                for w in args.windows(2) {
+                    if w[0].as_str() == Some("--port") {
+                        if let Some(pv) = w[1].as_str() {
+                            installed_version = Some(pv.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Config INI path
+    let ini_path = manifest
+        .get("config")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|cfg| cfg.get("file"))
+        .and_then(|f| f.as_array())
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), false))
+        // Mango writes `key = value` lines into it: a settings file, never a script or a .pth
+        .filter(|p| crate::ini_editor::is_ini_like(Path::new(p)));
+
+    // Saves / Mods / Logs folders
+    let saves_dir = manifest
+        .get("saves")
+        .and_then(|v| v.as_array())
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
+        .or_else(|| {
+            manifest
+                .get("folders")
+                .and_then(|f| f.get("saves"))
+                .and_then(|v| v.as_array())
+                .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
+        });
+
+    // Installing, disabling or deleting a mod moves whole folders: only ever inside the game folder
+    let mods_dir = manifest
+        .get("folders")
+        .and_then(|f| f.get("mods"))
+        .and_then(|v| v.as_array())
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
+        .filter(|p| is_allowed_manifest_path(Path::new(p), dir, None))
+        .or_else(|| {
+            let p = data_dir.join("mods");
+            if !is_allowed_manifest_path(&p, dir, None) {
+                None
+            } else if p.is_dir()
+                || matches!(
+                    adapter,
+                    AdapterKind::TotkRecomp | AdapterKind::DkbRecomp | AdapterKind::MkwRecomp
+                )
+            {
+                Some(p.to_string_lossy().to_string())
+            } else {
+                None
+            }
+        });
+
+    let logs_dir = manifest
+        .get("folders")
+        .and_then(|f| f.get("logs"))
+        .and_then(|v| v.as_array())
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
+        .or_else(|| find_default_logs_dir(dir, &data_dir));
+
+    let prepare_candidates: Vec<PathBuf> = manifest
+        .get("prepare")
+        .and_then(|p| p.get("program"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .filter(|s| is_windows_program(s))
+                .filter_map(|s| resolve_manifest_path(s, dir, &data_dir, repo.as_deref()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let prepare_program = prepare_candidates
+        .iter()
+        .find(|p| p.is_file())
+        .or_else(|| prepare_candidates.first())
+        .map(|p| p.to_string_lossy().to_string());
+    let prepare_program_exists = prepare_program
+        .as_deref()
+        .map(|p| Path::new(p).is_file())
+        .unwrap_or(false);
+
+    // A manifest game whose binary is not built yet is still listed so the Prepare Wizard can build it
+    let exe_path = match exe_path {
+        Some(p) => p,
+        None => match declared_start {
+            Some(p) if prepare_program_exists => p,
+            _ => return None,
+        },
+    };
+
+    let prepare_args: Vec<String> = manifest
+        .get("prepare")
+        .and_then(|p| p.get("args"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| expand_template(s, dir, &data_dir))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let prepare_label = manifest
+        .get("prepare")
+        .and_then(|p| p.get("label"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let prepare_done: Vec<String> = manifest
+        .get("prepare")
+        .and_then(|p| p.get("done"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                // Tested on the disk at each scan: confined like every other manifest path
+                .filter_map(|s| resolve_manifest_path(s, dir, &data_dir, repo.as_deref()))
+                .map(|p| p.to_string_lossy().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    // Parse inputs from modern `inputs[]` array or legacy `game` object
+    let joined_prep_args = prepare_args.join(" ");
+    let mut prepare_inputs: Vec<PrepareInputSpec> = Vec::new();
+    if let Some(arr) = manifest.get("inputs").and_then(|v| v.as_array()) {
+        for item in arr {
+            let Some(id) = item.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let role = item
+                .get("role")
+                .and_then(|v| v.as_str())
+                .unwrap_or("game")
+                .to_string();
+            let token = format!("{{input:{}}}", id);
+            // Skip runtime-only helper entries (e.g. shared nvidia.dlss) unless referenced in prepare.args
+            if role == "runtime" && !joined_prep_args.contains(&token) {
+                continue;
+            }
+            let label = item
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or(id)
+                .to_string();
+            let optional = item
+                .get("optional")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let mut accepts_file = false;
+            let mut accepts_folder = false;
+            let mut extensions: Vec<String> = Vec::new();
+            if let Some(formats) = item.get("formats").and_then(|v| v.as_array()) {
+                for f in formats {
+                    match f.get("type").and_then(|v| v.as_str()) {
+                        Some("file") => {
+                            accepts_file = true;
+                            if let Some(exts) = f.get("extensions").and_then(|v| v.as_array()) {
+                                for e in exts {
+                                    if let Some(es) = e.as_str() {
+                                        extensions.push(es.trim_start_matches('.').to_string());
+                                    }
+                                }
+                            }
+                        }
+                        Some("folder") => {
+                            accepts_folder = true;
+                        }
+                        _ => {}
+                    }
+                }
+            } else {
+                accepts_file = true;
+                if role == "key" {
+                    extensions.push("keys".into());
+                }
+            }
+            prepare_inputs.push(PrepareInputSpec {
+                id: id.to_string(),
+                label,
+                role,
+                optional,
+                accepts_file,
+                accepts_folder,
+                extensions,
+            });
+        }
+    } else if let Some(game_obj) = manifest.get("game").and_then(|v| v.as_object()) {
+        let kind = game_obj
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or("folder");
+        let label = game_obj
+            .get("label")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Game files")
+            .to_string();
+        prepare_inputs.push(PrepareInputSpec {
+            id: "game".into(),
+            label,
+            role: "game".into(),
+            optional: false,
+            accepts_file: kind != "folder",
+            accepts_folder: kind == "folder" || kind == "any",
+            extensions: Vec::new(),
+        });
+    }
+
+    // Parse optional prepare flags (DLSS, FSR 4, telemetry, etc.) filtering to Windows-compatible ones
+    let mut prepare_options: Vec<PrepareOptionSpec> = Vec::new();
+    if let Some(opts) = manifest
+        .get("prepare")
+        .and_then(|p| p.get("options"))
+        .and_then(|v| v.as_array())
+    {
+        for opt in opts {
+            if let Some(os_arr) = opt.get("os").and_then(|v| v.as_array()) {
+                let win_ok = os_arr
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .any(|s| s.eq_ignore_ascii_case("windows"));
+                if !win_ok {
+                    continue;
+                }
+            }
+            let Some(id) = opt.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let label = opt
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or(id)
+                .to_string();
+            let note = opt
+                .get("note")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let args: Vec<String> = opt
+                .get("args")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str())
+                        .map(|s| expand_template(s, dir, &data_dir))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let default_checked = opt
+                .get("default")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let gpu = opt
+                .get("gpu")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            prepare_options.push(PrepareOptionSpec {
+                id: id.to_string(),
+                label,
+                note,
+                args,
+                default_checked,
+                gpu,
+            });
+        }
+    }
+
+    // Determine accurately whether the game still needs initial preparation (zero false positives on repacks/manual builds)
+    let needs_prepare = if prepare_program.is_none() {
+        false
+    } else {
+        let already_built = match adapter {
+            AdapterKind::TotkRecomp => data_dir.join("totk.exe").is_file(),
+            AdapterKind::DkbRecomp => data_dir.join("dkb.exe").is_file(),
+            AdapterKind::MkwRecomp => {
+                data_dir.join("mkwgame.dll").is_file()
+                    || data_dir.join("exefs").join("main").is_file()
+            }
+            AdapterKind::OdysseyRecomp => {
+                dir.join("extracted").join("exefs").join("main").is_file()
+                    || data_dir.join("extracted").join("exefs").join("main").is_file()
+                    || dir.join("extracted").join("odyssey_game.dll").is_file()
+                    || data_dir.join("extracted").join("odyssey_game.dll").is_file()
+                    || data_dir.join("setup-done.txt").is_file()
+            }
+            _ if prepare_done.is_empty() => exe_path.is_file(),
+            _ => prepare_done.iter().all(|p| Path::new(p).exists()),
+        };
+        !already_built
+    };
+
+    let settings_schema = parse_settings_schema(&manifest);
+    let (cover_path, icon_path) = find_local_image(dir, &data_dir);
+    let (accent_color, platform) = infer_accent_and_platform(repo.as_deref(), &name);
+
+    Some(GameEntry {
+        id: stable_id(dir),
+        name,
+        platform,
+        adapter,
+        install_dir: dir.to_string_lossy().to_string(),
+        data_dir: data_dir.to_string_lossy().to_string(),
+        exe_path: exe_path.to_string_lossy().to_string(),
+        launch_args,
+        launch_env,
+        repo,
+        installed_version,
+        game_version,
+        ini_path,
+        saves_dir,
+        mods_dir,
+        logs_dir,
+        cover_path,
+        icon_path,
+        accent_color,
+        playtime_seconds: 0,
+        last_played: None,
+        settings_schema,
+        prepare_program,
+        prepare_args,
+        prepare_label,
+        prepare_done,
+        prepare_inputs,
+        prepare_options,
+        needs_prepare,
+        prepared_version: None,
+        manual: false,
+        hidden: false,
+        use_global_graphics: true,
+        offline: false,
+    })
+}

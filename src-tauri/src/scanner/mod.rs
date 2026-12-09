@@ -1,0 +1,94 @@
+use crate::models::{
+    AdapterKind, DiscoveredFolder, GameEntry, PrepareInputSpec, PrepareOptionSpec, SettingChoice,
+    SettingDef,
+};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf, Prefix};
+
+mod paths;
+mod naming;
+mod manifest;
+mod known;
+mod discovery;
+#[cfg(test)]
+mod tests;
+
+#[allow(unused_imports)]
+use self::paths::*;
+#[allow(unused_imports)]
+use self::naming::*;
+#[allow(unused_imports)]
+use self::manifest::*;
+#[allow(unused_imports)]
+use self::known::*;
+#[allow(unused_imports)]
+use self::discovery::*;
+pub use self::discovery::discover_recomp_folders;
+pub use self::discovery::scan_and_merge;
+pub use self::paths::is_allowed_game_path;
+pub use self::paths::path_within;
+
+/// Carries user-owned fields (playtime, artwork, visibility, manual edits) from `prev` onto a fresh scan.
+pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
+    if let Some(old) = prev {
+        // A preparation builds the game for one release: a new release has to be prepared again
+        // before it plays. Entries from before this field count as prepared for their version.
+        let prepared = old.prepared_version.clone().or_else(|| {
+            (old.prepare_program.is_some() && !old.needs_prepare)
+                .then(|| old.installed_version.clone())
+                .flatten()
+        });
+        // TotK and DKB rebuild themselves after an update (their own setup keeps the inputs)
+        let generic = matches!(
+            fresh.adapter,
+            AdapterKind::MkwRecomp | AdapterKind::OdysseyRecomp | AdapterKind::RecompManifest
+        );
+        if generic
+            && fresh.prepare_program.is_some()
+            && prepared.is_some()
+            && fresh.installed_version.is_some()
+            && fresh.installed_version != prepared
+        {
+            fresh.needs_prepare = true;
+        }
+        fresh.prepared_version = prepared;
+
+        fresh.playtime_seconds = old.playtime_seconds;
+        fresh.last_played = old.last_played;
+        fresh.hidden = old.hidden;
+        fresh.use_global_graphics = old.use_global_graphics;
+        if let Some(c) = old.cover_path {
+            if Path::new(&c).is_file() {
+                fresh.cover_path = Some(c);
+            }
+        }
+        if let Some(ic) = old.icon_path {
+            if Path::new(&ic).is_file() {
+                fresh.icon_path = Some(ic);
+            }
+        }
+        if old.manual {
+            fresh.manual = true;
+            fresh.name = old.name;
+            fresh.launch_args = old.launch_args;
+            fresh.accent_color = old.accent_color;
+            fresh.platform = old.platform;
+            if !old.exe_path.trim().is_empty() && Path::new(&old.exe_path).is_file() {
+                fresh.exe_path = old.exe_path;
+            }
+            if let Some(repo) = old.repo.filter(|r| !r.trim().is_empty()) {
+                fresh.repo = Some(repo);
+            }
+            if let Some(ini) = old.ini_path.filter(|s| !s.trim().is_empty()) {
+                fresh.ini_path = Some(ini);
+            }
+        }
+    }
+    fresh
+}
+
+pub fn scan_single_folder(dir: &Path) -> Option<GameEntry> {
+    detect_known_folder(dir)
+}
