@@ -1384,6 +1384,31 @@ pub async fn install_catalog_project(
     res
 }
 
+/// Left by Mango in a folder it installs a catalog project into: that project's repo.
+const INSTALL_MARKER: &str = ".mango-install";
+
+/// A catalog project only goes into a missing or empty folder, or one that already holds it
+/// (a reinstall, or an install cut short): never over another program, game or emulator.
+fn may_install_into(dir: &Path, repo: &str, library: &[GameEntry]) -> bool {
+    let empty = match fs::read_dir(dir) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(_) => !dir.exists(),
+    };
+    if empty {
+        return true;
+    }
+    let marker = fs::read_to_string(dir.join(INSTALL_MARKER)).unwrap_or_default();
+    if marker.trim().eq_ignore_ascii_case(repo) {
+        return true;
+    }
+    let key = |p: &str| p.trim_end_matches(['\\', '/']).to_lowercase();
+    let dir_key = key(&dir.to_string_lossy());
+    library.iter().any(|g| {
+        key(&g.install_dir) == dir_key
+            && g.repo.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(repo))
+    })
+}
+
 async fn install_catalog_project_inner(
     app: &AppHandle,
     item: CatalogItem,
@@ -1398,6 +1423,15 @@ async fn install_catalog_project_inner(
     let target_dir = parent_path.join(&safe_folder);
     if !path_within(&target_dir, &parent_path) {
         return Err("Chemin cible d'installation non autorisé.".into());
+    }
+    // Before anything is downloaded: a folder of the same name may belong to something else
+    let allowed = {
+        let state = app.state::<AppState>();
+        let lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
+        may_install_into(&target_dir, &item.repo, &lib)
+    };
+    if !allowed {
+        return Err(format!("INSTALL_DIR_IN_USE|{}", target_dir.display()));
     }
 
     emit_progress(
@@ -1459,6 +1493,7 @@ async fn install_catalog_project_inner(
     .await?;
 
     fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+    let _ = fs::write(target_dir.join(INSTALL_MARKER), &item.repo);
 
     if asset_name.to_lowercase().ends_with(".zip") {
         emit_progress(
@@ -1909,5 +1944,34 @@ mod tests {
             fallback_in(&["ge007.jpn.x86_64.exe", "ge007.pal.x86_64.exe", "ge007.x86_64.exe"], &["GoldenEye 007 PC Port", "GoldenEye 007"]).as_deref(),
             Some("ge007.x86_64.exe")
         );
+    }
+
+    #[test]
+    fn catalog_installs_never_go_over_another_program() {
+        // NET-01: a folder of the same name may hold an emulator, another port or a dump
+        let root = std::env::temp_dir().join(format!("mango-install-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("Ryujinx");
+        assert!(may_install_into(&dir, "someone/proj", &[]), "missing folder");
+        fs::create_dir_all(&dir).unwrap();
+        assert!(may_install_into(&dir, "someone/proj", &[]), "empty folder");
+        fs::write(dir.join("Ryujinx.exe"), b"MZ").unwrap();
+        assert!(!may_install_into(&dir, "someone/proj", &[]), "another program");
+        fs::write(dir.join(INSTALL_MARKER), "Someone/Proj").unwrap();
+        assert!(may_install_into(&dir, "someone/proj", &[]), "this project, put there by Mango");
+        assert!(!may_install_into(&dir, "other/proj", &[]), "another project put there by Mango");
+
+        // Known to the library under the same repo: a reinstall
+        let game = root.join("Game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("game.exe"), b"MZ").unwrap();
+        fs::write(
+            game.join("recomplauncher.json"),
+            r#"{"name":"Game","repo":"someone/proj","start":{"program":["game.exe"]}}"#,
+        )
+        .unwrap();
+        let entry = scan_single_folder(&game).unwrap();
+        assert!(may_install_into(&game, "Someone/Proj", std::slice::from_ref(&entry)));
+        assert!(!may_install_into(&game, "other/proj", std::slice::from_ref(&entry)));
+        let _ = fs::remove_dir_all(&root);
     }
 }

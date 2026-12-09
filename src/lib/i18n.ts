@@ -492,6 +492,8 @@ const DICT = {
       "Limite de GitHub atteinte (60 requêtes par heure sans compte). Réessaie dans {minutes} min.",
     "err.installNoExe":
       "Archive extraite dans {dir}, mais elle ne contient aucun programme à lancer : le jeu n'a pas été ajouté.",
+    "err.installDirInUse":
+      "Le dossier {dir} existe déjà et contient autre chose : Mango n'installe pas par-dessus. Choisis un autre dossier d'installation.",
 
     // Shared
     "common.close": "Fermer",
@@ -1017,6 +1019,8 @@ const DICT = {
       "GitHub limit reached (60 requests per hour without an account). Try again in {minutes} min.",
     "err.installNoExe":
       "Archive extracted to {dir}, but it contains no program to start: the game was not added.",
+    "err.installDirInUse":
+      "The folder {dir} already exists and holds something else: Mango does not install over it. Choose another install folder.",
 
     // Shared
     "common.close": "Close",
@@ -1095,7 +1099,7 @@ export function formatBackendError(lang: Lang, raw: unknown): string {
   if (exe) return t(lang, "err.exeNotFound", { path: exe[1] });
   // Coded backend errors: `CODE|value`
   const coded =
-    /(RELEASE_REPO_NOT_FOUND|RELEASE_NONE|RELEASE_NO_WINDOWS|GITHUB_RATE_LIMIT|INSTALL_NO_EXE)\|([^\r\n]*)/.exec(
+    /(RELEASE_REPO_NOT_FOUND|RELEASE_NONE|RELEASE_NO_WINDOWS|GITHUB_RATE_LIMIT|INSTALL_NO_EXE|INSTALL_DIR_IN_USE)\|([^\r\n]*)/.exec(
       s
     );
   if (coded) {
@@ -1111,6 +1115,8 @@ export function formatBackendError(lang: Lang, raw: unknown): string {
         return t(lang, "err.githubRateLimit", { minutes: value || "60" });
       case "INSTALL_NO_EXE":
         return t(lang, "err.installNoExe", { dir: value });
+      case "INSTALL_DIR_IN_USE":
+        return t(lang, "err.installDirInUse", { dir: value });
     }
   }
   return s;

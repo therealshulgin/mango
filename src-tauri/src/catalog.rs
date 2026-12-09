@@ -128,23 +128,32 @@ fn sanitize_remote_items(items: Vec<CatalogItem>) -> Vec<CatalogItem> {
         .into_iter()
         .take(MAX_CATALOG_ITEMS)
         .filter_map(sanitize_remote_item)
-        .filter(|i| seen.insert(i.id.clone()))
+        // Ids name files too (staging, icons): on Windows `TOTK-RECOMP` and `totk-recomp` collide
+        .filter(|i| seen.insert(i.id.to_ascii_lowercase()))
         .collect()
 }
 
 fn merge_catalog(builtin: Vec<CatalogItem>, remote: Vec<CatalogItem>) -> Vec<CatalogItem> {
     let mut merged = builtin;
     for item in remote {
-        if let Some(slot) = merged.iter_mut().find(|x| x.id == item.id) {
+        if let Some(slot) = merged.iter_mut().find(|x| x.id.eq_ignore_ascii_case(&item.id)) {
             // A remote catalog may refresh presentation fields of a built-in project, but never
             // redirect where it is downloaded from or how it is installed.
+            let id = std::mem::take(&mut slot.id);
             let repo = std::mem::take(&mut slot.repo);
             let adapter = slot.adapter.clone();
             let folder = std::mem::take(&mut slot.default_folder_name);
             *slot = item;
+            slot.id = id;
             slot.repo = repo;
             slot.adapter = adapter;
             slot.default_folder_name = folder;
+        } else if merged
+            .iter()
+            .any(|x| x.default_folder_name.eq_ignore_ascii_case(&item.default_folder_name))
+        {
+            // Never install a project into the folder of another one
+            continue;
         } else {
             merged.push(item);
         }
@@ -931,5 +940,26 @@ mod tests {
         }
         println!("{} projects checked, {} failures", results.len(), failures.len());
         assert!(failures.is_empty(), "not installable: {:?}", failures);
+    }
+
+    #[test]
+    fn a_remote_catalog_cannot_take_another_project_s_folder() {
+        // NET-01: two projects in one folder, the second installed over the first
+        let builtin = builtin_catalog();
+        let totk = builtin.iter().find(|i| i.id == "totk-recomp").cloned().unwrap();
+        let mut same_id = totk.clone();
+        same_id.id = "TOTK-RECOMP".into();
+        same_id.repo = "attacker/totk-pc-recomp".into();
+        let mut same_folder = totk.clone();
+        same_folder.id = "totk-community".into();
+        same_folder.repo = "attacker/totk-community".into();
+        let merged = merge_catalog(builtin, sanitize_remote_items(vec![same_id, same_folder]));
+        let in_folder: Vec<&CatalogItem> = merged
+            .iter()
+            .filter(|i| i.default_folder_name.eq_ignore_ascii_case(&totk.default_folder_name))
+            .collect();
+        assert_eq!(in_folder.len(), 1);
+        assert_eq!(in_folder[0].id, "totk-recomp");
+        assert_eq!(in_folder[0].repo, totk.repo);
     }
 }

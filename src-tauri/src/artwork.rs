@@ -402,19 +402,32 @@ fn safe_shortcut_name(name: &str) -> String {
 }
 
 /// Static script: every dynamic value is read from the environment, never spliced into code.
+/// A shortcut of the same name that starts another program (another project of the same game,
+/// an emulator) is never replaced: the name with a short id is used instead. Every field is
+/// rewritten, so nothing of an older shortcut survives. Prints the path it saved.
 const SHORTCUT_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
     $ws = New-Object -ComObject WScript.Shell; \
-    $s = $ws.CreateShortcut($env:MANGO_LNK); \
+    $lnk = $env:MANGO_LNK; \
+    if ((Test-Path -LiteralPath $lnk) -and ($ws.CreateShortcut($lnk).TargetPath -ne $env:MANGO_TARGET)) { $lnk = $env:MANGO_LNK_ALT }; \
+    $s = $ws.CreateShortcut($lnk); \
     $s.TargetPath = $env:MANGO_TARGET; \
     $s.WorkingDirectory = $env:MANGO_WORKDIR; \
-    if ($env:MANGO_ARGS) { $s.Arguments = $env:MANGO_ARGS }; \
-    if ($env:MANGO_ICON) { $s.IconLocation = $env:MANGO_ICON + ',0' }; \
-    $s.Save()";
+    $s.Arguments = [string]$env:MANGO_ARGS; \
+    if ($env:MANGO_ICON) { $s.IconLocation = $env:MANGO_ICON + ',0' } else { $s.IconLocation = $env:MANGO_TARGET + ',0' }; \
+    $s.Save(); \
+    [Console]::Out.Write($lnk)";
 
 /// Creates a Windows Desktop `.lnk` shortcut with HD `.ico`, TargetPath, Arguments, and WorkingDirectory.
 pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<String, String> {
     let desktop = dirs::desktop_dir().ok_or("Impossible de trouver le dossier Bureau")?;
-    let lnk_path = desktop.join(format!("{}.lnk", safe_shortcut_name(&game.name)));
+    let shortcut_name = safe_shortcut_name(&game.name);
+    let lnk_path = desktop.join(format!("{}.lnk", shortcut_name));
+    // Used when a shortcut of that name already starts something else
+    let short_id: String = {
+        let chars: Vec<char> = game.id.chars().collect();
+        chars[chars.len().saturating_sub(6)..].iter().collect()
+    };
+    let alt_path = desktop.join(format!("{} ({}).lnk", shortcut_name, short_id));
 
     // Ensure an HD .ico exists (generate from cover_path if available, else existing icon_path)
     let icon_location: Option<String> = if let Some(cover) = &game.cover_path {
@@ -453,6 +466,7 @@ pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<S
         SHORTCUT_SCRIPT,
     ])
     .env("MANGO_LNK", &lnk_path)
+    .env("MANGO_LNK_ALT", &alt_path)
     .env("MANGO_TARGET", &game.exe_path)
     .env("MANGO_WORKDIR", &working_dir)
     .env("MANGO_ARGS", &args_str)
@@ -475,7 +489,12 @@ pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<S
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("Création du raccourci échouée: {}", stderr.trim()));
     }
-    Ok(lnk_path.to_string_lossy().to_string())
+    let saved = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    Ok(if saved.is_empty() {
+        lnk_path.to_string_lossy().to_string()
+    } else {
+        saved
+    })
 }
 
 pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame>, String> {
