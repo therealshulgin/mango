@@ -1557,7 +1557,7 @@ export default function App() {
         <div className="flex items-center gap-3 font-semibold">
           <span>
             {t(lang, "footer.summary", {
-              games: visibleGames.length,
+              games: shownGames.length,
               dirs: config.scan_dirs.length,
             })}
           </span>

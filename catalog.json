@@ -2805,6 +2805,3289 @@
       "tags_en": [
         "Pokémon"
       ]
+    },
+    {
+      "id": "shipwright",
+      "name": "The Legend of Zelda: Ocarina of Time",
+      "project_name": "Ship of Harkinian",
+      "platform": "N64",
+      "description": "",
+      "repo": "HarbourMasters/Shipwright",
+      "website": "https://github.com/HarbourMasters/Shipwright",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Ocarina of Time - Ship of Harkinian",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Legend%20of%20Zelda%2C%20The%20-%20Ocarina%20of%20Time%20(USA).png",
+      "tags": [
+        "Aventure",
+        "Mods"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Mods"
+      ]
+    },
+    {
+      "id": "sm64coopdx",
+      "name": "Super Mario 64",
+      "project_name": "Super Mario 64 Co-op DX",
+      "platform": "N64",
+      "description": "",
+      "repo": "coop-deluxe/sm64coopdx",
+      "website": "https://github.com/coop-deluxe/sm64coopdx",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario 64 - Super Mario 64 Co-op DX",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Mario%2064%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "2ship2harkinian",
+      "name": "The Legend of Zelda: Majora's Mask",
+      "project_name": "2 Ship 2 Harkinian",
+      "platform": "N64",
+      "description": "",
+      "repo": "2ship2harkinian/2ship2harkinian",
+      "website": "https://github.com/2ship2harkinian/2ship2harkinian",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Majora's Mask - 2 Ship 2 Harkinian",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Legend%20of%20Zelda%2C%20The%20-%20Majora's%20Mask%20(USA).png",
+      "tags": [
+        "Aventure",
+        "Mods"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Mods"
+      ]
+    },
+    {
+      "id": "zelda64recomp",
+      "name": "The Legend of Zelda: Majora's Mask",
+      "project_name": "Zelda 64: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "Zelda64Recomp/Zelda64Recomp",
+      "website": "https://github.com/Zelda64Recomp/Zelda64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Majora's Mask - Zelda 64 Recompiled",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Legend%20of%20Zelda%2C%20The%20-%20Majora's%20Mask%20(USA).png",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "spaghettikart",
+      "name": "Mario Kart 64",
+      "project_name": "SpaghettiKart",
+      "platform": "N64",
+      "description": "",
+      "repo": "HarbourMasters/SpaghettiKart",
+      "website": "https://github.com/HarbourMasters/SpaghettiKart",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Kart 64 - SpaghettiKart",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Kart%2064%20(USA).png",
+      "tags": [
+        "Course",
+        "Mods"
+      ],
+      "tags_en": [
+        "Racing",
+        "Mods"
+      ]
+    },
+    {
+      "id": "starship",
+      "name": "Star Fox 64",
+      "project_name": "Starship",
+      "platform": "N64",
+      "description": "",
+      "repo": "HarbourMasters/Starship",
+      "website": "https://github.com/HarbourMasters/Starship",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Star Fox 64 - Starship",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Star%20Fox%2064%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "ghostship",
+      "name": "Super Mario 64",
+      "project_name": "Ghostship",
+      "platform": "N64",
+      "description": "",
+      "repo": "HarbourMasters/Ghostship",
+      "website": "https://github.com/HarbourMasters/Ghostship",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario 64 - Ghostship",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Mario%2064%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Mods"
+      ]
+    },
+    {
+      "id": "banjorecomp",
+      "name": "Banjo-Kazooie",
+      "project_name": "Banjo: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "BanjoRecomp/BanjoRecomp",
+      "website": "https://github.com/BanjoRecomp/BanjoRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Banjo-Kazooie - Banjo Recompiled",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Banjo-Kazooie%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "battleship",
+      "name": "Super Smash Bros.",
+      "project_name": "BattleShip",
+      "platform": "N64",
+      "description": "",
+      "repo": "JRickey/BattleShip",
+      "website": "https://github.com/JRickey/BattleShip",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Smash Bros. - BattleShip",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Smash%20Bros.%20(USA).png",
+      "tags": [
+        "Combat",
+        "En ligne",
+        "Coop locale",
+        "Mods"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Online",
+        "Local co-op",
+        "Mods"
+      ]
+    },
+    {
+      "id": "donkey-kong-64-recompiled",
+      "name": "Donkey Kong 64",
+      "project_name": "Donkey Kong 64: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "Rainchus/Donkey-Kong-64-Recompiled",
+      "website": "https://github.com/Rainchus/Donkey-Kong-64-Recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Donkey Kong 64 - Donkey Kong 64 Recompiled",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Donkey%20Kong%2064%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "paperboat",
+      "name": "Paper Mario",
+      "project_name": "PaperBoat",
+      "platform": "N64",
+      "description": "",
+      "repo": "HarbourMasters/PaperBoat",
+      "website": "https://github.com/HarbourMasters/PaperBoat",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Paper Mario - PaperBoat",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Paper%20Mario%20(USA).png",
+      "tags": [
+        "RPG",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "Mods"
+      ]
+    },
+    {
+      "id": "lighthouse",
+      "name": "Banjo-Kazooie",
+      "project_name": "Lighthouse",
+      "platform": "N64",
+      "description": "",
+      "repo": "HarbourMasters/Lighthouse",
+      "website": "https://github.com/HarbourMasters/Lighthouse",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Banjo-Kazooie - Lighthouse",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Banjo-Kazooie%20(USA).png",
+      "tags": [
+        "Plateforme"
+      ],
+      "tags_en": [
+        "Platformer"
+      ]
+    },
+    {
+      "id": "dkr-r",
+      "name": "Diddy Kong Racing",
+      "project_name": "DKR-R",
+      "platform": "N64",
+      "description": "",
+      "repo": "ThatGuyMcd/DKR-R",
+      "website": "https://github.com/ThatGuyMcd/DKR-R",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Diddy Kong Racing - DKR-R",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Diddy%20Kong%20Racing%20(USA)%20(En%2CFr).png",
+      "tags": [
+        "Course",
+        "En ligne",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "Online",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "starfox64recomp",
+      "name": "Star Fox 64",
+      "project_name": "Star Fox 64 Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "sonicdcer/Starfox64Recomp",
+      "website": "https://github.com/sonicdcer/Starfox64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Star Fox 64 - Star Fox 64 Recompiled",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Star%20Fox%2064%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "mariokart64recomp",
+      "name": "Mario Kart 64",
+      "project_name": "Mario Kart 64: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "sonicdcer/MarioKart64Recomp",
+      "website": "https://github.com/sonicdcer/MarioKart64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Kart 64 - Mario Kart 64 Recompiled",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Kart%2064%20(USA).png",
+      "tags": [
+        "Course"
+      ],
+      "tags_en": [
+        "Racing"
+      ]
+    },
+    {
+      "id": "conkerbfdreloaded",
+      "name": "Conker's Bad Fur Day",
+      "project_name": "Conker BFD Reloaded",
+      "platform": "N64",
+      "description": "",
+      "repo": "DahSidiAbdallah/ConkerBFDReloaded",
+      "website": "https://github.com/DahSidiAbdallah/ConkerBFDReloaded",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Conker's Bad Fur Day - Conker BFD Reloaded",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Conker's%20Bad%20Fur%20Day%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "project-midas",
+      "name": "GoldenEye 007",
+      "project_name": "Project Midas",
+      "platform": "N64",
+      "description": "",
+      "repo": "murkantor/Project-Midas",
+      "website": "https://github.com/murkantor/Project-Midas",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "GoldenEye 007 - Project Midas",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/GoldenEye%20007%20(USA).png",
+      "tags": [
+        "Tir"
+      ],
+      "tags_en": [
+        "Shooter"
+      ]
+    },
+    {
+      "id": "goemon64recomp",
+      "name": "Mystical Ninja Starring Goemon",
+      "project_name": "Goemon64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "klorfmorf/Goemon64Recomp",
+      "website": "https://github.com/klorfmorf/Goemon64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mystical Ninja Starring Goemon - Goemon64 Recomp",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mystical%20Ninja%20Starring%20Goemon%20(USA).png",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "perfect-dark",
+      "name": "Perfect Dark",
+      "project_name": "Perfect Dark Port",
+      "platform": "N64",
+      "description": "",
+      "repo": "perfect-dark-pc-port/perfect_dark",
+      "website": "https://github.com/perfect-dark-pc-port/perfect_dark",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Perfect Dark - Perfect Dark Port",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Perfect%20Dark%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "60 FPS",
+        "Mods"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "60 FPS",
+        "Mods"
+      ]
+    },
+    {
+      "id": "bm64recomp",
+      "name": "Bomberman 64",
+      "project_name": "Bomberman 64: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "RevoSucks/BM64Recomp",
+      "website": "https://github.com/RevoSucks/BM64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Bomberman 64",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Bomberman%2064%20(USA).png",
+      "tags": [
+        "Action",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "g-diffuser",
+      "name": "F-Zero X",
+      "project_name": "G-Diffuser",
+      "platform": "N64",
+      "description": "",
+      "repo": "Zorkats/G-Diffuser",
+      "website": "https://github.com/Zorkats/G-Diffuser",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "F-Zero X - G-Diffuser",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/F-Zero%20X%20(USA).png",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "dino-recomp",
+      "name": "Dinosaur Planet",
+      "project_name": "Dinosaur Planet Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "DinosaurPlanetRecomp/dino-recomp",
+      "website": "https://github.com/DinosaurPlanetRecomp/dino-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Dinosaur Planet - Dinosaur Planet Recomp",
+      "accent_color": "#0050B5",
+      "tags": [
+        "Aventure",
+        "Mods"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Mods"
+      ]
+    },
+    {
+      "id": "cbfd-recompiled",
+      "name": "Conker's Bad Fur Day",
+      "project_name": "Conker's Bad Fur Day: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "sciaschi/CBFD-Recompiled",
+      "website": "https://github.com/sciaschi/CBFD-Recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Conker's Bad Fur Day - Conker's Bad Fur Day Recompiled",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Conker's%20Bad%20Fur%20Day%20(USA).png",
+      "tags": [
+        "Plateforme"
+      ],
+      "tags_en": [
+        "Platformer"
+      ]
+    },
+    {
+      "id": "perfect-dark-dabs-mod",
+      "name": "Perfect Dark",
+      "project_name": "Dab's Mod",
+      "platform": "N64",
+      "description": "",
+      "repo": "DabDavis/perfect-dark-dabs-mod",
+      "website": "https://github.com/DabDavis/perfect-dark-dabs-mod",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Perfect Dark - Dab's Mod",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Perfect%20Dark%20(USA).png",
+      "tags": [
+        "Tir",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "Shooter",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "goldenballoon",
+      "name": "Diddy Kong Racing",
+      "project_name": "Golden Balloon",
+      "platform": "N64",
+      "description": "",
+      "repo": "akratch/goldenballoon",
+      "website": "https://github.com/akratch/goldenballoon",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Diddy Kong Racing - Golden Balloon",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Diddy%20Kong%20Racing%20(USA)%20(En%2CFr).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "snap64recomp",
+      "name": "Pokémon Snap",
+      "project_name": "Snap 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "JackandBeans/Snap64Recomp",
+      "website": "https://github.com/JackandBeans/Snap64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Snap",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Pokemon%20Snap%20(USA).png",
+      "tags": [
+        "Haut FPS",
+        "Mods",
+        "Écran large",
+        "Gyroscope"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Mods",
+        "Widescreen",
+        "Gyro"
+      ]
+    },
+    {
+      "id": "megaman64recompiled",
+      "name": "Mega Man 64",
+      "project_name": "Mega Man 64 Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "MegaMan64Recomp/MegaMan64Recompiled",
+      "website": "https://github.com/MegaMan64Recomp/MegaMan64Recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mega Man 64",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mega%20Man%2064%20(USA).png",
+      "tags": [
+        "Action"
+      ],
+      "tags_en": [
+        "Action"
+      ]
+    },
+    {
+      "id": "rush2recompiled",
+      "name": "Rush 2: Extreme Racing USA",
+      "project_name": "Rush 2 Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "bryantmh/rush2recompiled",
+      "website": "https://github.com/bryantmh/rush2recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Rush 2 Extreme Racing USA",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Rush%202%20-%20Extreme%20Racing%20USA%20(USA).png",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "battleship-remix",
+      "name": "Smash Remix",
+      "project_name": "BattleShip Remix",
+      "platform": "N64",
+      "description": "",
+      "repo": "lucasliet/BattleShip-remix",
+      "website": "https://github.com/lucasliet/BattleShip-remix",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Smash Remix",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Smash%20Bros.%20(USA).png",
+      "tags": [
+        "Haut FPS",
+        "Multijoueur",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Multiplayer",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "cvlod-recomp",
+      "name": "Castlevania: Legacy of Darkness",
+      "project_name": "CVLoD Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "fliperama86/cvlod_recomp",
+      "website": "https://github.com/fliperama86/cvlod_recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Castlevania Legacy of Darkness - CVLoD Recomp",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Castlevania%20-%20Legacy%20of%20Darkness%20(USA).png",
+      "tags": [
+        "Action",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "goldeneye-pc-port",
+      "name": "GoldenEye 007",
+      "project_name": "GoldenEye 007 PC Port",
+      "platform": "N64",
+      "description": "",
+      "repo": "jkdansereau/goldeneye-pc-port",
+      "website": "https://github.com/jkdansereau/goldeneye-pc-port",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "GoldenEye 007 - GoldenEye 007 PC Port",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/GoldenEye%20007%20(USA).png",
+      "tags": [
+        "Tir",
+        "60 FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "60 FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "mario-party-3-recomp",
+      "name": "Mario Party 3",
+      "project_name": "Mario Party 3: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/mario-party-3-recomp",
+      "website": "https://github.com/n64hub/mario-party-3-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Party 3",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Party%203%20(USA).png",
+      "tags": [
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "super-mario-64-recomp",
+      "name": "Super Mario 64",
+      "project_name": "Super Mario 64: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/super-mario-64-recomp",
+      "website": "https://github.com/n64hub/super-mario-64-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario 64 - Super Mario 64 Recompiled",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Mario%2064%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "bmherorecomp",
+      "name": "Bomberman Hero",
+      "project_name": "Bomberman Hero: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "RevoSucks/BMHeroRecomp",
+      "website": "https://github.com/RevoSucks/BMHeroRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Bomberman Hero",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Bomberman%20Hero%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "srw64-recomp",
+      "name": "Super Robot Wars 64",
+      "project_name": "Marchwind64",
+      "platform": "N64",
+      "description": "",
+      "repo": "dyzz/srw64-recomp",
+      "website": "https://github.com/dyzz/srw64-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Robot Wars 64",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Robot%20Taisen%2064%20(Japan).png",
+      "tags": [
+        "RPG",
+        "Écran large",
+        "Traduction fan"
+      ],
+      "tags_en": [
+        "RPG",
+        "Widescreen",
+        "Fan translation"
+      ]
+    },
+    {
+      "id": "mario-party-2-recomp",
+      "name": "Mario Party 2",
+      "project_name": "Mario Party 2: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/mario-party-2-recomp",
+      "website": "https://github.com/n64hub/mario-party-2-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Party 2",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Party%202%20(USA).png",
+      "tags": [
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "mario-party-recomp",
+      "name": "Mario Party",
+      "project_name": "Mario Party: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/mario-party-recomp",
+      "website": "https://github.com/n64hub/mario-party-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Party",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Party%20(USA).png",
+      "tags": [
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "pokemonstadiumrecomp",
+      "name": "Pokémon Stadium",
+      "project_name": "SS Anne",
+      "platform": "N64",
+      "description": "",
+      "repo": "mstan/PokemonStadiumRecomp",
+      "website": "https://github.com/mstan/PokemonStadiumRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Stadium - SS Anne",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Pokemon%20Stadium%20(USA).png",
+      "tags": [
+        "RPG"
+      ],
+      "tags_en": [
+        "RPG"
+      ]
+    },
+    {
+      "id": "harvestmoon64recomp",
+      "name": "Harvest Moon 64",
+      "project_name": "Harvest Moon 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "HarvestMoon64Recomp/HarvestMoon64Recomp",
+      "website": "https://github.com/HarvestMoon64Recomp/HarvestMoon64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Harvest Moon 64",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Harvest%20Moon%2064%20(USA).png",
+      "tags": [
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "drmario64-recomp-plus",
+      "name": "Dr. Mario 64",
+      "project_name": "Dr. Mario 64: Recompiled Plus",
+      "platform": "N64",
+      "description": "",
+      "repo": "theboy181/drmario64_recomp_plus",
+      "website": "https://github.com/theboy181/drmario64_recomp_plus",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Dr. Mario 64",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Dr.%20Mario%2064%20(USA).png",
+      "tags": [
+        "Réflexion",
+        "Haut FPS"
+      ],
+      "tags_en": [
+        "Puzzle",
+        "High FPS"
+      ]
+    },
+    {
+      "id": "rush-2049-recomp",
+      "name": "San Francisco Rush 2049",
+      "project_name": "San Francisco Rush 2049: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/rush-2049-recomp",
+      "website": "https://github.com/n64hub/rush-2049-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "San Francisco Rush 2049",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/San%20Francisco%20Rush%202049%20(USA).png",
+      "tags": [
+        "Course",
+        "4K",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Racing",
+        "4K",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "wave-race-64-recomp",
+      "name": "Wave Race 64",
+      "project_name": "Wave Race 64: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "elliotttate/wave-race-64-recomp",
+      "website": "https://github.com/elliotttate/wave-race-64-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Wave Race 64 - Wave Race 64 Recompiled",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Wave%20Race%2064%20-%20Kawasaki%20Jet%20Ski%20(USA).png",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "roadrash64recompiled",
+      "name": "Road Rash 64",
+      "project_name": "Road Rash 64 Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "linkssy2/RoadRash64Recompiled",
+      "website": "https://github.com/linkssy2/RoadRash64Recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Road Rash 64",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Road%20Rash%2064%20(USA).png",
+      "tags": [
+        "Course",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "Racing",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "automobililamborghini-recomp",
+      "name": "Automobili Lamborghini",
+      "project_name": "Automobili Lamborghini: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "alondero/automobililamborghini-recomp",
+      "website": "https://github.com/alondero/automobililamborghini-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Automobili Lamborghini",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Automobili%20Lamborghini%20(USA).png",
+      "tags": [
+        "Course",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "infinite-mario-64-ever",
+      "name": "Super Mario 64",
+      "project_name": "Infinite Mario 64 Ever",
+      "platform": "N64",
+      "description": "",
+      "repo": "Brawmario/infinite-mario-64-ever",
+      "website": "https://github.com/Brawmario/infinite-mario-64-ever",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario 64 - Infinite Mario 64 Ever",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Mario%2064%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "snprecomp",
+      "name": "Sin and Punishment",
+      "project_name": "Sin and Punishment Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "wootbeer/snprecomp",
+      "website": "https://github.com/wootbeer/snprecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Sin and Punishment",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Tsumi%20to%20Batsu%20-%20Hoshi%20no%20Keishousha%20(Japan).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Écran large",
+        "Traduction fan"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Widescreen",
+        "Fan translation"
+      ]
+    },
+    {
+      "id": "sote-recomp",
+      "name": "Star Wars: Shadows of the Empire",
+      "project_name": "SotE Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "GTTeancum/SotE-Recomp",
+      "website": "https://github.com/GTTeancum/SotE-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Star Wars Shadows of the Empire",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Star%20Wars%20-%20Shadows%20of%20the%20Empire%20(USA).png",
+      "tags": [
+        "Action",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "quest64-recomp",
+      "name": "Quest 64",
+      "project_name": "Quest 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "Rainchus/Quest64-Recomp",
+      "website": "https://github.com/Rainchus/Quest64-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Quest 64 - Quest 64 Recomp",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Quest%2064%20(USA).png",
+      "tags": [
+        "RPG",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "RPG",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "snowboardkids2-recomp",
+      "name": "Snowboard Kids 2",
+      "project_name": "Snowboard Kids 2 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "cdlewis/snowboardkids2-recomp",
+      "website": "https://github.com/cdlewis/snowboardkids2-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Snowboard Kids 2",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Snowboard%20Kids%202%20(USA).png",
+      "tags": [
+        "Sport",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Sports",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "trouble-makers-pc-recomp",
+      "name": "Mischief Makers",
+      "project_name": "Trouble Makers",
+      "platform": "N64",
+      "description": "",
+      "repo": "ThiagoLira/trouble-makers-pc-recomp",
+      "website": "https://github.com/ThiagoLira/trouble-makers-pc-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mischief Makers",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mischief%20Makers%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "60 FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "60 FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "twipe-00sheven",
+      "name": "The World Is Not Enough",
+      "project_name": "TWIPE 00Sheven",
+      "platform": "N64",
+      "description": "",
+      "repo": "riseio/TWIPE_00Sheven",
+      "website": "https://github.com/riseio/TWIPE_00Sheven",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The World Is Not Enough",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/007%20-%20The%20World%20Is%20Not%20Enough%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "jetforcegemini-recomp",
+      "name": "Jet Force Gemini",
+      "project_name": "Jet Force Gemini Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "TK22-26/JetForceGemini-Recomp",
+      "website": "https://github.com/TK22-26/JetForceGemini-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Jet Force Gemini - Jet Force Gemini Recomp",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Jet%20Force%20Gemini%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Coop locale"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Local co-op"
+      ]
+    },
+    {
+      "id": "racewave46",
+      "name": "Wave Race 64",
+      "project_name": "RaceWave46",
+      "platform": "N64",
+      "description": "",
+      "repo": "DomazinUS/RaceWave46",
+      "website": "https://github.com/DomazinUS/RaceWave46",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Wave Race 64 - RaceWave46",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Wave%20Race%2064%20-%20Kawasaki%20Jet%20Ski%20(USA).png",
+      "tags": [
+        "Course"
+      ],
+      "tags_en": [
+        "Racing"
+      ]
+    },
+    {
+      "id": "dinotale",
+      "name": "Yoshi's Story",
+      "project_name": "DinoTale: Yoshi's Story Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "wootbeer/dinotale",
+      "website": "https://github.com/wootbeer/dinotale",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Yoshi's Story",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Yoshi's%20Story%20(USA)%20(En%2CJa).png",
+      "tags": [
+        "Plateforme",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "aerogauge-recomp",
+      "name": "AeroGauge",
+      "project_name": "AeroGauge Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "alondero/aerogauge-recomp",
+      "website": "https://github.com/alondero/aerogauge-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "AeroGauge",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/AeroGauge%20(USA).png",
+      "tags": [
+        "Course",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "banjotooierecompiled",
+      "name": "Banjo-Tooie",
+      "project_name": "Banjo-Tooie: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "Vidanox/BanjoTooieRecompiled",
+      "website": "https://github.com/Vidanox/BanjoTooieRecompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Banjo-Tooie - Banjo-Tooie Recompiled",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Banjo-Tooie%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "wwfnomercyrecomp",
+      "name": "WWF No Mercy",
+      "project_name": "No Mercy Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "jessetbh/WWFNoMercyRecomp",
+      "website": "https://github.com/jessetbh/WWFNoMercyRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "WWF No Mercy",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/WWF%20No%20Mercy%20(USA).png",
+      "tags": [
+        "Combat",
+        "Ray Tracing",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Ray Tracing",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "birdman64",
+      "name": "Pilotwings 64",
+      "project_name": "Birdman64",
+      "platform": "N64",
+      "description": "",
+      "repo": "NoahVl/Birdman64",
+      "website": "https://github.com/NoahVl/Birdman64",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pilotwings 64 - Birdman64",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Pilotwings%2064%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "sssv-recomp",
+      "name": "Space Station Silicon Valley",
+      "project_name": "SSSV Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "Cellenseres/SSSV_Recomp",
+      "website": "https://github.com/Cellenseres/SSSV_Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Space Station Silicon Valley - SSSV Recomp",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/SpaceStation%20Silicon%20Valley%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "chameleontwist1-jp-recomp",
+      "name": "Chameleon Twist",
+      "project_name": "Chameleon Twist: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "Rainchus/ChameleonTwist1-JP-Recomp",
+      "website": "https://github.com/Rainchus/ChameleonTwist1-JP-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Chameleon Twist",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Chameleon%20Twist%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "banjo-tooie-scurvy-dog-port",
+      "name": "Banjo-Tooie",
+      "project_name": "Banjo-Tooie Port",
+      "platform": "N64",
+      "description": "",
+      "repo": "some-scurvy-dog/banjo-tooie-scurvy-dog-port",
+      "website": "https://github.com/some-scurvy-dog/banjo-tooie-scurvy-dog-port",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Banjo-Tooie - Banjo-Tooie Port",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Banjo-Tooie%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "cvlod-recomp-2",
+      "name": "Castlevania: Legacy of Darkness",
+      "project_name": "LoD Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "sergiomanzur/cvlod_recomp",
+      "website": "https://github.com/sergiomanzur/cvlod_recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Castlevania Legacy of Darkness - LoD Recomp",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Castlevania%20-%20Legacy%20of%20Darkness%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "pilotwings-64-recomp",
+      "name": "Pilotwings 64",
+      "project_name": "Pilotwings 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "danielgomesvieira2000/pilotwings-64-recomp",
+      "website": "https://github.com/danielgomesvieira2000/pilotwings-64-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pilotwings 64 - Pilotwings 64 Recomp",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Pilotwings%2064%20(USA).png",
+      "tags": [
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "jetforcegemini-recompiled",
+      "name": "Jet Force Gemini",
+      "project_name": "Jet Force Gemini Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "VibinToast/JetForceGemini-Recompiled",
+      "website": "https://github.com/VibinToast/JetForceGemini-Recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Jet Force Gemini - Jet Force Gemini Recompiled",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Jet%20Force%20Gemini%20(USA).png",
+      "tags": [
+        "Tir"
+      ],
+      "tags_en": [
+        "Shooter"
+      ]
+    },
+    {
+      "id": "comboship",
+      "name": "The Legend of Zelda: Ocarina of Time / Majora's Mask",
+      "project_name": "ComboShip",
+      "platform": "N64",
+      "description": "",
+      "repo": "Varuuna/ComboShip",
+      "website": "https://github.com/Varuuna/ComboShip",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Ocarina of Time Majora's Mask",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Legend%20of%20Zelda%2C%20The%20-%20Ocarina%20of%20Time%20(USA).png",
+      "tags": [
+        "Aventure"
+      ],
+      "tags_en": [
+        "Adventure"
+      ]
+    },
+    {
+      "id": "beetle-adventure-racing-recomp",
+      "name": "Beetle Adventure Racing!",
+      "project_name": "Beetle Adventure Racing! Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "danielgomesvieira2000/beetle-adventure-racing-recomp",
+      "website": "https://github.com/danielgomesvieira2000/beetle-adventure-racing-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Beetle Adventure Racing! - Beetle Adventure Racing! Recomp",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Beetle%20Adventure%20Racing!%20(USA)%20(En%2CFr%2CDe).png",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "rayman-2-recomp",
+      "name": "Rayman 2: The Great Escape",
+      "project_name": "Rayman 2: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/rayman-2-recomp",
+      "website": "https://github.com/n64hub/rayman-2-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Rayman 2 The Great Escape",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Rayman%202%20-%20The%20Great%20Escape%20(USA)%20(En%2CFr%2CDe%2CEs%2CIt).png",
+      "tags": [
+        "Plateforme"
+      ],
+      "tags_en": [
+        "Platformer"
+      ]
+    },
+    {
+      "id": "blastcorps-recomp",
+      "name": "Blast Corps",
+      "project_name": "Blast Corps: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "SlaveOfIDO/blastcorps-recomp",
+      "website": "https://github.com/SlaveOfIDO/blastcorps-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Blast Corps - Blast Corps Recompiled",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Blast%20Corps%20(USA).png",
+      "tags": [
+        "Action"
+      ],
+      "tags_en": [
+        "Action"
+      ]
+    },
+    {
+      "id": "snowboardkids-recomp",
+      "name": "Snowboard Kids",
+      "project_name": "Snowboard Kids: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "cdlewis/snowboardkids-recomp",
+      "website": "https://github.com/cdlewis/snowboardkids-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Snowboard Kids - Snowboard Kids Recompiled",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Snowboard%20Kids%20(USA).png",
+      "tags": [
+        "Sport",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Sports",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "wave-race-64-recomp-2",
+      "name": "Wave Race 64",
+      "project_name": "Wave Race 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "danielgomesvieira2000/wave-race-64-recomp",
+      "website": "https://github.com/danielgomesvieira2000/wave-race-64-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Wave Race 64 - Wave Race 64 Recomp",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Wave%20Race%2064%20-%20Kawasaki%20Jet%20Ski%20(USA).png",
+      "tags": [
+        "Course"
+      ],
+      "tags_en": [
+        "Racing"
+      ]
+    },
+    {
+      "id": "1080-snowboarding-decomp",
+      "name": "1080° Snowboarding",
+      "project_name": "1080° Snowboarding: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "thebradshaw/1080-Snowboarding-decomp",
+      "website": "https://github.com/thebradshaw/1080-Snowboarding-decomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "1080° Snowboarding",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/1080%20Snowboarding%20(Japan%2C%20USA)%20(En%2CJa).png",
+      "tags": [
+        "Sport",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Sports",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "turok-2-recomp",
+      "name": "Turok 2: Seeds of Evil",
+      "project_name": "Turok 2: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/turok-2-recomp",
+      "website": "https://github.com/n64hub/turok-2-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Turok 2 Seeds of Evil",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Turok%202%20-%20Seeds%20of%20Evil%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "ogre-battle-64-recomp",
+      "name": "Ogre Battle 64: Person of Lordly Caliber",
+      "project_name": "Ogre Battle 64: Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "lfarroco/ogre-battle-64-recomp",
+      "website": "https://github.com/lfarroco/ogre-battle-64-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Ogre Battle 64 Person of Lordly Caliber - Ogre Battle 64 Recomp",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Ogre%20Battle%2064%20-%20Person%20of%20Lordly%20Caliber%20(USA).png",
+      "tags": [
+        "RPG"
+      ],
+      "tags_en": [
+        "RPG"
+      ]
+    },
+    {
+      "id": "wcwnworevengerecomp",
+      "name": "WCW/nWo Revenge",
+      "project_name": "Revenge Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "jessetbh/WCWnWoRevengeRecomp",
+      "website": "https://github.com/jessetbh/WCWnWoRevengeRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "WCW nWo Revenge",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/WCW-nWo%20Revenge%20(USA).png",
+      "tags": [
+        "Combat",
+        "Ray Tracing",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Ray Tracing",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "mario-golf-recomp",
+      "name": "Mario Golf",
+      "project_name": "Mario Golf Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/mario-golf-recomp",
+      "website": "https://github.com/n64hub/mario-golf-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Golf",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Golf%20(USA).png",
+      "tags": [
+        "Sport"
+      ],
+      "tags_en": [
+        "Sports"
+      ]
+    },
+    {
+      "id": "perfect-dark-recomp",
+      "name": "Perfect Dark",
+      "project_name": "Perfect Dark: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/perfect-dark-recomp",
+      "website": "https://github.com/n64hub/perfect-dark-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Perfect Dark - Perfect Dark Recompiled",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Perfect%20Dark%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "wcwvsnwoworldtourrecomp",
+      "name": "WCW vs. nWo: World Tour",
+      "project_name": "World Tour Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "jessetbh/WCWvsNWOWorldTourRecomp",
+      "website": "https://github.com/jessetbh/WCWvsNWOWorldTourRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "WCW vs. nWo World Tour",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/WCW%20vs.%20nWo%20-%20World%20Tour%20(USA).png",
+      "tags": [
+        "Combat",
+        "Ray Tracing",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Ray Tracing",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "paxdino",
+      "name": "Turok: Rage Wars",
+      "project_name": "PaxDino: Rage Wars Modernized",
+      "platform": "N64",
+      "description": "",
+      "repo": "wootbeer/PaxDino",
+      "website": "https://github.com/wootbeer/PaxDino",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Turok Rage Wars",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Turok%20-%20Rage%20Wars%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "f-zero-x-recomp",
+      "name": "F-Zero X",
+      "project_name": "F-Zero X: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/f-zero-x-recomp",
+      "website": "https://github.com/n64hub/f-zero-x-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "F-Zero X - F-Zero X Recompiled",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/F-Zero%20X%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "wwfwrestlemania2000recomp",
+      "name": "WWF WrestleMania 2000",
+      "project_name": "WrestleMania 2000 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "jessetbh/WWFWrestleMania2000Recomp",
+      "website": "https://github.com/jessetbh/WWFWrestleMania2000Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "WWF WrestleMania 2000",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/WWF%20WrestleMania%202000%20(USA).png",
+      "tags": [
+        "Combat",
+        "Ray Tracing",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Ray Tracing",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "roguesquadron64recomp",
+      "name": "Star Wars: Rogue Squadron",
+      "project_name": "Rogue Squadron 64 Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "MikeSemicolonD/RogueSquadron64Recomp",
+      "website": "https://github.com/MikeSemicolonD/RogueSquadron64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Star Wars Rogue Squadron - Rogue Squadron 64 Recompiled",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Star%20Wars%20-%20Rogue%20Squadron%20(USA).png",
+      "tags": [
+        "Tir",
+        "Ray Tracing",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Shooter",
+        "Ray Tracing",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "doom64-ex-plus-enhanced",
+      "name": "Doom 64",
+      "project_name": "Doom 64 EX+ Enhanced",
+      "platform": "N64",
+      "description": "",
+      "repo": "Styd051/DOOM64-EX-Plus-Enhanced",
+      "website": "https://github.com/Styd051/DOOM64-EX-Plus-Enhanced",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Doom 64",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Doom%2064%20(USA).png",
+      "tags": [
+        "Tir",
+        "Mods"
+      ],
+      "tags_en": [
+        "Shooter",
+        "Mods"
+      ]
+    },
+    {
+      "id": "paper-mario-recomp",
+      "name": "Paper Mario",
+      "project_name": "Paper Mario: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/paper-mario-recomp",
+      "website": "https://github.com/n64hub/paper-mario-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Paper Mario - Paper Mario Recompiled",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Paper%20Mario%20(USA).png",
+      "tags": [
+        "RPG"
+      ],
+      "tags_en": [
+        "RPG"
+      ]
+    },
+    {
+      "id": "turok-recomp",
+      "name": "Turok: Dinosaur Hunter",
+      "project_name": "Turok: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/turok-recomp",
+      "website": "https://github.com/n64hub/turok-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Turok Dinosaur Hunter",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Turok%20-%20Dinosaur%20Hunter%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "cv64recomp",
+      "name": "Castlevania 64",
+      "project_name": "Castlevania 64 Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "DankZoneStudios/CV64Recomp",
+      "website": "https://github.com/DankZoneStudios/CV64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Castlevania 64",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Castlevania%20(USA).png",
+      "tags": [
+        "Action",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "btgarecomp",
+      "name": "BattleTanx: Global Assault",
+      "project_name": "BTGARecomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "wootbeer/btgarecomp",
+      "website": "https://github.com/wootbeer/btgarecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "BattleTanx Global Assault - BTGARecomp",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/BattleTanx%20-%20Global%20Assault%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "rocket-r",
+      "name": "Rocket: Robot on Wheels",
+      "project_name": "Rocket-R",
+      "platform": "N64",
+      "description": "",
+      "repo": "ThatGuyMcd/Rocket-R",
+      "website": "https://github.com/ThatGuyMcd/Rocket-R",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Rocket Robot on Wheels",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Rocket%20-%20Robot%20on%20Wheels%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "donald-duck-goin-quackers-recomp",
+      "name": "Donald Duck: Goin' Quackers",
+      "project_name": "Donald Duck: Goin' Quackers Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/donald-duck-goin-quackers-recomp",
+      "website": "https://github.com/n64hub/donald-duck-goin-quackers-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Donald Duck Goin' Quackers",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Donald%20Duck%20-%20Goin'%20Quackers%20(USA)%20(En%2CFr%2CDe%2CEs%2CIt).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "newblitz",
+      "name": "NFL Blitz 2000",
+      "project_name": "New Blitz 2027",
+      "platform": "N64",
+      "description": "",
+      "repo": "blitzrecomp/newblitz",
+      "website": "https://github.com/blitzrecomp/newblitz",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "NFL Blitz 2000",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/NFL%20Blitz%202000%20(USA).png",
+      "tags": [
+        "Sport",
+        "60 FPS",
+        "Multijoueur",
+        "Mods"
+      ],
+      "tags_en": [
+        "Sports",
+        "60 FPS",
+        "Multiplayer",
+        "Mods"
+      ]
+    },
+    {
+      "id": "turok-3-recomp",
+      "name": "Turok 3: Shadow of Oblivion",
+      "project_name": "Turok 3: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/turok-3-recomp",
+      "website": "https://github.com/n64hub/turok-3-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Turok 3 Shadow of Oblivion",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Turok%203%20-%20Shadow%20of%20Oblivion%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "mariotennisrecomp",
+      "name": "Mario Tennis",
+      "project_name": "Mario Tennis: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "Ieatzcrayonz/MarioTennisRecomp",
+      "website": "https://github.com/Ieatzcrayonz/MarioTennisRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Tennis",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Tennis%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "kigold-recomp",
+      "name": "Killer Instinct Gold",
+      "project_name": "Killer Instinct Gold: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "geno55/kigold-recomp",
+      "website": "https://github.com/geno55/kigold-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Killer Instinct Gold",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Killer%20Instinct%20Gold%20(USA).png",
+      "tags": [
+        "Combat",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "worlddriverchampionship-recomp",
+      "name": "World Driver Championship",
+      "project_name": "World Driver Championship Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "alondero/worlddriverchampionship-recomp",
+      "website": "https://github.com/alondero/worlddriverchampionship-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "World Driver Championship",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/World%20Driver%20Championship%20(USA).png",
+      "tags": [
+        "Course"
+      ],
+      "tags_en": [
+        "Racing"
+      ]
+    },
+    {
+      "id": "project-midas-2",
+      "name": "GoldenEye 007",
+      "project_name": "Project Midas Android",
+      "platform": "N64",
+      "description": "",
+      "repo": "sergiomanzur/Project-Midas",
+      "website": "https://github.com/sergiomanzur/Project-Midas",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "GoldenEye 007 - Project Midas Android",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/GoldenEye%20007%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "hybridheaven-recomp",
+      "name": "Hybrid Heaven",
+      "project_name": "Hybrid Heaven: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "ogdanimal/HybridHeaven-Recomp",
+      "website": "https://github.com/ogdanimal/HybridHeaven-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Hybrid Heaven - Hybrid Heaven Recompiled",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Hybrid%20Heaven%20(USA).png",
+      "tags": [
+        "RPG",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "RPG",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "aidynrechronicled",
+      "name": "Aidyn Chronicles: The First Mage",
+      "project_name": "Aidyn ReChronicled",
+      "platform": "N64",
+      "description": "",
+      "repo": "spitzdano/AidynReChronicled",
+      "website": "https://github.com/spitzdano/AidynReChronicled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Aidyn Chronicles The First Mage",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Aidyn%20Chronicles%20-%20The%20First%20Mage%20(USA).png",
+      "tags": [
+        "RPG",
+        "Haut FPS",
+        "60 FPS",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "High FPS",
+        "60 FPS",
+        "Mods"
+      ]
+    },
+    {
+      "id": "glover-r",
+      "name": "Glover",
+      "project_name": "Glover-R",
+      "platform": "N64",
+      "description": "",
+      "repo": "ThatGuyMcd/Glover-R",
+      "website": "https://github.com/ThatGuyMcd/Glover-R",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Glover",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Glover%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "vpw2recomp",
+      "name": "Virtual Pro Wrestling 2: Ōdō Keishō",
+      "project_name": "Virtual Pro Wrestling 2: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "jessetbh/VPW2Recomp",
+      "website": "https://github.com/jessetbh/VPW2Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Virtual Pro Wrestling 2 Ōdō Keishō",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Virtual%20Pro%20Wrestling%202%20-%20Oudou%20Keishou%20(Japan).png",
+      "tags": [
+        "Combat",
+        "Ray Tracing",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Ray Tracing",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "blocksphere",
+      "name": "Tetrisphere",
+      "project_name": "Blocksphere",
+      "platform": "N64",
+      "description": "",
+      "repo": "djultra64/Blocksphere",
+      "website": "https://github.com/djultra64/Blocksphere",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Tetrisphere",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Tetrisphere%20(USA).png",
+      "tags": [
+        "Réflexion",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Puzzle",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "btrecomp",
+      "name": "BattleTanx",
+      "project_name": "BattleTanx Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "wootbeer/btrecomp",
+      "website": "https://github.com/wootbeer/btrecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "BattleTanx",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/BattleTanx%20(USA).png",
+      "tags": [
+        "Action",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "power-dozer",
+      "name": "Blast Corps",
+      "project_name": "Power Dozer",
+      "platform": "N64",
+      "description": "",
+      "repo": "djultra64/Power-Dozer",
+      "website": "https://github.com/djultra64/Power-Dozer",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Blast Corps - Power Dozer",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Blast%20Corps%20(USA).png",
+      "tags": [
+        "Action",
+        "4K",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "4K",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "spaceranger",
+      "name": "Toy Story 2: Buzz Lightyear to the Rescue!",
+      "project_name": "SpaceRanger",
+      "platform": "N64",
+      "description": "",
+      "repo": "woodys-workshop/SpaceRanger",
+      "website": "https://github.com/woodys-workshop/SpaceRanger",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Toy Story 2 Buzz Lightyear to the Rescue!",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Toy%20Story%202%20-%20Buzz%20Lightyear%20to%20the%20Rescue!%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "clayfighter64",
+      "name": "ClayFighter 63⅓ and ClayFighter: Sculptor's Cut",
+      "project_name": "ClayFighter 64",
+      "platform": "N64",
+      "description": "",
+      "repo": "djultra64/ClayFighter64",
+      "website": "https://github.com/djultra64/ClayFighter64",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "ClayFighter 63⅓ and ClayFighter Sculptor's Cut",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Clay%20Fighter%2063%201-3%20(USA).png",
+      "tags": [
+        "Combat",
+        "4K",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Fighting",
+        "4K",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "vpw64recomp",
+      "name": "Virtual Pro Wrestling 64",
+      "project_name": "VPW64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "jessetbh/VPW64Recomp",
+      "website": "https://github.com/jessetbh/VPW64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Virtual Pro Wrestling 64",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Virtual%20Pro%20Wrestling%2064%20(Japan).png",
+      "tags": [
+        "Combat",
+        "Ray Tracing",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Ray Tracing",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "iss2000-recomp",
+      "name": "International Superstar Soccer 2000",
+      "project_name": "ISS 2000 Widescreen",
+      "platform": "N64",
+      "description": "",
+      "repo": "Mabec-games/iss2000-recomp",
+      "website": "https://github.com/Mabec-games/iss2000-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "International Superstar Soccer 2000 - ISS 2000 Widescreen",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/International%20Superstar%20Soccer%202000%20(USA)%20(En%2CEs).png",
+      "tags": [
+        "Sport",
+        "En ligne",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Sports",
+        "Online",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "goldeneye64recomp",
+      "name": "GoldenEye 007",
+      "project_name": "GoldenEye 007: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "podulator/GoldenEye64Recomp",
+      "website": "https://github.com/podulator/GoldenEye64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "GoldenEye 007 - GoldenEye 007 Recompiled",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/GoldenEye%20007%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "thps3-64recomp",
+      "name": "Tony Hawk's Pro Skater 3",
+      "project_name": "THPS3 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "THPS64Recomp/THPS3-64Recomp",
+      "website": "https://github.com/THPS64Recomp/THPS3-64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Tony Hawk's Pro Skater 3",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Tony%20Hawk's%20Pro%20Skater%203%20(USA).png",
+      "tags": [
+        "Sport",
+        "60 FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Sports",
+        "60 FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "super-smash-bros-recomp",
+      "name": "Super Smash Bros.",
+      "project_name": "Super Smash Bros.: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "n64hub/super-smash-bros-recomp",
+      "website": "https://github.com/n64hub/super-smash-bros-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Smash Bros. - Super Smash Bros. Recompiled",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Smash%20Bros.%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "body-harvest-recomp",
+      "name": "Body Harvest",
+      "project_name": "Body Harvest: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "danielgomesvieira2000/body-harvest-recomp",
+      "website": "https://github.com/danielgomesvieira2000/body-harvest-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Body Harvest - Body Harvest Recompiled",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Body%20Harvest%20(USA).png",
+      "tags": [
+        "Action"
+      ],
+      "tags_en": [
+        "Action"
+      ]
+    },
+    {
+      "id": "thps2-64recomp",
+      "name": "Tony Hawk's Pro Skater 2",
+      "project_name": "THPS2 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "THPS64Recomp/THPS2-64Recomp",
+      "website": "https://github.com/THPS64Recomp/THPS2-64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Tony Hawk's Pro Skater 2",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Tony%20Hawk's%20Pro%20Skater%202%20(USA).png",
+      "tags": [
+        "Sport",
+        "60 FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Sports",
+        "60 FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "winbackrecomp",
+      "name": "WinBack: Covert Operations",
+      "project_name": "WinBack Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "RetroPulse03/WinBackRecomp",
+      "website": "https://github.com/RetroPulse03/WinBackRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "WinBack Covert Operations",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/WinBack%20-%20Covert%20Operations%20(USA).png",
+      "tags": [
+        "Tir",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "starcraft64-recomp",
+      "name": "StarCraft 64",
+      "project_name": "StarCraft 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "n0madic/StarCraft64-recomp",
+      "website": "https://github.com/n0madic/StarCraft64-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "StarCraft 64",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/StarCraft%2064%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "pommy-recomp",
+      "name": "Bomberman 64: The Second Attack!",
+      "project_name": "Bomberman 64: The Second Attack! Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "bdragoncore/pommy-recomp",
+      "website": "https://github.com/bdragoncore/pommy-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Bomberman 64 The Second Attack!",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Bomberman%2064%20-%20The%20Second%20Attack!%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "thps1-64recomp",
+      "name": "Tony Hawk's Pro Skater",
+      "project_name": "THPS1 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "THPS64Recomp/THPS1-64Recomp",
+      "website": "https://github.com/THPS64Recomp/THPS1-64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Tony Hawk's Pro Skater",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Tony%20Hawk's%20Pro%20Skater%20(USA).png",
+      "tags": [
+        "Sport",
+        "60 FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Sports",
+        "60 FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "dora64",
+      "name": "Doraemon: Nobita to Mittsu no Seireiseki",
+      "project_name": "Dora64",
+      "platform": "N64",
+      "description": "",
+      "repo": "citrongames/Dora64",
+      "website": "https://github.com/citrongames/Dora64",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Doraemon Nobita to Mittsu no Seireiseki",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Doraemon%20-%20Nobita%20to%203tsu%20no%20Seireiseki%20(Japan).png",
+      "tags": [
+        "Plateforme",
+        "Écran large",
+        "Traduction fan"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Widescreen",
+        "Fan translation"
+      ]
+    },
+    {
+      "id": "ggarecomp",
+      "name": "Goemon's Great Adventure",
+      "project_name": "GGA Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "DreaXer/GGARecomp",
+      "website": "https://github.com/DreaXer/GGARecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Goemon's Great Adventure - GGA Recompiled",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Goemon's%20Great%20Adventure%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "stadion",
+      "name": "Pokémon Stadium",
+      "project_name": "stadion",
+      "platform": "N64",
+      "description": "",
+      "repo": "team-hippodrome/stadion",
+      "website": "https://github.com/team-hippodrome/stadion",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Stadium - stadion",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Pokemon%20Stadium%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "40winksrecomp",
+      "name": "40 Winks",
+      "project_name": "40 Winks: Dreamcompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "DreaXer/40WinksRecomp",
+      "website": "https://github.com/DreaXer/40WinksRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "40 Winks",
+      "accent_color": "#14B8A6",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "bzrecomp",
+      "name": "Battlezone: Rise of the Black Dogs",
+      "project_name": "Battlezone: Rise of the Black Dogs Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "wootbeer/bzrecomp",
+      "website": "https://github.com/wootbeer/bzrecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Battlezone Rise of the Black Dogs",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Battlezone%20-%20Rise%20of%20the%20Black%20Dogs%20(USA).png",
+      "tags": [
+        "Action",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "battletanx-global-assault-pc-port",
+      "name": "BattleTanx: Global Assault",
+      "project_name": "BattleTanx PC Port",
+      "platform": "N64",
+      "description": "",
+      "repo": "TheGh0stShip/BattleTanx-Global-Assault-PC-Port",
+      "website": "https://github.com/TheGh0stShip/BattleTanx-Global-Assault-PC-Port",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "BattleTanx Global Assault - BattleTanx PC Port",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/BattleTanx%20-%20Global%20Assault%20(USA).png",
+      "tags": [
+        "Action",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "banjo-retooie",
+      "name": "Banjo-Tooie",
+      "project_name": "Banjo-ReTooie",
+      "platform": "N64",
+      "description": "",
+      "repo": "Locme/Banjo-ReTooie",
+      "website": "https://github.com/Locme/Banjo-ReTooie",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Banjo-Tooie - Banjo-ReTooie",
+      "accent_color": "#FFC20E",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Banjo-Tooie%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "iss2000",
+      "name": "International Superstar Soccer 2000",
+      "project_name": "ISS2000",
+      "platform": "N64",
+      "description": "",
+      "repo": "djultra64/ISS2000",
+      "website": "https://github.com/djultra64/ISS2000",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "International Superstar Soccer 2000 - ISS2000",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/International%20Superstar%20Soccer%202000%20(USA)%20(En%2CEs).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "dora64-3",
+      "name": "Doraemon 3: Nobita no Machi SOS!",
+      "project_name": "Dora64-3",
+      "platform": "N64",
+      "description": "",
+      "repo": "citrongames/Dora64-3",
+      "website": "https://github.com/citrongames/Dora64-3",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Doraemon 3 Nobita no Machi SOS!",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Doraemon%203%20-%20Nobita%20no%20Machi%20SOS!%20(Japan).png",
+      "tags": [
+        "Plateforme",
+        "60 FPS",
+        "Écran large",
+        "Traduction fan"
+      ],
+      "tags_en": [
+        "Platformer",
+        "60 FPS",
+        "Widescreen",
+        "Fan translation"
+      ]
+    },
+    {
+      "id": "hangtimerecomp",
+      "name": "NBA Hangtime",
+      "project_name": "HangtimeRecomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "8bitninja64/HangtimeRecomp",
+      "website": "https://github.com/8bitninja64/HangtimeRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "NBA Hangtime",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/NBA%20Hangtime%20(USA).png",
+      "tags": [
+        "Sport",
+        "60 FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Sports",
+        "60 FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "sssv-recomp-2",
+      "name": "Space Station Silicon Valley",
+      "project_name": "SSSV_Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "ThreeToucansInATrenchcoat/SpaceStationSiliconValley-PCPort",
+      "website": "https://github.com/ThreeToucansInATrenchcoat/SpaceStationSiliconValley-PCPort",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Space Station Silicon Valley - SSSV_Recomp",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/SpaceStation%20Silicon%20Valley%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "conker64-recompiled",
+      "name": "Conker's Bad Fur Day",
+      "project_name": "Conker's Bad Fur Day Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "Conker64Recomp/conker64-recompiled",
+      "website": "https://github.com/Conker64Recomp/conker64-recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Conker's Bad Fur Day - Conker's Bad Fur Day Recompiled 2",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Conker's%20Bad%20Fur%20Day%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "wg3d-recomp",
+      "name": "Wayne Gretzky's 3D Hockey",
+      "project_name": "W.G. 3D Hockey: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "geno55/wg3d-recomp",
+      "website": "https://github.com/geno55/wg3d-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Wayne Gretzky's 3D Hockey",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Wayne%20Gretzky's%203D%20Hockey%20(USA).png",
+      "tags": [
+        "Sport",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Sports",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "south-park-recomp",
+      "name": "South Park",
+      "project_name": "South Park Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "ADHD-TISM/South-Park-Recomp",
+      "website": "https://github.com/ADHD-TISM/South-Park-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "South Park",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/South%20Park%20(USA).png",
+      "tags": [
+        "Tir",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "army-men-sarges-heroes-64-recompiled",
+      "name": "Army Men: Sarge's Heroes",
+      "project_name": "Army Men: Sarge's Heroes 64 Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "RangerXT/Army-Men-Sarges-Heroes-64-Recompiled",
+      "website": "https://github.com/RangerXT/Army-Men-Sarges-Heroes-64-Recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Army Men Sarge's Heroes",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Army%20Men%20-%20Sarge's%20Heroes%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "gt64-recomp",
+      "name": "GT 64: Championship Edition",
+      "project_name": "GT 64 Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "tijayfly/gt64_recomp",
+      "website": "https://github.com/tijayfly/gt64_recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "GT 64 Championship Edition",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/GT%2064%20-%20Championship%20Edition%20(USA).png",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "quest64tale-recompiled",
+      "name": "Quest 64",
+      "project_name": "Quest 64 Tale Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "boricuapab/quest64tale-recompiled",
+      "website": "https://github.com/boricuapab/quest64tale-recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Quest 64 - Quest 64 Tale Recompiled",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Quest%2064%20(USA).png",
+      "tags": [
+        "RPG"
+      ],
+      "tags_en": [
+        "RPG"
+      ]
+    },
+    {
+      "id": "rampage",
+      "name": "Rampage: World Tour",
+      "project_name": "Rampage Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "sp00nznet/Rampage",
+      "website": "https://github.com/sp00nznet/Rampage",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Rampage World Tour",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Rampage%20-%20World%20Tour%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "roguesquadronrecomp",
+      "name": "Star Wars: Rogue Squadron",
+      "project_name": "Star Wars: Rogue Squadron Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "Imadynamo/RogueSquadronRecomp",
+      "website": "https://github.com/Imadynamo/RogueSquadronRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Star Wars Rogue Squadron - Star Wars Rogue Squadron Recomp",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Star%20Wars%20-%20Rogue%20Squadron%20(USA).png",
+      "tags": [
+        "Tir",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "beetlerecomp",
+      "name": "Beetle Adventure Racing!",
+      "project_name": "Beetle Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "bryankruman/BeetleRecomp",
+      "website": "https://github.com/bryankruman/BeetleRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Beetle Adventure Racing! - Beetle Recomp",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Beetle%20Adventure%20Racing!%20(USA)%20(En%2CFr%2CDe).png",
+      "tags": [
+        "Course",
+        "Haut FPS"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS"
+      ]
+    },
+    {
+      "id": "banjorecomp3d",
+      "name": "Banjo-Kazooie",
+      "project_name": "Banjo Recompiled 3D",
+      "platform": "N64",
+      "description": "",
+      "repo": "oneup03/BanjoRecomp3D",
+      "website": "https://github.com/oneup03/BanjoRecomp3D",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Banjo-Kazooie - Banjo Recompiled 3D",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Banjo-Kazooie%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "conkers-bfd-recomp",
+      "name": "Conker's Bad Fur Day",
+      "project_name": "Conker's Bad Fur Day: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "DevOldSchool/conkers-bfd-recomp",
+      "website": "https://github.com/DevOldSchool/conkers-bfd-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Conker's Bad Fur Day - Conker's Bad Fur Day Recompiled 3",
+      "accent_color": "#E4000F",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Conker's%20Bad%20Fur%20Day%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "60 FPS",
+        "En ligne",
+        "Multijoueur"
+      ],
+      "tags_en": [
+        "Platformer",
+        "60 FPS",
+        "Online",
+        "Multiplayer"
+      ]
+    },
+    {
+      "id": "robotron64recompiled",
+      "name": "Robotron 64",
+      "project_name": "Robotron 64: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "MGZeroes/Robotron64Recompiled",
+      "website": "https://github.com/MGZeroes/Robotron64Recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Robotron 64",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Robotron%2064%20(USA).png",
+      "tags": [
+        "Tir",
+        "Haut FPS",
+        "Ultrawide",
+        "Multijoueur"
+      ],
+      "tags_en": [
+        "Shooter",
+        "High FPS",
+        "Ultrawide",
+        "Multiplayer"
+      ]
+    },
+    {
+      "id": "hybrid-heaven-recomp",
+      "name": "Hybrid Heaven",
+      "project_name": "Hybrid Heaven Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "danielgomesvieira2000/hybrid-heaven-recomp",
+      "website": "https://github.com/danielgomesvieira2000/hybrid-heaven-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Hybrid Heaven - Hybrid Heaven Recomp",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Hybrid%20Heaven%20(USA).png",
+      "tags": [
+        "Action"
+      ],
+      "tags_en": [
+        "Action"
+      ]
+    },
+    {
+      "id": "wave-race-64-vr",
+      "name": "Wave Race 64",
+      "project_name": "Wave Race 64 VR",
+      "platform": "N64",
+      "description": "",
+      "repo": "Dooder64/wave-race-64-vr",
+      "website": "https://github.com/Dooder64/wave-race-64-vr",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Wave Race 64 - Wave Race 64 VR",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Wave%20Race%2064%20-%20Kawasaki%20Jet%20Ski%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "goemon64recomp3d",
+      "name": "Mystical Ninja Starring Goemon",
+      "project_name": "Goemon 64: Recompiled 3D",
+      "platform": "N64",
+      "description": "",
+      "repo": "oneup03/Goemon64Recomp3D",
+      "website": "https://github.com/oneup03/Goemon64Recomp3D",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mystical Ninja Starring Goemon - Goemon 64 Recompiled 3D",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mystical%20Ninja%20Starring%20Goemon%20(USA).png",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "Ultrawide",
+        "Mods"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "Ultrawide",
+        "Mods"
+      ]
+    },
+    {
+      "id": "gga64recomp",
+      "name": "Goemon's Great Adventure",
+      "project_name": "Goemon's Great Adventure: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "StopSine/GGA64Recomp",
+      "website": "https://github.com/StopSine/GGA64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Goemon's Great Adventure - Goemon's Great Adventure Recompiled",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Goemon's%20Great%20Adventure%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "adams-ant-farm-recomp",
+      "name": "Body Harvest",
+      "project_name": "Adam's Ant Farm",
+      "platform": "N64",
+      "description": "",
+      "repo": "LunarLaurus/adams-ant-farm-recomp",
+      "website": "https://github.com/LunarLaurus/adams-ant-farm-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Body Harvest - Adam's Ant Farm",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Body%20Harvest%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "magicalblocks",
+      "name": "Magical Tetris Challenge",
+      "project_name": "Magical Blocks",
+      "platform": "N64",
+      "description": "",
+      "repo": "rac08241988/MagicalBlocks",
+      "website": "https://github.com/rac08241988/MagicalBlocks",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Magical Tetris Challenge",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Magical%20Tetris%20Challenge%20(USA).png",
+      "tags": [
+        "Réflexion"
+      ],
+      "tags_en": [
+        "Puzzle"
+      ]
+    },
+    {
+      "id": "diddykongracing",
+      "name": "Diddy Kong Racing",
+      "project_name": "Diddy Kong Racing Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "sp00nznet/diddykongracing",
+      "website": "https://github.com/sp00nznet/diddykongracing",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Diddy Kong Racing - Diddy Kong Racing Recomp",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Diddy%20Kong%20Racing%20(USA)%20(En%2CFr).png",
+      "tags": [
+        "Course",
+        "En ligne",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "Online",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "marioparty123recomp",
+      "name": "Mario Party, Mario Party 2 and Mario Party 3",
+      "project_name": "Mario Party 123 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "jcoker85/MarioParty123Recomp",
+      "website": "https://github.com/jcoker85/MarioParty123Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Party, Mario Party 2 and Mario Party 3",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Party%20(USA).png",
+      "tags": [
+        "Multijoueur",
+        "Mods"
+      ],
+      "tags_en": [
+        "Multiplayer",
+        "Mods"
+      ]
+    },
+    {
+      "id": "mariokart64recomp-3",
+      "name": "Mario Kart 64",
+      "project_name": "Mario Kart 64: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "nvd123-YT/MarioKart64Recomp",
+      "website": "https://github.com/nvd123-YT/MarioKart64Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Kart 64 - Mario Kart 64 Recompiled 2",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Kart%2064%20(USA).png",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "Ultrawide",
+        "Multijoueur"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Ultrawide",
+        "Multiplayer"
+      ]
+    },
+    {
+      "id": "dino-recomp-3d",
+      "name": "Dinosaur Planet",
+      "project_name": "Dinosaur Planet Recompiled 3D",
+      "platform": "N64",
+      "description": "",
+      "repo": "oneup03/dino-recomp-3D",
+      "website": "https://github.com/oneup03/dino-recomp-3D",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Dinosaur Planet - Dinosaur Planet Recompiled 3D",
+      "accent_color": "#0050B5",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "ogre-battle-64-recomp-windows",
+      "name": "Ogre Battle 64: Person of Lordly Caliber",
+      "project_name": "Ogre Battle 64 Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "frankjniu/ogre-battle-64-recomp-windows",
+      "website": "https://github.com/frankjniu/ogre-battle-64-recomp-windows",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Ogre Battle 64 Person of Lordly Caliber - Ogre Battle 64 Recomp 2",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Ogre%20Battle%2064%20-%20Person%20of%20Lordly%20Caliber%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "donkey-kong-64-3d",
+      "name": "Donkey Kong 64",
+      "project_name": "Donkey Kong 64 Recompiled 3D",
+      "platform": "N64",
+      "description": "",
+      "repo": "oneup03/Donkey-Kong-64-3D",
+      "website": "https://github.com/oneup03/Donkey-Kong-64-3D",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Donkey Kong 64 - Donkey Kong 64 Recompiled 3D",
+      "accent_color": "#F97316",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Donkey%20Kong%2064%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "wetrix-recomp",
+      "name": "Wetrix",
+      "project_name": "Wetrix Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "ThreeToucansInATrenchcoat/Wetrix-PCPort",
+      "website": "https://github.com/ThreeToucansInATrenchcoat/Wetrix-PCPort",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Wetrix",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Wetrix%20(USA)%20(En%2CFr%2CDe%2CEs%2CIt%2CNl).png",
+      "tags": [
+        "Réflexion",
+        "Haut FPS",
+        "Ultrawide",
+        "Multijoueur"
+      ],
+      "tags_en": [
+        "Puzzle",
+        "High FPS",
+        "Ultrawide",
+        "Multiplayer"
+      ]
+    },
+    {
+      "id": "hybrid-heaven-recomp-2",
+      "name": "Hybrid Heaven",
+      "project_name": "Hybrid Heaven Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "hunkstalker/hybrid-heaven-recomp",
+      "website": "https://github.com/hunkstalker/hybrid-heaven-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Hybrid Heaven - Hybrid Heaven Recomp 2",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Hybrid%20Heaven%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "top-gear-overdrive-n64-native-pc-port",
+      "name": "Top Gear Overdrive",
+      "project_name": "Top Gear Overdrive N64 Native PC Port",
+      "platform": "N64",
+      "description": "",
+      "repo": "germanalexis999/top-gear-overdrive-n64-native-pc-port",
+      "website": "https://github.com/germanalexis999/top-gear-overdrive-n64-native-pc-port",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Top Gear Overdrive",
+      "accent_color": "#22C58B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Top%20Gear%20Overdrive%20(USA).png",
+      "tags": [
+        "Course",
+        "Upscaling",
+        "Multijoueur"
+      ],
+      "tags_en": [
+        "Racing",
+        "Upscaling",
+        "Multiplayer"
+      ]
+    },
+    {
+      "id": "snowboardkids-recomp-2",
+      "name": "Snowboard Kids",
+      "project_name": "Snowboard Kids Recomp",
+      "platform": "N64",
+      "description": "",
+      "repo": "HikariLucy/SnowboardKids-Recomp",
+      "website": "https://github.com/HikariLucy/SnowboardKids-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Snowboard Kids - Snowboard Kids Recomp",
+      "accent_color": "#00953A",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Snowboard%20Kids%20(USA).png",
+      "tags": [],
+      "tags_en": []
+    },
+    {
+      "id": "birdman64vr",
+      "name": "Pilotwings 64",
+      "project_name": "Birdman64 VR",
+      "platform": "N64",
+      "description": "",
+      "repo": "CorrieDivitt/Birdman64VR",
+      "website": "https://github.com/CorrieDivitt/Birdman64VR",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pilotwings 64 - Birdman64 VR",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Pilotwings%2064%20(USA).png",
+      "tags": [
+        "Haut FPS"
+      ],
+      "tags_en": [
+        "High FPS"
+      ]
+    },
+    {
+      "id": "sixty-foursamurai",
+      "name": "Samurai Shodown 64",
+      "project_name": "Sixty-Four Samurai",
+      "platform": "N64",
+      "description": "",
+      "repo": "RaddSpencer/Sixty-FourSamurai",
+      "website": "https://github.com/RaddSpencer/Sixty-FourSamurai",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Samurai Shodown 64",
+      "accent_color": "#38BDF8",
+      "tags": [
+        "Combat",
+        "Haut FPS",
+        "En ligne",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Fighting",
+        "High FPS",
+        "Online",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "goemon64remastered",
+      "name": "Mystical Ninja Starring Goemon",
+      "project_name": "Goemon 64 Remastered",
+      "platform": "N64",
+      "description": "",
+      "repo": "spacefarergames/Goemon64Remastered",
+      "website": "https://github.com/spacefarergames/Goemon64Remastered",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mystical Ninja Starring Goemon - Goemon 64 Remastered",
+      "accent_color": "#0050B5",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mystical%20Ninja%20Starring%20Goemon%20(USA).png",
+      "tags": [
+        "Action"
+      ],
+      "tags_en": [
+        "Action"
+      ]
+    },
+    {
+      "id": "dnzhrecomp",
+      "name": "Duke Nukem: Zero Hour",
+      "project_name": "Duke Nukem Zero Hour: Recompiled",
+      "platform": "N64",
+      "description": "",
+      "repo": "sonicdcer/DNZHRecomp",
+      "website": "https://github.com/sonicdcer/DNZHRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Duke Nukem Zero Hour",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Duke%20Nukem%20-%20Zero%20Hour%20(USA).png",
+      "tags": [
+        "Tir"
+      ],
+      "tags_en": [
+        "Shooter"
+      ]
     }
   ]
 }

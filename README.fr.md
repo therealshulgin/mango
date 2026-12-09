@@ -4,7 +4,7 @@
 
 # Mango
 
-**Un lanceur léger, rapide et élégant — inspiré de la Nintendo Switch 2 — pour gérer, configurer, modder et mettre à jour vos recompilations statiques Nintendo Switch & Switch 2 sur PC.**
+**Un lanceur léger, rapide et élégant — inspiré de la Nintendo Switch 2 — pour gérer, configurer, modder et mettre à jour vos recompilations statiques Nintendo Switch, Switch 2 & Nintendo 64 sur PC.**
 
 [![Version](https://img.shields.io/badge/version-0.4.1-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Plateforme](https://img.shields.io/badge/plateforme-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
@@ -50,7 +50,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 ### Assistant de préparation, Centre de MAJ & Catalogue
 - **Assistant de préparation (Prepare Wizard)** — Les recomp' téléchargés mais pas encore compilés affichent un badge **À préparer** avec un assistant visuel pour sélectionner vos dumps, mises à jour, DLC, clés et options de compilation (DLSS, FSR 4…) avec progression en direct.
 - **Centre de Mises à jour** — Vérifie les releases GitHub & Forgejo de vos jeux et exécute les pipelines de mise à jour un par un ou tous ensemble tout en préservant vos sauvegardes, mods et dumps.
-- **Catalogue intégré & distant** — Parcourez **plus de 130 recomp' Switch & Switch 2 open-source** avec leurs jaquettes officielles, et installez-les en un clic. Mango vérifie que chaque projet est toujours en ligne (dépôts disparus et projets sans version signalés) et choisit la bonne version Windows de chaque release. Vous pouvez aussi brancher une URL `catalog.json` distante (avec cache hors ligne 6 h).
+- **Catalogue intégré & distant** — Parcourez **289 recomp' et portages open-source Switch, Switch 2 & Nintendo 64**, groupés par console, avec leurs jaquettes officielles ou leurs boîtes d'origine, et installez-les en un clic. Mango vérifie que chaque projet est toujours en ligne (dépôts disparus et projets sans version signalés) et choisit la bonne version Windows de chaque release. Vous pouvez aussi brancher une URL `catalog.json` distante (avec cache hors ligne 6 h).
 
 ### Jaquettes officielles & Diagnostics
 - **Jaquettes Nintendo eShop sans clé API** — Récupère automatiquement les jaquettes officielles 1:1 Switch & Switch 2 **sans aucune clé API**, complété par **SteamGridDB** (optionnel), l'import local et la création de raccourcis Bureau avec icône `.ico` HD multi-tailles.
@@ -72,7 +72,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ## Recompilations prises en charge
 
-Le catalogue intégré ([`catalog.json`](catalog.json)) recense **132 projets Switch & Switch 2**, tous vérifiés avec les règles d'installation de Mango. Mango inclut des adaptateurs dédiés pour les principaux projets, prend automatiquement en charge **tout projet muni d'un manifeste `recomplauncher.json`**, et permet l'ajout manuel de n'importe quel exécutable :
+Le catalogue intégré ([`catalog.json`](catalog.json)) recense **289 projets (30 Switch 2, 102 Switch, 157 Nintendo 64)**, tous vérifiés avec les règles d'installation de Mango. Mango inclut des adaptateurs dédiés pour les principaux projets, prend automatiquement en charge **tout projet muni d'un manifeste `recomplauncher.json`**, et permet l'ajout manuel de n'importe quel exécutable :
 
 | Projet / Jeu | Plateforme | `.ini` & Global | Mods | Backups Saves | MAJ Auto |
 |---|:---:|:---:|:---:|:---:|:---:|

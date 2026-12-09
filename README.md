@@ -4,7 +4,7 @@
 
 # Mango
 
-**A fast, lightweight, Nintendo Switch 2–inspired library, settings manager & updater for static Nintendo Switch and Switch 2 PC recompilations.**
+**A fast, lightweight, Nintendo Switch 2–inspired library, settings manager & updater for static Nintendo Switch, Switch 2 and Nintendo 64 PC recompilations.**
 
 [![Version](https://img.shields.io/badge/version-0.4.1-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Platform](https://img.shields.io/badge/platform-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
@@ -50,7 +50,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ### Prepare Wizard, Updates Center & Catalog
 - **Visual Prepare Wizard** — Recomps that are downloaded but not yet compiled show an **Setup / À préparer** badge with a guided wizard to select your local game files, updates, DLC, keys, and build options (DLSS, FSR 4, etc.) while streaming build progress live.
 - **Updates Center** — Tracks GitHub & Forgejo releases across your library and runs headless update pipelines individually or all at once while preserving saves, mods, and dumps.
-- **Built-in & Remote Catalog** — Browse **130+ open-source Switch & Switch 2 recomps** with their official covers and install them in one click. Mango checks that each project is still online (deleted repositories and projects without a release are flagged) and picks the right Windows build of every release. You can also point Mango to a custom remote `catalog.json` URL (with 6-hour offline caching).
+- **Built-in & Remote Catalog** — Browse **289 open-source Switch, Switch 2 & Nintendo 64 recomps and ports**, grouped by console, with their official covers or original boxes and install them in one click. Mango checks that each project is still online (deleted repositories and projects without a release are flagged) and picks the right Windows build of every release. You can also point Mango to a custom remote `catalog.json` URL (with 6-hour offline caching).
 
 ### Official Artwork & Diagnostics
 - **Keyless Nintendo eShop Artwork** — Automatically fetches crisp 1:1 official Switch & Switch 2 covers with **zero API key required**, with optional **SteamGridDB** search, local image import, and HD multi-size `.ico` Desktop shortcuts.
@@ -72,7 +72,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ## Supported Recompilations
 
-The built-in catalog ([`catalog.json`](catalog.json)) lists **132 Switch & Switch 2 projects**, each checked against Mango's install rules. Mango ships with dedicated adapters for popular recompilations and automatically supports **any project providing a `recomplauncher.json` manifest**, as well as manual entries:
+The built-in catalog ([`catalog.json`](catalog.json)) lists **289 projects (30 Switch 2, 102 Switch, 157 Nintendo 64)**, each checked against Mango's install rules. Mango ships with dedicated adapters for popular recompilations and automatically supports **any project providing a `recomplauncher.json` manifest**, as well as manual entries:
 
 | Project / Game | Platform | `.ini` & Global Graphics | Mod Manager | Save Backups | Auto-Update |
 |---|:---:|:---:|:---:|:---:|:---:|
