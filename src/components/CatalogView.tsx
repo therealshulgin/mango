@@ -11,6 +11,7 @@ import { api, isWebUrl } from "../lib/api";
 import { formatBackendError, localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import { CatalogTile, isUnavailable } from "./CatalogTile";
+import { groupCatalog } from "../lib/catalogGroups";
 import { PlatformFilter } from "./PlatformFilter";
 import {
   PLATFORMS,
@@ -42,6 +43,8 @@ interface CatalogViewProps {
   busy?: boolean;
   containerRef?: React.RefObject<HTMLDivElement | null>;
   onInstall: (item: CatalogItem, customDir?: string) => void;
+  /** Opens the "choose a version" sheet of a game listed by several projects. */
+  onOpenGame: (gameKey: string) => void;
   onChangeDefaultInstallDir: () => void;
   onRefreshCatalog: () => void;
   onSaveCatalogUrl: (url: string) => void;
@@ -64,6 +67,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   busy = false,
   containerRef,
   onInstall,
+  onOpenGame,
   onChangeDefaultInstallDir,
   onRefreshCatalog,
   onSaveCatalogUrl,
@@ -152,30 +156,65 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     api.openExternalUrl(url).catch((e) => onToast(formatBackendError(lang, e)));
   };
 
+  // One tile per game: a game offered by several projects opens a sheet to pick one
   const renderGrid = (items: CatalogItem[]) => (
     <div
       className="grid gap-x-4 gap-y-6"
       style={{ gridTemplateColumns: "repeat(auto-fill, minmax(176px, 1fr))" }}
     >
-      {items.map((item) => {
-        const isInstalled = installedRepos.has(item.repo.toLowerCase());
+      {groupCatalog(items, catalogStatus).map((group) => {
+        const item = group.items[0];
+        if (group.items.length === 1) {
+          const isInstalled = installedRepos.has(item.repo.toLowerCase());
+          return (
+            <CatalogTile
+              key={group.key}
+              lang={lang}
+              item={item}
+              status={catalogStatus[item.id]}
+              installed={isInstalled}
+              installing={installingId === item.id}
+              blocked={opBlocked}
+              onInstall={() => handlePrimaryInstall(item, isInstalled)}
+              onInstallElsewhere={async () => {
+                const dir = await api.pickFolder(
+                  t(lang, "cat.pickFolderFor", { name: item.name })
+                );
+                if (dir) onInstall(item, dir);
+              }}
+              onOpenWebsite={() => item.website && handleOpenWebsite(item.website)}
+            />
+          );
+        }
+        const installedItems = group.items.filter((i) =>
+          installedRepos.has(i.repo.toLowerCase())
+        );
         return (
           <CatalogTile
-            key={item.id}
+            key={group.key}
             lang={lang}
-            item={item}
-            status={catalogStatus[item.id]}
-            installed={isInstalled}
-            installing={installingId === item.id}
-            blocked={opBlocked}
-            onInstall={() => handlePrimaryInstall(item, isInstalled)}
-            onInstallElsewhere={async () => {
-              const dir = await api.pickFolder(
-                t(lang, "cat.pickFolderFor", { name: item.name })
-              );
-              if (dir) onInstall(item, dir);
+            item={{
+              ...item,
+              name: group.name,
+              cover_url: item.cover_url ?? group.items.find((i) => i.cover_url)?.cover_url,
             }}
-            onOpenWebsite={() => item.website && handleOpenWebsite(item.website)}
+            status={catalogStatus[item.id]}
+            installed={installedItems.length > 0}
+            installing={group.items.some((i) => i.id === installingId)}
+            blocked={opBlocked}
+            onInstall={() => onOpenGame(group.key)}
+            onInstallElsewhere={() => onOpenGame(group.key)}
+            onOpenWebsite={() => onOpenGame(group.key)}
+            variants={{
+              count: group.items.length,
+              installedLabel:
+                installedItems.length > 1
+                  ? t(lang, "cat.installedSeveral", { count: installedItems.length })
+                  : installedItems.length === 1
+                    ? t(lang, "cat.installedProject", { name: installedItems[0].project_name })
+                    : undefined,
+              onChoose: () => onOpenGame(group.key),
+            }}
           />
         );
       })}

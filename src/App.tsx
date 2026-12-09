@@ -14,6 +14,7 @@ import {
 import mangoLogo from "./assets/mango-logo.png";
 import { AddGameModal } from "./components/AddGameModal";
 import { ArtworkPickerModal } from "./components/ArtworkPickerModal";
+import { CatalogGameSheet } from "./components/CatalogGameSheet";
 import { CatalogView } from "./components/CatalogView";
 import { GameDetailDrawer } from "./components/GameDetailDrawer";
 import { GameTile } from "./components/GameTile";
@@ -27,7 +28,8 @@ import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { TopBar, type MainTab } from "./components/TopBar";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { UpdatesModal } from "./components/UpdatesModal";
-import { api, baseName, formatPlaytime } from "./lib/api";
+import { api, baseName, formatPlaytime, isWebUrl } from "./lib/api";
+import { gameKey, groupCatalog } from "./lib/catalogGroups";
 import { activateFocused, moveFocus, topDialog } from "./lib/dialog";
 import { useGamepad, type PadAction } from "./lib/gamepad";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
@@ -87,6 +89,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>("library");
   const [libraryPlatform, setLibraryPlatform] = useState<PlatformFilterValue>("all");
   const [catalogPlatform, setCatalogPlatform] = useState<PlatformFilterValue>("all");
+  /** Game whose "choose a version" sheet is open (see catalogGroups.gameKey). */
+  const [openGameKey, setOpenGameKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
 
@@ -377,6 +381,38 @@ export default function App() {
       );
     });
   }, [shownGames, search, libraryPlatform]);
+
+  const installedRepos = useMemo(
+    () =>
+      new Set(
+        library
+          .map((g) => g.repo?.toLowerCase())
+          .filter((r): r is string => Boolean(r))
+      ),
+    [library]
+  );
+
+  const openGroup = useMemo(() => {
+    if (!openGameKey) return null;
+    const items = catalog.filter((item) => gameKey(item) === openGameKey);
+    return items.length > 0 ? groupCatalog(items, catalogStatus)[0] : null;
+  }, [openGameKey, catalog, catalogStatus]);
+
+  // Two installed projects of the same game look alike: label each tile with its project
+  const projectLabels = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const g of shownGames) counts.set(gameKey(g), (counts.get(gameKey(g)) ?? 0) + 1);
+    const labels = new Map<string, string>();
+    for (const g of shownGames) {
+      if ((counts.get(gameKey(g)) ?? 0) < 2) continue;
+      const repo = g.repo?.toLowerCase();
+      const fromCatalog = repo
+        ? catalog.find((item) => item.repo.toLowerCase() === repo)?.project_name
+        : undefined;
+      labels.set(g.id, fromCatalog || g.repo?.split("/").pop() || baseName(g.install_dir));
+    }
+    return labels;
+  }, [shownGames, catalog]);
 
   // Clamp selectedIdx when list changes
   useEffect(() => {
@@ -871,6 +907,7 @@ export default function App() {
   );
 
   const anyModalOpen =
+    Boolean(openGroup) ||
     Boolean(detailGame) ||
     Boolean(artworkGame) ||
     Boolean(prepareGame) ||
@@ -894,7 +931,10 @@ export default function App() {
   const handleNavAction = useCallback(
     (action: PadAction) => {
       if (action === "back") {
-        if (prepareGame) {
+        if (openGroup) {
+          sounds.back();
+          setOpenGameKey(null);
+        } else if (prepareGame) {
           sounds.back();
           setPrepareGameId(null);
         } else if (artworkGame) {
@@ -998,6 +1038,7 @@ export default function App() {
       }
     },
     [
+      openGroup,
       prepareGame,
       artworkGame,
       detailGame,
@@ -1195,6 +1236,10 @@ export default function App() {
           busy={pipelineBusy}
           containerRef={catalogContainerRef}
           onInstall={handleInstallCatalog}
+          onOpenGame={(key) => {
+            sounds.confirm();
+            setOpenGameKey(key);
+          }}
           onRefreshCatalog={handleRefreshCatalog}
           onSaveCatalogUrl={handleSaveCatalogUrl}
           onToast={showToast}
@@ -1310,6 +1355,7 @@ export default function App() {
                   focused={idx === selectedIdx}
                   running={runningIds.has(game.id)}
                   updateInfo={updates[game.id]}
+                  projectLabel={projectLabels.get(game.id)}
                   size="carousel"
                   onFocus={() => {
                     if (idx !== selectedIdx) {
@@ -1525,6 +1571,7 @@ export default function App() {
                   focused={idx === selectedIdx}
                   running={runningIds.has(game.id)}
                   updateInfo={updates[game.id]}
+                  projectLabel={projectLabels.get(game.id)}
                   size="grid"
                   onFocus={() => {
                     if (idx !== selectedIdx) {
@@ -1780,6 +1827,41 @@ export default function App() {
             setAddOpen(false);
           }}
           onAdd={handleAddManual}
+        />
+      )}
+
+      {openGroup && (
+        <CatalogGameSheet
+          lang={lang}
+          group={openGroup}
+          status={catalogStatus}
+          installedRepos={installedRepos}
+          installingId={installingCatalogId}
+          blocked={pipelineBusy}
+          onClose={() => {
+            sounds.back();
+            setOpenGameKey(null);
+          }}
+          onInstall={async (item, pickFolder) => {
+            const installed = installedRepos.has(item.repo.toLowerCase());
+            let dir: string | undefined;
+            if (pickFolder || installed || !config.default_install_dir.trim()) {
+              const picked = await api.pickFolder(
+                t(lang, "cat.pickFolderFor", { name: item.name })
+              );
+              if (!picked) return;
+              dir = picked;
+            }
+            setOpenGameKey(null);
+            handleInstallCatalog(item, dir);
+          }}
+          onOpenWebsite={(url) => {
+            if (!isWebUrl(url, true)) {
+              showToast(t(lang, "cat.invalidUrl"));
+              return;
+            }
+            api.openExternalUrl(url).catch((e) => showToast(formatBackendError(lang, e)));
+          }}
         />
       )}
 

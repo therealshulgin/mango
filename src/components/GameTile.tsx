@@ -11,6 +11,8 @@ interface GameTileProps {
   focused: boolean;
   running: boolean;
   updateInfo?: UpdateInfo;
+  /** Project name, shown when two installed projects of the same game would look alike. */
+  projectLabel?: string;
   size?: "carousel" | "grid";
   onFocus: () => void;
   onLaunch: () => void;
@@ -23,6 +25,7 @@ export const GameTile: React.FC<GameTileProps> = ({
   focused,
   running,
   updateInfo,
+  projectLabel,
   size = "carousel",
   onFocus,
   onLaunch,
@@ -105,7 +108,7 @@ export const GameTile: React.FC<GameTileProps> = ({
               color: "var(--text-primary)",
             }}
           >
-            {game.name}
+            {projectLabel ? `${game.name} · ${projectLabel}` : game.name}
           </span>
         </div>
       )}
@@ -183,10 +186,15 @@ export const GameTile: React.FC<GameTileProps> = ({
         {imgSrc && (
           <>
             <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent pointer-events-none" />
-            <div className="absolute top-3 left-3 flex items-center gap-1.5">
+            <div className="absolute top-3 left-3 flex flex-col items-start gap-1.5">
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/55 text-white backdrop-blur-md">
                 {game.platform}
               </span>
+              {projectLabel && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/55 text-white backdrop-blur-md max-w-[160px] truncate">
+                  {projectLabel}
+                </span>
+              )}
             </div>
           </>
         )}
@@ -244,6 +252,14 @@ export const GameTile: React.FC<GameTileProps> = ({
           <div className="text-sm font-bold truncate" title={game.name}>
             {game.name}
           </div>
+          {projectLabel && (
+            <div
+              className="text-[11px] font-semibold truncate"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {projectLabel}
+            </div>
+          )}
           <div
             className="text-[11px] tabular-nums"
             style={{ color: "var(--text-muted)" }}

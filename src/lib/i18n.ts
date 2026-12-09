@@ -491,6 +491,17 @@ const DICT = {
     "cat.statusNoRelease": "Aucune version",
     "cat.statusPrerelease": "Préversion",
     "cat.otherPlatforms": "Autres plateformes",
+    "cat.versionsCount": "{count} versions",
+    "cat.versionsAvailable": "{count} versions disponibles",
+    "cat.chooseVersion": "Choisir une version",
+    "cat.recommended": "Recommandé",
+    "cat.recommendedHint":
+      "Gérée en natif par Mango, ou la plus suivie parmi les versions stables.",
+    "cat.byAuthor": "par {author}",
+    "cat.installedProject": "{name} installé",
+    "cat.installedSeveral": "{count} versions installées",
+    "cat.sheetSubtitle":
+      "{count} projets proposent ce jeu. Chacun s'installe dans son propre dossier, avec ses sauvegardes et ses mods.",
     "lib.platformEmptyTitle": "Aucun jeu {platform} dans ta bibliothèque",
     "lib.platformEmptyDesc":
       "Le catalogue en propose : installe-les en un clic, tes ROM et tes dumps restent chez toi.",
@@ -986,6 +997,17 @@ const DICT = {
     "cat.statusNoRelease": "No release yet",
     "cat.statusPrerelease": "Pre-release",
     "cat.otherPlatforms": "Other platforms",
+    "cat.versionsCount": "{count} versions",
+    "cat.versionsAvailable": "{count} versions available",
+    "cat.chooseVersion": "Choose a version",
+    "cat.recommended": "Recommended",
+    "cat.recommendedHint":
+      "Supported natively by Mango, or the most followed stable version.",
+    "cat.byAuthor": "by {author}",
+    "cat.installedProject": "{name} installed",
+    "cat.installedSeveral": "{count} versions installed",
+    "cat.sheetSubtitle":
+      "{count} projects offer this game. Each one installs in its own folder, with its own saves and mods.",
     "lib.platformEmptyTitle": "No {platform} games in your library",
     "lib.platformEmptyDesc":
       "The catalog has some: install them in one click, your ROMs and dumps stay on your PC.",

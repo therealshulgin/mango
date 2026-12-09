@@ -1,0 +1,87 @@
+import type { CatalogItem, CatalogItemStatus } from "../types/mango";
+
+/** Every catalog project of one game on one console. */
+export interface CatalogGroup {
+  key: string;
+  platform: string;
+  /** The game's name, without a project name some entries carry in parentheses. */
+  name: string;
+  /** Recommended project first. */
+  items: CatalogItem[];
+}
+
+/** Projects Mango drives with a dedicated adapter (settings, mods, updates). */
+const DEDICATED_ADAPTERS = new Set([
+  "totk_recomp",
+  "dkb_recomp",
+  "mkw_recomp",
+  "odyssey_recomp",
+  "longshot",
+  "las_recomp",
+]);
+
+function normalizedTitle(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/** Same game on the same console, whatever the project ("(HeyListen)" suffixes ignored). */
+export function gameKey(item: { platform: string; name: string }): string {
+  return `${item.platform}|${normalizedTitle(item.name)}`;
+}
+
+/** The project's author: owner of its repository. */
+export function projectAuthor(item: CatalogItem): string {
+  const parts = item.repo.replace(/^forgejo:/, "").split("/");
+  return parts.length >= 2 ? parts[parts.length - 2] : item.repo;
+}
+
+export function isUnavailableStatus(status?: CatalogItemStatus): boolean {
+  return status?.state === "not_found" || status?.state === "no_release";
+}
+
+/**
+ * Groups catalog items by game. Groups keep the order of their first item in `items`
+ * (already sorted by availability and popularity); inside a group the recommended project
+ * comes first: installable, then dedicated Mango support, then a stable release, then
+ * popularity (catalog order).
+ */
+export function groupCatalog(
+  items: CatalogItem[],
+  status: Record<string, CatalogItemStatus>
+): CatalogGroup[] {
+  const order = new Map(items.map((item, i) => [item.id, i]));
+  const rank = (item: CatalogItem): number[] => [
+    isUnavailableStatus(status[item.id]) ? 1 : 0,
+    DEDICATED_ADAPTERS.has(item.adapter) ? 0 : 1,
+    status[item.id]?.prerelease ? 1 : 0,
+    order.get(item.id) ?? 0,
+  ];
+  const compare = (a: CatalogItem, b: CatalogItem) => {
+    const ra = rank(a);
+    const rb = rank(b);
+    for (let i = 0; i < ra.length; i++) {
+      if (ra[i] !== rb[i]) return ra[i] - rb[i];
+    }
+    return 0;
+  };
+
+  const groups = new Map<string, CatalogItem[]>();
+  for (const item of items) {
+    const key = gameKey(item);
+    const list = groups.get(key);
+    if (list) list.push(item);
+    else groups.set(key, [item]);
+  }
+  return [...groups.entries()].map(([key, list]) => ({
+    key,
+    platform: list[0].platform,
+    // The shortest name is the plain title ("… Ocarina of Time", not "… (HeyListen)")
+    name: list.reduce((a, b) => (b.name.length < a.name.length ? b : a)).name,
+    items: [...list].sort(compare),
+  }));
+}
