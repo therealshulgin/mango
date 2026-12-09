@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import type { CatalogItem, CatalogItemStatus } from "../types/mango";
+import { CoverArt } from "./CoverArt";
 
 export function isUnavailable(status?: CatalogItemStatus): boolean {
   return status?.state === "not_found" || status?.state === "no_release";
@@ -115,15 +116,11 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
         title={details || undefined}
       >
         {showCover ? (
-          <img
+          <CoverArt
             src={item.cover_url!}
             alt={item.name}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            draggable={false}
+            remote
             onError={() => setCoverFailed(true)}
-            className="w-full h-full object-cover"
           />
         ) : (
           <div

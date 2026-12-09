@@ -307,9 +307,30 @@ fn find_local_image(dir: &Path, data: &Path) -> (Option<String>, Option<String>)
     (cover, icon)
 }
 
+/// Nintendo 64 projects that Mango may find on disk without knowing their repository.
+fn looks_like_n64(key: &str) -> bool {
+    const N64_PROJECTS: &[&str] = &[
+        "zelda64", "shipwright", "harkinian", "2ship", "sm64", "ghostship", "starship",
+        "spaghettikart", "banjo", "conker", "goldeneye", "perfect dark", "diddy kong racing",
+        "dinosaur planet", "goemon", "n64recomp", "majora",
+    ];
+    // "Mario Kart 64", "Star Fox 64"... but not an architecture suffix like "-windows-x86_64"
+    let words = key.replace("x86_64", " ").replace("x86-64", " ");
+    N64_PROJECTS.iter().any(|p| key.contains(p))
+        || words
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|t| t == "64" || t == "n64")
+}
+
 fn infer_accent_and_platform(repo: Option<&str>, name: &str) -> (String, String) {
+    // A project of the built-in catalog knows its own console
+    if let Some(item) = repo.and_then(crate::catalog::find_builtin_by_repo) {
+        return (item.accent_color.clone(), item.platform.clone());
+    }
     let key = format!("{} {}", repo.unwrap_or(""), name).to_lowercase();
-    if key.contains("totk") || key.contains("tears of the kingdom") {
+    if looks_like_n64(&key) {
+        ("#E4000F".into(), "N64".into())
+    } else if key.contains("totk") || key.contains("tears of the kingdom") {
         ("#22C58B".into(), "Switch".into())
     } else if key.contains("dkb") || key.contains("bananza") {
         ("#F59E0B".into(), "Switch 2".into())
@@ -1473,4 +1494,39 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
 
 pub fn scan_single_folder(dir: &Path) -> Option<GameEntry> {
     detect_known_folder(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nintendo_64_projects_are_recognised_without_a_catalog_entry() {
+        for key in [
+            "mario kart 64",
+            "coop-deluxe/sm64coopdx super mario 64",
+            "zelda64recomp",
+            "ship of harkinian",
+            "star fox 64 recompiled",
+        ] {
+            assert!(looks_like_n64(key), "{}", key);
+        }
+        for key in [
+            "sf2recomp-0.2.0-windows-x86_64",
+            "super mario odyssey",
+            "mario kart world",
+            "x86-64 build",
+        ] {
+            assert!(!looks_like_n64(key), "{}", key);
+        }
+    }
+
+    #[test]
+    fn catalog_projects_take_their_console_from_the_catalog() {
+        // HeyListen (Switch 2 Ocarina of Time) would also match N64 keywords like "ocarina"
+        let (_, platform) = infer_accent_and_platform(Some("Sacrappy/HeyListen"), "Ocarina of Time");
+        assert_eq!(platform, "Switch 2");
+        let (_, platform) = infer_accent_and_platform(Some("valentderah/totk-pc-recomp"), "TotK");
+        assert_eq!(platform, "Switch");
+    }
 }

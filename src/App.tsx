@@ -21,6 +21,7 @@ import {
   countActiveGraphicsOverrides,
   DEFAULT_GLOBAL_GRAPHICS,
 } from "./components/GraphicsView";
+import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { TopBar, type MainTab } from "./components/TopBar";
@@ -30,6 +31,11 @@ import { api, baseName, formatPlaytime } from "./lib/api";
 import { activateFocused, moveFocus, topDialog } from "./lib/dialog";
 import { useGamepad, type PadAction } from "./lib/gamepad";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
+import {
+  PLATFORM_TITLES,
+  countByPlatform,
+  type PlatformFilterValue,
+} from "./lib/platforms";
 import { sounds } from "./lib/sounds";
 import type {
   AddManualGameRequest,
@@ -79,6 +85,8 @@ export default function App() {
   const [updates, setUpdates] = useState<Record<string, UpdateInfo>>({});
 
   const [activeTab, setActiveTab] = useState<MainTab>("library");
+  const [libraryPlatform, setLibraryPlatform] = useState<PlatformFilterValue>("all");
+  const [catalogPlatform, setCatalogPlatform] = useState<PlatformFilterValue>("all");
   const [search, setSearch] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
 
@@ -347,11 +355,20 @@ export default function App() {
     [library]
   );
 
+  // Games the library can show at all (hidden and, if asked, unprepared ones left out)
+  const shownGames = useMemo(
+    () =>
+      library.filter(
+        (g) => !g.hidden && (config.show_unprepared || !g.needs_prepare)
+      ),
+    [library, config.show_unprepared]
+  );
+  const libraryPlatformCounts = useMemo(() => countByPlatform(shownGames), [shownGames]);
+
   const visibleGames = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return library.filter((g) => {
-      if (g.hidden) return false;
-      if (!config.show_unprepared && g.needs_prepare) return false;
+    return shownGames.filter((g) => {
+      if (libraryPlatform !== "all" && g.platform !== libraryPlatform) return false;
       if (!q) return true;
       return (
         g.name.toLowerCase().includes(q) ||
@@ -359,7 +376,7 @@ export default function App() {
         (g.repo?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [library, search, config.show_unprepared]);
+  }, [shownGames, search, libraryPlatform]);
 
   // Clamp selectedIdx when list changes
   useEffect(() => {
@@ -1145,6 +1162,21 @@ export default function App() {
         padName={padName}
       />
 
+      {/* Library: one part per console */}
+      {activeTab === "library" && shownGames.length > 0 && (
+        <div className="flex justify-center pt-4 shrink-0 relative z-10">
+          <PlatformFilter
+            lang={lang}
+            value={libraryPlatform}
+            onChange={(value) => {
+              setLibraryPlatform(value);
+              setSelectedIdx(0);
+            }}
+            counts={libraryPlatformCounts}
+          />
+        </div>
+      )}
+
       {/* Main Content Area */}
       {activeTab === "catalog" ? (
         <CatalogView
@@ -1153,6 +1185,8 @@ export default function App() {
           catalogMeta={catalogMeta}
           catalogStatus={catalogStatus}
           catalogUrl={config.catalog_url}
+          platformFilter={catalogPlatform}
+          onPlatformFilterChange={setCatalogPlatform}
           refreshingCatalog={refreshingCatalog || checkingCatalogStatus}
           library={library}
           search={search}
@@ -1172,6 +1206,34 @@ export default function App() {
             }
           }}
         />
+      ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search ? (
+        // A console part of the library without any game yet: point to its catalog part
+        <main className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
+          <div className="space-y-1 max-w-md">
+            <h2 className="text-xl font-extrabold">
+              {t(lang, "lib.platformEmptyTitle", {
+                platform: PLATFORM_TITLES[libraryPlatform],
+              })}
+            </h2>
+            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+              {t(lang, "lib.platformEmptyDesc")}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              sounds.confirm();
+              setCatalogPlatform(libraryPlatform);
+              setActiveTab("catalog");
+            }}
+            className="px-5 py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer mt-2"
+            style={{ background: "var(--accent-gradient)" }}
+          >
+            {t(lang, "lib.openPlatformCatalog", {
+              platform: PLATFORM_TITLES[libraryPlatform],
+            })}
+          </button>
+        </main>
       ) : visibleGames.length === 0 ? (
         <main className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
           <img

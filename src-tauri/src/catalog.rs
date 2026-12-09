@@ -626,17 +626,36 @@ pub async fn check_catalog_status(
 /// compiled into the executable; the same file can also be served as a remote catalog.
 const BUILTIN_CATALOG_JSON: &str = include_str!("../../catalog.json");
 
-pub fn builtin_catalog() -> Vec<CatalogItem> {
+fn builtin_items() -> &'static [CatalogItem] {
     static BUILTIN: OnceLock<Vec<CatalogItem>> = OnceLock::new();
-    BUILTIN
-        .get_or_init(|| match parse_catalog_json(BUILTIN_CATALOG_JSON) {
-            Ok((items, _)) => items,
-            Err(e) => {
-                eprintln!("[mango] built-in catalog.json is invalid: {}", e);
-                Vec::new()
-            }
-        })
-        .clone()
+    BUILTIN.get_or_init(|| match parse_catalog_json(BUILTIN_CATALOG_JSON) {
+        Ok((items, _)) => items,
+        Err(e) => {
+            eprintln!("[mango] built-in catalog.json is invalid: {}", e);
+            Vec::new()
+        }
+    })
+}
+
+pub fn builtin_catalog() -> Vec<CatalogItem> {
+    builtin_items().to_vec()
+}
+
+/// The built-in catalog project published from `repo` (`owner/name`, with or without the
+/// `forgejo:host/` form), ignoring case.
+pub fn find_builtin_by_repo(repo: &str) -> Option<&'static CatalogItem> {
+    let key = |r: &str| {
+        let r = r.trim().to_ascii_lowercase();
+        let r = r.strip_prefix("forgejo:").map(str::to_string).unwrap_or(r);
+        // Forgejo repos are `host/owner/name`: compare on `owner/name` like GitHub ones
+        let parts: Vec<&str> = r.split('/').collect();
+        parts[parts.len().saturating_sub(2)..].join("/")
+    };
+    let wanted = key(repo);
+    if wanted.is_empty() {
+        return None;
+    }
+    builtin_items().iter().find(|i| key(&i.repo) == wanted)
 }
 
 #[cfg(test)]
@@ -758,7 +777,7 @@ mod tests {
                 item.default_folder_name
             );
             assert!(
-                matches!(item.platform.as_str(), "Switch" | "Switch 2"),
+                matches!(item.platform.as_str(), "Switch" | "Switch 2" | "N64"),
                 "unknown platform for {}",
                 item.id
             );

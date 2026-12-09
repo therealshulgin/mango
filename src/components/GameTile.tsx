@@ -3,6 +3,7 @@ import { ArrowUpCircle, Hammer, HardDrive, Play } from "lucide-react";
 import { api, formatPlaytime } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
 import type { GameEntry, UpdateInfo } from "../types/mango";
+import { CoverArt } from "./CoverArt";
 
 interface GameTileProps {
   game: GameEntry;
@@ -147,13 +148,7 @@ export const GameTile: React.FC<GameTileProps> = ({
         }}
       >
         {imgSrc ? (
-          <img
-            src={imgSrc}
-            alt={game.name}
-            onError={handleImageError}
-            draggable={false}
-            className="w-full h-full object-cover"
-          />
+          <CoverArt src={imgSrc} alt={game.name} onError={handleImageError} />
         ) : (
           <div
             className="w-full h-full flex flex-col justify-between p-5 relative overflow-hidden"

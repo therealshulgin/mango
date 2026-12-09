@@ -802,6 +802,21 @@ pub async fn auto_fetch_artwork_for_game(
 ) -> Result<(String, String), String> {
     let mut last_err = format!("No artwork found for {}", game.name);
 
+    // 0. A catalog project comes with a checked cover (eShop for Switch, box art for N64)
+    if provider == "auto" {
+        let catalog_cover = game
+            .repo
+            .as_deref()
+            .and_then(crate::catalog::find_builtin_by_repo)
+            .and_then(|item| item.cover_url.clone());
+        if let Some(url) = catalog_cover {
+            match download_artwork(&game.id, &url).await {
+                Ok(paths) => return Ok(paths),
+                Err(e) => last_err = e,
+            }
+        }
+    }
+
     // 1. Keyless Nintendo eShop official 1:1 covers (used for "auto" or "nintendo")
     if provider == "auto" || provider == "nintendo" {
         let primary = clean_sgdb_query(&game.name);

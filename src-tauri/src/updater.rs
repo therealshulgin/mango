@@ -1357,11 +1357,14 @@ fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
         .filter(|(name, _)| !HELPERS.iter().any(|h| name.starts_with(h)))
         .collect();
     exes.sort();
-    // Best rank wins; on a tie, the first name in alphabetical order.
+    // Best rank wins; on a tie the shortest name (the default build, not `pd.jpn.x86_64.exe`
+    // next to `pd.x86_64.exe`), then the first in alphabetical order.
     let best = exes
         .iter()
         .enumerate()
-        .max_by_key(|(i, (name, _))| (rank(name), std::cmp::Reverse(*i)))
+        .max_by_key(|(i, (name, _))| {
+            (rank(name), std::cmp::Reverse(name.len()), std::cmp::Reverse(*i))
+        })
         .map(|(i, _)| i)?;
     Some(exes.swap_remove(best).1)
 }
@@ -1535,6 +1538,8 @@ async fn install_catalog_project_inner(
     if entry.repo.is_none() {
         entry.repo = Some(item.repo.clone());
     }
+    // The catalog knows the console; a manifest or a folder name may not (Nintendo 64 ports)
+    entry.platform = item.platform.clone();
 
     let entry = {
         let state = app.state::<AppState>();
@@ -1890,6 +1895,19 @@ mod tests {
         assert_eq!(
             fallback_in(&["ffmpeg.exe", "lasrecomp.exe"], &["Zelda: Inside The Dream", "The Legend of Zelda: Link's Awakening"]).as_deref(),
             Some("lasrecomp.exe")
+        );
+    }
+
+    #[test]
+    fn fallback_exe_prefers_the_default_region_build() {
+        // Perfect Dark and GoldenEye PC ports ship one executable per region
+        assert_eq!(
+            fallback_in(&["pd.jpn.x86_64.exe", "pd.pal.x86_64.exe", "pd.x86_64.exe"], &["Perfect Dark Port", "Perfect Dark"]).as_deref(),
+            Some("pd.x86_64.exe")
+        );
+        assert_eq!(
+            fallback_in(&["ge007.jpn.x86_64.exe", "ge007.pal.x86_64.exe", "ge007.x86_64.exe"], &["GoldenEye 007 PC Port", "GoldenEye 007"]).as_deref(),
+            Some("ge007.x86_64.exe")
         );
     }
 }

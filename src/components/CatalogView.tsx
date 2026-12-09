@@ -11,6 +11,13 @@ import { api, isWebUrl } from "../lib/api";
 import { formatBackendError, localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import { CatalogTile, isUnavailable } from "./CatalogTile";
+import { PlatformFilter } from "./PlatformFilter";
+import {
+  PLATFORMS,
+  PLATFORM_TITLES,
+  countByPlatform,
+  type PlatformFilterValue,
+} from "../lib/platforms";
 import type {
   CatalogItem,
   CatalogItemStatus,
@@ -25,6 +32,8 @@ interface CatalogViewProps {
   /** Online availability per catalog item id (missing = not checked yet). */
   catalogStatus: Record<string, CatalogItemStatus>;
   catalogUrl: string;
+  platformFilter: PlatformFilterValue;
+  onPlatformFilterChange: (value: PlatformFilterValue) => void;
   refreshingCatalog: boolean;
   library: GameEntry[];
   search: string;
@@ -45,6 +54,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   catalogMeta,
   catalogStatus,
   catalogUrl,
+  platformFilter,
+  onPlatformFilterChange,
   refreshingCatalog,
   library,
   search,
@@ -58,9 +69,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   onSaveCatalogUrl,
   onToast,
 }) => {
-  const [platformFilter, setPlatformFilter] = useState<
-    "all" | "Switch 2" | "Switch"
-  >("all");
   const [remotePanelOpen, setRemotePanelOpen] = useState(false);
   const [draftUrl, setDraftUrl] = useState(catalogUrl);
   const opBlocked = Boolean(installingId) || busy;
@@ -102,6 +110,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     [library]
   );
 
+  const platformCounts = useMemo(() => countByPlatform(catalog), [catalog]);
+
   const sourceLabel =
     catalogMeta?.source === "remote"
       ? t(lang, "cat.sourceRemote")
@@ -141,6 +151,36 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     }
     api.openExternalUrl(url).catch((e) => onToast(formatBackendError(lang, e)));
   };
+
+  const renderGrid = (items: CatalogItem[]) => (
+    <div
+      className="grid gap-x-4 gap-y-6"
+      style={{ gridTemplateColumns: "repeat(auto-fill, minmax(176px, 1fr))" }}
+    >
+      {items.map((item) => {
+        const isInstalled = installedRepos.has(item.repo.toLowerCase());
+        return (
+          <CatalogTile
+            key={item.id}
+            lang={lang}
+            item={item}
+            status={catalogStatus[item.id]}
+            installed={isInstalled}
+            installing={installingId === item.id}
+            blocked={opBlocked}
+            onInstall={() => handlePrimaryInstall(item, isInstalled)}
+            onInstallElsewhere={async () => {
+              const dir = await api.pickFolder(
+                t(lang, "cat.pickFolderFor", { name: item.name })
+              );
+              if (dir) onInstall(item, dir);
+            }}
+            onOpenWebsite={() => item.website && handleOpenWebsite(item.website)}
+          />
+        );
+      })}
+    </div>
+  );
 
   return (
     <div
@@ -218,31 +258,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             </span>
           </button>
 
-          <div
-            className="flex p-1 rounded-full gap-1"
-            style={{
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            {(["all", "Switch 2", "Switch"] as const).map((pf) => (
-              <button
-                key={pf}
-                onClick={() => {
-                  sounds.tick();
-                  setPlatformFilter(pf);
-                }}
-                className="px-3.5 py-1 rounded-full text-xs font-bold cursor-pointer transition-all"
-                style={
-                  platformFilter === pf
-                    ? { background: "var(--accent-solid)", color: "#fff" }
-                    : { color: "var(--text-secondary)" }
-                }
-              >
-                {pf === "all" ? t(lang, "cat.all") : pf}
-              </button>
-            ))}
-          </div>
+          <PlatformFilter
+            lang={lang}
+            value={platformFilter}
+            onChange={onPlatformFilterChange}
+            counts={platformCounts}
+          />
         </div>
       </div>
 
@@ -325,34 +346,66 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         >
           {t(lang, "cat.empty")}
         </div>
+      ) : platformFilter === "all" && !search.trim() ? (
+        // Everything: one titled part per console, newest first
+        <div className="space-y-10 pb-8">
+          {PLATFORMS.map((pf) => {
+            const items = filtered.filter((item) => item.platform === pf);
+            if (items.length === 0) return null;
+            return (
+              <section key={pf} className="space-y-4">
+                <div className="flex items-center gap-2.5">
+                  {pf === "N64" ? (
+                    // The four colors of the Nintendo 64 logo
+                    <span className="flex gap-0.5" aria-hidden="true">
+                      {["#E4000F", "#00953A", "#0050B5", "#FFC20E"].map((c) => (
+                        <span key={c} className="w-2 h-2 rounded-[3px]" style={{ background: c }} />
+                      ))}
+                    </span>
+                  ) : (
+                    <span
+                      className="w-1.5 h-5 rounded-full"
+                      style={{ background: "var(--accent-solid)" }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <h2 className="text-lg font-extrabold tracking-tight">
+                    {PLATFORM_TITLES[pf]}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onPlatformFilterChange(pf)}
+                    title={PLATFORM_TITLES[pf]}
+                    className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums cursor-pointer hover:brightness-110"
+                    style={{
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border-subtle)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    {items.length}
+                  </button>
+                </div>
+                {renderGrid(items)}
+              </section>
+            );
+          })}
+          {/* A remote catalog may list a console Mango does not know yet */}
+          {filtered.some((item) => !(PLATFORMS as readonly string[]).includes(item.platform)) && (
+            <section className="space-y-4">
+              <h2 className="text-lg font-extrabold tracking-tight">
+                {t(lang, "cat.otherPlatforms")}
+              </h2>
+              {renderGrid(
+                filtered.filter(
+                  (item) => !(PLATFORMS as readonly string[]).includes(item.platform)
+                )
+              )}
+            </section>
+          )}
+        </div>
       ) : (
-      <div
-        className="grid gap-x-4 gap-y-6 pb-8"
-        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(176px, 1fr))" }}
-      >
-        {filtered.map((item) => {
-          const isInstalled = installedRepos.has(item.repo.toLowerCase());
-          return (
-            <CatalogTile
-              key={item.id}
-              lang={lang}
-              item={item}
-              status={catalogStatus[item.id]}
-              installed={isInstalled}
-              installing={installingId === item.id}
-              blocked={opBlocked}
-              onInstall={() => handlePrimaryInstall(item, isInstalled)}
-              onInstallElsewhere={async () => {
-                const dir = await api.pickFolder(
-                  t(lang, "cat.pickFolderFor", { name: item.name })
-                );
-                if (dir) onInstall(item, dir);
-              }}
-              onOpenWebsite={() => item.website && handleOpenWebsite(item.website)}
-            />
-          );
-        })}
-      </div>
+        renderGrid(filtered)
       )}
     </div>
   );

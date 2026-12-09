@@ -143,7 +143,7 @@ const DICT = {
     // Catalog View
     "cat.title": "Catalogue des Recompilations",
     "cat.subtitle":
-      "Télécharge et installe directement les projets open-source Switch & Switch 2 (tes dumps restent locaux).",
+      "Télécharge et installe directement les projets open-source Switch, Switch 2 et Nintendo 64 (tes dumps et ROM restent locaux).",
     "cat.changeDefaultDir": "Changer le dossier d'installation par défaut",
     "cat.all": "Tous",
     "cat.installed": "Installé",
@@ -490,6 +490,11 @@ const DICT = {
     "cat.statusNotFound": "Dépôt introuvable",
     "cat.statusNoRelease": "Aucune version",
     "cat.statusPrerelease": "Préversion",
+    "cat.otherPlatforms": "Autres plateformes",
+    "lib.platformEmptyTitle": "Aucun jeu {platform} dans ta bibliothèque",
+    "lib.platformEmptyDesc":
+      "Le catalogue en propose : installe-les en un clic, tes ROM et tes dumps restent chez toi.",
+    "lib.openPlatformCatalog": "Voir le catalogue {platform}",
     "cat.unavailableNotFound":
       "Le dépôt de ce projet a été supprimé ou rendu privé : il ne peut plus être installé.",
     "cat.unavailableNoRelease":
@@ -635,7 +640,7 @@ const DICT = {
     // Catalog View
     "cat.title": "Recompilations Catalog",
     "cat.subtitle":
-      "Download and install open-source Switch & Switch 2 recomp projects directly (your dumps stay local).",
+      "Download and install open-source Switch, Switch 2 and Nintendo 64 projects directly (your dumps and ROMs stay local).",
     "cat.changeDefaultDir": "Change default install folder",
     "cat.all": "All",
     "cat.installed": "Installed",
@@ -980,6 +985,11 @@ const DICT = {
     "cat.statusNotFound": "Repository not found",
     "cat.statusNoRelease": "No release yet",
     "cat.statusPrerelease": "Pre-release",
+    "cat.otherPlatforms": "Other platforms",
+    "lib.platformEmptyTitle": "No {platform} games in your library",
+    "lib.platformEmptyDesc":
+      "The catalog has some: install them in one click, your ROMs and dumps stay on your PC.",
+    "lib.openPlatformCatalog": "Browse the {platform} catalog",
     "cat.unavailableNotFound":
       "This project's repository was deleted or made private: it can no longer be installed.",
     "cat.unavailableNoRelease":
