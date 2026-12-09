@@ -3,9 +3,67 @@ use crate::models::{
     AdapterKind, DllInfo, GameEntry, GameRuntimeStatus, RuntimeDeployResult, RuntimeOverview,
     RuntimeVaultStatus,
 };
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+/// Signature checks already made this session, by path, size and modification date.
+static SIGNATURE_CACHE: Mutex<Option<HashMap<(PathBuf, u64, SystemTime), bool>>> = Mutex::new(None);
+
+/// True when `path` carries a valid Authenticode signature whose organisation is NVIDIA or AMD,
+/// the only publishers of the DLLs the vault handles: a forged version number cannot pass this.
+pub fn is_vendor_signed(path: &Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    let key = (
+        path.to_path_buf(),
+        meta.len(),
+        meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+    );
+    if let Some(known) = SIGNATURE_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .get(&key)
+    {
+        return *known;
+    }
+    let signed = query_vendor_signature(path);
+    SIGNATURE_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .insert(key, signed);
+    signed
+}
+
+#[cfg(windows)]
+fn query_vendor_signature(path: &Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    // Static script: the path is read from the environment, never spliced into the code
+    const SCRIPT: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:MANGO_DLL; \
+        if ($s.Status -eq 'Valid') { [Console]::Out.Write($s.SignerCertificate.Subject) }";
+    let Ok(out) = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("MANGO_DLL", path)
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .output()
+    else {
+        return false;
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .split(", ")
+        .any(|part| part == "O=NVIDIA Corporation" || part == "O=Advanced Micro Devices")
+}
+
+#[cfg(not(windows))]
+fn query_vendor_signature(_path: &Path) -> bool {
+    false
+}
 
 pub const DLL_DLSS: &str = "nvngx_dlss.dll";
 pub const DLL_DLSSG: &str = "nvngx_dlssg.dll";
@@ -386,6 +444,12 @@ pub fn import_dll_to_vault(source_path: &Path) -> Result<DllInfo, String> {
             fname
         ));
     }
+    if !is_vendor_signed(source_path) {
+        return Err(format!(
+            "'{}' n'est pas signée par NVIDIA ou AMD : Mango ne la redistribue pas.",
+            fname
+        ));
+    }
 
     let vdir = runtimes_dir();
     let dest = vdir.join(canonical);
@@ -433,8 +497,15 @@ pub fn harvest_newest_from_library(games: &[GameEntry]) -> Result<usize, String>
     let mut copied = 0usize;
     for dll_name in tracked {
         let current_vault = inspect_dll(&vdir, dll_name);
-        let mut best_ver = parse_ver_tuple(current_vault.version.as_deref());
-        let mut best_size = current_vault.size_bytes;
+        // A DLL left in the vault before signatures were checked does not count: a forged
+        // version number would otherwise keep every genuine DLL out
+        let vault_trusted = current_vault.present && is_vendor_signed(&vdir.join(dll_name));
+        let mut best_ver = if vault_trusted {
+            parse_ver_tuple(current_vault.version.as_deref())
+        } else {
+            (0, 0, 0, 0)
+        };
+        let mut best_size = if vault_trusted { current_vault.size_bytes } else { 0 };
         let mut best_path: Option<PathBuf> = None;
 
         for dir in &search_dirs {
@@ -449,11 +520,12 @@ pub fn harvest_newest_from_library(games: &[GameEntry]) -> Result<usize, String>
             let ver_tuple = parse_ver_tuple(ver.as_deref());
             let sz = fs::metadata(&cand).map(|m| m.len()).unwrap_or(0);
 
-            let is_better = !current_vault.present && best_path.is_none()
+            let is_better = !vault_trusted && best_path.is_none()
                 || ver_tuple > best_ver
                 || (ver_tuple == best_ver && ver_tuple == (0, 0, 0, 0) && sz > best_size);
 
-            if is_better {
+            // Checked last, and only for a would-be winner: one PowerShell call per new candidate
+            if is_better && is_vendor_signed(&cand) {
                 best_ver = ver_tuple;
                 best_size = sz;
                 best_path = Some(cand);
@@ -518,7 +590,7 @@ pub fn deploy_to_game(
 
     for dll in to_copy {
         let src = vdir.join(dll);
-        if !src.is_file() || !is_valid_pe_file(&src) {
+        if !src.is_file() || !is_valid_pe_file(&src) || !is_vendor_signed(&src) {
             continue;
         }
         // If the game already stores this DLL inside `<target>/ngx/` (and not `<target>/`),
@@ -527,6 +599,13 @@ pub fn deploy_to_game(
             Some(ngx) if !target.join(dll).is_file() && ngx.join(dll).is_file() => ngx.join(dll),
             _ => target.join(dll),
         };
+        // Never replace a newer DLL the game already has with an older one from the vault
+        if dst.is_file()
+            && parse_ver_tuple(read_pe_file_version(&dst).as_deref())
+                > parse_ver_tuple(read_pe_file_version(&src).as_deref())
+        {
+            continue;
+        }
         copy_dll_safe(&src, &dst).map_err(|e| format!("{} ({}): {}", game.name, dll, e))?;
         copied += 1;
     }
@@ -559,5 +638,29 @@ pub fn deploy_to_all(
         deployed_games,
         copied_files,
         errors,
+    }
+}
+
+#[cfg(all(test, windows))]
+mod signature_tests {
+    use super::*;
+
+    #[test]
+    fn only_dlls_signed_by_nvidia_or_amd_pass() {
+        // A forged PE wins on its version number alone (EXEC-02): it must never pass
+        let dir = std::env::temp_dir().join(format!("mango-dll-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let forged = dir.join(DLL_DLSS);
+        let mut pe = vec![0u8; 0x200];
+        pe[0..2].copy_from_slice(b"MZ");
+        pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+        fs::write(&forged, &pe).unwrap();
+        assert!(is_valid_pe_file(&forged));
+        assert!(!is_vendor_signed(&forged));
+        let _ = fs::remove_dir_all(&dir);
+
+        // Validly signed, but by Microsoft
+        assert!(!is_vendor_signed(Path::new(r"C:Windowsexplorer.exe")));
     }
 }
