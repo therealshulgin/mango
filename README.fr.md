@@ -14,6 +14,9 @@
 
 [English](README.md) · **Français**
 
+<img src="docs/screenshots/home-fr.jpg" alt="Accueil de Mango : carrousel façon Switch 2 des recompilations installées" width="49%" />
+<img src="docs/screenshots/catalog-fr.jpg" alt="Catalogue de Mango : recompilations Switch et Switch 2 avec leurs jaquettes officielles" width="49%" />
+
 </div>
 
 ---
@@ -47,7 +50,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 ### Assistant de préparation, Centre de MAJ & Catalogue
 - **Assistant de préparation (Prepare Wizard)** — Les recomp' téléchargés mais pas encore compilés affichent un badge **À préparer** avec un assistant visuel pour sélectionner vos dumps, mises à jour, DLC, clés et options de compilation (DLSS, FSR 4…) avec progression en direct.
 - **Centre de Mises à jour** — Vérifie les releases GitHub & Forgejo de vos jeux et exécute les pipelines de mise à jour un par un ou tous ensemble tout en préservant vos sauvegardes, mods et dumps.
-- **Catalogue intégré & distant** — Parcourez et installez les projets Switch & Switch 2 open-source, ou branchez une URL `catalog.json` distante (avec cache hors ligne 6 h).
+- **Catalogue intégré & distant** — Parcourez **plus de 130 recomp' Switch & Switch 2 open-source** avec leurs jaquettes officielles, et installez-les en un clic. Mango vérifie que chaque projet est toujours en ligne (dépôts disparus et projets sans version signalés) et choisit la bonne version Windows de chaque release. Vous pouvez aussi brancher une URL `catalog.json` distante (avec cache hors ligne 6 h).
 
 ### Jaquettes officielles & Diagnostics
 - **Jaquettes Nintendo eShop sans clé API** — Récupère automatiquement les jaquettes officielles 1:1 Switch & Switch 2 **sans aucune clé API**, complété par **SteamGridDB** (optionnel), l'import local et la création de raccourcis Bureau avec icône `.ico` HD multi-tailles.
@@ -69,7 +72,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ## Recompilations prises en charge
 
-Mango inclut des adaptateurs dédiés pour les principaux projets Switch & Switch 2, prend automatiquement en charge **tout projet muni d'un manifeste `recomplauncher.json`**, et permet l'ajout manuel de n'importe quel exécutable :
+Le catalogue intégré ([`catalog.json`](catalog.json)) recense **132 projets Switch & Switch 2**, tous vérifiés avec les règles d'installation de Mango. Mango inclut des adaptateurs dédiés pour les principaux projets, prend automatiquement en charge **tout projet muni d'un manifeste `recomplauncher.json`**, et permet l'ajout manuel de n'importe quel exécutable :
 
 | Projet / Jeu | Plateforme | `.ini` & Global | Mods | Backups Saves | MAJ Auto |
 |---|:---:|:---:|:---:|:---:|:---:|

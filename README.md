@@ -14,6 +14,9 @@
 
 **English** · [Français](README.fr.md)
 
+<img src="docs/screenshots/home-en.jpg" alt="Mango home screen: a Switch 2–style carousel of installed recompilations" width="49%" />
+<img src="docs/screenshots/catalog-en.jpg" alt="Mango catalog: Switch and Switch 2 recompilations with their official covers" width="49%" />
+
 </div>
 
 ---
@@ -47,7 +50,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ### Prepare Wizard, Updates Center & Catalog
 - **Visual Prepare Wizard** — Recomps that are downloaded but not yet compiled show an **Setup / À préparer** badge with a guided wizard to select your local game files, updates, DLC, keys, and build options (DLSS, FSR 4, etc.) while streaming build progress live.
 - **Updates Center** — Tracks GitHub & Forgejo releases across your library and runs headless update pipelines individually or all at once while preserving saves, mods, and dumps.
-- **Built-in & Remote Catalog** — Browse and download open-source Switch & Switch 2 recomp projects directly, or point Mango to a custom remote `catalog.json` URL (with 6-hour offline caching).
+- **Built-in & Remote Catalog** — Browse **130+ open-source Switch & Switch 2 recomps** with their official covers and install them in one click. Mango checks that each project is still online (deleted repositories and projects without a release are flagged) and picks the right Windows build of every release. You can also point Mango to a custom remote `catalog.json` URL (with 6-hour offline caching).
 
 ### Official Artwork & Diagnostics
 - **Keyless Nintendo eShop Artwork** — Automatically fetches crisp 1:1 official Switch & Switch 2 covers with **zero API key required**, with optional **SteamGridDB** search, local image import, and HD multi-size `.ico` Desktop shortcuts.
@@ -69,7 +72,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ## Supported Recompilations
 
-Mango ships with dedicated adapters for popular Switch & Switch 2 recompilations and automatically supports **any project providing a `recomplauncher.json` manifest**, as well as manual entries:
+The built-in catalog ([`catalog.json`](catalog.json)) lists **132 Switch & Switch 2 projects**, each checked against Mango's install rules. Mango ships with dedicated adapters for popular recompilations and automatically supports **any project providing a `recomplauncher.json` manifest**, as well as manual entries:
 
 | Project / Game | Platform | `.ini` & Global Graphics | Mod Manager | Save Backups | Auto-Update |
 |---|:---:|:---:|:---:|:---:|:---:|
