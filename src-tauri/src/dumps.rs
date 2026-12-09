@@ -408,6 +408,23 @@ fn score(
     }
 
     // Switch title IDs: the game they belong to, and whether it's the game, an update or DLC
+    let wanted = match need.role.as_str() {
+        "update" => Kind::Update,
+        "dlc" => Kind::Dlc,
+        _ => Kind::Base,
+    };
+    let named = |k: Kind| {
+        let list = match k {
+            Kind::Update => UPDATE_WORDS,
+            Kind::Dlc => DLC_WORDS,
+            Kind::Base => return false,
+        };
+        f.words.iter().any(|w| list.contains(&w.as_str()))
+    };
+    // A file named as an update (or as DLC, when nothing else tells) is never sure to be the game
+    let doubtful = wanted == Kind::Base
+        && !f.folder
+        && (named(Kind::Update) || (facts.title_ids.is_empty() && named(Kind::Dlc)));
     if !facts.title_ids.is_empty() {
         if !families.is_empty() {
             if !facts.title_ids.iter().any(|id| families.contains(&family(*id))) {
@@ -417,23 +434,18 @@ fn score(
             score += if exact { 120 } else { 90 };
             reason = Some("id");
         }
-        let wanted = match need.role.as_str() {
-            "update" => Kind::Update,
-            "dlc" => Kind::Dlc,
-            _ => Kind::Base,
-        };
-        if !facts.title_ids.iter().any(|id| kind(*id) == wanted) {
+        let by_id = facts.title_ids.iter().any(|id| kind(*id) == wanted);
+        // An update can keep its game's ID with a newer version (a .nup does): its name tells
+        let by_name = named(wanted) && facts.title_ids.iter().all(|id| kind(*id) == Kind::Base);
+        if !by_id && !by_name {
             return None; // an update for the game's row, the game for the update's row...
         }
         score += 20;
-    } else if !f.folder {
-        let has = |list: &[&str]| f.words.iter().any(|w| list.contains(&w.as_str()));
-        match need.role.as_str() {
-            "update" => score += if has(UPDATE_WORDS) { 20 } else { -25 },
-            "dlc" => score += if has(DLC_WORDS) { 20 } else { -25 },
-            _ if has(UPDATE_WORDS) || has(DLC_WORDS) => score -= 30,
-            _ => {}
-        }
+    } else if !f.folder && wanted != Kind::Base {
+        score += if named(wanted) { 20 } else { -25 };
+    }
+    if doubtful {
+        score -= 30;
     }
 
     // Known good dumps: same size, then the same CRC32
@@ -481,7 +493,7 @@ fn score(
     Some(Scored {
         score,
         reason: reason.unwrap_or("name"),
-        confident: reason.is_some() || ratio >= 0.999 || acronym,
+        confident: (reason.is_some() || ratio >= 0.999 || acronym) && !doubtful,
     })
 }
 
@@ -1203,6 +1215,42 @@ mod tests {
             .values()
             .flatten()
             .all(|c| !c.path.contains("other.nup")));
+    }
+
+    #[test]
+    fn an_update_that_keeps_its_game_id_goes_to_the_update_row() {
+        // In a .nup, an update can keep the game's title ID, with a newer version
+        let install = TempDir::new();
+        install.file(
+            "recomplauncher.json",
+            br#"{"format": 1, "inputs": [
+                {"id": "game", "formats": [{"type": "file", "extensions": ["nup"]}],
+                 "check": {"ids": ["040074A01BF12000", "040074A01BF12800"]}},
+                {"id": "update", "role": "update", "formats": [{"type": "file", "extensions": ["nup"]}]}]}"#,
+        );
+        let dumps = TempDir::new();
+        dumps.file("DKB/Donkey Kong Bananza.nup", &nup(&[0x0400_74A0_1BF1_2000]));
+        dumps.file("DKB/Donkey Kong Bananza Update 3.2.0.nup", &nup(&[0x0400_74A0_1BF1_2000]));
+
+        let inputs = [
+            spec("game", "game", true, false, &["nup"]),
+            spec("update", "update", true, false, &["nup"]),
+        ];
+        let found = find_candidates_in(
+            "Donkey Kong Bananza",
+            &install.0,
+            &inputs,
+            &[dumps.path()],
+            &[],
+        );
+        assert_eq!(
+            best(&found, "game"),
+            Some(("Donkey Kong Bananza.nup".into(), "id".into(), true))
+        );
+        assert_eq!(
+            best(&found, "update"),
+            Some(("Donkey Kong Bananza Update 3.2.0.nup".into(), "id".into(), true))
+        );
     }
 
     #[test]
