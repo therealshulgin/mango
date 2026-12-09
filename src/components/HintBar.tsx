@@ -1,0 +1,105 @@
+import React from "react";
+import { t, type Lang } from "../lib/i18n";
+import { sounds } from "../lib/sounds";
+import type { GameEntry, MangoConfig } from "../types/mango";
+
+interface HintBarProps {
+  lang: Lang;
+  shownGames: GameEntry[];
+  config: MangoConfig;
+  unpreparedCount: number;
+  persistConfig: (next: MangoConfig, rescan?: boolean, fetchArtwork?: boolean) => Promise<void>;
+}
+
+export const HintBar: React.FC<HintBarProps> = ({
+  lang,
+  shownGames,
+  config,
+  unpreparedCount,
+  persistConfig,
+}) => (
+  <footer
+    className="px-7 py-2.5 flex items-center justify-between text-xs shrink-0 z-20"
+    style={{
+      background: "var(--bg-glass)",
+      borderTop: "1px solid var(--border-subtle)",
+      color: "var(--text-secondary)",
+    }}
+  >
+    <div className="flex items-center gap-3 font-semibold">
+      <span>
+        {t(lang, "footer.summary", {
+          games: shownGames.length,
+          dirs: config.scan_dirs.length,
+        })}
+      </span>
+      {unpreparedCount > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            sounds.tick();
+            persistConfig({
+              ...config,
+              show_unprepared: !config.show_unprepared,
+            });
+          }}
+          className="px-2.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-all hover:brightness-110"
+          style={{
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border-subtle)",
+            color: config.show_unprepared
+              ? "var(--text-muted)"
+              : "var(--warning)",
+          }}
+        >
+          {config.show_unprepared
+            ? t(lang, "footer.hideUnpreparedToggle", {
+                count: unpreparedCount,
+              })
+            : `${t(lang, "footer.unpreparedHidden", {
+                count: unpreparedCount,
+              })} · ${t(lang, "footer.showUnpreparedToggle")}`}
+        </button>
+      )}
+    </div>
+
+    <div className="flex items-center gap-4 text-[11px] font-semibold">
+      <span className="flex items-center gap-1.5">
+        <kbd
+          className="px-1.5 py-0.5 rounded-full font-bold"
+          style={{ background: "var(--kbd-bg)" }}
+        >
+          {t(lang, "footer.keyEnter")}
+        </kbd>
+        {t(lang, "footer.launch")}
+      </span>
+      <span className="flex items-center gap-1.5">
+        <kbd
+          className="px-1.5 py-0.5 rounded-full font-bold"
+          style={{ background: "var(--kbd-bg)" }}
+        >
+          {t(lang, "footer.keyOptions")}
+        </kbd>
+        {t(lang, "footer.options")}
+      </span>
+      <span className="flex items-center gap-1.5">
+        <kbd
+          className="px-1.5 py-0.5 rounded-full font-bold"
+          style={{ background: "var(--kbd-bg)" }}
+        >
+          L / R
+        </kbd>
+        {t(lang, "footer.catalog")}
+      </span>
+      <span className="flex items-center gap-1.5">
+        <kbd
+          className="px-1.5 py-0.5 rounded-full font-bold"
+          style={{ background: "var(--kbd-bg)" }}
+        >
+          {config.view_mode === "grid" ? "← → ↑ ↓" : "← →"}
+        </kbd>
+        {t(lang, "footer.navigate")}
+      </span>
+    </div>
+  </footer>
+);

@@ -1,43 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowUpCircle,
-  FolderOpen,
-  Hammer,
-  Image as ImageIcon,
-  MonitorUp,
-  Play,
-  Plus,
-  Settings,
-  SlidersHorizontal,
-  Square,
-} from "lucide-react";
-import mangoLogo from "./assets/mango-logo.png";
 import { AddGameModal } from "./components/AddGameModal";
 import { ArtworkPickerModal } from "./components/ArtworkPickerModal";
 import { CatalogGameSheet } from "./components/CatalogGameSheet";
 import { CatalogView } from "./components/CatalogView";
 import { GameDetailDrawer } from "./components/GameDetailDrawer";
-import { GameTile } from "./components/GameTile";
-import {
-  countActiveGraphicsOverrides,
-  DEFAULT_GLOBAL_GRAPHICS,
-} from "./lib/graphics";
+import { HintBar } from "./components/HintBar";
 import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { TopBar, type MainTab } from "./components/TopBar";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { UpdatesModal } from "./components/UpdatesModal";
-import { api, baseName, formatPlaytime, isWebUrl } from "./lib/api";
+import { WindowBoundary } from "./components/WindowBoundary";
+import { CarouselView } from "./components/library/CarouselView";
+import { EmptyLibrary } from "./components/library/EmptyLibrary";
+import { GridView } from "./components/library/GridView";
+import { PlatformEmpty } from "./components/library/PlatformEmpty";
+import { countActiveGraphicsOverrides, DEFAULT_GLOBAL_GRAPHICS } from "./lib/graphics";
+import { api, baseName, isWebUrl } from "./lib/api";
 import { gameKey, groupCatalog } from "./lib/catalogGroups";
 import { activateFocused, moveFocus, topDialog } from "./lib/dialog";
 import { useGamepad, type PadAction } from "./lib/gamepad";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
-import {
-  PLATFORM_TITLES,
-  countByPlatform,
-  type PlatformFilterValue,
-} from "./lib/platforms";
+import { countByPlatform, type PlatformFilterValue } from "./lib/platforms";
 import { sounds } from "./lib/sounds";
 import type {
   AddManualGameRequest,
@@ -74,23 +59,6 @@ const TAB_ORDER: MainTab[] = ["library", "catalog"];
  * prepared again for a new release stays in the library, with its "To prepare" badge.
  */
 const neverPrepared = (g: GameEntry) => g.needs_prepare && !g.prepared_version;
-
-/** Keeps a render error inside one window: that window closes, the rest of Mango stays usable. */
-class WindowBoundary extends React.Component<
-  { onError: (error: unknown) => void; children: React.ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  componentDidCatch(error: unknown) {
-    this.props.onError(error);
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
 
 export default function App() {
   const [config, setConfig] = useState<MangoConfig>(DEFAULT_CONFIG);
@@ -1310,430 +1278,69 @@ export default function App() {
         />
       ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search ? (
         // A console part of the library without any game yet: point to its catalog part
-        <main className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
-          <div className="space-y-1 max-w-md">
-            <h2 className="text-xl font-extrabold">
-              {t(lang, "lib.platformEmptyTitle", {
-                platform: PLATFORM_TITLES[libraryPlatform],
-              })}
-            </h2>
-            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              {t(lang, "lib.platformEmptyDesc")}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              sounds.confirm();
-              setCatalogPlatform(libraryPlatform);
-              setActiveTab("catalog");
-            }}
-            className="px-5 py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer mt-2"
-            style={{ background: "var(--accent-gradient)" }}
-          >
-            {t(lang, "lib.openPlatformCatalog", {
-              platform: PLATFORM_TITLES[libraryPlatform],
-            })}
-          </button>
-        </main>
+        <PlatformEmpty
+          lang={lang}
+          libraryPlatform={libraryPlatform}
+          setCatalogPlatform={setCatalogPlatform}
+          setActiveTab={setActiveTab}
+        />
       ) : visibleGames.length === 0 ? (
-        <main className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
-          <img
-            src={mangoLogo}
-            alt="Mango"
-            draggable={false}
-            className="w-20 h-20 object-contain drop-shadow-2xl select-none"
-          />
-          <div className="space-y-1 max-w-md">
-            <h2 className="text-xl font-extrabold">
-              {search
-                ? t(lang, "home.emptySearchTitle")
-                : t(lang, "home.emptyTitle")}
-            </h2>
-            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              {search
-                ? t(lang, "home.emptySearchDesc")
-                : t(lang, "home.emptyDesc")}
-            </p>
-          </div>
-          <div className="flex gap-3 mt-2">
-            <button
-              type="button"
-              onClick={() => {
-                sounds.confirm();
-                setSettingsTab("general");
-                setSettingsOpen(true);
-              }}
-              className="px-5 py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer"
-              style={{
-                background: "var(--accent-gradient)",
-              }}
-            >
-              {t(lang, "home.configureFolders")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("catalog")}
-              className="px-5 py-2.5 rounded-2xl text-sm font-bold cursor-pointer"
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border-strong)",
-              }}
-            >
-              {t(lang, "home.openCatalog")}
-            </button>
-          </div>
-        </main>
+        <EmptyLibrary
+          search={search}
+          lang={lang}
+          setSettingsTab={setSettingsTab}
+          setSettingsOpen={setSettingsOpen}
+          setActiveTab={setActiveTab}
+        />
       ) : config.view_mode === "carousel" ? (
-        <main className="flex-1 flex flex-col justify-center overflow-hidden relative z-10">
-          {/* Switch 2 Horizontal Carousel */}
-          <div
-            ref={carouselRef}
-            onWheel={(e) => {
-              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                carouselRef.current?.scrollBy({
-                  left: e.deltaY * 1.4,
-                  behavior: "smooth",
-                });
-              }
-            }}
-            className="flex items-center gap-5 overflow-x-auto no-scrollbar px-16 pb-4"
-          >
-            {visibleGames.map((game, idx) => (
-              <div
-                key={game.id}
-                ref={(el) => {
-                  tileRefs.current[idx] = el;
-                }}
-              >
-                <GameTile
-                  game={game}
-                  lang={lang}
-                  focused={idx === selectedIdx}
-                  running={runningIds.has(game.id)}
-                  updateInfo={updates[game.id]}
-                  projectLabel={projectLabels.get(game.id)}
-                  size="carousel"
-                  onFocus={() => {
-                    if (idx !== selectedIdx) {
-                      sounds.tick();
-                      setSelectedIdx(idx);
-                    }
-                  }}
-                  onLaunch={() => handleLaunch(game)}
-                  onOpenDetails={() => {
-                    setSelectedIdx(idx);
-                    sounds.confirm();
-                    setDetailGameId(game.id);
-                  }}
-                />
-              </div>
-            ))}
-
-            {/* Switch-style end-of-row "Add Recomp" tile */}
-            <div className="flex flex-col items-center shrink-0 pt-10 pb-4 px-1">
-              <div className="h-8 mb-2.5" />
-              <button
-                type="button"
-                onClick={() => {
-                  sounds.confirm();
-                  setAddOpen(true);
-                }}
-                className="w-[180px] h-[180px] rounded-[26px] flex flex-col items-center justify-center gap-2.5 cursor-pointer transition-all hover:scale-105"
-                style={{
-                  background: "var(--bg-surface)",
-                  border: "2px dashed var(--border-strong)",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                <Plus className="w-8 h-8" />
-                <span className="text-xs font-bold">
-                  {t(lang, "home.addTile")}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* Signature Switch 2 Circular Action Dock for focused game */}
-          {focusedGame && (
-            <div className="flex flex-col items-center mt-5 gap-3 animate-fade-up">
-              <div className="flex items-center gap-3.5">
-                {/* Play / Prepare / Stop hero pill */}
-                {runningIds.has(focusedGame.id) ? (
-                  <button
-                    type="button"
-                    onClick={() => handleStop(focusedGame)}
-                    className="h-12 px-7 rounded-full text-sm font-extrabold text-white bg-red-600 hover:bg-red-700 flex items-center gap-2 shadow-lg cursor-pointer transition-all hover:scale-105"
-                  >
-                    <Square className="w-4 h-4 fill-current" />
-                    <span>{t(lang, "home.stop")}</span>
-                  </button>
-                ) : focusedGame.needs_prepare && focusedGame.prepare_program ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sounds.confirm();
-                      setPrepareGameId(focusedGame.id);
-                    }}
-                    className="h-12 px-8 rounded-full text-sm font-extrabold text-white flex items-center gap-2 shadow-lg cursor-pointer transition-all hover:scale-105 hover:brightness-110"
-                    style={{
-                      background: "var(--warning-gradient)",
-                    }}
-                  >
-                    <Hammer className="w-4 h-4" />
-                    <span>{t(lang, "drawer.prepare")}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleLaunch(focusedGame)}
-                    className="h-12 px-8 rounded-full text-sm font-extrabold text-white flex items-center gap-2 shadow-lg cursor-pointer transition-all hover:scale-105 hover:brightness-110"
-                    style={{
-                      background: `linear-gradient(135deg, ${focusedGame.accent_color}, var(--accent-solid))`,
-                    }}
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>{t(lang, "home.play")}</span>
-                  </button>
-                )}
-
-                {/* Switch circular icon buttons */}
-                {[
-                  {
-                    icon: SlidersHorizontal,
-                    label: t(lang, "home.dockOptions"),
-                    color: "var(--info)",
-                    onClick: () => {
-                      sounds.confirm();
-                      setDetailGameId(focusedGame.id);
-                    },
-                  },
-                  {
-                    icon: ArrowUpCircle,
-                    label: updates[focusedGame.id]?.has_update
-                      ? t(lang, "home.dockUpdateVer", {
-                          ver: updates[focusedGame.id].latest_version,
-                        })
-                      : t(lang, "home.dockUpdates"),
-                    color: updates[focusedGame.id]?.has_update
-                      ? "var(--danger)"
-                      : "var(--success)",
-                    badge: updates[focusedGame.id]?.has_update,
-                    onClick: () => {
-                      if (updates[focusedGame.id]?.has_update) {
-                        handleRunUpdate(focusedGame);
-                      } else {
-                        sounds.confirm();
-                        setDetailGameId(focusedGame.id);
-                      }
-                    },
-                  },
-                  {
-                    icon: ImageIcon,
-                    label: t(lang, "home.dockArtwork"),
-                    color: "var(--warning)",
-                    onClick: () => {
-                      sounds.confirm();
-                      setArtworkGameId(focusedGame.id);
-                    },
-                  },
-                  {
-                    icon: MonitorUp,
-                    label: t(lang, "home.dockShortcut"),
-                    color: "var(--violet)",
-                    onClick: () => handleCreateShortcut(focusedGame),
-                  },
-                  {
-                    icon: FolderOpen,
-                    label: t(lang, "home.dockFolder"),
-                    color: "var(--text-secondary)",
-                    onClick: () =>
-                      api
-                        .openFolder(focusedGame.install_dir)
-                        .catch((e) => showToast(formatBackendError(lang, e))),
-                  },
-                  {
-                    icon: Settings,
-                    label: t(lang, "home.dockSettings"),
-                    color: "var(--text-secondary)",
-                    onClick: () => {
-                      sounds.confirm();
-                      setSettingsTab("general");
-                      setSettingsOpen(true);
-                    },
-                  },
-                ].map((btn) => {
-                  const Icon = btn.icon;
-                  return (
-                    <button
-                      type="button"
-                      key={btn.label}
-                      onClick={btn.onClick}
-                      title={btn.label}
-                      aria-label={btn.label}
-                      className="relative w-12 h-12 rounded-full flex items-center justify-center cursor-pointer transition-all hover:scale-110 hover:-translate-y-0.5 shadow-md"
-                      style={{
-                        background: "var(--bg-surface)",
-                        border: "1px solid var(--border-strong)",
-                        color: btn.color,
-                      }}
-                    >
-                      <Icon className="w-5 h-5" />
-                      {btn.badge && (
-                        <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[var(--danger-solid)] border-2 border-[var(--bg-canvas)]" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div
-                className="text-xs font-medium flex items-center gap-2"
-                style={{ color: "var(--text-muted)" }}
-              >
-                <span>{focusedGame.platform}</span>
-                {focusedGame.installed_version && (
-                  <>
-                    <span>·</span>
-                    <span className="tabular-nums">
-                      v{focusedGame.installed_version.replace(/^v/i, "")}
-                    </span>
-                  </>
-                )}
-                <span>·</span>
-                <span className="tabular-nums">
-                  {formatPlaytime(focusedGame.playtime_seconds, lang)}
-                </span>
-              </div>
-            </div>
-          )}
-        </main>
+        <CarouselView
+          carouselRef={carouselRef}
+          visibleGames={visibleGames}
+          tileRefs={tileRefs}
+          lang={lang}
+          selectedIdx={selectedIdx}
+          runningIds={runningIds}
+          updates={updates}
+          projectLabels={projectLabels}
+          setSelectedIdx={setSelectedIdx}
+          handleLaunch={handleLaunch}
+          setDetailGameId={setDetailGameId}
+          setAddOpen={setAddOpen}
+          focusedGame={focusedGame}
+          handleStop={handleStop}
+          setPrepareGameId={setPrepareGameId}
+          handleRunUpdate={handleRunUpdate}
+          setArtworkGameId={setArtworkGameId}
+          handleCreateShortcut={handleCreateShortcut}
+          showToast={showToast}
+          setSettingsTab={setSettingsTab}
+          setSettingsOpen={setSettingsOpen}
+        />
       ) : (
         /* "All Software" Grid View */
-        <main className="flex-1 overflow-y-auto mango-scroll px-8 py-6 relative z-10">
-          <div
-            ref={gridRef}
-            className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5 pb-10"
-          >
-            {visibleGames.map((game, idx) => (
-              <div
-                key={game.id}
-                ref={(el) => {
-                  tileRefs.current[idx] = el;
-                }}
-              >
-                <GameTile
-                  game={game}
-                  lang={lang}
-                  focused={idx === selectedIdx}
-                  running={runningIds.has(game.id)}
-                  updateInfo={updates[game.id]}
-                  projectLabel={projectLabels.get(game.id)}
-                  size="grid"
-                  onFocus={() => {
-                    if (idx !== selectedIdx) {
-                      sounds.tick();
-                      setSelectedIdx(idx);
-                    }
-                  }}
-                  onLaunch={() => handleLaunch(game)}
-                  onOpenDetails={() => {
-                    setSelectedIdx(idx);
-                    sounds.confirm();
-                    setDetailGameId(game.id);
-                  }}
-                />
-              </div>
-            ))}
-          </div>
-        </main>
+        <GridView
+          gridRef={gridRef}
+          visibleGames={visibleGames}
+          tileRefs={tileRefs}
+          lang={lang}
+          selectedIdx={selectedIdx}
+          runningIds={runningIds}
+          updates={updates}
+          projectLabels={projectLabels}
+          setSelectedIdx={setSelectedIdx}
+          handleLaunch={handleLaunch}
+          setDetailGameId={setDetailGameId}
+        />
       )}
 
       {/* Authentic Switch 2 Bottom Hint Strip */}
-      <footer
-        className="px-7 py-2.5 flex items-center justify-between text-xs shrink-0 z-20"
-        style={{
-          background: "var(--bg-glass)",
-          borderTop: "1px solid var(--border-subtle)",
-          color: "var(--text-secondary)",
-        }}
-      >
-        <div className="flex items-center gap-3 font-semibold">
-          <span>
-            {t(lang, "footer.summary", {
-              games: shownGames.length,
-              dirs: config.scan_dirs.length,
-            })}
-          </span>
-          {unpreparedCount > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                sounds.tick();
-                persistConfig({
-                  ...config,
-                  show_unprepared: !config.show_unprepared,
-                });
-              }}
-              className="px-2.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-all hover:brightness-110"
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border-subtle)",
-                color: config.show_unprepared
-                  ? "var(--text-muted)"
-                  : "var(--warning)",
-              }}
-            >
-              {config.show_unprepared
-                ? t(lang, "footer.hideUnpreparedToggle", {
-                    count: unpreparedCount,
-                  })
-                : `${t(lang, "footer.unpreparedHidden", {
-                    count: unpreparedCount,
-                  })} · ${t(lang, "footer.showUnpreparedToggle")}`}
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-4 text-[11px] font-semibold">
-          <span className="flex items-center gap-1.5">
-            <kbd
-              className="px-1.5 py-0.5 rounded-full font-bold"
-              style={{ background: "var(--kbd-bg)" }}
-            >
-              {t(lang, "footer.keyEnter")}
-            </kbd>
-            {t(lang, "footer.launch")}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <kbd
-              className="px-1.5 py-0.5 rounded-full font-bold"
-              style={{ background: "var(--kbd-bg)" }}
-            >
-              {t(lang, "footer.keyOptions")}
-            </kbd>
-            {t(lang, "footer.options")}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <kbd
-              className="px-1.5 py-0.5 rounded-full font-bold"
-              style={{ background: "var(--kbd-bg)" }}
-            >
-              L / R
-            </kbd>
-            {t(lang, "footer.catalog")}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <kbd
-              className="px-1.5 py-0.5 rounded-full font-bold"
-              style={{ background: "var(--kbd-bg)" }}
-            >
-              {config.view_mode === "grid" ? "← → ↑ ↓" : "← →"}
-            </kbd>
-            {t(lang, "footer.navigate")}
-          </span>
-        </div>
-      </footer>
+      <HintBar
+        lang={lang}
+        shownGames={shownGames}
+        config={config}
+        unpreparedCount={unpreparedCount}
+        persistConfig={persistConfig}
+      />
 
       {/* Drawers & Modals */}
       {detailGame && (
