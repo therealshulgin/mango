@@ -1,0 +1,249 @@
+use super::*;
+use serde_json::json;
+
+/// Release assets as GitHub lists them: `(file name, size in MB)`.
+fn assets(list: &[(&str, u64)]) -> Vec<Value> {
+    list.iter()
+        .map(|(name, mb)| {
+            json!({
+                "name": name,
+                "size": mb * 1_048_576,
+                "browser_download_url": format!("https://example.com/{}", name),
+            })
+        })
+        .collect()
+}
+
+fn pick(list: &[(&str, u64)], avx2: bool) -> Option<String> {
+    pick_windows_asset_for(&assets(list), avx2).map(|a| a.name)
+}
+
+// The cases below are real releases of catalog projects (December 2026).
+
+#[test]
+fn source_archive_is_never_installed() {
+    // xc2-ns2-recomp v0.3.6: the launcher sources used to be installed instead of the game.
+    let release = [
+        ("SHA256SUMS.txt", 0),
+        ("xc2-launcher-0.3.6-src.zip", 1),
+        ("XC2-package-dist-0.3.6.zip", 233),
+    ];
+    assert_eq!(pick(&release, true).as_deref(), Some("XC2-package-dist-0.3.6.zip"));
+}
+
+#[test]
+fn debug_symbols_and_deck_plugin_are_skipped() {
+    // fefw-recomp v0.6.1
+    let release = [
+        ("fefw-recomp-0.6.1-decky.zip", 0),
+        ("fefw-recomp-0.6.1-linux-x64.tar.gz", 286),
+        ("fefw-recomp-0.6.1-win64-symbols.zip", 23),
+        ("fefw-recomp-0.6.1-win64.zip", 159),
+        ("fefw-recomp-install.py", 0),
+    ];
+    assert_eq!(pick(&release, true).as_deref(), Some("fefw-recomp-0.6.1-win64.zip"));
+}
+
+#[test]
+fn partial_update_packages_lose_to_the_full_build() {
+    // mtf-recompiled v1.0.2
+    let mtf = [
+        ("internal-updater-v1.0.2-win64.zip", 12),
+        ("mtf-recomp-1.0.2-src.zip", 4),
+        ("MTF-Recomp-v1.0.2-Linux-x64-Experimental.tar.gz", 192),
+        ("MTF-Recomp-v1.0.2-Windows-x64.zip", 199),
+    ];
+    assert_eq!(pick(&mtf, true).as_deref(), Some("MTF-Recomp-v1.0.2-Windows-x64.zip"));
+    // SpaceAnimalsRecomp 1.2.0
+    let star_fox = [
+        ("SpaceAnimalsRecomp-1.2.0-update.zip", 59),
+        ("SpaceAnimalsRecomp-1.2.0-windows.zip", 275),
+        ("spaceanimalsrecomp_1.2.0_amd64.deb", 115),
+    ];
+    assert_eq!(pick(&star_fox, true).as_deref(), Some("SpaceAnimalsRecomp-1.2.0-windows.zip"));
+    // LZA-Recomp v1.3.1
+    let lza = [
+        ("LZA-Recomp-ZA-hotfix-v1.3.1.zip", 4),
+        ("LZA-Recomp-ZA-windows-x64-v1.3.1.zip", 99),
+    ];
+    assert_eq!(pick(&lza, true).as_deref(), Some("LZA-Recomp-ZA-windows-x64-v1.3.1.zip"));
+}
+
+#[test]
+fn no_avx2_build_only_on_cpus_without_avx2() {
+    // mkw-recomp v0.1.24
+    let release = [
+        ("mkw-recomp-0.1.24-windows-x64-noavx2.zip", 218),
+        ("mkw-recomp-0.1.24-windows-x64.zip", 219),
+        ("mkw-recomp-0.1.24-x86_64.AppImage", 232),
+    ];
+    assert_eq!(pick(&release, true).as_deref(), Some("mkw-recomp-0.1.24-windows-x64.zip"));
+    assert_eq!(
+        pick(&release, false).as_deref(),
+        Some("mkw-recomp-0.1.24-windows-x64-noavx2.zip")
+    );
+}
+
+#[test]
+fn existing_good_choices_are_kept() {
+    let cases: [(&[(&str, u64)], &str); 5] = [
+        (
+            &[
+                ("DKB-Launcher.exe", 0),
+                ("DKB-Setup-0.6.0+3dacca73-macos-arm64.zip", 5),
+                ("DKB-Setup-0.6.0+3dacca73-windows.zip", 126),
+            ],
+            "DKB-Setup-0.6.0+3dacca73-windows.zip",
+        ),
+        (
+            &[
+                ("LongshotLauncher-v2.1.0-windows-x64-setup.exe", 58),
+                ("LongshotLauncher-v2.1.0-windows-x64.exe", 58),
+                ("LongshotLauncher-v2.1.0-windows-x64.zip", 22),
+            ],
+            "LongshotLauncher-v2.1.0-windows-x64.zip",
+        ),
+        (
+            &[
+                ("HeyListen-v0.4.4-Windows-x64.zip", 466),
+                ("HeyListenBuilder.exe", 0),
+            ],
+            "HeyListen-v0.4.4-Windows-x64.zip",
+        ),
+        (
+            &[
+                ("Recompia-0.24.1-android-arm64.apk", 71),
+                ("Recompia-0.24.1-macos-aarch64.zip", 68),
+                ("Recompia-0.24.1-windows-x64.zip", 191),
+            ],
+            "Recompia-0.24.1-windows-x64.zip",
+        ),
+        (
+            &[
+                ("HWAoI-Compiler-Windows-x64.zip", 201),
+                ("HWAoI-Compiler-Windows-x64.zip.sha256", 0),
+            ],
+            "HWAoI-Compiler-Windows-x64.zip",
+        ),
+    ];
+    for (release, expected) in cases {
+        assert_eq!(pick(release, true).as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn release_without_windows_build_gives_nothing() {
+    let release = [
+        ("Game-1.0-linux-x86_64.AppImage", 100),
+        ("Game-1.0-macOS.dmg", 90),
+        ("Game-1.0-src.zip", 3),
+    ];
+    assert_eq!(pick(&release, true), None);
+}
+
+/// Creates `files` in a fresh temp folder and returns the program Mango would start.
+fn fallback_in(files: &[&str], hints: &[&str]) -> Option<String> {
+    let dir = std::env::temp_dir().join(format!("mango-test-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    for name in files {
+        fs::write(dir.join(name), b"").unwrap();
+    }
+    let picked = find_fallback_exe(&dir, hints)
+        .map(|p| p.file_name().unwrap().to_string_lossy().to_string());
+    let _ = fs::remove_dir_all(&dir);
+    picked
+}
+
+#[test]
+fn fallback_exe_prefers_the_launcher_and_skips_helpers() {
+    assert_eq!(fallback_in(&[], &[]), None);
+    assert_eq!(fallback_in(&["createdump.exe", "unins000.exe", "README.txt"], &[]), None);
+    // xc2-ns2-recomp package
+    assert_eq!(
+        fallback_in(
+            &["createdump.exe", "unins000.exe", "README.txt", "aaa-tool.exe", "xc2-launcher.exe"],
+            &["xc2-ns2-recomp", "Xenoblade Chronicles 2 (Switch 2 Edition)"],
+        )
+        .as_deref(),
+        Some("xc2-launcher.exe")
+    );
+}
+
+#[test]
+fn fallback_exe_prefers_the_project_name_over_updaters_and_helpers() {
+    // MHGU Recomp: the updater comes first alphabetically
+    assert_eq!(
+        fallback_in(&["mhgurecomp-updater.exe", "mhgurecomp.exe"], &["MHGU Recomp", "Monster Hunter Generations Ultimate"]).as_deref(),
+        Some("mhgurecomp.exe")
+    );
+    // Strikers Recomp
+    assert_eq!(
+        fallback_in(&["StrikersRecomp.exe", "StrikersSetup.exe", "strikers_native.exe"], &["Strikers Recomp", "Mario Strikers: Battle League"]).as_deref(),
+        Some("StrikersRecomp.exe")
+    );
+    // uDPRE (Unity build)
+    assert_eq!(
+        fallback_in(&["Dpr.exe", "UnityCrashHandler64.exe", "uDPRE World Host.exe", "uDPRE.exe"], &["uDPRE", "Pokémon Brilliant Diamond"]).as_deref(),
+        Some("uDPRE.exe")
+    );
+    // Zelda: Inside The Dream ships ffmpeg next to the game
+    assert_eq!(
+        fallback_in(&["ffmpeg.exe", "lasrecomp.exe"], &["Zelda: Inside The Dream", "The Legend of Zelda: Link's Awakening"]).as_deref(),
+        Some("lasrecomp.exe")
+    );
+}
+
+#[test]
+fn fallback_exe_prefers_the_default_region_build() {
+    // Perfect Dark and GoldenEye PC ports ship one executable per region
+    assert_eq!(
+        fallback_in(&["pd.jpn.x86_64.exe", "pd.pal.x86_64.exe", "pd.x86_64.exe"], &["Perfect Dark Port", "Perfect Dark"]).as_deref(),
+        Some("pd.x86_64.exe")
+    );
+    assert_eq!(
+        fallback_in(&["ge007.jpn.x86_64.exe", "ge007.pal.x86_64.exe", "ge007.x86_64.exe"], &["GoldenEye 007 PC Port", "GoldenEye 007"]).as_deref(),
+        Some("ge007.x86_64.exe")
+    );
+}
+
+#[test]
+fn catalog_installs_never_go_over_another_program() {
+    // NET-01: a folder of the same name may hold an emulator, another port or a dump
+    let root = std::env::temp_dir().join(format!("mango-install-{}", uuid::Uuid::new_v4()));
+    let dir = root.join("Ryujinx");
+    assert!(may_install_into(&dir, "someone/proj", &[]), "missing folder");
+    fs::create_dir_all(&dir).unwrap();
+    assert!(may_install_into(&dir, "someone/proj", &[]), "empty folder");
+    fs::write(dir.join("Ryujinx.exe"), b"MZ").unwrap();
+    assert!(!may_install_into(&dir, "someone/proj", &[]), "another program");
+    fs::write(dir.join(INSTALL_MARKER), "Someone/Proj").unwrap();
+    assert!(may_install_into(&dir, "someone/proj", &[]), "this project, put there by Mango");
+    assert!(!may_install_into(&dir, "other/proj", &[]), "another project put there by Mango");
+
+    // Known to the library under the same repo: a reinstall
+    let game = root.join("Game");
+    fs::create_dir_all(&game).unwrap();
+    fs::write(game.join("game.exe"), b"MZ").unwrap();
+    fs::write(
+        game.join("recomplauncher.json"),
+        r#"{"name":"Game","repo":"someone/proj","start":{"program":["game.exe"]}}"#,
+    )
+    .unwrap();
+    let entry = scan_single_folder(&game).unwrap();
+    assert!(may_install_into(&game, "Someone/Proj", std::slice::from_ref(&entry)));
+    assert!(!may_install_into(&game, "other/proj", std::slice::from_ref(&entry)));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_installed_latest_release_needs_no_api_request() {
+    // NET-B02: installed versions as this PC's library has them, against release page tags
+    assert!(!is_newer(Some("0.1.23"), "v0.1.23"));
+    assert!(!is_newer(Some("0.5.2+a08476d1"), "v0.5.2"));
+    assert!(!is_newer(Some("v1.2.0"), "v1.2.0"));
+    assert!(is_newer(Some("v1.2.0"), "v1.3.0"));
+    assert!(is_newer(Some("0.8.0"), "v0.9.0"));
+    let info = up_to_date_info("Sacrappy/HeyListen", "v0.4.4", "v0.4.4", None);
+    assert!(!info.has_update && info.download_url.is_none());
+    assert_eq!(info.release_url, "https://github.com/Sacrappy/HeyListen/releases/tag/v0.4.4");
+}

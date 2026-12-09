@@ -1,0 +1,299 @@
+//! Downloading a release, unpacking it safely and laying it over a game folder, and finding the
+//! program to start in a release without a manifest.
+
+use super::*;
+
+pub(super) const MAX_DOWNLOAD_BYTES: u64 = 6 * 1024 * 1024 * 1024; // 6 GiB
+pub(super) const MAX_RELEASE_ZIP_FILES: usize = 40_000;
+pub(super) const MAX_RELEASE_ZIP_BYTES: u64 = 10 * 1024 * 1024 * 1024; // 10 GiB
+
+pub(super) async fn download_file(
+    app: &AppHandle,
+    game_id: &str,
+    title: &str,
+    url: &str,
+    dest: &Path,
+    start_p: f64,
+    end_p: f64,
+) -> Result<(), String> {
+    let validated_url = crate::net::validate_public_https_url(url).await?;
+    let client = crate::net::http_client(30 * 60)?;
+
+    let resp = client
+        .get(validated_url)
+        .send()
+        .await
+        .map_err(|e| format!("Échec téléchargement: {}", e))?
+        .error_for_status()
+        .map_err(|e| format!("Erreur HTTP téléchargement: {}", e))?;
+
+    let total = resp.content_length().unwrap_or(0);
+    if total > MAX_DOWNLOAD_BYTES {
+        return Err("Fichier distant refusé : taille supérieure à la limite autorisée.".into());
+    }
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let mut file = tokio::fs::File::create(dest)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut stream = resp.bytes_stream();
+    let mut downloaded: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
+
+    loop {
+        let next_chunk = tokio::time::timeout(Duration::from_secs(60), stream.next())
+            .await
+            .map_err(|_| "Téléchargement interrompu : délai d'attente réseau dépassé.".to_string())?;
+        let Some(chunk) = next_chunk else {
+            break;
+        };
+        let bytes = chunk.map_err(|e| format!("Flux interrompu: {}", e))?;
+        downloaded = downloaded.saturating_add(bytes.len() as u64);
+        if downloaded > MAX_DOWNLOAD_BYTES {
+            return Err("Téléchargement interrompu : taille maximale dépassée.".into());
+        }
+        file.write_all(&bytes).await.map_err(|e| e.to_string())?;
+
+        if last_emit.elapsed().as_millis() >= 180 {
+            last_emit = std::time::Instant::now();
+            let ratio = if total > 0 {
+                (downloaded as f64 / total as f64).clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            let p = start_p + (end_p - start_p) * ratio;
+            let mb = downloaded as f64 / (1024.0 * 1024.0);
+            let msg = if total > 0 {
+                format!(
+                    "Téléchargement : {:.1} / {:.1} Mo",
+                    mb,
+                    total as f64 / (1024.0 * 1024.0)
+                )
+            } else {
+                format!("Téléchargement : {:.1} Mo", mb)
+            };
+            emit_progress(app, game_id, title, "download", p, &msg, None, false, None);
+        }
+    }
+    file.flush().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Unpacks a `.zip` archive into `extract_dir` and returns the effective release root
+/// (auto-unwrapping a single top-level directory such as `TotK-Setup-0.5.2-windows/`).
+pub(super) fn extract_zip_clean(zip_path: &Path, extract_dir: &Path) -> Result<PathBuf, String> {
+    if extract_dir.exists() {
+        let _ = fs::remove_dir_all(extract_dir);
+    }
+    fs::create_dir_all(extract_dir).map_err(|e| e.to_string())?;
+
+    let file = fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide: {}", e))?;
+    if archive.len() > MAX_RELEASE_ZIP_FILES {
+        return Err(format!(
+            "Archive ZIP refusée : trop de fichiers ({} > {}).",
+            archive.len(),
+            MAX_RELEASE_ZIP_FILES
+        ));
+    }
+
+    let mut total_written: u64 = 0;
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        if entry.is_symlink() {
+            continue;
+        }
+        let Some(rel) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+            continue;
+        };
+        let out_path = extract_dir.join(rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(p) = out_path.parent() {
+                fs::create_dir_all(p).map_err(|e| e.to_string())?;
+            }
+            let remaining = MAX_RELEASE_ZIP_BYTES.saturating_sub(total_written);
+            let mut limited = entry.take(remaining.saturating_add(1));
+            let mut out = fs::File::create(&out_path).map_err(|e| e.to_string())?;
+            let n = std::io::copy(&mut limited, &mut out).map_err(|e| e.to_string())?;
+            total_written = total_written.saturating_add(n);
+            if total_written > MAX_RELEASE_ZIP_BYTES {
+                return Err("Archive ZIP refusée : taille décompressée maximale dépassée.".into());
+            }
+        }
+    }
+
+    // Check if zip has a single top-level directory
+    let top_entries: Vec<PathBuf> = fs::read_dir(extract_dir)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    if top_entries.len() == 1 && top_entries[0].is_dir() {
+        Ok(top_entries[0].clone())
+    } else {
+        Ok(extract_dir.to_path_buf())
+    }
+}
+
+pub(super) fn should_preserve_existing_user_file(target: &Path) -> bool {
+    if !target.is_file() {
+        return false;
+    }
+    let ext_is_ini = target
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.eq_ignore_ascii_case("ini"))
+        .unwrap_or(false);
+    if ext_is_ini {
+        return true;
+    }
+    target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.to_lowercase().ends_with("-install.json"))
+        .unwrap_or(false)
+}
+
+/// Copies all files from `src_root` into `dst_root`, preserving user game/save/config directories and `.ini` files.
+pub(super) fn overlay_release(src_root: &Path, dst_root: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst_root).map_err(|e| e.to_string())?;
+    let preserved_dirs = [
+        "game",
+        "exefs",
+        "romfs",
+        "extracted",
+        "profile",
+        "save",
+        "saves",
+        "mods",
+        "logs",
+        "shader-cache",
+    ];
+
+    for entry in walkdir::WalkDir::new(src_root)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
+        if entry.path_is_symlink() {
+            continue;
+        }
+        let rel = match entry.path().strip_prefix(src_root) {
+            Ok(r) if !r.as_os_str().is_empty() => r,
+            _ => continue,
+        };
+        if let Some(first) = rel.components().next() {
+            let first_lc = first.as_os_str().to_string_lossy().to_lowercase();
+            if preserved_dirs.contains(&first_lc.as_str()) && dst_root.join(first).exists() {
+                continue;
+            }
+        }
+        let target = dst_root.join(rel);
+        if entry.file_type().is_dir() {
+            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+        } else if entry.file_type().is_file() {
+            if should_preserve_existing_user_file(&target) {
+                continue;
+            }
+            if let Some(p) = target.parent() {
+                fs::create_dir_all(p).map_err(|e| e.to_string())?;
+            }
+            if let Ok(meta) = fs::metadata(&target) {
+                let mut perms = meta.permissions();
+                if perms.readonly() {
+                    perms.set_readonly(false);
+                    let _ = fs::set_permissions(&target, perms);
+                }
+            }
+            fs::copy(entry.path(), &target)
+                .map_err(|e| format!("Copie échouée ({}) : {}", target.display(), e))?;
+        }
+    }
+    Ok(())
+}
+
+/// Picks the program to start for a release with no `recomplauncher.json` and no known layout:
+/// a top-level `.exe`, preferably named after the project or the game (`hints`), else a
+/// launcher; an updater only as a last resort, never an uninstaller or a runtime helper.
+/// `None` when there is no such program.
+pub(super) fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
+    const HELPERS: &[&str] = &[
+        "unins",
+        "vc_redist",
+        "vcredist",
+        "dxsetup",
+        "createdump",
+        "crashpad",
+        "crash_handler",
+        "unitycrashhandler",
+        "python",
+        "ffmpeg",
+    ];
+    let simplify = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let keys: Vec<String> = hints
+        .iter()
+        .map(|h| simplify(h))
+        .filter(|k| k.len() >= 3)
+        .collect();
+    let rank = |name: &str| {
+        let stem = simplify(name.trim_end_matches(".exe"));
+        let mut score = 0;
+        if keys.iter().any(|k| stem == *k) {
+            score += 4;
+        } else if keys.iter().any(|k| {
+            (k.len() >= 4 && stem.contains(k.as_str())) || (stem.len() >= 4 && k.contains(stem.as_str()))
+        }) {
+            score += 3;
+        }
+        if name.contains("launcher") || name.contains("lanceur") {
+            score += 2;
+        }
+        if name.contains("update") || name.contains("uninstall") {
+            score -= 3;
+        }
+        score
+    };
+    let mut exes: Vec<(String, PathBuf)> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .map(|s| s.eq_ignore_ascii_case("exe"))
+                    .unwrap_or(false)
+        })
+        .map(|p| {
+            let name = p
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase();
+            (name, p)
+        })
+        .filter(|(name, _)| !HELPERS.iter().any(|h| name.starts_with(h)))
+        .collect();
+    exes.sort();
+    // Best rank wins; on a tie the shortest name (the default build, not `pd.jpn.x86_64.exe`
+    // next to `pd.x86_64.exe`), then the first in alphabetical order.
+    let best = exes
+        .iter()
+        .enumerate()
+        .max_by_key(|(i, (name, _))| {
+            (rank(name), std::cmp::Reverse(name.len()), std::cmp::Reverse(*i))
+        })
+        .map(|(i, _)| i)?;
+    Some(exes.swap_remove(best).1)
+}

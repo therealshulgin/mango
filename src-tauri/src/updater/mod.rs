@@ -1,0 +1,125 @@
+use crate::backups;
+use crate::config::{app_data_dir, save_library};
+use crate::launcher::AppState;
+use crate::models::{AdapterKind, CatalogItem, GameEntry, ProgressEvent, UpdateInfo};
+use crate::scanner::{is_allowed_game_path, merge_one, path_within, scan_single_folder};
+use futures_util::StreamExt;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::fs;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+
+mod names;
+mod release;
+mod files;
+mod prepare;
+mod install;
+mod update;
+#[cfg(test)]
+mod tests;
+
+#[allow(unused_imports)]
+use self::names::*;
+#[allow(unused_imports)]
+use self::release::*;
+#[allow(unused_imports)]
+use self::files::*;
+#[allow(unused_imports)]
+use self::prepare::*;
+#[allow(unused_imports)]
+use self::install::*;
+#[allow(unused_imports)]
+use self::update::*;
+pub use self::install::install_catalog_project;
+pub use self::prepare::run_prepare_wizard;
+pub use self::release::fetch_latest_release;
+pub use self::update::run_game_update;
+pub(crate) use self::release::is_newer;
+#[cfg(test)]
+pub(crate) use self::release::pick_windows_asset_for;
+pub(crate) use self::release::up_to_date_info;
+
+/// Always removes a temporary `staging/<id>` folder when dropped (success, error, or cancellation).
+struct StagingGuard(PathBuf);
+
+impl Drop for StagingGuard {
+    fn drop(&mut self) {
+        if self.0.exists() {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+fn emit_progress(
+    app: &AppHandle,
+    game_id: &str,
+    title: &str,
+    stage: &str,
+    progress: f64,
+    message: &str,
+    log_line: Option<String>,
+    done: bool,
+    error: Option<String>,
+) {
+    let _ = app.emit(
+        "update-progress",
+        ProgressEvent {
+            game_id: game_id.to_string(),
+            title: title.to_string(),
+            stage: stage.to_string(),
+            progress: progress.clamp(0.0, 1.0),
+            message: message.to_string(),
+            log_line,
+            done,
+            error,
+        },
+    );
+}
+
+fn ensure_game_not_running(app: &AppHandle, game_id: &str) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let running = state
+        .running
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if running.contains_key(game_id) {
+        return Err("GAME_RUNNING".into());
+    }
+    Ok(())
+}
+
+fn persist_merged_game(
+    app: &AppHandle,
+    fresh: GameEntry,
+    fallback_prev: &GameEntry,
+    fallback_version: Option<&str>,
+) -> Result<GameEntry, String> {
+    let state = app.state::<AppState>();
+    let mut lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
+    let slot_idx = lib.iter().position(|g| g.id == fallback_prev.id);
+    let prev = slot_idx
+        .map(|i| lib[i].clone())
+        .unwrap_or_else(|| fallback_prev.clone());
+
+    let mut merged = merge_one(fresh, Some(prev));
+    merged.id = fallback_prev.id.clone();
+    merged.offline = false;
+    if merged.installed_version.is_none() {
+        if let Some(v) = fallback_version {
+            merged.installed_version = Some(v.to_string());
+        }
+    }
+
+    if let Some(i) = slot_idx {
+        lib[i] = merged.clone();
+    } else {
+        lib.push(merged.clone());
+    }
+    save_library(&lib)?;
+    Ok(merged)
+}
