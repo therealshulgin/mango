@@ -28,7 +28,8 @@ import type {
   MangoConfig,
   SystemDiagnostics,
 } from "../types/mango";
-import { countActiveGraphicsOverrides, GraphicsView } from "./GraphicsView";
+import { countActiveGraphicsOverrides } from "../lib/graphics";
+import { GraphicsView } from "./GraphicsView";
 
 export type SettingsTab = "general" | "graphics";
 

@@ -21,7 +21,7 @@ import { GameTile } from "./components/GameTile";
 import {
   countActiveGraphicsOverrides,
   DEFAULT_GLOBAL_GRAPHICS,
-} from "./components/GraphicsView";
+} from "./lib/graphics";
 import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
