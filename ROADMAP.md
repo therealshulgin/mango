@@ -20,8 +20,10 @@ servir le joueur sans alourdir l'application.
      - le temps de jeu et la jaquette perdus ;
      - les mises à jour reproposées sans fin, ou suivies d'une préparation à l'aveugle.
   3. **Le reste** (une trentaine de trouvailles basses), au fil de l'eau.
-- **Découpage des fichiers trop gros** : `App.tsx`, `lib.rs`, `updater.rs`, `scanner.rs`, `i18n.ts`
-  et `GraphicsView.tsx`, sans rien changer au comportement.
+- **Découpage des fichiers trop gros (fait)** : `App.tsx`, `lib.rs`, `updater.rs`, `scanner.rs`,
+  `dumps.rs`, `i18n.ts` et `GraphicsView.tsx` sont répartis en modules, sans rien changer au
+  comportement. Restent gros, à découper quand on y retouchera : `SettingsModal.tsx`,
+  `GameDetailDrawer.tsx`, `catalog.rs` et `artwork.rs`.
 
 ## Prochaines étapes
 
