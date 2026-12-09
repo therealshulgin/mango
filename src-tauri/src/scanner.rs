@@ -1074,7 +1074,9 @@ fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             .and_then(|name| {
                 let lower = name.to_lowercase();
                 let idx = lower.find("-v")?;
-                let rest = &name[idx + 2..];
+                // `idx` is a byte offset in `lower`, whose length can differ from `name`'s
+                // ("İ" lowercases to two characters): slice the string it was found in
+                let rest = &lower[idx + 2..];
                 let ver: String = rest
                     .chars()
                     .take_while(|c| c.is_ascii_digit() || *c == '.')
@@ -1701,6 +1703,20 @@ mod tests {
         );
         let entry = scan_single_folder(&game).expect("manifest game");
         assert_eq!(entry.mods_dir, Some(game.join("mods").to_string_lossy().to_string()));
+    }
+
+    #[test]
+    fn an_odd_launcher_name_does_not_crash_the_scan() {
+        // "İ" lowercases to two characters: a byte offset found in the lowercase name used to
+        // cut the original name mid-character, and a panic aborts Mango (DATA-02)
+        for name in ["LongshotLauncher\u{130}-v\u{e9}.exe", "LongshotLauncher\u{130}\u{130}\u{130}-v2.1.exe"] {
+            let tmp = TempDir::new();
+            let dir = tmp.0.join("Ocarina");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(name), b"MZ").unwrap();
+            let entry = scan_single_folder(&dir).expect("Longshot folder");
+            assert_eq!(entry.adapter, AdapterKind::Longshot, "{name}");
+        }
     }
 
     #[cfg(windows)]
