@@ -288,6 +288,9 @@ pub struct CatalogItem {
     pub adapter: AdapterKind,
     pub default_folder_name: String,
     pub accent_color: String,
+    /// Square cover shown in the catalog (https only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

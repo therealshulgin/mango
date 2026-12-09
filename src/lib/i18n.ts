@@ -148,7 +148,7 @@ const DICT = {
     "cat.all": "Tous",
     "cat.installed": "Installé",
     "cat.downloading": "Téléchargement...",
-    "cat.reinstall": "Réinstaller / Choisir dossier",
+    "cat.reinstall": "Réinstaller",
     "cat.install": "Installer",
     "cat.pickFolderFor": "Dossier d'installation pour {name}",
     "cat.installOtherFolder": "Installer dans un autre dossier",
@@ -494,7 +494,6 @@ const DICT = {
       "Le dépôt de ce projet a été supprimé ou rendu privé : il ne peut plus être installé.",
     "cat.unavailableNoRelease":
       "Ce projet n'a encore publié aucune version téléchargeable.",
-    "cat.latestVersion": "Version {tag}",
     "add.defaultName": "Jeu recomp'",
     "ini.unknownValue": "— Valeur actuelle non reconnue —",
     "mods.toggle": "Activer ou désactiver {name}",
@@ -641,7 +640,7 @@ const DICT = {
     "cat.all": "All",
     "cat.installed": "Installed",
     "cat.downloading": "Downloading...",
-    "cat.reinstall": "Reinstall / Pick folder",
+    "cat.reinstall": "Reinstall",
     "cat.install": "Install",
     "cat.pickFolderFor": "Install folder for {name}",
     "cat.installOtherFolder": "Install in another folder",
@@ -985,7 +984,6 @@ const DICT = {
       "This project's repository was deleted or made private: it can no longer be installed.",
     "cat.unavailableNoRelease":
       "This project has not published a downloadable version yet.",
-    "cat.latestVersion": "Version {tag}",
     "add.defaultName": "Recomp game",
     "ini.unknownValue": "— Current value not recognized —",
     "mods.toggle": "Enable or disable {name}",

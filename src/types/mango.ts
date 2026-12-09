@@ -177,6 +177,8 @@ export interface CatalogItem {
   adapter: AdapterKind;
   default_folder_name: string;
   accent_color: string;
+  /** Square cover (https), shown in the catalog. */
+  cover_url?: string | null;
   tags: string[];
   tags_en?: string[];
 }

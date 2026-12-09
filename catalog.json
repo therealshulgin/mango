@@ -12,6 +12,7 @@
       "adapter": "totk_recomp",
       "default_folder_name": "The Legend of Zelda Tears of the Kingdom",
       "accent_color": "#22C58B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_TloZTearsOfTheKingdom_BASE_image500w.jpg",
       "tags": [
         "Zelda",
         "Vulkan",
@@ -37,6 +38,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Breath of the Wild - Savage Wind Recomp",
       "accent_color": "#F97316",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/wii_u_20/SQ_WiiU_TheLegendOfZeldaBreathOfTheWild_image500w.jpg",
       "tags": [
         "Aventure",
         "Haut FPS",
@@ -61,6 +63,7 @@
       "adapter": "mkw_recomp",
       "default_folder_name": "Mario Kart World",
       "accent_color": "#EF4444",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/mariokartworld/1x1_NSwitch2_MarioKartWorld_image500w.jpg",
       "tags": [
         "Course",
         "5K",
@@ -84,6 +87,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokemon Pokopia",
       "accent_color": "#34D399",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/pokemonpokopia/1x1_NSwitch2_PokemonPokopia_image500w.png",
       "tags": [
         "Pokémon",
         "Cozy"
@@ -105,6 +109,7 @@
       "adapter": "dkb_recomp",
       "default_folder_name": "Donkey Kong Bananza",
       "accent_color": "#F59E0B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/donkey_kong_bananza/1x1_NSwitch2_DonkeyKongBananza_Launch_image500w.jpg",
       "tags": [
         "DLSS",
         "Frame Gen",
@@ -128,6 +133,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Ocarina of Time HeyListen",
       "accent_color": "#0EA5E9",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
       "tags": [
         "DLSS",
         "Frame Gen",
@@ -151,6 +157,7 @@
       "adapter": "longshot",
       "default_folder_name": "Longshot",
       "accent_color": "#38BDF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
       "tags": [
         "Ray Tracing",
         "Zelda"
@@ -172,6 +179,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Monster Hunter Generations Ultimate - MHGU Recomp",
       "accent_color": "#38BDF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_MonsterHunterGenerationsUltimate_image500w.jpg",
       "tags": [
         "Action",
         "Haut FPS",
@@ -196,6 +204,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Fire Emblem Fortunes Weave",
       "accent_color": "#818CF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/fireemblemfortunesweave/1x1_NSwitch2_FireEmblemFortunesWeave_image500w.jpg",
       "tags": [
         "Tactical RPG"
       ],
@@ -215,6 +224,7 @@
       "adapter": "odyssey_recomp",
       "default_folder_name": "Super Mario Odyssey",
       "accent_color": "#E11D48",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperMarioOdyssey_Alt01_image500w.jpg",
       "tags": [
         "Mario",
         "144 FPS",
@@ -238,6 +248,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Smash Bros. Ultimate - Open Smash-Ultimate",
       "accent_color": "#A78BFA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperSmashBrosUltimate_02_image500w.jpg",
       "tags": []
     },
     {
@@ -251,6 +262,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Legends Z-A - ZA Recomp",
       "accent_color": "#22C58B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_games/pokemonlegendsza/1x1_NSwitch2_PokemonLegendsZA_KV_GB_en_image500w.jpg",
       "tags": []
     },
     {
@@ -264,6 +276,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Bayonetta 3 - Witch Time",
       "accent_color": "#818CF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_Bayonetta3_image500w.jpg",
       "tags": [
         "4K",
         "120 FPS",
@@ -286,6 +299,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Link's Awakening - LAS Recomp",
       "accent_color": "#84CC16",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_TheLegendOfZeldaLinksAwakening_image500w.jpg",
       "tags": [
         "Aventure",
         "Écran large"
@@ -306,6 +320,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Monster Hunter Generations Ultimate - MHGU Native",
       "accent_color": "#FBBF24",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_MonsterHunterGenerationsUltimate_image500w.jpg",
       "tags": []
     },
     {
@@ -319,6 +334,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Ocarina of Time - ocarina-recomp",
       "accent_color": "#14B8A6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
       "tags": []
     },
     {
@@ -332,6 +348,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Astral Chain - Astral Chain Recomp",
       "accent_color": "#A78BFA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_AstralChain_image500w.jpg",
       "tags": []
     },
     {
@@ -345,6 +362,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Smash Bros. Ultimate - OpenSmash Ultimate",
       "accent_color": "#FBBF24",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperSmashBrosUltimate_02_image500w.jpg",
       "tags": [
         "Combat",
         "Mods"
@@ -365,6 +383,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Bros. Wonder",
       "accent_color": "#FB7185",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_SuperMarioBrosWonder_image500w.jpg",
       "tags": [
         "4K",
         "Haut FPS",
@@ -387,6 +406,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Mario Kart 8 Deluxe - MK8-online",
       "accent_color": "#14B8A6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_MarioKart8Deluxe_image500w.jpg",
       "tags": [
         "Course"
       ],
@@ -405,6 +425,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Metroid Dread",
       "accent_color": "#F59E0B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_MetroidDread_image500w.jpg",
       "tags": [
         "Action"
       ],
@@ -423,6 +444,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Fire Emblem Three Houses",
       "accent_color": "#0EA5E9",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_FireEmblemThreeHouses_image500w.jpg",
       "tags": [
         "RPG",
         "Upscaling",
@@ -445,6 +467,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Animal Crossing New Horizons - ACNHRecomp",
       "accent_color": "#0EA5E9",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_AnimalCrossingNewHorizons_image500w.jpg",
       "tags": []
     },
     {
@@ -458,6 +481,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Metroid Prime Remastered",
       "accent_color": "#818CF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_MetroidPrimeRemastered_image500w.jpg",
       "tags": [
         "Aventure",
         "4K",
@@ -482,6 +506,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Luigi's Mansion 3",
       "accent_color": "#F472B6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_LuigisMansion3_image500w.jpg",
       "tags": [
         "Aventure",
         "HDR",
@@ -506,6 +531,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Tears of the Kingdom - UltraTears",
       "accent_color": "#FB7185",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_TloZTearsOfTheKingdom_BASE_image500w.jpg",
       "tags": [
         "Aventure"
       ],
@@ -524,6 +550,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Star Fox",
       "accent_color": "#60A5FA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/starfox/1x1_Starfox_image500w.jpg",
       "tags": [
         "Action",
         "Vulkan"
@@ -545,6 +572,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Xenoblade Chronicles 2",
       "accent_color": "#06B6D4",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/xenobladechronicles2nintendoswitch2edition/1x1_XenobladeChronicles2_NS2Edition_image500w.jpg",
       "tags": [
         "JRPG"
       ],
@@ -564,6 +592,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Bayonetta 2 - B2 Recomp",
       "accent_color": "#34D399",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_Bayonetta2_image500w.jpg",
       "tags": [
         "Action",
         "4K",
@@ -586,6 +615,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Xenoblade Chronicles X Definitive Edition",
       "accent_color": "#F59E0B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_games/xenobladechroniclesxdefinitiveedition/1x1_XenobladeChroniclesXDefinitiveEdition_image500w.jpg",
       "tags": [
         "RPG"
       ],
@@ -604,6 +634,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Xenoblade Chronicles Definitive Edition",
       "accent_color": "#84CC16",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_XenobladeChroniclesDefinitiveEdition_image500w.jpg",
       "tags": []
     },
     {
@@ -617,6 +648,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Xenoblade Chronicles 2 - XC2 Recomp",
       "accent_color": "#38BDF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_XenobladeChronicles2_image500w.jpg",
       "tags": []
     },
     {
@@ -630,6 +662,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Odyssey - Odyssey Recomp",
       "accent_color": "#A78BFA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperMarioOdyssey_Alt01_image500w.jpg",
       "tags": []
     },
     {
@@ -643,6 +676,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Xenoblade Chronicles 3",
       "accent_color": "#60A5FA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_XenobladeChronicles3_image500w.jpg",
       "tags": []
     },
     {
@@ -656,6 +690,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Let's Go, Pikachu!",
       "accent_color": "#EF4444",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PokemonLetsGoPikachu_enGB_image500w.jpg",
       "tags": [
         "RPG",
         "4K",
@@ -680,6 +715,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Maker 2 - SMM2 Recomp",
       "accent_color": "#22C58B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperMarioMaker2_image500w.jpg",
       "tags": [
         "Plateforme",
         "Coop locale",
@@ -702,6 +738,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario 3D World + Bowser's Fury - Super3D",
       "accent_color": "#A78BFA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperMario3DWorldAndBowsersFury_image500w.jpg",
       "tags": [
         "Plateforme",
         "HDR",
@@ -726,6 +763,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Fire Emblem Fortune's Weave - EmblemWeave",
       "accent_color": "#0EA5E9",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/fireemblemfortunesweave/1x1_NSwitch2_FireEmblemFortunesWeave_image500w.jpg",
       "tags": [
         "RPG",
         "Mods"
@@ -746,6 +784,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Mario Kart 8 Deluxe - Racing 8 DX Recomp",
       "accent_color": "#F472B6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_MarioKart8Deluxe_image500w.jpg",
       "tags": [
         "DLSS",
         "Frame Gen",
@@ -770,6 +809,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Pokopia - Pokopia Recomp",
       "accent_color": "#818CF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/pokemonpokopia/1x1_NSwitch2_PokemonPokopia_image500w.png",
       "tags": []
     },
     {
@@ -783,6 +823,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Metroid Prime 4 Beyond - Metroid Prime 4 Recomp",
       "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/metroid_prime_4_nintendo_switch_2_edition/1x1_NSwitch_MetroidPrime4Beyond_image500w.jpg",
       "tags": []
     },
     {
@@ -796,6 +837,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Hyrule Warriors Age of Imprisonment - Age of Decomp",
       "accent_color": "#A78BFA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/hyrulewarriorsageofimprisonment/1x1_NSwitch2_HWAoI_GB_en_image500w.jpg",
       "tags": [
         "Action",
         "HDR",
@@ -820,6 +862,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Scarlet and Violet - KarPur [discontinued]",
       "accent_color": "#FB7185",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_PokemonScarletViolet_Scarlet_enGB_image500w.jpg",
       "tags": [
         "4K",
         "60 FPS",
@@ -842,6 +885,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Smash Bros. Ultimate - SSBU Arena",
       "accent_color": "#EF4444",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperSmashBrosUltimate_02_image500w.jpg",
       "tags": []
     },
     {
@@ -855,6 +899,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Splatoon Raiders",
       "accent_color": "#0EA5E9",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/splatoonraiders/1x1_NSwitch2_SplatoonRaiders_BASE_image500w.jpg",
       "tags": [
         "Tir",
         "60 FPS",
@@ -877,6 +922,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Ocarina of Time - Ocarina Reborn",
       "accent_color": "#FB7185",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
       "tags": [
         "Aventure",
         "HDR",
@@ -901,6 +947,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Kirby and the Forgotten Land - Inhale",
       "accent_color": "#FB7185",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/kirby_and_the_forgotten_land_nintendo_switch_2_edition_star_crossed_world/1x1_NSwitch2_KirbyForgottenLandNS2EdSCW_GB_en_image500w.jpg",
       "tags": [
         "Plateforme",
         "60 FPS"
@@ -921,6 +968,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Hyrule Warriors Age of Calamity - Age of Calamity Recomp",
       "accent_color": "#FBBF24",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_HyruleWarriorsAgeOfCalamity_enGB_image500w.jpg",
       "tags": [
         "Action",
         "HDR",
@@ -945,6 +993,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Skyward Sword HD",
       "accent_color": "#38BDF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_TheLegendOfZeldaSkywardSwordHD_image500w.jpg",
       "tags": [
         "Aventure",
         "120 FPS",
@@ -969,6 +1018,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Fire Emblem Fortune's Weave - Obelisk Chamber",
       "accent_color": "#60A5FA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/fireemblemfortunesweave/1x1_NSwitch2_FireEmblemFortunesWeave_image500w.jpg",
       "tags": [
         "RPG",
         "Haut FPS",
@@ -991,6 +1041,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Scarlet and Violet - PokiNative",
       "accent_color": "#E11D48",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_PokemonScarletViolet_Scarlet_enGB_image500w.jpg",
       "tags": [
         "RPG",
         "60 FPS",
@@ -1015,6 +1066,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Hyrule Warriors Definitive Edition",
       "accent_color": "#FBBF24",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_HyruleWarriorsDefinitiveEdition_image500w.jpg",
       "tags": [
         "Action",
         "4K",
@@ -1039,6 +1091,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Bros Wonder",
       "accent_color": "#FB7185",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_SuperMarioBrosWonder_image500w.jpg",
       "tags": [
         "Mario",
         "Plateforme"
@@ -1060,6 +1113,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Echoes of Wisdom - ReTri",
       "accent_color": "#14B8A6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_TheLegendofZeldaEchoesOfWisdom_image500w.jpg",
       "tags": [
         "Aventure",
         "60 FPS",
@@ -1084,6 +1138,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Sword and Shield - SwSh Recomp",
       "accent_color": "#34D399",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PokemonSword_enGB_image500w.jpg",
       "tags": []
     },
     {
@@ -1097,6 +1152,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario RPG",
       "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_SuperMarioRPG_image500w.jpg",
       "tags": [
         "RPG",
         "4K",
@@ -1121,6 +1177,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Orbitals - Liftoff — Orbitals PC Recomp",
       "accent_color": "#06B6D4",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/orbitals/1x1_Orbitals_new_image500w.jpg",
       "tags": [
         "Aventure",
         "Ultrawide",
@@ -1145,6 +1202,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Legends Arceus - PokeL-ARecomp",
       "accent_color": "#FB7185",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PokemonLegendsArceus_EN_image500w.jpg",
       "tags": [
         "RPG",
         "HDR",
@@ -1169,6 +1227,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "MLB The Show 26",
       "accent_color": "#84CC16",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_games/mlbtheshow26/1x1_MlbTheShow26_image500w.jpg",
       "tags": [
         "Sport",
         "HDR",
@@ -1191,6 +1250,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Brilliant Diamond - uDPRE",
       "accent_color": "#E11D48",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PokemonDiamond_enGB_image500w.jpg",
       "tags": []
     },
     {
@@ -1217,6 +1277,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Mario & Luigi Brothership",
       "accent_color": "#F472B6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_MarioLuigiBrothership_Base_GB_en_image500w.jpg",
       "tags": []
     },
     {
@@ -1230,6 +1291,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Mario Tennis Fever",
       "accent_color": "#84CC16",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/mariotennisfever/1x1_NSwitch2_MarioTennisFever_BASE_image500w.jpg",
       "tags": [
         "Sport",
         "HDR"
@@ -1251,6 +1313,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Hyrule Warriors Age of Imprisonment",
       "accent_color": "#FBBF24",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/hyrulewarriorsageofimprisonment/1x1_NSwitch2_HWAoI_GB_en_image500w.jpg",
       "tags": [
         "Zelda",
         "Action"
@@ -1272,6 +1335,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Bayonetta 3 - B3-Express",
       "accent_color": "#A78BFA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_Bayonetta3_image500w.jpg",
       "tags": [
         "Action"
       ],
@@ -1290,6 +1354,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Hyrule Warriors Age of Calamity - AoC Recomp",
       "accent_color": "#818CF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_HyruleWarriorsAgeOfCalamity_enGB_image500w.jpg",
       "tags": [
         "Action",
         "HDR",
@@ -1312,6 +1377,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Kirby and the Forgotten Land - Kirby and the Forgotten Land Recompiled",
       "accent_color": "#F472B6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_KirbyAndTheForgottenLand_onlylogo_enGB_image500w.jpg",
       "tags": [
         "Plateforme"
       ],
@@ -1330,6 +1396,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Mario Kart Double Dash!!",
       "accent_color": "#22C58B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/gamecube_13/SQ_GCN_MarioKartDoubleDash_image500w.jpg",
       "tags": [
         "60 FPS",
         "Multijoueur",
@@ -1352,6 +1419,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Legends Arceus - PL A Recomp",
       "accent_color": "#EF4444",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PokemonLegendsArceus_EN_image500w.jpg",
       "tags": [
         "RPG",
         "Haut FPS",
@@ -1376,6 +1444,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Violet",
       "accent_color": "#34D399",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_PokemonScarletViolet_Violet_enGB_image500w.jpg",
       "tags": [
         "RPG",
         "HDR",
@@ -1400,6 +1469,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario 3D World + Bowser's Fury - 3DNewWorld",
       "accent_color": "#0EA5E9",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperMario3DWorldAndBowsersFury_image500w.jpg",
       "tags": [
         "Plateforme",
         "Haut FPS",
@@ -1424,6 +1494,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Bayonetta 2 - Moon River",
       "accent_color": "#84CC16",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_Bayonetta2_image500w.jpg",
       "tags": [
         "Action",
         "HDR",
@@ -1448,6 +1519,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Brilliant Diamond - Strahlender XNU",
       "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PokemonDiamond_enGB_image500w.jpg",
       "tags": []
     },
     {
@@ -1461,6 +1533,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Odyssey - Power Moon Recomp",
       "accent_color": "#F97316",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperMarioOdyssey_Alt01_image500w.jpg",
       "tags": [
         "Plateforme",
         "Haut FPS",
@@ -1485,6 +1558,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Metroid Prime 4 Beyond - Metroid Prime 4 Recomp 2",
       "accent_color": "#0EA5E9",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/metroid_prime_4_nintendo_switch_2_edition/1x1_NSwitch_MetroidPrime4Beyond_image500w.jpg",
       "tags": [
         "Action",
         "Haut FPS",
@@ -1507,6 +1581,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Mario Kart World - MKW THWOMP",
       "accent_color": "#38BDF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/mariokartworld/1x1_NSwitch2_MarioKartWorld_image500w.jpg",
       "tags": [
         "Course",
         "Haut FPS",
@@ -1531,6 +1606,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Marvel Ultimate Alliance 3 The Black Order - MUA3 Native",
       "accent_color": "#FBBF24",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_MarvelUltimateAlliance3TheBlackOrder_image500w.jpg",
       "tags": [
         "Action",
         "Haut FPS",
@@ -1553,6 +1629,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Ocarina of Time - TOoT R",
       "accent_color": "#FB7185",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
       "tags": []
     },
     {
@@ -1566,6 +1643,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Catherine Full Body",
       "accent_color": "#14B8A6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_CatherineFullBody_image500w.jpg",
       "tags": [
         "Plateforme",
         "Haut FPS",
@@ -1588,6 +1666,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Yoshi and the Mysterious Book",
       "accent_color": "#F472B6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/yoshiandthemysteriousbook/1x1_NSwitch2_YoshiATMB_image500w.jpg",
       "tags": [
         "Plateforme",
         "Haut FPS",
@@ -1612,6 +1691,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Scarlet and Violet - Tera Recomp",
       "accent_color": "#22C58B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_PokemonScarletViolet_Scarlet_enGB_image500w.jpg",
       "tags": []
     },
     {
@@ -1625,6 +1705,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Odyssey - PowerfulMoon",
       "accent_color": "#F97316",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperMarioOdyssey_Alt01_image500w.jpg",
       "tags": [
         "Plateforme",
         "Haut FPS",
@@ -1649,6 +1730,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Bros. 35",
       "accent_color": "#F59E0B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_download_software/SQ_NSwitchDS_SuperMario35_image500w.jpg",
       "tags": [
         "Plateforme",
         "En ligne"
@@ -1669,6 +1751,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Legends Arceus - PLARecomp",
       "accent_color": "#818CF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PokemonLegendsArceus_EN_image500w.jpg",
       "tags": []
     },
     {
@@ -1682,6 +1765,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Breath of the Wild - BOTW VR Recomp",
       "accent_color": "#E11D48",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/wii_u_20/SQ_WiiU_TheLegendOfZeldaBreathOfTheWild_image500w.jpg",
       "tags": [
         "Aventure",
         "HDR",
@@ -1706,6 +1790,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Tears of the Kingdom - Zonith",
       "accent_color": "#F59E0B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_TloZTearsOfTheKingdom_BASE_image500w.jpg",
       "tags": [
         "Réflexion",
         "Haut FPS",
@@ -1728,6 +1813,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Luigi's Mansion 2 HD",
       "accent_color": "#14B8A6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_LuigisMansion2HD_image500w.jpg",
       "tags": [
         "Aventure",
         "Haut FPS"
@@ -1748,6 +1834,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Tokyo Mirage Sessions #FE Encore",
       "accent_color": "#0EA5E9",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_TokyoMirageSessionsFEEncore_image500w.jpg",
       "tags": [
         "RPG",
         "Ray Tracing",
@@ -1772,6 +1859,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Marvel Ultimate Alliance 3 The Black Order - MUA3 Recomp",
       "accent_color": "#34D399",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_MarvelUltimateAlliance3TheBlackOrder_image500w.jpg",
       "tags": [
         "Action",
         "Haut FPS",
@@ -1796,6 +1884,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Metroid Prime 4 Beyond - mp4-recomp",
       "accent_color": "#E11D48",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/metroid_prime_4_nintendo_switch_2_edition/1x1_NSwitch_MetroidPrime4Beyond_image500w.jpg",
       "tags": []
     },
     {
@@ -1809,6 +1898,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Party Jamboree - OpenJamboree",
       "accent_color": "#F472B6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_SuperMarioPartyJamboree_BASE_image500w.jpg",
       "tags": [
         "Haut FPS"
       ],
@@ -1827,6 +1917,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Mario Strikers Battle League",
       "accent_color": "#E11D48",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_MarioStrikersBattleLeagueFootball_image500w.jpg",
       "tags": [
         "Sport",
         "HDR",
@@ -1851,6 +1942,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "New Pokémon Snap - NewSnap Recomp",
       "accent_color": "#34D399",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_NewPokemonSnap_image500w.jpg",
       "tags": [
         "Aventure",
         "Haut FPS",
@@ -1893,6 +1985,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Donkey Kong Bananza - Donkey Kong Bananza Recomp (Low-Spec)",
       "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/donkey_kong_bananza/1x1_NSwitch2_DonkeyKongBananza_Launch_image500w.jpg",
       "tags": [
         "Plateforme",
         "HDR",
@@ -1917,6 +2010,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokémon Sword and Shield - SwSh Recomp 2",
       "accent_color": "#38BDF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PokemonSword_enGB_image500w.jpg",
       "tags": [
         "RPG",
         "Upscaling",
@@ -1939,6 +2033,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Fire Emblem Warriors",
       "accent_color": "#22C58B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_FireEmblemWarriors_image500w.jpg",
       "tags": [
         "RPG",
         "Haut FPS"
@@ -1959,6 +2054,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Fire Emblem Fortune's Weave - FEFW Recomp Preview",
       "accent_color": "#F59E0B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/fireemblemfortunesweave/1x1_NSwitch2_FireEmblemFortunesWeave_image500w.jpg",
       "tags": []
     },
     {
@@ -1972,6 +2068,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Mario Party Superstars",
       "accent_color": "#FBBF24",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_MarioPartySuperStars_image500w.jpg",
       "tags": [
         "Réflexion",
         "4K",
@@ -1996,6 +2093,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Paper Mario The Origami King - Origami King Recomp",
       "accent_color": "#F97316",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PaperMarioTheOrigamiKing_image500w.jpg",
       "tags": [
         "RPG",
         "60 FPS",
@@ -2018,6 +2116,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Splatoon 3",
       "accent_color": "#22C58B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_nswitch_splatoon3_old/1x1_NSwitch_Splatoon3_image500w.jpg",
       "tags": [
         "Réflexion",
         "En ligne",
@@ -2040,6 +2139,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Kirby Star Allies",
       "accent_color": "#F97316",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_KirbyStarAllies_image500w.jpg",
       "tags": [
         "Plateforme",
         "HDR",
@@ -2064,6 +2164,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Astral Chain - Astral Chain PC",
       "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_AstralChain_image500w.jpg",
       "tags": [
         "Action"
       ],
@@ -2082,6 +2183,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Maker 2 - SMM2 DX",
       "accent_color": "#84CC16",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperMarioMaker2_image500w.jpg",
       "tags": [
         "Plateforme",
         "Ultrawide",
@@ -2106,6 +2208,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Bayonetta Origins Cereza and the Lost Demon",
       "accent_color": "#84CC16",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_BayonettaOriginsCerezaAndTheLostDemon_image500w.jpg",
       "tags": [
         "Réflexion",
         "Mods"
@@ -2144,6 +2247,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Link's Awakening - Zelda Inside The Dream",
       "accent_color": "#06B6D4",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_TheLegendOfZeldaLinksAwakening_image500w.jpg",
       "tags": [
         "Réflexion",
         "Mods"
@@ -2164,6 +2268,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Cadence of Hyrule",
       "accent_color": "#A78BFA",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_download_software/SQ_NSwitchDS_CadenceOfHyruleCryptOfTheNecroDancerFeaturingTheLegendOfZelda_v2_image500w.jpg",
       "tags": []
     },
     {
@@ -2177,6 +2282,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Echoes of Wisdom - TriRod",
       "accent_color": "#E11D48",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_TheLegendofZeldaEchoesOfWisdom_image500w.jpg",
       "tags": [
         "Aventure",
         "Haut FPS",
@@ -2201,6 +2307,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Paper Mario The Origami King - OrigamiRecomp",
       "accent_color": "#E11D48",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PaperMarioTheOrigamiKing_image500w.jpg",
       "tags": [
         "Réflexion",
         "Haut FPS",
@@ -2223,6 +2330,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Kirby Clash",
       "accent_color": "#F97316",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_download_software/SQ_NSwitchDS_SuperKirbyClash_image500w.jpg",
       "tags": [
         "Action",
         "Haut FPS",
@@ -2245,6 +2353,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Paper Mario The Thousand-Year Door",
       "accent_color": "#22C58B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_PaperMarioTheThousandYearDoor_GB_en_image500w.jpg",
       "tags": [
         "RPG",
         "Haut FPS",
@@ -2267,6 +2376,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Tsukihime A Piece of Blue Glass Moon",
       "accent_color": "#EF4444",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_download_software/1x1_NSwitchDS_TsukihimeAPieceOfBlueGlassMoon_image500w.jpg",
       "tags": [
         "Aventure",
         "Mods"
@@ -2287,6 +2397,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "ARMS",
       "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_Arms_image500w.jpg",
       "tags": []
     },
     {
@@ -2300,6 +2411,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Donkey Kong Country Returns HD",
       "accent_color": "#84CC16",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_DonkeyKongCountryReturnsHD_image500w.jpg",
       "tags": [
         "Plateforme",
         "Haut FPS",
@@ -2322,6 +2434,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Super Mario Party Jamboree - Super Mario Party Jamboree",
       "accent_color": "#34D399",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_SuperMarioPartyJamboree_BASE_image500w.jpg",
       "tags": [
         "Haut FPS",
         "En ligne",
@@ -2344,6 +2457,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "The Legend of Zelda Ocarina of Time - DekuForge",
       "accent_color": "#E11D48",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
       "tags": [
         "Aventure",
         "Haut FPS",
@@ -2368,6 +2482,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Orbitals - Orbitals-Together",
       "accent_color": "#FB7185",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/orbitals/1x1_Orbitals_new_image500w.jpg",
       "tags": [
         "Plateforme",
         "En ligne"
@@ -2388,6 +2503,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Splatoon 2",
       "accent_color": "#EF4444",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_Splatoon2_image500w.jpg",
       "tags": [
         "Tir",
         "60 FPS",
@@ -2410,6 +2526,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "13 Sentinels Aegis Rim",
       "accent_color": "#EF4444",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_13SentinelsAegisRim_image500w.jpg",
       "tags": [
         "RPG",
         "60 FPS",
@@ -2432,6 +2549,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Yo-kai Watch",
       "accent_color": "#06B6D4",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_3ds_26/SQ_3DS_YoKaiWatch_image500w.jpg",
       "tags": [
         "RPG",
         "60 FPS",
@@ -2456,6 +2574,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Unicorn Overlord",
       "accent_color": "#818CF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_UnicornOverlord_image500w.jpg",
       "tags": [
         "RPG",
         "Upscaling",
@@ -2498,6 +2617,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Orbitals - Starfall",
       "accent_color": "#06B6D4",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/orbitals/1x1_Orbitals_new_image500w.jpg",
       "tags": [
         "Haut FPS",
         "Coop locale",
@@ -2520,6 +2640,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Marvel Ultimate Alliance 3 The Black Order - Fraudware's Ultimate Alliance 3 (FUA3)",
       "accent_color": "#38BDF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_MarvelUltimateAlliance3TheBlackOrder_image500w.jpg",
       "tags": [
         "RPG",
         "En ligne",
@@ -2542,6 +2663,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "New Pokémon Snap - Snap Recomp",
       "accent_color": "#F59E0B",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_NewPokemonSnap_image500w.jpg",
       "tags": [
         "HDR",
         "Haut FPS",
@@ -2566,6 +2688,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Fast RMX",
       "accent_color": "#34D399",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_download_software/SQ_NSwitchDS_FastRMX_image500w.jpg",
       "tags": [
         "Course",
         "Haut FPS",
@@ -2588,6 +2711,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Prinny 1 & 2 Exploded and Reloaded",
       "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_download_software/1x1_NSwitchDS_Prinny12ExplodedAndReloadedBundle_image500w.jpg",
       "tags": [
         "Plateforme",
         "Écran large"
@@ -2608,6 +2732,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Captain Toad Treasure Tracker",
       "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_CaptainToadTreasureTracker_image500w.jpg",
       "tags": [
         "Plateforme",
         "Mods"
@@ -2628,6 +2753,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Good Job!",
       "accent_color": "#0EA5E9",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_download_software/SQ_NSwitchDS_GoodJob_image500w.jpg",
       "tags": [
         "Réflexion"
       ],
@@ -2646,6 +2772,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Animal Crossing New Horizons - Project Horizons",
       "accent_color": "#14B8A6",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_AnimalCrossingNewHorizons_image500w.jpg",
       "tags": [
         "60 FPS",
         "Ultrawide",
@@ -2670,6 +2797,7 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Pokemon Legends Z-A",
       "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/pokemonlegendszanintendoswitch2edition/1x1_NSwitch2_PokemonLegendsZANS2Ed_KV_GB_en_image500w.jpg",
       "tags": [
         "Pokémon"
       ],

@@ -103,6 +103,9 @@ fn sanitize_remote_item(mut item: CatalogItem) -> Option<CatalogItem> {
     item.website = item
         .website
         .filter(|w| crate::net::check_https_url(w).is_ok());
+    item.cover_url = item
+        .cover_url
+        .filter(|u| u.len() <= 600 && crate::net::check_https_url(u).is_ok());
     if !is_valid_accent(&item.accent_color) {
         item.accent_color = "#FF6B4A".into();
     }
@@ -743,6 +746,8 @@ mod tests {
             serde_json::from_str(BUILTIN_CATALOG_JSON).expect("catalog.json parses");
         let items = builtin_catalog();
         assert_eq!(items.len(), raw.items.len(), "invalid items in catalog.json");
+        let covers = |list: &[CatalogItem]| list.iter().filter(|i| i.cover_url.is_some()).count();
+        assert_eq!(covers(&items), covers(&raw.items), "invalid cover_url in catalog.json");
         let mut ids = HashSet::new();
         let mut folders = HashSet::new();
         for item in &items {
