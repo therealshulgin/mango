@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { api, baseName } from "../lib/api";
+import { own } from "../lib/own";
 import { useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
@@ -74,10 +75,13 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
         if (cancelled) return;
         setCandidates(found);
         setInputs((prev) => {
-          const next = { ...prev };
+          let next = prev;
           for (const [id, list] of Object.entries(found)) {
             const best = list[0];
-            if (best?.confident && !(next[id] || "").trim()) next[id] = best.path;
+            // A computed key in a literal is an own property, even for "__proto__"
+            if (best?.confident && !(own(next, id) ?? "").trim()) {
+              next = { ...next, [id]: best.path };
+            }
           }
           return next;
         });
@@ -120,7 +124,7 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
 
   const allRequiredFilled = useMemo(() => {
     for (const spec of game.prepare_inputs || []) {
-      if (!spec.optional && !(inputs[spec.id] || "").trim()) {
+      if (!spec.optional && !(own(inputs, spec.id) ?? "").trim()) {
         return false;
       }
     }
@@ -283,8 +287,8 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
               )}
 
               {game.prepare_inputs.map((spec) => {
-                const value = inputs[spec.id] || "";
-                const found = candidates[spec.id] || [];
+                const value = own(inputs, spec.id) ?? "";
+                const found = own(candidates, spec.id) ?? [];
                 const current = value ? found.find((c) => samePath(c.path, value)) : undefined;
                 const others = found.filter((c) => !samePath(c.path, value)).slice(0, 3);
                 return (

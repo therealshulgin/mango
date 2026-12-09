@@ -472,6 +472,7 @@ const DICT = {
     "prep.reasonKeys": "clés de ta console",
     "prep.foundSome": "Trouvé dans tes dumps :",
     "prep.alsoFound": "Aussi trouvé :",
+    "toast.windowError": "Cette fenêtre a rencontré une erreur et a été fermée.",
 
     "err.uacCancelled": "Lancement annulé : élévation administrateur refusée (UAC).",
     "err.alreadyRunning": "Ce jeu est déjà en cours d'exécution.",
@@ -999,6 +1000,7 @@ const DICT = {
     "prep.reasonKeys": "your console's keys",
     "prep.foundSome": "Found in your dumps:",
     "prep.alsoFound": "Also found:",
+    "toast.windowError": "This window ran into an error and was closed.",
 
     "err.uacCancelled": "Launch cancelled: administrator elevation declined (UAC).",
     "err.alreadyRunning": "This game is already running.",

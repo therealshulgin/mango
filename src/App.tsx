@@ -69,10 +69,32 @@ const DEFAULT_CONFIG: MangoConfig = {
 
 const TAB_ORDER: MainTab[] = ["library", "catalog"];
 
+/** Keeps a render error inside one window: that window closes, the rest of Mango stays usable. */
+class WindowBoundary extends React.Component<
+  { onError: (error: unknown) => void; children: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export default function App() {
   const [config, setConfig] = useState<MangoConfig>(DEFAULT_CONFIG);
   const configRef = useRef<MangoConfig>(config);
   configRef.current = config;
+  // Until config.json is read, `config` holds DEFAULT_CONFIG: it must never be saved
+  const configLoadedRef = useRef(false);
+  const [configLoaded, setConfigLoaded] = useState(false);
+  // Only the newest catalog request may fill the catalog
+  const catalogSeqRef = useRef(0);
 
   const [library, setLibrary] = useState<GameEntry[]>([]);
   const [libraryVersion, setLibraryVersion] = useState(0);
@@ -240,10 +262,19 @@ export default function App() {
 
     (async () => {
       try {
-        const [cfg, lib, catResp, running] = await Promise.all([
+        // The catalog may wait on the network (remote URL): never hold the config back for it
+        const catalogSeq = ++catalogSeqRef.current;
+        api
+          .fetchCatalog(false)
+          .then((catResp) => {
+            if (disposed || catalogSeq !== catalogSeqRef.current) return;
+            setCatalog(catResp.items);
+            setCatalogMeta(catResp);
+          })
+          .catch(() => {});
+        const [cfg, lib, running] = await Promise.all([
           api.getConfig(),
           api.getLibrary(),
-          api.fetchCatalog(false),
           api.getRunningGames(),
         ]);
         if (disposed) return;
@@ -258,10 +289,11 @@ export default function App() {
           show_unprepared: cfg.show_unprepared ?? true,
         };
         const initialLang = resolveLang(normalizedCfg.language);
+        configRef.current = normalizedCfg;
+        configLoadedRef.current = true;
         setConfig(normalizedCfg);
+        setConfigLoaded(true);
         updateLib(lib);
-        setCatalog(catResp.items);
-        setCatalogMeta(catResp);
         setRunningIds(new Set(running));
 
         // Silently check updates in the background on startup
@@ -447,6 +479,7 @@ export default function App() {
 
   const persistConfig = useCallback(
     async (next: MangoConfig, rescan = false, fetchArtwork = false) => {
+      if (!configLoadedRef.current) return;
       const prev = configRef.current;
       const nextLang = resolveLang(next.language);
       const catalogUrlChanged =
@@ -463,6 +496,7 @@ export default function App() {
       if (catalogUrlChanged) {
         setRefreshingCatalog(true);
         try {
+          ++catalogSeqRef.current;
           const catResp = await api.fetchCatalog(true);
           setCatalog(catResp.items);
           setCatalogMeta(catResp);
@@ -517,6 +551,7 @@ export default function App() {
     sounds.tick();
     setRefreshingCatalog(true);
     try {
+      ++catalogSeqRef.current;
       const catResp = await api.fetchCatalog(true);
       setCatalog(catResp.items);
       setCatalogMeta(catResp);
@@ -531,6 +566,7 @@ export default function App() {
 
   const handleSaveCatalogUrl = useCallback(
     async (url: string) => {
+      if (!configLoadedRef.current) return;
       const prev = configRef.current;
       const next = { ...prev, catalog_url: url };
       setConfig(next);
@@ -544,6 +580,7 @@ export default function App() {
         return;
       }
       try {
+        ++catalogSeqRef.current;
         const catResp = await api.fetchCatalog(true);
         setCatalog(catResp.items);
         setCatalogMeta(catResp);
@@ -564,6 +601,7 @@ export default function App() {
       force: boolean,
       provider: "auto" | "nintendo" | "steamgriddb"
     ) => {
+      if (!configLoadedRef.current) return;
       const prev = configRef.current;
       const merged: MangoConfig = {
         ...draftCfg,
@@ -584,6 +622,7 @@ export default function App() {
 
   const handleGlobalGraphicsChange = useCallback(
     async (nextGfx: GlobalGraphicsConfig) => {
+      if (!configLoadedRef.current) return;
       const prev = configRef.current;
       const nextCfg = { ...prev, global_graphics: nextGfx };
       setConfig(nextCfg);
@@ -1692,79 +1731,86 @@ export default function App() {
 
       {/* Drawers & Modals */}
       {detailGame && (
-        <GameDetailDrawer
-          key={detailGame.id}
-          game={detailGame}
-          lang={lang}
-          running={runningIds.has(detailGame.id)}
-          updateInfo={updates[detailGame.id]}
-          updating={updatingGameId === detailGame.id}
-          onClose={() => {
-            sounds.back();
+        <WindowBoundary
+          key={`drawer:${detailGame.id}`}
+          onError={() => {
             setDetailGameId(null);
+            showToast(t(lang, "toast.windowError"));
           }}
-          onLaunch={() => handleLaunch(detailGame)}
-          onStop={() => handleStop(detailGame)}
-          onCheckUpdate={async () => {
-            try {
-              const info = await api.checkGameUpdate(detailGame.id);
-              setUpdates((prev) => ({ ...prev, [detailGame.id]: info }));
-              showToast(
-                info.has_update
-                  ? t(lang, "toast.newVersion", { ver: info.latest_version })
-                  : t(lang, "toast.alreadyUpToDate", {
-                      ver: info.latest_version,
-                    })
-              );
-            } catch (e) {
-              showToast(formatBackendError(lang, e));
-            }
-          }}
-          onRunUpdate={() => handleRunUpdate(detailGame)}
-          onOpenArtwork={() => {
-            sounds.confirm();
-            setArtworkGameId(detailGame.id);
-          }}
-          onOpenPrepare={() => {
-            sounds.confirm();
-            setPrepareGameId(detailGame.id);
-          }}
-          onCreateShortcut={() => handleCreateShortcut(detailGame)}
-          onRemove={async () => {
-            try {
+        >
+          <GameDetailDrawer
+            game={detailGame}
+            lang={lang}
+            running={runningIds.has(detailGame.id)}
+            updateInfo={updates[detailGame.id]}
+            updating={updatingGameId === detailGame.id}
+            onClose={() => {
               sounds.back();
-              const removedName = detailGame.name;
-              const lib = await api.removeGame(detailGame.id);
-              updateLib(lib);
               setDetailGameId(null);
-              showToast(t(lang, "toast.removed", { name: removedName }));
-            } catch (e) {
-              showToast(formatBackendError(lang, e));
+            }}
+            onLaunch={() => handleLaunch(detailGame)}
+            onStop={() => handleStop(detailGame)}
+            onCheckUpdate={async () => {
+              try {
+                const info = await api.checkGameUpdate(detailGame.id);
+                setUpdates((prev) => ({ ...prev, [detailGame.id]: info }));
+                showToast(
+                  info.has_update
+                    ? t(lang, "toast.newVersion", { ver: info.latest_version })
+                    : t(lang, "toast.alreadyUpToDate", {
+                        ver: info.latest_version,
+                      })
+                );
+              } catch (e) {
+                showToast(formatBackendError(lang, e));
+              }
+            }}
+            onRunUpdate={() => handleRunUpdate(detailGame)}
+            onOpenArtwork={() => {
+              sounds.confirm();
+              setArtworkGameId(detailGame.id);
+            }}
+            onOpenPrepare={() => {
+              sounds.confirm();
+              setPrepareGameId(detailGame.id);
+            }}
+            onCreateShortcut={() => handleCreateShortcut(detailGame)}
+            onRemove={async () => {
+              try {
+                sounds.back();
+                const removedName = detailGame.name;
+                const lib = await api.removeGame(detailGame.id);
+                updateLib(lib);
+                setDetailGameId(null);
+                showToast(t(lang, "toast.removed", { name: removedName }));
+              } catch (e) {
+                showToast(formatBackendError(lang, e));
+              }
+            }}
+            onSaveMeta={async (updated) => {
+              try {
+                const lib = await api.updateGameMetadata(updated);
+                updateLib(lib);
+                showToast(t(lang, "toast.changesSaved"));
+              } catch (e) {
+                showToast(formatBackendError(lang, e));
+              }
+            }}
+            onToggleGlobalGraphics={(enabled) =>
+              handleToggleGameGlobalGraphics(detailGame.id, enabled)
             }
-          }}
-          onSaveMeta={async (updated) => {
-            try {
-              const lib = await api.updateGameMetadata(updated);
-              updateLib(lib);
-              showToast(t(lang, "toast.changesSaved"));
-            } catch (e) {
-              showToast(formatBackendError(lang, e));
-            }
-          }}
-          onToggleGlobalGraphics={(enabled) =>
-            handleToggleGameGlobalGraphics(detailGame.id, enabled)
-          }
-          onOpenGlobalGraphics={() => {
-            setSettingsTab("graphics");
-            setSettingsOpen(true);
-          }}
-          onToast={showToast}
-        />
+            onOpenGlobalGraphics={() => {
+              setSettingsTab("graphics");
+              setSettingsOpen(true);
+            }}
+            onToast={showToast}
+          />
+        </WindowBoundary>
       )}
 
       {artworkGame && (
         <ArtworkPickerModal
-          key={artworkGame.id}
+          key={`artwork:${artworkGame.id}`}
           game={artworkGame}
           lang={lang}
           hasApiKey={Boolean(config.steamgriddb_api_key.trim())}
@@ -1780,6 +1826,8 @@ export default function App() {
             showToast(t(lang, "toast.artworkUpdated"));
           }}
           onOpenSettings={() => {
+            // The drawer under it would otherwise take the next Escape / B
+            setDetailGameId(null);
             setSettingsTab("general");
             setSettingsOpen(true);
           }}
@@ -1811,7 +1859,7 @@ export default function App() {
         />
       )}
 
-      {settingsOpen && (
+      {settingsOpen && configLoaded && (
         <SettingsModal
           config={config}
           initialTab={settingsTab}
@@ -1878,19 +1926,26 @@ export default function App() {
       )}
 
       {prepareGame && (
-        <PrepareWizardModal
-          key={prepareGame.id}
-          game={prepareGame}
-          lang={lang}
-          busy={pipelineBusy}
-          dumpDirs={config.dump_dirs ?? []}
-          onAddDumpDir={handleAddDumpDir}
-          onClose={() => {
-            sounds.back();
+        <WindowBoundary
+          key={`prepare:${prepareGame.id}`}
+          onError={() => {
             setPrepareGameId(null);
+            showToast(t(lang, "toast.windowError"));
           }}
-          onStartPrepare={handleStartPrepare}
-        />
+        >
+          <PrepareWizardModal
+            game={prepareGame}
+            lang={lang}
+            busy={pipelineBusy}
+            dumpDirs={config.dump_dirs ?? []}
+            onAddDumpDir={handleAddDumpDir}
+            onClose={() => {
+              sounds.back();
+              setPrepareGameId(null);
+            }}
+            onStartPrepare={handleStartPrepare}
+          />
+        </WindowBoundary>
       )}
 
       {/* Live Update / Install Progress Banner (above modals) */}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Save, SlidersHorizontal } from "lucide-react";
 import { api, baseName } from "../lib/api";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
+import { own } from "../lib/own";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, SettingDef } from "../types/mango";
 
@@ -135,12 +136,9 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
   }, [game.ini_path, lang]);
 
   const currentVal = (rawKey: string, defVal?: string): string => {
-    if (pending[rawKey] !== undefined) return pending[rawKey];
     const lc = rawKey.toLowerCase();
-    if (iniValues[lc] !== undefined) return iniValues[lc];
     const bare = lc.includes("/") ? lc.split("/")[1] : lc;
-    if (iniValues[bare] !== undefined) return iniValues[bare];
-    return defVal ?? "";
+    return own(pending, rawKey) ?? own(iniValues, lc) ?? own(iniValues, bare) ?? defVal ?? "";
   };
 
   const selectChoice = (setMap: Record<string, string>) => {
@@ -273,7 +271,7 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
             const activeChoiceIdx = def.choices.findIndex((ch) =>
               Object.entries(ch.set).every(
                 ([k, v]) =>
-                  currentVal(k, def.defaults[k]).toLowerCase() ===
+                  currentVal(k, own(def.defaults, k)).toLowerCase() ===
                   v.toLowerCase()
               )
             );
