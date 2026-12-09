@@ -14,12 +14,33 @@ import {
 import { api, isWebUrl } from "../lib/api";
 import { formatBackendError, localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
-import type { CatalogItem, CatalogResponse, GameEntry } from "../types/mango";
+import type {
+  CatalogItem,
+  CatalogItemStatus,
+  CatalogResponse,
+  GameEntry,
+} from "../types/mango";
+
+function isUnavailable(status?: CatalogItemStatus): boolean {
+  return status?.state === "not_found" || status?.state === "no_release";
+}
+
+function formatReleaseDate(iso: string, lang: Lang): string | null {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString(lang === "en" ? "en-GB" : "fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
 
 interface CatalogViewProps {
   lang: Lang;
   catalog: CatalogItem[];
   catalogMeta: CatalogResponse | null;
+  /** Online availability per catalog item id (missing = not checked yet). */
+  catalogStatus: Record<string, CatalogItemStatus>;
   catalogUrl: string;
   refreshingCatalog: boolean;
   library: GameEntry[];
@@ -39,6 +60,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   lang,
   catalog,
   catalogMeta,
+  catalogStatus,
   catalogUrl,
   refreshingCatalog,
   library,
@@ -66,7 +88,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return catalog.filter((item) => {
+    const matches = catalog.filter((item) => {
       if (platformFilter !== "all" && item.platform !== platformFilter) {
         return false;
       }
@@ -79,7 +101,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         loc.tags.some((tg) => tg.toLowerCase().includes(q))
       );
     });
-  }, [catalog, platformFilter, search, lang]);
+    // Projects that can no longer be installed go last (stable sort keeps the rest in order)
+    return matches.sort(
+      (a, b) =>
+        Number(isUnavailable(catalogStatus[a.id])) -
+        Number(isUnavailable(catalogStatus[b.id]))
+    );
+  }, [catalog, catalogStatus, platformFilter, search, lang]);
 
   const installedRepos = useMemo(
     () =>
@@ -325,6 +353,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             item.description,
             item.tags
           );
+          const status = catalogStatus[item.id];
+          const unavailable = isUnavailable(status);
+          const notFound = status?.state === "not_found";
+          const unavailableReason = unavailable
+            ? t(lang, notFound ? "cat.unavailableNotFound" : "cat.unavailableNoRelease")
+            : undefined;
+          const releaseDate = status?.published_at
+            ? formatReleaseDate(status.published_at, lang)
+            : null;
           return (
             <div
               key={item.id}
@@ -332,6 +369,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               style={{
                 background: "var(--bg-surface)",
                 border: "1px solid var(--border-subtle)",
+                opacity: unavailable ? 0.6 : 1,
               }}
             >
               <div className="space-y-3">
@@ -345,11 +383,27 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                       {item.platform} · {item.project_name}
                     </span>
                   </div>
-                  {isInstalled && (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-[var(--success)] flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      {t(lang, "cat.installed")}
+                  {unavailable ? (
+                    <span
+                      className="px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shrink-0"
+                      style={{
+                        background: notFound
+                          ? "rgba(248, 113, 113, 0.14)"
+                          : "rgba(251, 191, 36, 0.14)",
+                        color: notFound ? "var(--danger)" : "var(--warning)",
+                      }}
+                      title={unavailableReason}
+                    >
+                      <AlertTriangle className="w-3 h-3" />
+                      {t(lang, notFound ? "cat.statusNotFound" : "cat.statusNoRelease")}
                     </span>
+                  ) : (
+                    isInstalled && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-[var(--success)] flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" />
+                        {t(lang, "cat.installed")}
+                      </span>
+                    )
                   )}
                 </div>
 
@@ -363,6 +417,35 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   >
                     {loc.description}
                   </p>
+                  {unavailable ? (
+                    <p
+                      className="text-[11px] font-semibold leading-snug mt-1.5"
+                      style={{ color: notFound ? "var(--danger)" : "var(--warning)" }}
+                    >
+                      {unavailableReason}
+                    </p>
+                  ) : (
+                    status?.latest_tag && (
+                      <p
+                        className="text-[11px] font-semibold mt-1.5 flex flex-wrap items-center gap-1.5"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        <span>{t(lang, "cat.latestVersion", { tag: status.latest_tag })}</span>
+                        {releaseDate && <span>· {releaseDate}</span>}
+                        {status.prerelease && (
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                            style={{
+                              background: "rgba(167, 139, 250, 0.16)",
+                              color: "var(--violet)",
+                            }}
+                          >
+                            {t(lang, "cat.statusPrerelease")}
+                          </span>
+                        )}
+                      </p>
+                    )
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
@@ -385,8 +468,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePrimaryInstall(item, isInstalled)}
-                  disabled={opBlocked}
-                  className="flex-1 py-2 px-4 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50"
+                  disabled={opBlocked || unavailable}
+                  title={unavailableReason}
+                  className="flex-1 py-2 px-4 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{
                     background: isInstalled
                       ? "var(--bg-surface-hover)"
@@ -416,10 +500,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     );
                     if (dir) onInstall(item, dir);
                   }}
-                  disabled={opBlocked}
+                  disabled={opBlocked || unavailable}
                   title={t(lang, "cat.installOtherFolder")}
                   aria-label={t(lang, "cat.installOtherFolder")}
-                  className="p-2 rounded-2xl cursor-pointer hover:brightness-110 disabled:opacity-50"
+                  className="p-2 rounded-2xl cursor-pointer hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{
                     background: "var(--bg-canvas)",
                     border: "1px solid var(--border-subtle)",

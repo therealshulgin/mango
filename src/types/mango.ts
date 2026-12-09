@@ -87,6 +87,8 @@ export interface UpdateInfo {
   download_url?: string | null;
   asset_name?: string | null;
   has_update: boolean;
+  /** True when the project has no stable Windows release, so an alpha/beta one is used. */
+  prerelease?: boolean;
 }
 
 export interface PrepareInputSpec {
@@ -182,6 +184,15 @@ export interface CatalogResponse {
   source_url?: string | null;
   updated_at?: string | null;
   warning?: string | null;
+}
+
+/** Whether a catalog project can still be downloaded, as last checked online. */
+export interface CatalogItemStatus {
+  state: "ok" | "no_release" | "not_found" | string;
+  latest_tag?: string | null;
+  published_at?: string | null;
+  prerelease: boolean;
+  checked_at: string;
 }
 
 export interface SteamGridGame {

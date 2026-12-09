@@ -7,6 +7,7 @@ import type {
   ApplyGraphicsResult,
   AutoFetchResult,
   CatalogItem,
+  CatalogItemStatus,
   CatalogResponse,
   DiscoveredFolder,
   DllInfo,
@@ -67,6 +68,8 @@ export const api = {
   fetchCatalog: (forceRefresh = false) =>
     invoke<CatalogResponse>("fetch_catalog", { forceRefresh }),
   exportCatalogJson: () => invoke<string>("export_catalog_json"),
+  checkCatalogStatus: (force = false) =>
+    invoke<Record<string, CatalogItemStatus>>("check_catalog_status", { force }),
   installFromCatalog: (catalogId: string, customInstallDir?: string) =>
     invoke<GameEntry>("install_from_catalog", {
       catalogId,

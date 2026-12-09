@@ -34,6 +34,7 @@ import { sounds } from "./lib/sounds";
 import type {
   AddManualGameRequest,
   CatalogItem,
+  CatalogItemStatus,
   CatalogResponse,
   GameEntry,
   GlobalGraphicsConfig,
@@ -69,6 +70,11 @@ export default function App() {
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogMeta, setCatalogMeta] = useState<CatalogResponse | null>(null);
   const [refreshingCatalog, setRefreshingCatalog] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<
+    Record<string, CatalogItemStatus>
+  >({});
+  const [checkingCatalogStatus, setCheckingCatalogStatus] = useState(false);
+  const catalogStatusRequestedRef = useRef(false);
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set());
   const [updates, setUpdates] = useState<Record<string, UpdateInfo>>({});
 
@@ -108,6 +114,8 @@ export default function App() {
   const launchTimersRef = useRef<number[]>([]);
 
   const lang: Lang = resolveLang(config.language);
+  const langRef = useRef<Lang>(lang);
+  langRef.current = lang;
 
   const detailGame = useMemo(
     () => (detailGameId ? library.find((g) => g.id === detailGameId) ?? null : null),
@@ -280,7 +288,16 @@ export default function App() {
         ) {
           return;
         }
-        setProgressEv(ev);
+        // Error events carry the raw backend error (sometimes a `CODE|value` string)
+        setProgressEv(
+          ev.error
+            ? {
+                ...ev,
+                message: formatBackendError(langRef.current, ev.message),
+                error: formatBackendError(langRef.current, ev.error),
+              }
+            : ev
+        );
         if (ev.log_line) {
           setProgressLogs((prev) => [...prev.slice(-120), ev.log_line!]);
         }
@@ -423,6 +440,25 @@ export default function App() {
     [showToast, runAutoFetchArtwork, updateLib]
   );
 
+  /** Flags catalog projects whose repository vanished or that have no release (cached 12 h). */
+  const refreshCatalogStatus = useCallback(async (force: boolean) => {
+    setCheckingCatalogStatus(true);
+    try {
+      setCatalogStatus(await api.checkCatalogStatus(force));
+    } catch {
+      // Offline or rate limited: items simply show no availability badge
+    } finally {
+      setCheckingCatalogStatus(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "catalog" && !catalogStatusRequestedRef.current) {
+      catalogStatusRequestedRef.current = true;
+      refreshCatalogStatus(false);
+    }
+  }, [activeTab, refreshCatalogStatus]);
+
   const handleRefreshCatalog = useCallback(async () => {
     sounds.tick();
     setRefreshingCatalog(true);
@@ -431,12 +467,13 @@ export default function App() {
       setCatalog(catResp.items);
       setCatalogMeta(catResp);
       showToast(t(lang, "cat.refreshed", { count: catResp.items.length }));
+      refreshCatalogStatus(true);
     } catch (e) {
       showToast(formatBackendError(lang, e));
     } finally {
       setRefreshingCatalog(false);
     }
-  }, [lang, showToast]);
+  }, [lang, showToast, refreshCatalogStatus]);
 
   const handleSaveCatalogUrl = useCallback(
     async (url: string) => {
@@ -457,13 +494,14 @@ export default function App() {
         setCatalog(catResp.items);
         setCatalogMeta(catResp);
         showToast(t(lang, "cat.refreshed", { count: catResp.items.length }));
+        refreshCatalogStatus(false);
       } catch (e) {
         showToast(formatBackendError(lang, e));
       } finally {
         setRefreshingCatalog(false);
       }
     },
-    [lang, showToast]
+    [lang, showToast, refreshCatalogStatus]
   );
 
   const handleFetchArtworkFromSettings = useCallback(
@@ -1113,8 +1151,9 @@ export default function App() {
           lang={lang}
           catalog={catalog}
           catalogMeta={catalogMeta}
+          catalogStatus={catalogStatus}
           catalogUrl={config.catalog_url}
-          refreshingCatalog={refreshingCatalog}
+          refreshingCatalog={refreshingCatalog || checkingCatalogStatus}
           library={library}
           search={search}
           defaultInstallDir={config.default_install_dir}

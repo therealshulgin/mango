@@ -1,13 +1,19 @@
-use crate::config::{catalog_cache_path, write_atomic};
-use crate::models::{AdapterKind, CatalogItem, CatalogResponse};
+use crate::config::{catalog_cache_path, catalog_status_path, write_atomic};
+use crate::models::{AdapterKind, CatalogItem, CatalogItemStatus, CatalogResponse};
 use chrono::Utc;
+use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::time::Duration;
 
 const MAX_CATALOG_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CATALOG_ITEMS: usize = 500;
+/// A project's availability is checked again after this long (or on a manual refresh).
+const STATUS_TTL_SECS: i64 = 12 * 3600;
+const STATUS_CONCURRENCY: usize = 6;
+/// Enough of a GitHub releases feed to read its newest entries; the rest is release notes.
+const FEED_PREFIX_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct RemoteCatalogEnvelope {
@@ -282,6 +288,244 @@ fn fallback_catalog(
     }
 }
 
+/// One published release, newest first in the lists below.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PublishedRelease {
+    tag: String,
+    date: Option<String>,
+    prerelease: bool,
+}
+
+fn repo_key(repo: &str) -> String {
+    repo.trim().to_ascii_lowercase()
+}
+
+fn is_fresh(status: &CatalogItemStatus) -> bool {
+    chrono::DateTime::parse_from_rfc3339(&status.checked_at)
+        .map(|t| (Utc::now() - t.with_timezone(&Utc)).num_seconds() < STATUS_TTL_SECS)
+        .unwrap_or(false)
+}
+
+/// Releases feeds do not say which releases are prereleases; their tags usually do.
+fn looks_like_prerelease(tag: &str) -> bool {
+    const MARKERS: &[&str] = &[
+        "alpha", "beta", "rc", "pre", "prerelease", "preview", "nightly", "dev", "canary", "test",
+    ];
+    tag.to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| {
+            MARKERS.iter().any(|m| {
+                token.starts_with(m) && token[m.len()..].chars().all(|c| c.is_ascii_digit())
+            })
+        })
+}
+
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push(hi * 16 + lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).replace("&amp;", "&")
+}
+
+/// Reads the releases of a GitHub `releases.atom` feed, newest first. Entries cut off by a
+/// truncated download are skipped.
+fn parse_release_feed(xml: &str) -> Vec<PublishedRelease> {
+    xml.split("<entry>")
+        .skip(1)
+        .filter_map(|entry| {
+            let (_, after) = entry.split_once("/releases/tag/")?;
+            let (raw_tag, _) = after.split_once('"')?;
+            let tag = percent_decode(raw_tag);
+            if tag.is_empty() {
+                return None;
+            }
+            let date = entry
+                .split_once("<updated>")
+                .and_then(|(_, rest)| rest.split_once("</updated>"))
+                .map(|(d, _)| d.trim().to_string());
+            let prerelease = looks_like_prerelease(&tag);
+            Some(PublishedRelease {
+                tag,
+                date,
+                prerelease,
+            })
+        })
+        .collect()
+}
+
+/// The newest stable release, else the newest prerelease; "no_release" when there is none.
+fn status_from_releases(releases: &[PublishedRelease], checked_at: String) -> CatalogItemStatus {
+    match releases.iter().find(|r| !r.prerelease).or_else(|| releases.first()) {
+        Some(r) => CatalogItemStatus {
+            state: "ok".into(),
+            latest_tag: Some(r.tag.clone()),
+            published_at: r.date.clone(),
+            prerelease: r.prerelease,
+            checked_at,
+        },
+        None => CatalogItemStatus {
+            state: "no_release".into(),
+            latest_tag: None,
+            published_at: None,
+            prerelease: false,
+            checked_at,
+        },
+    }
+}
+
+/// Reads at most `max` bytes of a response body, stopping the download there.
+async fn read_body_prefix(resp: reqwest::Response, max: usize) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    let mut body = resp.bytes_stream();
+    while let Some(chunk) = body.next().await {
+        let bytes = chunk.ok()?;
+        let room = max.saturating_sub(buf.len());
+        buf.extend_from_slice(&bytes[..bytes.len().min(room)]);
+        if buf.len() >= max {
+            break;
+        }
+    }
+    Some(buf)
+}
+
+async fn get_public(client: &reqwest::Client, url: &str) -> Option<reqwest::Response> {
+    let validated = crate::net::validate_public_https_url(url).await.ok()?;
+    client.get(validated).send().await.ok()
+}
+
+/// Checks one project online. `None` when it could not be checked (offline, rate limited...).
+async fn probe_repo(client: &reqwest::Client, repo: &str) -> Option<CatalogItemStatus> {
+    let checked_at = Utc::now().to_rfc3339();
+    let not_found = |checked_at: String| CatalogItemStatus {
+        state: "not_found".into(),
+        latest_tag: None,
+        published_at: None,
+        prerelease: false,
+        checked_at,
+    };
+
+    let releases = if let Some(rest) = repo.strip_prefix("forgejo:") {
+        let mut parts = rest.split('/');
+        let (host, owner, name) = (parts.next()?, parts.next()?, parts.next()?);
+        let url = format!(
+            "https://{}/api/v1/repos/{}/{}/releases?limit=10",
+            host, owner, name
+        );
+        let resp = get_public(client, &url).await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Some(not_found(checked_at));
+        }
+        if !resp.status().is_success() {
+            return None;
+        }
+        let body = crate::net::read_body_limited(resp, 1024 * 1024).await.ok()?;
+        let list: Vec<serde_json::Value> = serde_json::from_slice(&body).ok()?;
+        list.iter()
+            .filter(|r| !r.get("draft").and_then(|v| v.as_bool()).unwrap_or(false))
+            .filter_map(|r| {
+                Some(PublishedRelease {
+                    tag: r.get("tag_name")?.as_str()?.to_string(),
+                    date: r
+                        .get("published_at")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
+                    prerelease: r
+                        .get("prerelease")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                })
+            })
+            .collect::<Vec<_>>()
+    } else {
+        // The public releases feed does not count against the GitHub API quota (60 requests
+        // per hour without an account), which installs and update checks need.
+        let (owner, name) = repo.split_once('/')?;
+        let url = format!("https://github.com/{}/{}/releases.atom", owner, name);
+        let resp = get_public(client, &url).await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Some(not_found(checked_at));
+        }
+        if !resp.status().is_success() {
+            return None;
+        }
+        let body = read_body_prefix(resp, FEED_PREFIX_BYTES).await?;
+        parse_release_feed(&String::from_utf8_lossy(&body))
+    };
+    Some(status_from_releases(&releases, checked_at))
+}
+
+/// Tells, for each catalog item id, whether its project still exists and has published a
+/// release, so dead entries can be flagged before anyone tries to install them. Results are
+/// cached for 12 hours; `force` checks every project again. A project that cannot be checked
+/// keeps its last known status, and has none if it was never checked.
+pub async fn check_catalog_status(
+    items: &[CatalogItem],
+    force: bool,
+) -> HashMap<String, CatalogItemStatus> {
+    let cache_path = catalog_status_path();
+    let mut cache: HashMap<String, CatalogItemStatus> = fs::read_to_string(&cache_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
+        .unwrap_or_default();
+
+    let mut to_check: Vec<String> = items
+        .iter()
+        .map(|i| i.repo.clone())
+        .filter(|r| force || !cache.get(&repo_key(r)).map(is_fresh).unwrap_or(false))
+        .collect();
+    to_check.sort_by_key(|r| repo_key(r));
+    to_check.dedup_by_key(|r| repo_key(r));
+
+    if !to_check.is_empty() {
+        if let Ok(client) = crate::net::http_client(15) {
+            let results: Vec<(String, Option<CatalogItemStatus>)> = stream::iter(to_check)
+                .map(|repo| {
+                    let client = client.clone();
+                    async move {
+                        let status = probe_repo(&client, &repo).await;
+                        (repo_key(&repo), status)
+                    }
+                })
+                .buffer_unordered(STATUS_CONCURRENCY)
+                .collect()
+                .await;
+            for (key, status) in results {
+                if let Some(status) = status {
+                    cache.insert(key, status);
+                }
+            }
+            let current: HashSet<String> = items.iter().map(|i| repo_key(&i.repo)).collect();
+            cache.retain(|key, _| current.contains(key));
+            if let Ok(json) = serde_json::to_string_pretty(&cache) {
+                if let Err(e) = write_atomic(&cache_path, json.as_bytes()) {
+                    eprintln!("[mango] catalog status cache write failed: {}", e);
+                }
+            }
+        }
+    }
+
+    items
+        .iter()
+        .filter_map(|i| {
+            cache
+                .get(&repo_key(&i.repo))
+                .map(|status| (i.id.clone(), status.clone()))
+        })
+        .collect()
+}
+
 pub fn builtin_catalog() -> Vec<CatalogItem> {
     vec![
         CatalogItem {
@@ -378,15 +622,15 @@ pub fn builtin_catalog() -> Vec<CatalogItem> {
         CatalogItem {
             id: "mtf-recomp".into(),
             name: "Mario Tennis Fever".into(),
-            project_name: "MTF-Recomp".into(),
+            project_name: "MTF Recomp".into(),
             platform: "Switch 2".into(),
-            description: "Port statique natif Windows x86-64 de Mario Tennis Fever (4K, 60 FPS, Vulkan, DLSS/FSR, HDR10).".into(),
-            repo: "kayochiaradia/mtf-recomp".into(),
-            website: Some("https://github.com/kayochiaradia/mtf-recomp".into()),
+            description: "Port PC natif de Mario Tennis Fever (rendu Vulkan, upscaling, haut FPS, HDR, jeu à distance via navigateur).".into(),
+            repo: "rafael-fj/mtf-recompiled".into(),
+            website: Some("https://github.com/rafael-fj/mtf-recompiled".into()),
             adapter: AdapterKind::RecompManifest,
             default_folder_name: "Mario Tennis Fever".into(),
             accent_color: "#84CC16".into(),
-            tags: vec!["Switch 2".into(), "Sport".into(), "4K".into()],
+            tags: vec!["Switch 2".into(), "Sport".into(), "HDR".into()],
         },
         CatalogItem {
             id: "space-animals".into(),
@@ -466,18 +710,110 @@ pub fn builtin_catalog() -> Vec<CatalogItem> {
             accent_color: "#10B981".into(),
             tags: vec!["Switch 2".into(), "Pokémon".into()],
         },
-        CatalogItem {
-            id: "kirby-air-riders".into(),
-            name: "Kirby Air Riders".into(),
-            project_name: "Kirby-Air-Riders-Recomp".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation PC de Kirby Air Riders basée sur la chaîne switch2-recomp.".into(),
-            repo: "voerasdotcom/Kirby-Air-Riders-Recomp".into(),
-            website: Some("https://github.com/voerasdotcom/Kirby-Air-Riders-Recomp".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Kirby Air Riders".into(),
-            accent_color: "#F472B6".into(),
-            tags: vec!["Switch 2".into(), "Course".into()],
-        },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn feed(entries: &[&str]) -> String {
+        let body: String = entries
+            .iter()
+            .map(|tag| {
+                format!(
+                    "<entry>\n<updated>2026-12-09T13:52:42Z</updated>\n<link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/o/r/releases/tag/{}\"/>\n<title>{}</title>\n</entry>\n",
+                    tag, tag
+                )
+            })
+            .collect();
+        format!("<?xml version=\"1.0\"?><feed>{}</feed>", body)
+    }
+
+    #[test]
+    fn prerelease_tags_are_recognised() {
+        for tag in ["v0.1.1-alpha.69", "v0.5.3-rc1", "1.0-beta2", "v2-preview", "nightly-2026-12-01"] {
+            assert!(looks_like_prerelease(tag), "{}", tag);
+        }
+        for tag in ["v0.5.2", "LegendsZA-v1.3.1", "v2.1.0", "recomp-1.0", "devkit-2"] {
+            assert!(!looks_like_prerelease(tag), "{}", tag);
+        }
+    }
+
+    #[test]
+    fn feed_status_prefers_the_newest_stable_release() {
+        // TotK: an rc is newer than the stable release that gets installed.
+        let releases = parse_release_feed(&feed(&["v0.5.3-rc1", "v0.5.2", "v0.5.1"]));
+        let status = status_from_releases(&releases, "now".into());
+        assert_eq!(status.state, "ok");
+        assert_eq!(status.latest_tag.as_deref(), Some("v0.5.2"));
+        assert!(!status.prerelease);
+        assert_eq!(status.published_at.as_deref(), Some("2026-12-09T13:52:42Z"));
+    }
+
+    #[test]
+    fn prerelease_only_project_is_available_as_prerelease() {
+        // Wondershot only publishes alphas.
+        let releases = parse_release_feed(&feed(&["v0.1.1-alpha.69", "v0.1.1-alpha.68"]));
+        let status = status_from_releases(&releases, "now".into());
+        assert_eq!(status.state, "ok");
+        assert_eq!(status.latest_tag.as_deref(), Some("v0.1.1-alpha.69"));
+        assert!(status.prerelease);
+    }
+
+    #[test]
+    fn empty_feed_means_no_release() {
+        let status = status_from_releases(&parse_release_feed(&feed(&[])), "now".into());
+        assert_eq!(status.state, "no_release");
+        assert_eq!(status.latest_tag, None);
+    }
+
+    #[test]
+    fn truncated_entry_and_encoded_tag() {
+        let mut xml = feed(&["v1.0%2Bbuild7"]);
+        xml.push_str("<entry><link href=\"https://github.com/o/r/releases/tag/v0.9");
+        let releases = parse_release_feed(&xml);
+        assert_eq!(releases.len(), 1);
+        assert_eq!(releases[0].tag, "v1.0+build7");
+    }
+
+    /// Live check of every built-in project, to run before a release (network, ~20 GitHub
+    /// API requests): `cargo test --lib -- --ignored --nocapture live_catalog`
+    #[tokio::test]
+    #[ignore]
+    async fn live_catalog_every_project_is_installable() {
+        let client = crate::net::http_client(20).unwrap();
+        let mut failures = Vec::new();
+        for item in builtin_catalog() {
+            let feed = probe_repo(&client, &item.repo)
+                .await
+                .map(|s| format!("{} {}", s.state, s.latest_tag.unwrap_or_default()))
+                .unwrap_or_else(|| "unchecked".into());
+            match crate::updater::fetch_latest_release(&item.repo, None).await {
+                Ok(info) => println!(
+                    "OK   {:<16} {:<18} {}{}  [feed: {}]",
+                    item.id,
+                    info.latest_version,
+                    info.asset_name.unwrap_or_default(),
+                    if info.prerelease { " (prerelease)" } else { "" },
+                    feed
+                ),
+                Err(e) => {
+                    println!("FAIL {:<16} {}  [feed: {}]", item.id, e, feed);
+                    failures.push(item.id);
+                }
+            }
+        }
+        assert!(failures.is_empty(), "not installable: {:?}", failures);
+    }
+
+    #[test]
+    fn builtin_catalog_is_valid() {
+        let items = builtin_catalog();
+        let mut ids = HashSet::new();
+        for item in &items {
+            assert!(ids.insert(item.id.clone()), "duplicate id {}", item.id);
+            assert!(sanitize_remote_item(item.clone()).is_some(), "invalid item {}", item.id);
+        }
+    }
 }

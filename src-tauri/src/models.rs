@@ -181,6 +181,9 @@ pub struct UpdateInfo {
     pub download_url: Option<String>,
     pub asset_name: Option<String>,
     pub has_update: bool,
+    /// True when the project has no stable release with a Windows build, so an alpha/beta one is used.
+    #[serde(default)]
+    pub prerelease: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -291,6 +294,18 @@ pub struct CatalogResponse {
     pub source_url: Option<String>,
     pub updated_at: Option<String>,
     pub warning: Option<String>,
+}
+
+/// Whether a catalog project can still be downloaded, as last checked online.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CatalogItemStatus {
+    /// "ok" | "no_release" | "not_found"
+    pub state: String,
+    pub latest_tag: Option<String>,
+    pub published_at: Option<String>,
+    pub prerelease: bool,
+    /// RFC 3339 time of the check.
+    pub checked_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

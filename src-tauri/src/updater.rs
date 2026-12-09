@@ -113,7 +113,19 @@ fn valid_repo_segment(seg: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-fn parse_and_validate_repo(repo: &str) -> Result<(String, String), String> {
+/// How many recent releases are read when a project has no usable "latest" release.
+const RELEASE_PAGE: usize = 30;
+
+struct ReleaseEndpoints {
+    /// The newest stable release, as GitHub/Forgejo define "latest".
+    latest: String,
+    /// Recent releases of every kind, prereleases included.
+    list: String,
+    /// Human-facing releases page, used when a release has no `html_url`.
+    web: String,
+}
+
+fn parse_and_validate_repo(repo: &str) -> Result<ReleaseEndpoints, String> {
     let trimmed = repo.trim();
     if let Some(rest) = trimmed.strip_prefix("forgejo:") {
         let parts: Vec<&str> = rest.split('/').collect();
@@ -133,19 +145,23 @@ fn parse_and_validate_repo(repo: &str) -> Result<(String, String), String> {
         {
             return Err("Identifiant de dépôt Forgejo non autorisé.".into());
         }
-        Ok((
-            format!("https://{}/api/v1/repos/{}/{}/releases/latest", host, owner, name),
-            format!("https://{}/{}/{}/releases", host, owner, name),
-        ))
+        let api = format!("https://{}/api/v1/repos/{}/{}", host, owner, name);
+        Ok(ReleaseEndpoints {
+            latest: format!("{}/releases/latest", api),
+            list: format!("{}/releases?limit={}", api, RELEASE_PAGE),
+            web: format!("https://{}/{}/{}/releases", host, owner, name),
+        })
     } else {
         let parts: Vec<&str> = trimmed.split('/').collect();
         if parts.len() != 2 || !valid_repo_segment(parts[0]) || !valid_repo_segment(parts[1]) {
             return Err("Identifiant de dépôt GitHub invalide (attendu owner/repo).".into());
         }
-        Ok((
-            format!("https://api.github.com/repos/{}/{}/releases/latest", parts[0], parts[1]),
-            format!("https://github.com/{}/{}/releases", parts[0], parts[1]),
-        ))
+        let api = format!("https://api.github.com/repos/{}/{}", parts[0], parts[1]);
+        Ok(ReleaseEndpoints {
+            latest: format!("{}/releases/latest", api),
+            list: format!("{}/releases?per_page={}", api, RELEASE_PAGE),
+            web: format!("https://github.com/{}/{}/releases", parts[0], parts[1]),
+        })
     }
 }
 
@@ -256,10 +272,83 @@ fn is_newer(current: Option<&str>, latest: &str) -> bool {
     }
 }
 
-fn pick_windows_asset(assets: &[Value]) -> (Option<String>, Option<String>) {
-    let mut best_zip: Option<(i32, String, String)> = None;
-    let mut best_exe: Option<(i32, String, String)> = None;
+/// The release file Mango downloads to install or update a game.
+struct ReleaseAsset {
+    url: String,
+    name: String,
+}
 
+/// Ranks a release file as the Windows build of the game. `None` when it can never be one:
+/// another OS, source code, debug symbols, a Steam Deck plugin, checksums or an ARM build.
+fn score_windows_asset(name: &str, cpu_has_avx2: bool) -> Option<i32> {
+    let lc = name.to_lowercase();
+    let is_zip = lc.ends_with(".zip");
+    if !is_zip && !lc.ends_with(".exe") {
+        return None;
+    }
+    if ["linux", "macos", "darwin", "appimage", "android"]
+        .iter()
+        .any(|os| lc.contains(os))
+    {
+        return None;
+    }
+    let tokens: Vec<&str> = lc
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let has = |words: &[&str]| tokens.iter().any(|t| words.contains(t));
+    if has(&["src", "source", "sources", "symbols", "pdb", "dbgsym", "decky"]) {
+        return None;
+    }
+    if cfg!(target_arch = "x86_64") && has(&["arm64", "aarch64"]) {
+        return None;
+    }
+
+    // A full zip package beats a bare .exe, which is usually a setup program or a small stub.
+    let mut score = if is_zip { 100 } else { 40 };
+    if lc.contains("win") {
+        score += if is_zip { 50 } else { 20 };
+    }
+    if lc.contains("x86_64") || lc.contains("x64") || lc.contains("amd64") || lc.contains("win64") {
+        score += 25;
+    }
+    if is_zip && has(&["setup"]) {
+        score += 20;
+    }
+    if !is_zip && (lc.contains("launcher") || has(&["setup"])) {
+        score += 30;
+    }
+    // Partial packages (updaters, patches, debug builds) need a full install underneath.
+    if has(&["update", "updater", "patch", "hotfix", "debug", "dbg"]) {
+        score -= 60;
+    }
+    // Builds for CPUs without AVX2 run slower: only pick one on such a CPU.
+    if ["noavx", "no-avx", "no_avx", "non-avx"]
+        .iter()
+        .any(|m| lc.contains(m))
+    {
+        score += if cpu_has_avx2 { -40 } else { 40 };
+    }
+    Some(score)
+}
+
+fn cpu_has_avx2() -> bool {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        std::arch::is_x86_feature_detected!("avx2")
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        true
+    }
+}
+
+fn pick_windows_asset(assets: &[Value]) -> Option<ReleaseAsset> {
+    pick_windows_asset_for(assets, cpu_has_avx2())
+}
+
+fn pick_windows_asset_for(assets: &[Value], cpu_has_avx2: bool) -> Option<ReleaseAsset> {
+    let mut best: Option<(i32, u64, ReleaseAsset)> = None;
     for a in assets {
         let Some(raw_name) = a.get("name").and_then(|v| v.as_str()) else {
             continue;
@@ -273,86 +362,120 @@ fn pick_windows_asset(assets: &[Value]) -> (Option<String>, Option<String>) {
         if !url.starts_with("https://") {
             continue;
         }
-        let lc = name.to_lowercase();
-        if lc.contains("linux")
-            || lc.contains("macos")
-            || lc.contains("darwin")
-            || lc.contains("appimage")
-            || lc.ends_with(".tar.gz")
-            || lc.ends_with(".dmg")
-            || lc.ends_with(".deb")
-            || lc.ends_with(".sha256")
-            || lc.ends_with(".txt")
-        {
+        let Some(score) = score_windows_asset(&name, cpu_has_avx2) else {
             continue;
-        }
-        let is_arm64 = lc.contains("arm64") || lc.contains("aarch64");
-        if cfg!(target_arch = "x86_64") && is_arm64 {
-            continue;
-        }
-        let arch_bonus = if lc.contains("x86_64")
-            || lc.contains("x64")
-            || lc.contains("amd64")
-            || lc.contains("win64")
-        {
-            25
-        } else {
-            0
         };
-
-        if lc.ends_with(".zip") {
-            let mut score = 10 + arch_bonus;
-            if lc.contains("windows") || lc.contains("win64") || lc.contains("win") {
-                score += 50;
-            }
-            if lc.contains("setup") {
-                score += 20;
-            }
-            if best_zip.as_ref().map(|b| score > b.0).unwrap_or(true) {
-                best_zip = Some((score, url.to_string(), name));
-            }
-        } else if lc.ends_with(".exe") {
-            let mut score = 10 + arch_bonus;
-            if lc.contains("launcher") || lc.contains("setup") {
-                score += 30;
-            }
-            if lc.contains("windows") || lc.contains("win") {
-                score += 20;
-            }
-            if best_exe.as_ref().map(|b| score > b.0).unwrap_or(true) {
-                best_exe = Some((score, url.to_string(), name));
-            }
+        // On equal scores the bigger file is the full build, not a stub or a partial package.
+        let size = a.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+        if best.as_ref().map(|(s, sz, _)| (score, size) > (*s, *sz)).unwrap_or(true) {
+            best = Some((
+                score,
+                size,
+                ReleaseAsset {
+                    url: url.to_string(),
+                    name,
+                },
+            ));
         }
     }
-
-    if let Some((_, url, name)) = best_zip {
-        (Some(url), Some(name))
-    } else if let Some((_, url, name)) = best_exe {
-        (Some(url), Some(name))
-    } else {
-        (None, None)
-    }
+    best.map(|(_, _, asset)| asset)
 }
 
+fn release_assets(release: &Value) -> &[Value] {
+    release
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .map(|v| v.as_slice())
+        .unwrap_or(&[])
+}
+
+fn release_timestamp(release: &Value) -> i64 {
+    ["published_at", "created_at"]
+        .iter()
+        .find_map(|k| release.get(*k).and_then(|v| v.as_str()))
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.timestamp())
+        .unwrap_or(0)
+}
+
+/// Explains a failed release lookup. GitHub answers 403 or 429 once its anonymous quota
+/// (60 requests per hour) runs out, with the reset time in a header.
+fn release_http_failure(repo: &str, resp: &reqwest::Response) -> String {
+    let headers = resp.headers();
+    let exhausted = headers
+        .get("x-ratelimit-remaining")
+        .and_then(|v| v.to_str().ok())
+        == Some("0");
+    if exhausted || resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        let minutes = headers
+            .get("x-ratelimit-reset")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<i64>().ok())
+            .map(|reset| ((reset - chrono::Utc::now().timestamp()).max(0) + 59) / 60)
+            .unwrap_or(60);
+        return format!("GITHUB_RATE_LIMIT|{}", minutes);
+    }
+    format!("API {} a retourné HTTP {}", repo, resp.status())
+}
+
+/// GETs a release API document; `Ok(None)` when the server answers 404.
+async fn get_release_json(
+    client: &reqwest::Client,
+    url: &str,
+    repo: &str,
+) -> Result<Option<Value>, String> {
+    let validated = crate::net::validate_public_https_url(url).await?;
+    let resp = client
+        .get(validated)
+        .send()
+        .await
+        .map_err(|e| format!("Requête réseau échouée: {}", e))?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !resp.status().is_success() {
+        return Err(release_http_failure(repo, &resp));
+    }
+    resp.json::<Value>().await.map(Some).map_err(|e| e.to_string())
+}
+
+/// Finds the release to install: the project's latest stable release when it has a Windows
+/// build, otherwise its newest release of any kind that has one (some projects only publish
+/// alpha prereleases, for which GitHub has no "latest" release and answers 404).
 pub async fn fetch_latest_release(
     repo: &str,
     current_version: Option<&str>,
 ) -> Result<UpdateInfo, String> {
-    let (api_url, fallback_web) = parse_and_validate_repo(repo)?;
-    let validated_api = crate::net::validate_public_https_url(&api_url).await?;
+    let endpoints = parse_and_validate_repo(repo)?;
     let client = crate::net::http_client(25)?;
 
-    let resp = client
-        .get(validated_api)
-        .send()
-        .await
-        .map_err(|e| format!("Requête réseau échouée: {}", e))?;
+    let mut chosen = get_release_json(&client, &endpoints.latest, repo)
+        .await?
+        .and_then(|rel| pick_windows_asset(release_assets(&rel)).map(|asset| (rel, asset)));
 
-    if !resp.status().is_success() {
-        return Err(format!("API {} a retourné HTTP {}", repo, resp.status()));
+    if chosen.is_none() {
+        let list = get_release_json(&client, &endpoints.list, repo)
+            .await?
+            .ok_or_else(|| format!("RELEASE_REPO_NOT_FOUND|{}", repo))?;
+        let mut releases: Vec<Value> = list
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| !r.get("draft").and_then(|v| v.as_bool()).unwrap_or(false))
+            .collect();
+        if releases.is_empty() {
+            return Err(format!("RELEASE_NONE|{}", repo));
+        }
+        releases.sort_by_key(|r| std::cmp::Reverse(release_timestamp(r)));
+        chosen = releases
+            .into_iter()
+            .find_map(|rel| pick_windows_asset(release_assets(&rel)).map(|asset| (rel, asset)));
     }
+    let Some((json, asset)) = chosen else {
+        return Err(format!("RELEASE_NO_WINDOWS|{}", repo));
+    };
 
-    let json: Value = resp.json().await.map_err(|e| e.to_string())?;
     let tag = json
         .get("tag_name")
         .and_then(|v| v.as_str())
@@ -364,25 +487,21 @@ pub async fn fetch_latest_release(
         .filter(|s| !s.is_empty())
         .unwrap_or(&tag)
         .to_string();
-    let published_at = json
-        .get("published_at")
-        .or_else(|| json.get("created_at"))
-        .and_then(|v| v.as_str())
+    let published_at = ["published_at", "created_at"]
+        .iter()
+        .find_map(|k| json.get(*k).and_then(|v| v.as_str()))
         .unwrap_or("")
         .to_string();
     let release_url = json
         .get("html_url")
         .and_then(|v| v.as_str())
         .filter(|u| u.starts_with("https://"))
-        .unwrap_or(&fallback_web)
+        .unwrap_or(&endpoints.web)
         .to_string();
-
-    let empty = Vec::new();
-    let assets = json
-        .get("assets")
-        .and_then(|v| v.as_array())
-        .unwrap_or(&empty);
-    let (download_url, asset_name) = pick_windows_asset(assets);
+    let prerelease = json
+        .get("prerelease")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
 
     let has_update = is_newer(current_version, &tag);
 
@@ -392,9 +511,10 @@ pub async fn fetch_latest_release(
         release_name,
         published_at,
         release_url,
-        download_url,
-        asset_name,
+        download_url: Some(asset.url),
+        asset_name: Some(asset.name),
         has_update,
+        prerelease,
     })
 }
 
@@ -1169,29 +1289,50 @@ async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> Result<GameE
     Ok(updated)
 }
 
-fn find_fallback_exe(dir: &Path, asset_name: &str) -> PathBuf {
-    let direct = dir.join(asset_name);
-    if asset_name.to_lowercase().ends_with(".exe") && direct.is_file() {
-        return direct;
+/// Picks the program to start for a release with no `recomplauncher.json` and no known layout:
+/// a top-level `.exe`, preferring a launcher, never an uninstaller or a runtime helper.
+/// `None` when there is no such program.
+fn find_fallback_exe(dir: &Path) -> Option<PathBuf> {
+    const HELPERS: &[&str] = &[
+        "unins",
+        "vc_redist",
+        "vcredist",
+        "dxsetup",
+        "createdump",
+        "crashpad",
+        "crash_handler",
+        "python",
+    ];
+    let mut exes: Vec<(String, PathBuf)> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .map(|s| s.eq_ignore_ascii_case("exe"))
+                    .unwrap_or(false)
+        })
+        .map(|p| {
+            let name = p
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase();
+            (name, p)
+        })
+        .filter(|(name, _)| !HELPERS.iter().any(|h| name.starts_with(h)))
+        .collect();
+    if exes.is_empty() {
+        return None;
     }
-    if let Ok(entries) = fs::read_dir(dir) {
-        let mut exes: Vec<PathBuf> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| {
-                p.is_file()
-                    && p.extension()
-                        .and_then(|e| e.to_str())
-                        .map(|s| s.eq_ignore_ascii_case("exe"))
-                        .unwrap_or(false)
-            })
-            .collect();
-        exes.sort();
-        if let Some(first) = exes.into_iter().next() {
-            return first;
-        }
-    }
-    direct
+    exes.sort();
+    let idx = exes
+        .iter()
+        .position(|(name, _)| name.contains("launcher") || name.contains("lanceur"))
+        .unwrap_or(0);
+    Some(exes.swap_remove(idx).1)
 }
 
 /// Downloads & unpacks a fresh catalog project into the target install folder, then registers it in Mango.
@@ -1246,6 +1387,22 @@ async fn install_catalog_project_inner(
         .clone()
         .unwrap_or_else(|| "release.zip".into());
     let asset_name = validate_single_filename(&raw_asset, "asset_name")?;
+    emit_progress(
+        app,
+        &item.id,
+        &item.name,
+        "check",
+        0.06,
+        "Release trouvée, téléchargement...",
+        Some(format!(
+            "{} {} : {}",
+            if info.prerelease { "Préversion" } else { "Release" },
+            info.latest_version,
+            asset_name
+        )),
+        false,
+        None,
+    );
 
     let staging_base = app_data_dir().join("staging");
     let staging_root = staging_base.join(&safe_item_id);
@@ -1297,44 +1454,50 @@ async fn install_catalog_project_inner(
         fs::copy(&archive_path, target_dir.join(&asset_name)).map_err(|e| e.to_string())?;
     }
 
-    let mut entry = scan_single_folder(&target_dir).unwrap_or_else(|| {
-        let fallback_exe = find_fallback_exe(&target_dir, &asset_name);
-        GameEntry {
-            id: format!("cat-{}", safe_item_id),
-            name: item.name.clone(),
-            platform: item.platform.clone(),
-            adapter: item.adapter.clone(),
-            install_dir: target_dir.to_string_lossy().to_string(),
-            data_dir: target_dir.to_string_lossy().to_string(),
-            exe_path: fallback_exe.to_string_lossy().to_string(),
-            launch_args: Vec::new(),
-            launch_env: HashMap::new(),
-            repo: Some(item.repo.clone()),
-            installed_version: Some(info.latest_version.clone()),
-            game_version: None,
-            ini_path: None,
-            saves_dir: None,
-            mods_dir: None,
-            logs_dir: None,
-            cover_path: None,
-            icon_path: None,
-            accent_color: item.accent_color.clone(),
-            playtime_seconds: 0,
-            last_played: None,
-            settings_schema: Vec::new(),
-            prepare_program: None,
-            prepare_args: Vec::new(),
-            prepare_label: None,
-            prepare_done: Vec::new(),
-            prepare_inputs: Vec::new(),
-            prepare_options: Vec::new(),
-            needs_prepare: false,
-            manual: true,
-            hidden: false,
-            use_global_graphics: true,
-            offline: false,
+    let mut entry = match scan_single_folder(&target_dir) {
+        Some(found) => found,
+        None => {
+            // Never register a game Mango cannot start: a release with nothing to run (source
+            // code, a lone DLL...) used to be saved with the archive name as its executable.
+            let fallback_exe = find_fallback_exe(&target_dir)
+                .ok_or_else(|| format!("INSTALL_NO_EXE|{}", target_dir.display()))?;
+            GameEntry {
+                id: format!("cat-{}", safe_item_id),
+                name: item.name.clone(),
+                platform: item.platform.clone(),
+                adapter: item.adapter.clone(),
+                install_dir: target_dir.to_string_lossy().to_string(),
+                data_dir: target_dir.to_string_lossy().to_string(),
+                exe_path: fallback_exe.to_string_lossy().to_string(),
+                launch_args: Vec::new(),
+                launch_env: HashMap::new(),
+                repo: Some(item.repo.clone()),
+                installed_version: Some(info.latest_version.clone()),
+                game_version: None,
+                ini_path: None,
+                saves_dir: None,
+                mods_dir: None,
+                logs_dir: None,
+                cover_path: None,
+                icon_path: None,
+                accent_color: item.accent_color.clone(),
+                playtime_seconds: 0,
+                last_played: None,
+                settings_schema: Vec::new(),
+                prepare_program: None,
+                prepare_args: Vec::new(),
+                prepare_label: None,
+                prepare_done: Vec::new(),
+                prepare_inputs: Vec::new(),
+                prepare_options: Vec::new(),
+                needs_prepare: false,
+                manual: true,
+                hidden: false,
+                use_global_graphics: true,
+                offline: false,
+            }
         }
-    });
+    };
     if entry.installed_version.is_none() {
         entry.installed_version = Some(info.latest_version.clone());
     }
@@ -1500,4 +1663,163 @@ async fn run_prepare_wizard_inner(
     );
 
     Ok(updated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Release assets as GitHub lists them: `(file name, size in MB)`.
+    fn assets(list: &[(&str, u64)]) -> Vec<Value> {
+        list.iter()
+            .map(|(name, mb)| {
+                json!({
+                    "name": name,
+                    "size": mb * 1_048_576,
+                    "browser_download_url": format!("https://example.com/{}", name),
+                })
+            })
+            .collect()
+    }
+
+    fn pick(list: &[(&str, u64)], avx2: bool) -> Option<String> {
+        pick_windows_asset_for(&assets(list), avx2).map(|a| a.name)
+    }
+
+    // The cases below are real releases of catalog projects (December 2026).
+
+    #[test]
+    fn source_archive_is_never_installed() {
+        // xc2-ns2-recomp v0.3.6: the launcher sources used to be installed instead of the game.
+        let release = [
+            ("SHA256SUMS.txt", 0),
+            ("xc2-launcher-0.3.6-src.zip", 1),
+            ("XC2-package-dist-0.3.6.zip", 233),
+        ];
+        assert_eq!(pick(&release, true).as_deref(), Some("XC2-package-dist-0.3.6.zip"));
+    }
+
+    #[test]
+    fn debug_symbols_and_deck_plugin_are_skipped() {
+        // fefw-recomp v0.6.1
+        let release = [
+            ("fefw-recomp-0.6.1-decky.zip", 0),
+            ("fefw-recomp-0.6.1-linux-x64.tar.gz", 286),
+            ("fefw-recomp-0.6.1-win64-symbols.zip", 23),
+            ("fefw-recomp-0.6.1-win64.zip", 159),
+            ("fefw-recomp-install.py", 0),
+        ];
+        assert_eq!(pick(&release, true).as_deref(), Some("fefw-recomp-0.6.1-win64.zip"));
+    }
+
+    #[test]
+    fn partial_update_packages_lose_to_the_full_build() {
+        // mtf-recompiled v1.0.2
+        let mtf = [
+            ("internal-updater-v1.0.2-win64.zip", 12),
+            ("mtf-recomp-1.0.2-src.zip", 4),
+            ("MTF-Recomp-v1.0.2-Linux-x64-Experimental.tar.gz", 192),
+            ("MTF-Recomp-v1.0.2-Windows-x64.zip", 199),
+        ];
+        assert_eq!(pick(&mtf, true).as_deref(), Some("MTF-Recomp-v1.0.2-Windows-x64.zip"));
+        // SpaceAnimalsRecomp 1.2.0
+        let star_fox = [
+            ("SpaceAnimalsRecomp-1.2.0-update.zip", 59),
+            ("SpaceAnimalsRecomp-1.2.0-windows.zip", 275),
+            ("spaceanimalsrecomp_1.2.0_amd64.deb", 115),
+        ];
+        assert_eq!(pick(&star_fox, true).as_deref(), Some("SpaceAnimalsRecomp-1.2.0-windows.zip"));
+        // LZA-Recomp v1.3.1
+        let lza = [
+            ("LZA-Recomp-ZA-hotfix-v1.3.1.zip", 4),
+            ("LZA-Recomp-ZA-windows-x64-v1.3.1.zip", 99),
+        ];
+        assert_eq!(pick(&lza, true).as_deref(), Some("LZA-Recomp-ZA-windows-x64-v1.3.1.zip"));
+    }
+
+    #[test]
+    fn no_avx2_build_only_on_cpus_without_avx2() {
+        // mkw-recomp v0.1.24
+        let release = [
+            ("mkw-recomp-0.1.24-windows-x64-noavx2.zip", 218),
+            ("mkw-recomp-0.1.24-windows-x64.zip", 219),
+            ("mkw-recomp-0.1.24-x86_64.AppImage", 232),
+        ];
+        assert_eq!(pick(&release, true).as_deref(), Some("mkw-recomp-0.1.24-windows-x64.zip"));
+        assert_eq!(
+            pick(&release, false).as_deref(),
+            Some("mkw-recomp-0.1.24-windows-x64-noavx2.zip")
+        );
+    }
+
+    #[test]
+    fn existing_good_choices_are_kept() {
+        let cases: [(&[(&str, u64)], &str); 5] = [
+            (
+                &[
+                    ("DKB-Launcher.exe", 0),
+                    ("DKB-Setup-0.6.0+3dacca73-macos-arm64.zip", 5),
+                    ("DKB-Setup-0.6.0+3dacca73-windows.zip", 126),
+                ],
+                "DKB-Setup-0.6.0+3dacca73-windows.zip",
+            ),
+            (
+                &[
+                    ("LongshotLauncher-v2.1.0-windows-x64-setup.exe", 58),
+                    ("LongshotLauncher-v2.1.0-windows-x64.exe", 58),
+                    ("LongshotLauncher-v2.1.0-windows-x64.zip", 22),
+                ],
+                "LongshotLauncher-v2.1.0-windows-x64.zip",
+            ),
+            (
+                &[
+                    ("HeyListen-v0.4.4-Windows-x64.zip", 466),
+                    ("HeyListenBuilder.exe", 0),
+                ],
+                "HeyListen-v0.4.4-Windows-x64.zip",
+            ),
+            (
+                &[
+                    ("Recompia-0.24.1-android-arm64.apk", 71),
+                    ("Recompia-0.24.1-macos-aarch64.zip", 68),
+                    ("Recompia-0.24.1-windows-x64.zip", 191),
+                ],
+                "Recompia-0.24.1-windows-x64.zip",
+            ),
+            (
+                &[
+                    ("HWAoI-Compiler-Windows-x64.zip", 201),
+                    ("HWAoI-Compiler-Windows-x64.zip.sha256", 0),
+                ],
+                "HWAoI-Compiler-Windows-x64.zip",
+            ),
+        ];
+        for (release, expected) in cases {
+            assert_eq!(pick(release, true).as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn release_without_windows_build_gives_nothing() {
+        let release = [
+            ("Game-1.0-linux-x86_64.AppImage", 100),
+            ("Game-1.0-macOS.dmg", 90),
+            ("Game-1.0-src.zip", 3),
+        ];
+        assert_eq!(pick(&release, true), None);
+    }
+
+    #[test]
+    fn fallback_exe_prefers_the_launcher_and_skips_helpers() {
+        let dir = std::env::temp_dir().join(format!("mango-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(find_fallback_exe(&dir), None);
+        for name in ["createdump.exe", "unins000.exe", "README.txt", "aaa-tool.exe", "xc2-launcher.exe"] {
+            fs::write(dir.join(name), b"").unwrap();
+        }
+        let picked = find_fallback_exe(&dir).map(|p| p.file_name().unwrap().to_string_lossy().to_string());
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(picked.as_deref(), Some("xc2-launcher.exe"));
+    }
 }

@@ -463,6 +463,14 @@ const DICT = {
     "err.pathNotAllowed": "Chemin refusé : il n'appartient à aucun jeu enregistré.",
     "err.gameNotFound": "Jeu introuvable dans la bibliothèque.",
     "err.exeNotFound": "Exécutable introuvable : {path}",
+    "err.releaseRepoNotFound":
+      "Projet introuvable ({repo}) : son dépôt a été supprimé, renommé ou rendu privé.",
+    "err.releaseNone": "{repo} n'a encore publié aucune version téléchargeable.",
+    "err.releaseNoWindows": "Aucune version Windows dans les releases de {repo}.",
+    "err.githubRateLimit":
+      "Limite de GitHub atteinte (60 requêtes par heure sans compte). Réessaie dans {minutes} min.",
+    "err.installNoExe":
+      "Archive extraite dans {dir}, mais elle ne contient aucun programme à lancer : le jeu n'a pas été ajouté.",
 
     // Shared
     "common.close": "Fermer",
@@ -477,6 +485,14 @@ const DICT = {
     "cat.empty": "Aucun projet ne correspond à ces filtres.",
     "cat.noDefaultDir": "Choisir un dossier d'installation",
     "cat.invalidUrl": "Lien ignoré : seules les adresses https:// sont ouvertes.",
+    "cat.statusNotFound": "Dépôt introuvable",
+    "cat.statusNoRelease": "Aucune version",
+    "cat.statusPrerelease": "Préversion",
+    "cat.unavailableNotFound":
+      "Le dépôt de ce projet a été supprimé ou rendu privé : il ne peut plus être installé.",
+    "cat.unavailableNoRelease":
+      "Ce projet n'a encore publié aucune version téléchargeable.",
+    "cat.latestVersion": "Version {tag}",
     "add.defaultName": "Jeu recomp'",
     "ini.unknownValue": "— Valeur actuelle non reconnue —",
     "mods.toggle": "Activer ou désactiver {name}",
@@ -938,6 +954,14 @@ const DICT = {
     "err.pathNotAllowed": "Path refused: it does not belong to any registered game.",
     "err.gameNotFound": "Game not found in the library.",
     "err.exeNotFound": "Executable not found: {path}",
+    "err.releaseRepoNotFound":
+      "Project not found ({repo}): its repository was deleted, renamed or made private.",
+    "err.releaseNone": "{repo} has not published a downloadable version yet.",
+    "err.releaseNoWindows": "No Windows build in the releases of {repo}.",
+    "err.githubRateLimit":
+      "GitHub limit reached (60 requests per hour without an account). Try again in {minutes} min.",
+    "err.installNoExe":
+      "Archive extracted to {dir}, but it contains no program to start: the game was not added.",
 
     // Shared
     "common.close": "Close",
@@ -952,6 +976,14 @@ const DICT = {
     "cat.empty": "No project matches these filters.",
     "cat.noDefaultDir": "Choose an install folder",
     "cat.invalidUrl": "Link ignored: only https:// addresses are opened.",
+    "cat.statusNotFound": "Repository not found",
+    "cat.statusNoRelease": "No release yet",
+    "cat.statusPrerelease": "Pre-release",
+    "cat.unavailableNotFound":
+      "This project's repository was deleted or made private: it can no longer be installed.",
+    "cat.unavailableNoRelease":
+      "This project has not published a downloadable version yet.",
+    "cat.latestVersion": "Version {tag}",
     "add.defaultName": "Recomp game",
     "ini.unknownValue": "— Current value not recognized —",
     "mods.toggle": "Enable or disable {name}",
@@ -991,6 +1023,26 @@ export function formatBackendError(lang: Lang, raw: unknown): string {
   }
   const exe = /^Executable not found: (.+)$/.exec(s);
   if (exe) return t(lang, "err.exeNotFound", { path: exe[1] });
+  // Coded backend errors: `CODE|value`
+  const coded =
+    /(RELEASE_REPO_NOT_FOUND|RELEASE_NONE|RELEASE_NO_WINDOWS|GITHUB_RATE_LIMIT|INSTALL_NO_EXE)\|([^\r\n]*)/.exec(
+      s
+    );
+  if (coded) {
+    const value = coded[2].trim();
+    switch (coded[1]) {
+      case "RELEASE_REPO_NOT_FOUND":
+        return t(lang, "err.releaseRepoNotFound", { repo: value });
+      case "RELEASE_NONE":
+        return t(lang, "err.releaseNone", { repo: value });
+      case "RELEASE_NO_WINDOWS":
+        return t(lang, "err.releaseNoWindows", { repo: value });
+      case "GITHUB_RATE_LIMIT":
+        return t(lang, "err.githubRateLimit", { minutes: value || "60" });
+      case "INSTALL_NO_EXE":
+        return t(lang, "err.installNoExe", { dir: value });
+    }
+  }
   return s;
 }
 
@@ -1032,8 +1084,8 @@ const CATALOG_EN: Record<string, { description: string; tags: string[] }> = {
   },
   "mtf-recomp": {
     description:
-      "Native Windows x86-64 static port of Mario Tennis Fever (4K, 60 FPS, Vulkan, DLSS/FSR, HDR10).",
-    tags: ["Switch 2", "Sports", "4K"],
+      "Native PC port of Mario Tennis Fever (Vulkan renderer, upscaling, high FPS, HDR, browser-based remote play).",
+    tags: ["Switch 2", "Sports", "HDR"],
   },
   "space-animals": {
     description:
@@ -1064,11 +1116,6 @@ const CATALOG_EN: Record<string, { description: string; tags: string[] }> = {
     description:
       "Native PC recompilation of Pokémon Legends: Z-A with update and DLC support.",
     tags: ["Switch 2", "Pokémon"],
-  },
-  "kirby-air-riders": {
-    description:
-      "PC recompilation of Kirby Air Riders built on the switch2-recomp toolchain.",
-    tags: ["Switch 2", "Racing"],
   },
 };
 

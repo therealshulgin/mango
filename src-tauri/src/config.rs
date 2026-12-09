@@ -58,6 +58,10 @@ pub fn catalog_cache_path() -> PathBuf {
     app_data_dir().join("catalog-cache.json")
 }
 
+pub fn catalog_status_path() -> PathBuf {
+    app_data_dir().join("catalog-status.json")
+}
+
 fn config_path() -> PathBuf {
     app_data_dir().join("config.json")
 }

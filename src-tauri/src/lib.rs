@@ -175,7 +175,7 @@ mod updater;
 use crate::launcher::AppState;
 use crate::models::{
     AdapterKind, AddManualGameRequest, ApplyGraphicsResult, AutoFetchResult, CatalogItem,
-    CatalogResponse, DiscoveredFolder, DllInfo, GameEntry, GameGraphicsPreview, GameLogsResponse,
+    CatalogItemStatus, CatalogResponse, DiscoveredFolder, DllInfo, GameEntry, GameGraphicsPreview, GameLogsResponse,
     GlobalGraphicsConfig, MangoConfig, ModListResponse, RuntimeDeployResult, RuntimeOverview,
     SaveBackupInfo, SteamGridAsset, SteamGridGame, SystemDiagnostics, UpdateInfo,
 };
@@ -846,6 +846,16 @@ async fn fetch_catalog(
 #[tauri::command]
 fn export_catalog_json() -> String {
     catalog::export_builtin_catalog_json()
+}
+
+#[tauri::command]
+async fn check_catalog_status(
+    state: State<'_, AppState>,
+    force: bool,
+) -> Result<HashMap<String, CatalogItemStatus>, String> {
+    let url = lock_recover(&state.config).catalog_url.clone();
+    let items = catalog::fetch_catalog(&url, false).await.items;
+    Ok(catalog::check_catalog_status(&items, force).await)
 }
 
 #[tauri::command]
@@ -1535,6 +1545,7 @@ pub fn run() {
             get_catalog,
             fetch_catalog,
             export_catalog_json,
+            check_catalog_status,
             discover_recomp_folders,
             inspect_runtimes,
             import_runtime_dll,
