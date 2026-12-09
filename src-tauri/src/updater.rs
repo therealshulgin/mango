@@ -237,7 +237,7 @@ fn compare_prerelease(cur: &str, lat: &str) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
-fn is_newer(current: Option<&str>, latest: &str) -> bool {
+pub(crate) fn is_newer(current: Option<&str>, latest: &str) -> bool {
     let lat_trimmed = latest.trim();
     if lat_trimmed.is_empty() || lat_trimmed.eq_ignore_ascii_case("unknown") {
         return false;
@@ -269,6 +269,27 @@ fn is_newer(current: Option<&str>, latest: &str) -> bool {
         (None, Some(_)) => false,
         (Some(cp), Some(lp)) => compare_prerelease(cp, lp) == std::cmp::Ordering::Less,
         (None, None) => false,
+    }
+}
+
+/// What the update check reports for a game already on the latest stable release, known from
+/// the project's public release page (no API request).
+pub(crate) fn up_to_date_info(
+    repo: &str,
+    current: &str,
+    tag: &str,
+    published_at: Option<String>,
+) -> UpdateInfo {
+    UpdateInfo {
+        current_version: Some(current.to_string()),
+        latest_version: tag.to_string(),
+        release_name: tag.to_string(),
+        published_at: published_at.unwrap_or_default(),
+        release_url: format!("https://github.com/{}/releases/tag/{}", repo, tag),
+        download_url: None,
+        asset_name: None,
+        has_update: false,
+        prerelease: false,
     }
 }
 
@@ -2031,5 +2052,18 @@ mod tests {
         assert!(may_install_into(&game, "Someone/Proj", std::slice::from_ref(&entry)));
         assert!(!may_install_into(&game, "other/proj", std::slice::from_ref(&entry)));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_installed_latest_release_needs_no_api_request() {
+        // NET-B02: installed versions as this PC's library has them, against release page tags
+        assert!(!is_newer(Some("0.1.23"), "v0.1.23"));
+        assert!(!is_newer(Some("0.5.2+a08476d1"), "v0.5.2"));
+        assert!(!is_newer(Some("v1.2.0"), "v1.2.0"));
+        assert!(is_newer(Some("v1.2.0"), "v1.3.0"));
+        assert!(is_newer(Some("0.8.0"), "v0.9.0"));
+        let info = up_to_date_info("Sacrappy/HeyListen", "v0.4.4", "v0.4.4", None);
+        assert!(!info.has_update && info.download_url.is_none());
+        assert_eq!(info.release_url, "https://github.com/Sacrappy/HeyListen/releases/tag/v0.4.4");
     }
 }

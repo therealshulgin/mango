@@ -513,6 +513,26 @@ async fn probe_github(
 }
 
 /// Checks one project online. `None` when it could not be checked (offline, rate limited...).
+/// The latest stable release of a GitHub project (tag, date), read on github.com without using
+/// the API quota. `None` for a Forgejo project, one with prereleases only, or on any failure.
+pub(crate) async fn github_latest_stable(repo: &str) -> Option<(String, Option<String>)> {
+    if repo.starts_with("forgejo:") {
+        return None;
+    }
+    let (owner, name) = repo.split_once('/')?;
+    let client = crate::net::http_client_no_redirect(15).ok()?;
+    match probe_github(&client, owner, name, String::new()).await? {
+        CatalogItemStatus {
+            state,
+            latest_tag: Some(tag),
+            prerelease: false,
+            published_at,
+            ..
+        } if state == "ok" => Some((tag, published_at)),
+        _ => None,
+    }
+}
+
 async fn probe_repo(
     client: &reqwest::Client,
     no_redirect: &reqwest::Client,

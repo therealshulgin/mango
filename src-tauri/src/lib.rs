@@ -810,7 +810,9 @@ async fn check_all_updates(
 ) -> Result<HashMap<String, UpdateInfo>, String> {
     let targets: Vec<(String, String, Option<String>)> = {
         let lib = lock_recover(&state.library);
+        // Hidden games are left alone, and an offline one cannot be updated
         lib.iter()
+            .filter(|g| !g.hidden && !g.offline)
             .filter_map(|g| {
                 g.repo
                     .clone()
@@ -825,6 +827,15 @@ async fn check_all_updates(
         let sem_clone = Arc::clone(&sem);
         handles.push(tokio::spawn(async move {
             let _permit = sem_clone.acquire().await;
+            // Up to date according to the public release page: no API request. Its anonymous
+            // quota (60 an hour) is then left for real updates and installs
+            if let Some(c) = cur.as_deref() {
+                if let Some((tag, date)) = catalog::github_latest_stable(&repo).await {
+                    if !updater::is_newer(Some(c), &tag) {
+                        return (id, Ok(updater::up_to_date_info(&repo, c, &tag, date)));
+                    }
+                }
+            }
             let res = updater::fetch_latest_release(&repo, cur.as_deref()).await;
             (id, res)
         }));
