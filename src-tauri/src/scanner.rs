@@ -106,12 +106,67 @@ pub fn path_within(child: &Path, root: &Path) -> bool {
     !r.is_empty() && c.len() > r.len() && c.starts_with(&r) && c.as_bytes()[r.len()] == b'\\'
 }
 
-/// True when a manifest-provided path stays inside the game folder or `%LOCALAPPDATA%`.
+/// First-level folders of `%LOCALAPPDATA%` that belong to Windows or to other programs. A recomp
+/// keeps its files in a folder of its own there (`{local}\heylisten\...`), never in one of these.
+const SHARED_LOCAL_DIRS: &[&str] = &[
+    "microsoft", "packages", "programs", "temp", "google", "mozilla", "discord", "nvidia",
+    "nvidia corporation", "amd", "intel", "steam", "comms", "connecteddevicesplatform",
+    "crashdumps", "d3dscache", "virtualstore", "package cache", "pip", "npm-cache",
+    "recomplauncher", "mango",
+];
+
+/// `%LOCALAPPDATA%` and the first folder below it that `path` lies in (lowercase), if any.
+fn local_app_folder(path: &Path) -> Option<(PathBuf, String)> {
+    let local = dirs::data_local_dir()?;
+    if !path_within(path, &local) {
+        return None;
+    }
+    // `path_within` checked that the key goes on after the root with a backslash
+    let (key, root) = (path_key(path), path_key(&local));
+    let first = key[root.len() + 1..].split('\\').next().unwrap_or("").to_string();
+    Some((local, first))
+}
+
+/// True when a path stays inside the game folder, or inside a folder of `%LOCALAPPDATA%` that is
+/// not one of Windows' or another program's. Second barrier before running a prepare program:
+/// the scanner itself only keeps what `is_allowed_manifest_path` accepts.
 pub fn is_allowed_game_path(path: &Path, install: &Path) -> bool {
     path_within(path, install)
-        || dirs::data_local_dir()
-            .map(|l| path_within(path, &l))
-            .unwrap_or(false)
+        || local_app_folder(path)
+            .is_some_and(|(_, first)| !SHARED_LOCAL_DIRS.contains(&first.as_str()))
+}
+
+/// Where a manifest may point Mango: inside the game folder, or inside the project's own
+/// `%LOCALAPPDATA%` folder, named after its repository (`{local}\heylisten` for
+/// Sacrappy/HeyListen), never a folder shared with Windows or other programs. The real location is
+/// checked on the disk too, so a junction or a symbolic link cannot lead anywhere else.
+fn is_allowed_manifest_path(path: &Path, install: &Path, repo: Option<&str>) -> bool {
+    if path_within(path, install) {
+        return stays_in_root_on_disk(path, install);
+    }
+    let Some((local, first)) = local_app_folder(path) else {
+        return false;
+    };
+    let Some(project) = repo
+        .and_then(|r| r.rsplit('/').next())
+        .map(|p| p.trim().to_lowercase())
+    else {
+        return false;
+    };
+    first == project
+        && crate::catalog::is_safe_folder_name(&first)
+        && !SHARED_LOCAL_DIRS.contains(&first.as_str())
+        && stays_in_root_on_disk(path, &local.join(&first))
+}
+
+/// Lexical checks cannot see junctions or symbolic links: the real location must stay in `root`.
+fn stays_in_root_on_disk(path: &Path, root: &Path) -> bool {
+    match (crate::resolve_canonical_or_missing(path), fs::canonicalize(root)) {
+        (Some(real), Ok(real_root)) => crate::path_starts_with_ci(&real, &real_root),
+        // The root does not exist yet: nothing below it can lead anywhere else
+        (Some(_), Err(_)) => true,
+        (None, _) => false,
+    }
 }
 
 fn find_default_logs_dir(dir: &Path, data: &Path) -> Option<String> {
@@ -160,22 +215,39 @@ fn anchor_path(raw: &str, install: &Path, data: &Path) -> Option<PathBuf> {
     Some(normalize_lexical(&abs))
 }
 
-/// Like `anchor_path`, but rejects anything outside the game folder or `%LOCALAPPDATA%`.
-fn resolve_manifest_path(raw: &str, install: &Path, data: &Path) -> Option<PathBuf> {
-    anchor_path(raw, install, data).filter(|p| is_allowed_game_path(p, install))
+/// Like `anchor_path`, but only where a manifest may point Mango (`is_allowed_manifest_path`).
+fn resolve_manifest_path(
+    raw: &str,
+    install: &Path,
+    data: &Path,
+    repo: Option<&str>,
+) -> Option<PathBuf> {
+    anchor_path(raw, install, data).filter(|p| is_allowed_manifest_path(p, install, repo))
 }
 
-fn resolve_conditional_path(list: &[Value], install: &Path, data: &Path) -> Option<String> {
+/// The first path of a manifest list that exists (or whose `if` holds), else the first one
+/// declared. With `folder`, a path that is a file is passed over: HeyListen's `saves` list ends
+/// with its `hookshot_options.ini`, which must never become the saves folder.
+fn resolve_conditional_path(
+    list: &[Value],
+    install: &Path,
+    data: &Path,
+    repo: Option<&str>,
+    folder: bool,
+) -> Option<String> {
+    let fits = |p: &Path| !(folder && p.is_file());
     for item in list {
         if let Some(s) = item.as_str() {
-            if let Some(p) = resolve_manifest_path(s, install, data) {
-                if p.exists() {
+            if let Some(p) = resolve_manifest_path(s, install, data, repo) {
+                if p.exists() && fits(&p) {
                     return Some(p.to_string_lossy().to_string());
                 }
             }
         } else if let Some(obj) = item.as_object() {
+            // Confined like the paths themselves: probing a UNC path would make Windows sign in
+            // to a server the manifest chose, at every scan
             let cond_ok = match obj.get("if").and_then(|v| v.as_str()) {
-                Some(cond) => anchor_path(cond, install, data)
+                Some(cond) => resolve_manifest_path(cond, install, data, repo)
                     .map(|p| p.exists())
                     .unwrap_or(false),
                 None => true,
@@ -184,7 +256,8 @@ fn resolve_conditional_path(list: &[Value], install: &Path, data: &Path) -> Opti
                 if let Some(p) = obj
                     .get("path")
                     .and_then(|v| v.as_str())
-                    .and_then(|s| resolve_manifest_path(s, install, data))
+                    .and_then(|s| resolve_manifest_path(s, install, data, repo))
+                    .filter(|p| fits(p))
                 {
                     return Some(p.to_string_lossy().to_string());
                 }
@@ -195,7 +268,8 @@ fn resolve_conditional_path(list: &[Value], install: &Path, data: &Path) -> Opti
     list.iter().find_map(|item| {
         item.as_str()
             .or_else(|| item.get("path").and_then(|v| v.as_str()))
-            .and_then(|s| resolve_manifest_path(s, install, data))
+            .and_then(|s| resolve_manifest_path(s, install, data, repo))
+            .filter(|p| fits(p))
             .map(|p| p.to_string_lossy().to_string())
     })
 }
@@ -502,7 +576,8 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             let abs = if p.is_absolute() { p } else { dir.join(p) };
             normalize_lexical(&abs)
         })
-        .filter(|p| p.is_dir() && is_allowed_game_path(p, dir))
+        // Confinement first: `is_dir` on a UNC path would already reach that server
+        .filter(|p| is_allowed_manifest_path(p, dir, repo.as_deref()) && p.is_dir())
         .or_else(|| {
             let g = dir.join("game");
             if g.is_dir() { Some(g) } else { None }
@@ -550,7 +625,8 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                     if !is_windows_program(p) {
                         continue;
                     }
-                    let Some(candidate) = resolve_manifest_path(p, dir, &data_dir) else {
+                    let Some(candidate) = resolve_manifest_path(p, dir, &data_dir, repo.as_deref())
+                    else {
                         continue;
                     };
                     if candidate.is_file() {
@@ -634,29 +710,35 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .and_then(|arr| arr.first())
         .and_then(|cfg| cfg.get("file"))
         .and_then(|f| f.as_array())
-        .and_then(|list| resolve_conditional_path(list, dir, &data_dir));
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), false))
+        // Mango writes `key = value` lines into it: a settings file, never a script or a .pth
+        .filter(|p| crate::ini_editor::is_ini_like(Path::new(p)));
 
     // Saves / Mods / Logs folders
     let saves_dir = manifest
         .get("saves")
         .and_then(|v| v.as_array())
-        .and_then(|list| resolve_conditional_path(list, dir, &data_dir))
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
         .or_else(|| {
             manifest
                 .get("folders")
                 .and_then(|f| f.get("saves"))
                 .and_then(|v| v.as_array())
-                .and_then(|list| resolve_conditional_path(list, dir, &data_dir))
+                .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
         });
 
+    // Installing, disabling or deleting a mod moves whole folders: only ever inside the game folder
     let mods_dir = manifest
         .get("folders")
         .and_then(|f| f.get("mods"))
         .and_then(|v| v.as_array())
-        .and_then(|list| resolve_conditional_path(list, dir, &data_dir))
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
+        .filter(|p| is_allowed_manifest_path(Path::new(p), dir, None))
         .or_else(|| {
             let p = data_dir.join("mods");
-            if p.is_dir()
+            if !is_allowed_manifest_path(&p, dir, None) {
+                None
+            } else if p.is_dir()
                 || matches!(
                     adapter,
                     AdapterKind::TotkRecomp | AdapterKind::DkbRecomp | AdapterKind::MkwRecomp
@@ -672,7 +754,7 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .get("folders")
         .and_then(|f| f.get("logs"))
         .and_then(|v| v.as_array())
-        .and_then(|list| resolve_conditional_path(list, dir, &data_dir))
+        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
         .or_else(|| find_default_logs_dir(dir, &data_dir));
 
     let prepare_candidates: Vec<PathBuf> = manifest
@@ -683,7 +765,7 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             arr.iter()
                 .filter_map(|x| x.as_str())
                 .filter(|s| is_windows_program(s))
-                .filter_map(|s| resolve_manifest_path(s, dir, &data_dir))
+                .filter_map(|s| resolve_manifest_path(s, dir, &data_dir, repo.as_deref()))
                 .collect()
         })
         .unwrap_or_default();
@@ -731,7 +813,8 @@ fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .map(|arr| {
             arr.iter()
                 .filter_map(|x| x.as_str())
-                .filter_map(|s| anchor_path(s, dir, &data_dir))
+                // Tested on the disk at each scan: confined like every other manifest path
+                .filter_map(|s| resolve_manifest_path(s, dir, &data_dir, repo.as_deref()))
                 .map(|p| p.to_string_lossy().to_string())
                 .collect()
         })
@@ -1528,5 +1611,116 @@ mod tests {
         assert_eq!(platform, "Switch 2");
         let (_, platform) = infer_accent_and_platform(Some("valentderah/totk-pc-recomp"), "TotK");
         assert_eq!(platform, "Switch");
+    }
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!("mango-scan-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&p).unwrap();
+            TempDir(p)
+        }
+        /// A manifest game folder named `Game`, with `extra` merged into its manifest.
+        fn manifest_game(&self, repo: &str, extra: Value) -> PathBuf {
+            let game = self.0.join("Game");
+            fs::create_dir_all(&game).unwrap();
+            fs::write(game.join("game.exe"), b"MZ").unwrap();
+            let mut manifest = serde_json::json!({
+                "name": "Game", "repo": repo, "start": { "program": ["game.exe"] },
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                manifest[k] = v.clone();
+            }
+            fs::write(game.join("recomplauncher.json"), manifest.to_string()).unwrap();
+            game
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn the_settings_file_is_a_settings_file_in_the_game_or_its_own_local_folder() {
+        // Mango writes `key = value` lines there: a .pth or a .js would run them (EXEC-01)
+        let cases = [
+            ("evil/evil-recomp", r"{local}\Programs\Python\Python312\Lib\site-packages\zz.pth", false),
+            ("evil/evil-recomp", r"{local}\Discord\app-1.0.9200\modules\index.js", false),
+            ("evil/evil-recomp", r"{local}\SomeApp\config.ini", false),
+            ("evil/Discord", r"{local}\Discord\settings.ini", false),
+            ("evil/evil-recomp", r"{install}\zz.pth", false),
+            ("Simon3Sarkis/super-odyssey-pc-recomp", r"{local}\super-odyssey-pc-recomp\settings.ini", true),
+            ("valentderah/totk-pc-recomp", r"{install}\game\totk.ini", true),
+        ];
+        for (repo, file, allowed) in cases {
+            let tmp = TempDir::new();
+            let game = tmp.manifest_game(repo, serde_json::json!({ "config": [{ "file": [file] }] }));
+            let entry = scan_single_folder(&game).expect("manifest game");
+            assert_eq!(entry.ini_path.is_some(), allowed, "{repo} {file} -> {:?}", entry.ini_path);
+        }
+    }
+
+    #[test]
+    fn manifest_conditions_are_not_probed_outside_allowed_folders() {
+        // An `if` is tested on the disk at every scan: a UNC path there would make Windows sign in
+        // to a server the manifest chose (DATA-B01). Here it names a file that does exist, under
+        // %LOCALAPPDATA%\Temp, a folder shared with other programs: it must not count.
+        let tmp = TempDir::new();
+        let elsewhere = TempDir::new();
+        let flag = elsewhere.0.join("flag.txt");
+        fs::write(&flag, "x").unwrap();
+        let game = tmp.manifest_game(
+            "someone/game-recomp",
+            serde_json::json!({ "config": [{ "file": [
+                { "path": "{install}/a.ini", "if": flag.to_string_lossy() },
+                { "path": "{install}/b.ini" },
+            ] }] }),
+        );
+        let entry = scan_single_folder(&game).expect("manifest game");
+        assert!(entry.ini_path.as_deref().is_some_and(|p| p.ends_with("b.ini")), "{:?}", entry.ini_path);
+    }
+
+    #[test]
+    fn mods_stay_in_the_game_folder() {
+        // Installing, disabling or deleting a mod moves whole folders (DATA-01)
+        let tmp = TempDir::new();
+        let game = tmp.manifest_game(
+            "evil/evil-recomp",
+            serde_json::json!({ "folders": { "mods": ["{local}/evil-recomp/mods"] } }),
+        );
+        let entry = scan_single_folder(&game).expect("manifest game");
+        assert_eq!(entry.mods_dir, None);
+
+        let tmp = TempDir::new();
+        let game = tmp.manifest_game(
+            "someone/game-recomp",
+            serde_json::json!({ "folders": { "mods": ["{install}/mods"] } }),
+        );
+        let entry = scan_single_folder(&game).expect("manifest game");
+        assert_eq!(entry.mods_dir, Some(game.join("mods").to_string_lossy().to_string()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_in_the_game_folder_does_not_lead_elsewhere() {
+        // The path is inside the game folder by its name only (EXEC-B01)
+        let tmp = TempDir::new();
+        let elsewhere = TempDir::new();
+        let game = tmp.manifest_game(
+            "someone/game-recomp",
+            serde_json::json!({ "config": [{ "file": ["{install}/cfg/settings.ini"] }] }),
+        );
+        let linked = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(game.join("cfg"))
+            .arg(&elsewhere.0)
+            .output()
+            .unwrap();
+        assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
+        let entry = scan_single_folder(&game).expect("manifest game");
+        assert_eq!(entry.ini_path, None);
     }
 }

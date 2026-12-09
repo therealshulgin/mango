@@ -129,14 +129,36 @@ fn write_atomic(path: &Path, output: &str) -> Result<(), String> {
     })
 }
 
+/// True for the settings files Mango may write into (`.ini`, `.cfg`, `.conf`): never a script
+/// or a file another program runs (`.pth`, `.js`, `.bat`...), whatever a manifest or an older
+/// library entry names.
+pub fn is_ini_like(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["ini", "cfg", "conf"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// Section and key names Mango writes: plain identifiers such as `frame rate` or `fps_limit`.
+fn is_ini_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | ' '))
+}
+
 /// Non-destructively updates INI keys while preserving all comments, blank lines, and ordering.
 pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Result<(), String> {
+    if !is_ini_like(path) {
+        return Err(format!(
+            "Fichier de réglages refusé (ni .ini, ni .cfg, ni .conf) : {}",
+            path.display()
+        ));
+    }
     for (k, v) in updates {
         if k.contains(['\r', '\n']) || v.contains(['\r', '\n']) {
             return Err("Clé ou valeur INI invalide (retour à la ligne interdit).".into());
         }
-        let (_, key) = split_key(k);
-        if key.is_empty() || key.contains(['=', '[', ']']) {
+        let (section, key) = split_key(k);
+        if !is_ini_name(key) || section.is_some_and(|s| !is_ini_name(s)) {
             return Err(format!("Clé INI invalide : {}", k));
         }
     }
@@ -254,4 +276,35 @@ pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Resu
     }
     let output = lines.join(newline) + newline;
     write_atomic(path, &output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_only_plain_keys_into_settings_files() {
+        // A manifest chooses these keys: they must stay identifiers (EXEC-01)
+        let dir = std::env::temp_dir().join(format!("mango-ini-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let ini = dir.join("game.ini");
+        let ok: HashMap<String, String> = [
+            ("display/fullscreen", "1"),
+            ("frame rate/fps_limit", "60"),
+            ("quality_preset", "high"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        assert!(write_ini_updates(&ini, &ok).is_ok());
+        for key in ["import os;os.system('calc');x", "calc & rem", "a]x/fps", "display/a=b"] {
+            let bad: HashMap<String, String> = [(key.to_string(), "1".to_string())].into();
+            assert!(write_ini_updates(&ini, &bad).is_err(), "{key}");
+        }
+        // Never a file another program runs
+        let pth = dir.join("zz.pth");
+        assert!(write_ini_updates(&pth, &ok).is_err());
+        assert!(!pth.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
