@@ -1,0 +1,349 @@
+use super::*;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        let p = std::env::temp_dir().join(format!("mango-dumps-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&p).unwrap();
+        TempDir(p)
+    }
+    fn file(&self, rel: &str, data: &[u8]) -> PathBuf {
+        let p = self.0.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, data).unwrap();
+        p
+    }
+    fn dir(&self, rel: &str) -> PathBuf {
+        let p = self.0.join(rel);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+    fn path(&self) -> String {
+        self.0.to_string_lossy().to_string()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn spec(id: &str, role: &str, file: bool, folder: bool, exts: &[&str]) -> PrepareInputSpec {
+    PrepareInputSpec {
+        id: id.into(),
+        label: String::new(),
+        role: role.into(),
+        optional: false,
+        accepts_file: file,
+        accepts_folder: folder,
+        extensions: exts.iter().map(|e| e.to_string()).collect(),
+    }
+}
+
+fn nup(ids: &[u64]) -> Vec<u8> {
+    let mut data = vec![0u8; 0xB0];
+    data[0..4].copy_from_slice(b"NUP\x01");
+    data[0x80..0x84].copy_from_slice(b"TOC\x01");
+    data[0x84..0x88].copy_from_slice(&(ids.len() as u32).to_le_bytes());
+    for id in ids {
+        let mut row = vec![0u8; 0x40];
+        row[0..8].copy_from_slice(&id.to_le_bytes());
+        data.extend(row);
+    }
+    data
+}
+
+fn nsp(ticket_title: u64) -> Vec<u8> {
+    let names = format!("0123abcd.cnmt.nca\0{:016X}0000000000000005.tik\0", ticket_title);
+    let mut data = b"PFS0".to_vec();
+    data.extend(2u32.to_le_bytes());
+    data.extend((names.len() as u32).to_le_bytes());
+    data.extend(0u32.to_le_bytes());
+    for name_offset in [0u32, 18] {
+        data.extend([0u8; 16]);
+        data.extend(name_offset.to_le_bytes());
+        data.extend(0u32.to_le_bytes());
+    }
+    data.extend(names.as_bytes());
+    data
+}
+
+fn n64_rom(code: &[u8; 4], order: N64Order) -> Vec<u8> {
+    let mut rom = vec![0u8; 0x1000];
+    rom[0..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+    rom[0x20..0x2A].copy_from_slice(b"TEST ROM  ");
+    rom[0x3B..0x3F].copy_from_slice(code);
+    for (i, b) in rom.iter_mut().enumerate().skip(0x40) {
+        *b = (i * 7) as u8;
+    }
+    to_big_endian(&mut rom, order); // the same swap both ways
+    rom
+}
+
+fn npdm(program_id: u64) -> Vec<u8> {
+    let mut data = vec![0u8; 0x100];
+    data[0..4].copy_from_slice(b"META");
+    data[0x70..0x74].copy_from_slice(&0x80u32.to_le_bytes());
+    data[0x80..0x84].copy_from_slice(b"ACI0");
+    data[0x90..0x98].copy_from_slice(&program_id.to_le_bytes());
+    data
+}
+
+fn best(found: &HashMap<String, Vec<DumpCandidate>>, id: &str) -> Option<(String, String, bool)> {
+    found.get(id).and_then(|list| list.first()).map(|c| {
+        let name = Path::new(&c.path).file_name().unwrap().to_string_lossy().to_string();
+        (name, c.reason.clone(), c.confident)
+    })
+}
+
+#[test]
+fn crc32_matches_the_standard_check_value() {
+    assert_eq!(!crc32_update(!0, b"123456789"), 0xCBF4_3926);
+}
+
+#[test]
+fn reads_n64_game_codes_in_every_byte_order() {
+    let tmp = TempDir::new();
+    for (name, order) in [
+        ("a.z64", N64Order::Big),
+        ("b.v64", N64Order::Swapped),
+        ("c.n64", N64Order::Little),
+    ] {
+        let path = tmp.file(name, &n64_rom(b"NSME", order));
+        assert_eq!(n64_game_code(&path), Some(("NSME".to_string(), order)), "{name}");
+    }
+    let junk = tmp.file("d.z64", &[0u8; 0x40]);
+    assert_eq!(n64_game_code(&junk), None);
+}
+
+#[test]
+fn reads_title_ids_from_names_and_packages() {
+    assert_eq!(
+        ids_in_name("Donkey Kong Bananza [040074A01BF12000][v0]"),
+        vec![0x0400_74A0_1BF1_2000]
+    );
+    assert!(ids_in_name("x0100F2C0115B6000 and 0000000000000000").is_empty());
+
+    let tmp = TempDir::new();
+    let package = tmp.file("g.nup", &nup(&[0x0400_74A0_1BF1_2000, 0x0400_74A0_1BF1_2800]));
+    assert_eq!(
+        nup_title_ids(&package),
+        Some(vec![0x0400_74A0_1BF1_2000, 0x0400_74A0_1BF1_2800])
+    );
+    let not_nup = tmp.file("h.nup", &[1u8; 0x200]);
+    assert_eq!(nup_title_ids(&not_nup), None);
+    let update = tmp.file("u.nsp", &nsp(0x0100_F2C0_115B_6800));
+    assert_eq!(nsp_ticket_ids(&update), vec![0x0100_F2C0_115B_6800]);
+    tmp.file("x/exefs/main.npdm", &npdm(0x0100_0000_000F_E000));
+    assert_eq!(npdm_program_id(&tmp.0.join("x")), Some(0x0100_0000_000F_E000));
+}
+
+#[test]
+fn game_names_match_subtitles_and_initials() {
+    let names = GameNames::new("The Legend of Zelda: Tears of the Kingdom");
+    let fits = |text: &str| names.matches(&found(PathBuf::from(text), false, "nsp".into(), 0));
+    assert!(fits("D:\\Dumps\\Zelda TotK.nsp").1);
+    assert_eq!(fits("D:\\Dumps\\Tears of the Kingdom.nsp").0, 1.0);
+    assert_eq!(fits("D:\\Dumps\\TearsOfTheKingdom.nsp").0, 1.0);
+    let botw = fits("D:\\Dumps\\The Legend of Zelda - Breath of the Wild.nsp");
+    assert!(botw.0 < 0.75 && !botw.1);
+
+    let odyssey = GameNames::new("Super Mario Odyssey");
+    let party = odyssey.matches(&found(PathBuf::from("D:\\Super Mario Party.nsp"), false, "nsp".into(), 0));
+    assert!(party.0 < 0.75 && !party.1);
+}
+
+#[test]
+fn finds_nup_packages_by_their_titles_and_refuses_another_game() {
+    let install = TempDir::new();
+    install.file(
+        "recomplauncher.json",
+        br#"{"format": 1, "inputs": [
+            {"id": "game", "formats": [{"type": "file", "extensions": ["nup"]}, {"type": "folder"}],
+             "check": {"ids": ["040074A01BF12000", "040074A01BF12800"]}},
+            {"id": "update", "role": "update", "formats": [{"type": "file", "extensions": ["nup"]}]},
+            {"id": "dlc", "role": "dlc", "formats": [{"type": "file", "extensions": ["nup"]}]}]}"#,
+    );
+    let dumps = TempDir::new();
+    dumps.file("Switch 2/base.nup", &nup(&[0x0400_74A0_1BF1_2000]));
+    dumps.file("Switch 2/upd.nup", &nup(&[0x0400_74A0_1BF1_2800]));
+    dumps.file("Switch 2/extra.nup", &nup(&[0x0400_74A0_1BF1_3001]));
+    dumps.file("Switch 2/Donkey Kong Bananza other.nup", &nup(&[0x0400_1111_2222_3000]));
+
+    let inputs = [
+        spec("game", "game", true, true, &["nup"]),
+        spec("update", "update", true, false, &["nup"]),
+        spec("dlc", "dlc", true, false, &["nup"]),
+    ];
+    let found = find_candidates_in(
+        "Donkey Kong Bananza",
+        &install.0,
+        &inputs,
+        &[dumps.path()],
+        &[],
+    );
+    assert_eq!(best(&found, "game"), Some(("base.nup".into(), "id".into(), true)));
+    assert_eq!(best(&found, "update"), Some(("upd.nup".into(), "id".into(), true)));
+    assert_eq!(best(&found, "dlc"), Some(("extra.nup".into(), "id".into(), true)));
+    assert!(found
+        .values()
+        .flatten()
+        .all(|c| !c.path.contains("other.nup")));
+}
+
+#[test]
+fn an_update_that_keeps_its_game_id_goes_to_the_update_row() {
+    // In a .nup, an update can keep the game's title ID, with a newer version
+    let install = TempDir::new();
+    install.file(
+        "recomplauncher.json",
+        br#"{"format": 1, "inputs": [
+            {"id": "game", "formats": [{"type": "file", "extensions": ["nup"]}],
+             "check": {"ids": ["040074A01BF12000", "040074A01BF12800"]}},
+            {"id": "update", "role": "update", "formats": [{"type": "file", "extensions": ["nup"]}]}]}"#,
+    );
+    let dumps = TempDir::new();
+    dumps.file("DKB/Donkey Kong Bananza.nup", &nup(&[0x0400_74A0_1BF1_2000]));
+    dumps.file("DKB/Donkey Kong Bananza Update 3.2.0.nup", &nup(&[0x0400_74A0_1BF1_2000]));
+
+    let inputs = [
+        spec("game", "game", true, false, &["nup"]),
+        spec("update", "update", true, false, &["nup"]),
+    ];
+    let found = find_candidates_in(
+        "Donkey Kong Bananza",
+        &install.0,
+        &inputs,
+        &[dumps.path()],
+        &[],
+    );
+    assert_eq!(
+        best(&found, "game"),
+        Some(("Donkey Kong Bananza.nup".into(), "id".into(), true))
+    );
+    assert_eq!(
+        best(&found, "update"),
+        Some(("Donkey Kong Bananza Update 3.2.0.nup".into(), "id".into(), true))
+    );
+}
+
+#[test]
+fn finds_an_extracted_game_by_its_folder_name() {
+    let install = TempDir::new();
+    install.file(
+        "recomplauncher.json",
+        br#"{"format": 1, "game": {"kind": "folder", "check": {"file": "exefs/main"}}}"#,
+    );
+    let dumps = TempDir::new();
+    dumps.file("Super Mario Odyssey/exefs/main", b"nso");
+    dumps.dir("Super Mario Odyssey/romfs");
+    dumps.file("Mario Kart World/exefs/main", b"nso");
+    dumps.dir("Mario Kart World/romfs");
+    dumps.dir("Super Mario Odyssey copy/romfs"); // no exefs: not an extracted game
+
+    let inputs = [spec("game", "game", false, true, &[])];
+    let found = find_candidates_in(
+        "Super Mario Odyssey",
+        &install.0,
+        &inputs,
+        &[dumps.path()],
+        &[],
+    );
+    let list = &found["game"];
+    assert_eq!(list.len(), 1);
+    assert!(list[0].folder && list[0].confident);
+    assert!(list[0].path.ends_with("Super Mario Odyssey"));
+}
+
+#[test]
+fn tells_the_game_from_its_update_by_their_tickets() {
+    let install = TempDir::new();
+    let dumps = TempDir::new();
+    dumps.file("Switch/Zelda TotK.nsp", &nsp(0x0100_F2C0_115B_6000));
+    dumps.file("Switch/Zelda TotK 1.2.1.nsp", &nsp(0x0100_F2C0_115B_6800));
+    dumps.file("Switch/Zelda BotW.nsp", &nsp(0x0100_5090_0B85_8000));
+    dumps.file("Keys/prod.keys", b"keys");
+    dumps.file("Keys/title.keys", b"keys");
+
+    let mut keys = spec("keys", "key", true, false, &["keys"]);
+    keys.label = "Your console's prod.keys".into();
+    let inputs = [
+        spec("game", "game", true, false, &["xci", "nsp", "xcz", "nsz"]),
+        spec("update", "update", true, false, &["nsp", "nsz"]),
+        keys,
+        spec("firmware", "other", false, true, &[]),
+    ];
+    let found = find_candidates_in(
+        "The Legend of Zelda: Tears of the Kingdom",
+        &install.0,
+        &inputs,
+        &[dumps.path()],
+        &[],
+    );
+    assert_eq!(best(&found, "game"), Some(("Zelda TotK.nsp".into(), "name".into(), true)));
+    assert_eq!(
+        best(&found, "update"),
+        Some(("Zelda TotK 1.2.1.nsp".into(), "name".into(), true))
+    );
+    assert_eq!(found["update"].len(), 1);
+    assert_eq!(best(&found, "keys"), Some(("prod.keys".into(), "keys".into(), true)));
+    assert!(!found.contains_key("firmware"));
+}
+
+#[test]
+fn offers_the_keys_an_emulator_already_has() {
+    let install = TempDir::new();
+    let emulator = TempDir::new();
+    emulator.file("system/prod.keys", b"keys");
+    let inputs = [spec("prod", "key", true, false, &["keys"])];
+    let found = find_candidates_in(
+        "Any game",
+        &install.0,
+        &inputs,
+        &[],
+        &[("Ryujinx".to_string(), emulator.0.join("system"))],
+    );
+    let best = &found["prod"][0];
+    assert_eq!(best.reason, "emulator");
+    assert_eq!(best.source.as_deref(), Some("Ryujinx"));
+    assert!(best.confident);
+}
+
+#[test]
+fn verifies_a_known_n64_dump_in_any_byte_order() {
+    let rom = n64_rom(b"NSME", N64Order::Big);
+    let crc = !crc32_update(!0, &rom);
+    let install = TempDir::new();
+    install.file(
+        "recomplauncher.json",
+        format!(
+            r#"{{"format": 1, "inputs": [{{"id": "game", "formats": [{{"type": "file", "extensions": ["z64", "v64", "n64"]}}],
+                "check": {{"n64_id": "SM"}}, "dumps": [{{"name": "Test (USA)", "size": {}, "crc32": "{:08x}"}}]}}]}}"#,
+            rom.len(),
+            crc
+        )
+        .as_bytes(),
+    );
+    let dumps = TempDir::new();
+    dumps.file("N64/my rom.v64", &n64_rom(b"NSME", N64Order::Swapped));
+    dumps.file("N64/other game.z64", &n64_rom(b"NZLE", N64Order::Big));
+
+    let inputs = [spec("game", "game", true, false, &["z64", "v64", "n64"])];
+    let found = find_candidates_in("Test", &install.0, &inputs, &[dumps.path()], &[]);
+    assert_eq!(found["game"].len(), 1);
+    assert_eq!(best(&found, "game"), Some(("my rom.v64".into(), "verified".into(), true)));
+}
+
+#[test]
+fn leaves_out_files_whose_name_does_not_fit() {
+    let install = TempDir::new();
+    let dumps = TempDir::new();
+    dumps.file("Super Mario Party.nsp", b"x");
+    dumps.file("Mario Kart 8 Deluxe.xci", b"x");
+    let inputs = [spec("game", "game", true, false, &["nsp", "xci"])];
+    let found =
+        find_candidates_in("Super Mario Odyssey", &install.0, &inputs, &[dumps.path()], &[]);
+    assert!(found.is_empty());
+}
