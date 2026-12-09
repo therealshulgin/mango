@@ -109,8 +109,8 @@ pub(super) fn is_allowed_manifest_path(path: &Path, install: &Path, repo: Option
 
 /// Lexical checks cannot see junctions or symbolic links: the real location must stay in `root`.
 pub(super) fn stays_in_root_on_disk(path: &Path, root: &Path) -> bool {
-    match (crate::resolve_canonical_or_missing(path), fs::canonicalize(root)) {
-        (Some(real), Ok(real_root)) => crate::path_starts_with_ci(&real, &real_root),
+    match (crate::guards::resolve_canonical_or_missing(path), fs::canonicalize(root)) {
+        (Some(real), Ok(real_root)) => crate::guards::path_starts_with_ci(&real, &real_root),
         // The root does not exist yet: nothing below it can lead anywhere else
         (Some(_), Err(_)) => true,
         (None, _) => false,

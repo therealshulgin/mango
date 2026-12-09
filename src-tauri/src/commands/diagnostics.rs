@@ -1,0 +1,54 @@
+//! System checks, game logs and the diagnostic report.
+
+use crate::diagnostics;
+use crate::guards::*;
+use crate::launcher::AppState;
+use crate::models::{GameLogsResponse, SystemDiagnostics};
+use tauri::State;
+
+#[tauri::command]
+pub async fn get_system_diagnostics() -> Result<SystemDiagnostics, String> {
+    tokio::task::spawn_blocking(diagnostics::collect_system_diagnostics)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn read_game_logs(
+    state: State<'_, AppState>,
+    game_id: String,
+    file_path: Option<String>,
+    max_lines: Option<usize>,
+) -> Result<GameLogsResponse, String> {
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("Game not found")?
+    };
+    let limit = max_lines.unwrap_or(400);
+    tokio::task::spawn_blocking(move || {
+        diagnostics::read_game_logs(&game, file_path.as_deref(), limit)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn build_diagnostic_report(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<String, String> {
+    let global_gfx = lock_recover(&state.config).global_graphics.clone();
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("Game not found")?
+    };
+    tokio::task::spawn_blocking(move || diagnostics::build_diagnostic_report(&game, &global_gfx))
+        .await
+        .map_err(|e| e.to_string())
+}

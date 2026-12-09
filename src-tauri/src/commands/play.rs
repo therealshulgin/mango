@@ -1,0 +1,88 @@
+//! Starting and stopping games, their folders and desktop shortcuts.
+
+use crate::guards::*;
+use crate::launcher::AppState;
+use crate::{artwork, graphics, launcher};
+use tauri::{AppHandle, State};
+
+#[tauri::command]
+pub fn get_running_games(state: State<AppState>) -> Result<Vec<String>, String> {
+    let running = lock_recover(&state.running);
+    Ok(running.keys().cloned().collect())
+}
+
+#[tauri::command]
+pub async fn launch_game(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<(), String> {
+    if is_game_busy(&game_id) {
+        return Err("GAME_BUSY".into());
+    }
+    let (minimize, global_graphics) = {
+        let cfg = lock_recover(&state.config);
+        (cfg.minimize_on_launch, cfg.global_graphics.clone())
+    };
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("Jeu introuvable")?
+    };
+
+    // Apply Mango global graphics overrides automatically right before launching
+    let game_for_gfx = game.clone();
+    let gfx_res =
+        tokio::task::spawn_blocking(move || graphics::apply_to_game(&game_for_gfx, &global_graphics))
+            .await
+            .map_err(|e| e.to_string())?;
+    if let Err(e) = gfx_res {
+        eprintln!(
+            "[mango] failed to apply global graphics overrides for {}: {}",
+            game.name, e
+        );
+    }
+
+    launcher::launch_game_process(app, game, minimize).await
+}
+
+#[tauri::command]
+pub async fn stop_game(app: AppHandle, game_id: String) -> Result<(), String> {
+    launcher::stop_game_process(&app, &game_id).await
+}
+
+#[tauri::command]
+pub fn open_folder(state: State<AppState>, path: String) -> Result<(), String> {
+    let target = ensure_allowed_folder_path(&state, &path)?;
+    if !target.exists() {
+        std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+    }
+    if !target.is_dir() {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    std::process::Command::new("explorer.exe")
+        .arg(&target)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn create_shortcut(
+    state: State<'_, AppState>,
+    game_id: String,
+    rounded_icon: bool,
+) -> Result<String, String> {
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("Jeu introuvable")?
+    };
+    tokio::task::spawn_blocking(move || artwork::create_desktop_shortcut(&game, rounded_icon))
+        .await
+        .map_err(|e| e.to_string())?
+}

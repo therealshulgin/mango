@@ -1,0 +1,257 @@
+//! What the commands share: one operation at a time per game, and the checks that keep every
+//! path the interface sends inside the folders Mango manages.
+
+use crate::config;
+use crate::launcher::AppState;
+use crate::models::GameEntry;
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use tauri::{AppHandle, Manager};
+
+pub(crate) const NETWORK_CONCURRENCY: usize = 4;
+
+pub(crate) static BUSY_GAMES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+pub(crate) fn busy_set() -> &'static Mutex<HashSet<String>> {
+    BUSY_GAMES.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+pub(crate) fn lock_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) struct GameOpGuard {
+    key: String,
+}
+
+impl Drop for GameOpGuard {
+    fn drop(&mut self) {
+        lock_recover(busy_set()).remove(&self.key);
+    }
+}
+
+pub(crate) fn acquire_game_op(key: &str) -> Result<GameOpGuard, String> {
+    let mut set = lock_recover(busy_set());
+    if !set.insert(key.to_string()) {
+        return Err("GAME_BUSY".into());
+    }
+    Ok(GameOpGuard {
+        key: key.to_string(),
+    })
+}
+
+pub(crate) fn is_game_busy(game_id: &str) -> bool {
+    lock_recover(busy_set()).contains(game_id)
+}
+
+pub(crate) fn ensure_not_running_and_lock_op(state: &AppState, game_id: &str) -> Result<GameOpGuard, String> {
+    if lock_recover(&state.running).contains_key(game_id) {
+        return Err("GAME_RUNNING".into());
+    }
+    let guard = acquire_game_op(game_id)?;
+    // Re-check after reserving the op slot to close any race with `launch_game`
+    if lock_recover(&state.running).contains_key(game_id) {
+        return Err("GAME_RUNNING".into());
+    }
+    Ok(guard)
+}
+
+/// Resolves `path` via OS `canonicalize` on its deepest existing ancestor, rejecting `..` in
+/// any non-existent trailing segments so confinement checks remain symlink- and traversal-safe.
+pub(crate) fn resolve_canonical_or_missing(path: &Path) -> Option<PathBuf> {
+    if path.as_os_str().is_empty() {
+        return None;
+    }
+    if path.exists() {
+        return std::fs::canonicalize(path).ok();
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return None;
+    }
+    let mut cur = path;
+    let mut missing: Vec<OsString> = Vec::new();
+    while !cur.exists() {
+        let name = cur.file_name()?;
+        missing.push(name.to_os_string());
+        cur = cur.parent()?;
+    }
+    let mut resolved = std::fs::canonicalize(cur).ok()?;
+    for seg in missing.into_iter().rev() {
+        resolved.push(seg);
+    }
+    Some(resolved)
+}
+
+pub(crate) fn path_starts_with_ci(candidate: &Path, root: &Path) -> bool {
+    let mut cand_it = candidate.components();
+    for root_comp in root.components() {
+        let Some(cand_comp) = cand_it.next() else {
+            return false;
+        };
+        if !cand_comp
+            .as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&root_comp.as_os_str().to_string_lossy())
+        {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) fn path_equals_ci(a: &Path, b: &Path) -> bool {
+    path_starts_with_ci(a, b) && path_starts_with_ci(b, a)
+}
+
+/// Registers Mango's artwork/icon cache directories and each game's active cover/icon file
+/// in Tauri's runtime `asset://` scope (handles both `%APPDATA%` and portable `data/` mode).
+pub(crate) fn sync_asset_scope(app: &AppHandle, games: &[GameEntry]) {
+    let scope = app.asset_protocol_scope();
+    let _ = scope.allow_directory(config::artwork_dir(), true);
+    let _ = scope.allow_directory(config::icons_dir(), true);
+    for g in games {
+        for maybe in [&g.cover_path, &g.icon_path] {
+            if let Some(p) = maybe {
+                let path = Path::new(p);
+                if path.is_file() {
+                    let _ = scope.allow_file(path);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn ensure_registered_ini_path(state: &AppState, raw_path: &str) -> Result<PathBuf, String> {
+    let target = resolve_canonical_or_missing(Path::new(raw_path)).ok_or("PATH_NOT_ALLOWED")?;
+    let lib = lock_recover(&state.library);
+    let allowed = lib.iter().any(|g| {
+        g.ini_path
+            .as_deref()
+            .and_then(|ini| resolve_canonical_or_missing(Path::new(ini)))
+            .map(|reg| path_equals_ci(&target, &reg))
+            .unwrap_or(false)
+    });
+    if allowed {
+        Ok(target)
+    } else {
+        Err("PATH_NOT_ALLOWED".into())
+    }
+}
+
+pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Result<PathBuf, String> {
+    let raw = Path::new(raw_path);
+    if raw.exists() && !raw.is_dir() {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    let target = resolve_canonical_or_missing(raw).ok_or("PATH_NOT_ALLOWED")?;
+
+    let mut roots: Vec<PathBuf> = vec![config::app_data_dir()];
+    if let Some(local) = dirs::data_local_dir() {
+        roots.push(local.join("RecompLauncher"));
+    }
+    {
+        let cfg = lock_recover(&state.config);
+        if !cfg.default_install_dir.trim().is_empty() {
+            roots.push(PathBuf::from(&cfg.default_install_dir));
+        }
+        for d in &cfg.scan_dirs {
+            if !d.trim().is_empty() {
+                roots.push(PathBuf::from(d));
+            }
+        }
+    }
+    {
+        let lib = lock_recover(&state.library);
+        for g in lib.iter() {
+            roots.push(PathBuf::from(&g.install_dir));
+            roots.push(PathBuf::from(&g.data_dir));
+            for opt in [&g.saves_dir, &g.mods_dir, &g.logs_dir] {
+                if let Some(p) = opt {
+                    if !p.trim().is_empty() {
+                        roots.push(PathBuf::from(p));
+                    }
+                }
+            }
+        }
+    }
+
+    let allowed = roots
+        .iter()
+        .filter_map(|r| resolve_canonical_or_missing(r))
+        .any(|canon_root| path_starts_with_ci(&target, &canon_root));
+
+    if allowed {
+        Ok(target)
+    } else {
+        Err("PATH_NOT_ALLOWED".into())
+    }
+}
+
+pub(crate) fn ensure_allowed_image_path(state: &AppState, raw_path: &str) -> Result<PathBuf, String> {
+    let raw = Path::new(raw_path);
+    if !raw.is_file() {
+        return Err("File not found".into());
+    }
+    let target = std::fs::canonicalize(raw).map_err(|_| "PATH_NOT_ALLOWED".to_string())?;
+
+    for cache_dir in [config::artwork_dir(), config::icons_dir()] {
+        if let Ok(canon_cache) = std::fs::canonicalize(&cache_dir) {
+            if path_starts_with_ci(&target, &canon_cache) {
+                return Ok(target);
+            }
+        }
+    }
+
+    let lib = lock_recover(&state.library);
+    for g in lib.iter() {
+        for exact in [&g.cover_path, &g.icon_path] {
+            if let Some(p) = exact {
+                if let Ok(cp) = std::fs::canonicalize(p) {
+                    if path_equals_ci(&target, &cp) {
+                        return Ok(target);
+                    }
+                }
+            }
+        }
+        for dir_str in [&g.install_dir, &g.data_dir] {
+            if let Ok(cd) = std::fs::canonicalize(dir_str) {
+                if path_starts_with_ci(&target, &cd) {
+                    return Ok(target);
+                }
+            }
+        }
+    }
+
+    Err("PATH_NOT_ALLOWED".into())
+}
+
+pub(crate) fn is_allowed_game_executable(exe: &Path, install_dir: &str, data_dir: &str) -> bool {
+    if !exe.is_file() {
+        return false;
+    }
+    let ext_ok = exe
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| {
+            s.eq_ignore_ascii_case("exe")
+                || s.eq_ignore_ascii_case("cmd")
+                || s.eq_ignore_ascii_case("bat")
+        })
+        .unwrap_or(false);
+    if !ext_ok {
+        return false;
+    }
+    let Ok(canon_exe) = std::fs::canonicalize(exe) else {
+        return false;
+    };
+    [install_dir, data_dir]
+        .iter()
+        .filter(|d| !d.trim().is_empty())
+        .filter_map(|d| std::fs::canonicalize(d).ok())
+        .any(|root| path_starts_with_ci(&canon_exe, &root))
+}

@@ -1,0 +1,10 @@
+//! The Tauri commands the interface calls, by domain.
+
+pub mod library;
+pub mod play;
+pub mod updates;
+pub mod catalog;
+pub mod artwork;
+pub mod settings;
+pub mod diagnostics;
+pub mod saves;
