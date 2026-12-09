@@ -277,13 +277,21 @@ pub struct CatalogItem {
     pub name: String,
     pub project_name: String,
     pub platform: String,
+    /// French description (Mango's default language); may be empty.
+    #[serde(default)]
     pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description_en: Option<String>,
     pub repo: String,
+    #[serde(default)]
     pub website: Option<String>,
     pub adapter: AdapterKind,
     pub default_folder_name: String,
     pub accent_color: String,
+    #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags_en: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

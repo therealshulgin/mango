@@ -273,9 +273,9 @@ fn is_newer(current: Option<&str>, latest: &str) -> bool {
 }
 
 /// The release file Mango downloads to install or update a game.
-struct ReleaseAsset {
-    url: String,
-    name: String,
+pub(crate) struct ReleaseAsset {
+    pub(crate) url: String,
+    pub(crate) name: String,
 }
 
 /// Ranks a release file as the Windows build of the game. `None` when it can never be one:
@@ -347,7 +347,7 @@ fn pick_windows_asset(assets: &[Value]) -> Option<ReleaseAsset> {
     pick_windows_asset_for(assets, cpu_has_avx2())
 }
 
-fn pick_windows_asset_for(assets: &[Value], cpu_has_avx2: bool) -> Option<ReleaseAsset> {
+pub(crate) fn pick_windows_asset_for(assets: &[Value], cpu_has_avx2: bool) -> Option<ReleaseAsset> {
     let mut best: Option<(i32, u64, ReleaseAsset)> = None;
     for a in assets {
         let Some(raw_name) = a.get("name").and_then(|v| v.as_str()) else {
@@ -1290,9 +1290,10 @@ async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> Result<GameE
 }
 
 /// Picks the program to start for a release with no `recomplauncher.json` and no known layout:
-/// a top-level `.exe`, preferring a launcher, never an uninstaller or a runtime helper.
+/// a top-level `.exe`, preferably named after the project or the game (`hints`), else a
+/// launcher; an updater only as a last resort, never an uninstaller or a runtime helper.
 /// `None` when there is no such program.
-fn find_fallback_exe(dir: &Path) -> Option<PathBuf> {
+fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
     const HELPERS: &[&str] = &[
         "unins",
         "vc_redist",
@@ -1301,8 +1302,39 @@ fn find_fallback_exe(dir: &Path) -> Option<PathBuf> {
         "createdump",
         "crashpad",
         "crash_handler",
+        "unitycrashhandler",
         "python",
+        "ffmpeg",
     ];
+    let simplify = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let keys: Vec<String> = hints
+        .iter()
+        .map(|h| simplify(h))
+        .filter(|k| k.len() >= 3)
+        .collect();
+    let rank = |name: &str| {
+        let stem = simplify(name.trim_end_matches(".exe"));
+        let mut score = 0;
+        if keys.iter().any(|k| stem == *k) {
+            score += 4;
+        } else if keys.iter().any(|k| {
+            (k.len() >= 4 && stem.contains(k.as_str())) || (stem.len() >= 4 && k.contains(stem.as_str()))
+        }) {
+            score += 3;
+        }
+        if name.contains("launcher") || name.contains("lanceur") {
+            score += 2;
+        }
+        if name.contains("update") || name.contains("uninstall") {
+            score -= 3;
+        }
+        score
+    };
     let mut exes: Vec<(String, PathBuf)> = fs::read_dir(dir)
         .ok()?
         .flatten()
@@ -1324,15 +1356,14 @@ fn find_fallback_exe(dir: &Path) -> Option<PathBuf> {
         })
         .filter(|(name, _)| !HELPERS.iter().any(|h| name.starts_with(h)))
         .collect();
-    if exes.is_empty() {
-        return None;
-    }
     exes.sort();
-    let idx = exes
+    // Best rank wins; on a tie, the first name in alphabetical order.
+    let best = exes
         .iter()
-        .position(|(name, _)| name.contains("launcher") || name.contains("lanceur"))
-        .unwrap_or(0);
-    Some(exes.swap_remove(idx).1)
+        .enumerate()
+        .max_by_key(|(i, (name, _))| (rank(name), std::cmp::Reverse(*i)))
+        .map(|(i, _)| i)?;
+    Some(exes.swap_remove(best).1)
 }
 
 /// Downloads & unpacks a fresh catalog project into the target install folder, then registers it in Mango.
@@ -1459,7 +1490,7 @@ async fn install_catalog_project_inner(
         None => {
             // Never register a game Mango cannot start: a release with nothing to run (source
             // code, a lone DLL...) used to be saved with the archive name as its executable.
-            let fallback_exe = find_fallback_exe(&target_dir)
+            let fallback_exe = find_fallback_exe(&target_dir, &[&item.project_name, &item.name])
                 .ok_or_else(|| format!("INSTALL_NO_EXE|{}", target_dir.display()))?;
             GameEntry {
                 id: format!("cat-{}", safe_item_id),
@@ -1810,16 +1841,55 @@ mod tests {
         assert_eq!(pick(&release, true), None);
     }
 
-    #[test]
-    fn fallback_exe_prefers_the_launcher_and_skips_helpers() {
+    /// Creates `files` in a fresh temp folder and returns the program Mango would start.
+    fn fallback_in(files: &[&str], hints: &[&str]) -> Option<String> {
         let dir = std::env::temp_dir().join(format!("mango-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
-        assert_eq!(find_fallback_exe(&dir), None);
-        for name in ["createdump.exe", "unins000.exe", "README.txt", "aaa-tool.exe", "xc2-launcher.exe"] {
+        for name in files {
             fs::write(dir.join(name), b"").unwrap();
         }
-        let picked = find_fallback_exe(&dir).map(|p| p.file_name().unwrap().to_string_lossy().to_string());
+        let picked = find_fallback_exe(&dir, hints)
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string());
         let _ = fs::remove_dir_all(&dir);
-        assert_eq!(picked.as_deref(), Some("xc2-launcher.exe"));
+        picked
+    }
+
+    #[test]
+    fn fallback_exe_prefers_the_launcher_and_skips_helpers() {
+        assert_eq!(fallback_in(&[], &[]), None);
+        assert_eq!(fallback_in(&["createdump.exe", "unins000.exe", "README.txt"], &[]), None);
+        // xc2-ns2-recomp package
+        assert_eq!(
+            fallback_in(
+                &["createdump.exe", "unins000.exe", "README.txt", "aaa-tool.exe", "xc2-launcher.exe"],
+                &["xc2-ns2-recomp", "Xenoblade Chronicles 2 (Switch 2 Edition)"],
+            )
+            .as_deref(),
+            Some("xc2-launcher.exe")
+        );
+    }
+
+    #[test]
+    fn fallback_exe_prefers_the_project_name_over_updaters_and_helpers() {
+        // MHGU Recomp: the updater comes first alphabetically
+        assert_eq!(
+            fallback_in(&["mhgurecomp-updater.exe", "mhgurecomp.exe"], &["MHGU Recomp", "Monster Hunter Generations Ultimate"]).as_deref(),
+            Some("mhgurecomp.exe")
+        );
+        // Strikers Recomp
+        assert_eq!(
+            fallback_in(&["StrikersRecomp.exe", "StrikersSetup.exe", "strikers_native.exe"], &["Strikers Recomp", "Mario Strikers: Battle League"]).as_deref(),
+            Some("StrikersRecomp.exe")
+        );
+        // uDPRE (Unity build)
+        assert_eq!(
+            fallback_in(&["Dpr.exe", "UnityCrashHandler64.exe", "uDPRE World Host.exe", "uDPRE.exe"], &["uDPRE", "Pokémon Brilliant Diamond"]).as_deref(),
+            Some("uDPRE.exe")
+        );
+        // Zelda: Inside The Dream ships ffmpeg next to the game
+        assert_eq!(
+            fallback_in(&["ffmpeg.exe", "lasrecomp.exe"], &["Zelda: Inside The Dream", "The Legend of Zelda: Link's Awakening"]).as_deref(),
+            Some("lasrecomp.exe")
+        );
     }
 }

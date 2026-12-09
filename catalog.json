@@ -1,0 +1,2682 @@
+{
+  "updated_at": "2026-12-09",
+  "items": [
+    {
+      "id": "totk-recomp",
+      "name": "The Legend of Zelda: Tears of the Kingdom",
+      "project_name": "TotK Recomp",
+      "platform": "Switch",
+      "description": "Recompilation statique PC native (Vulkan, 60-240 FPS, DLSS/DLAA, FSR 3/4, HDR, mods, ultrawide).",
+      "repo": "valentderah/totk-pc-recomp",
+      "website": "https://github.com/valentderah/totk-pc-recomp",
+      "adapter": "totk_recomp",
+      "default_folder_name": "The Legend of Zelda Tears of the Kingdom",
+      "accent_color": "#22C58B",
+      "tags": [
+        "Zelda",
+        "Vulkan",
+        "DLSS",
+        "Auto-MAJ"
+      ],
+      "description_en": "Native static PC recompilation (Vulkan, 60–240 FPS, DLSS/DLAA, FSR 3/4, HDR, mods, ultrawide).",
+      "tags_en": [
+        "Zelda",
+        "Vulkan",
+        "DLSS",
+        "Auto-Update"
+      ]
+    },
+    {
+      "id": "savagewindrecomp",
+      "name": "The Legend of Zelda: Breath of the Wild",
+      "project_name": "Savage Wind Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Revivedx/SavageWindRecomp",
+      "website": "https://github.com/Revivedx/SavageWindRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Breath of the Wild - Savage Wind Recomp",
+      "accent_color": "#F97316",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "60 FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "60 FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "mkw-recomp",
+      "name": "Mario Kart World",
+      "project_name": "MKW Recomp",
+      "platform": "Switch 2",
+      "description": "Recompilation statique PC de Mario Kart World avec résolution jusqu'en 5K, HDR et ultrawide.",
+      "repo": "adriadam10/mkw-recomp",
+      "website": "https://github.com/adriadam10/mkw-recomp",
+      "adapter": "mkw_recomp",
+      "default_folder_name": "Mario Kart World",
+      "accent_color": "#EF4444",
+      "tags": [
+        "Course",
+        "5K",
+        "Auto-MAJ"
+      ],
+      "description_en": "Static PC recompilation of Mario Kart World with resolutions up to 5K, HDR, and ultrawide.",
+      "tags_en": [
+        "Racing",
+        "5K",
+        "Auto-Update"
+      ]
+    },
+    {
+      "id": "recompia",
+      "name": "Pokémon Pokopia",
+      "project_name": "Recompia",
+      "platform": "Switch 2",
+      "description": "Recompilation native Windows/Linux/macOS de Pokémon Pokopia avec support Link Play.",
+      "repo": "Dittobyte/Recompia",
+      "website": "https://github.com/Dittobyte/Recompia",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokemon Pokopia",
+      "accent_color": "#34D399",
+      "tags": [
+        "Pokémon",
+        "Cozy"
+      ],
+      "description_en": "Native Windows/Linux/macOS recompilation of Pokémon Pokopia with Link Play support.",
+      "tags_en": [
+        "Pokémon",
+        "Cozy"
+      ]
+    },
+    {
+      "id": "dkb-recomp",
+      "name": "Donkey Kong Bananza",
+      "project_name": "DKB Recomp",
+      "platform": "Switch 2",
+      "description": "Port PC natif de Donkey Kong Bananza (Vulkan, DLSS + Frame Gen, HDR natif, RenHDrum, UltraWide).",
+      "repo": "Lucas-blip-png/dkb-pc-recomp",
+      "website": "https://github.com/Lucas-blip-png/dkb-pc-recomp",
+      "adapter": "dkb_recomp",
+      "default_folder_name": "Donkey Kong Bananza",
+      "accent_color": "#F59E0B",
+      "tags": [
+        "DLSS",
+        "Frame Gen",
+        "Auto-MAJ"
+      ],
+      "description_en": "Native PC port of Donkey Kong Bananza (Vulkan, DLSS + Frame Gen, native HDR, RenHDrum, Ultrawide).",
+      "tags_en": [
+        "DLSS",
+        "Frame Gen",
+        "Auto-Update"
+      ]
+    },
+    {
+      "id": "heylisten",
+      "name": "The Legend of Zelda: Ocarina of Time (HeyListen)",
+      "project_name": "HeyListen",
+      "platform": "Switch 2",
+      "description": "Recompilation PC Switch 2 d'Ocarina of Time basée sur Hookshot (DLSS 4/4.5, FSR 4, Frame Gen, HDR RenoDX, ultrawide).",
+      "repo": "Sacrappy/HeyListen",
+      "website": "https://github.com/Sacrappy/HeyListen",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Ocarina of Time HeyListen",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "DLSS",
+        "Frame Gen",
+        "Auto-MAJ"
+      ],
+      "description_en": "Switch 2 Ocarina of Time PC recomp built on Hookshot (DLSS 4/4.5, FSR 4, Frame Gen, RenoDX HDR, ultrawide).",
+      "tags_en": [
+        "DLSS",
+        "Frame Gen",
+        "Auto-Update"
+      ]
+    },
+    {
+      "id": "longshot",
+      "name": "The Legend of Zelda: Ocarina of Time",
+      "project_name": "Longshot",
+      "platform": "Switch 2",
+      "description": "Recompilation native PC du remake Switch 2 d'Ocarina of Time (Ray Tracing, DLSS/FSR 4, profils, mods).",
+      "repo": "forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher",
+      "website": "https://longshot.magicbean.dev/",
+      "adapter": "longshot",
+      "default_folder_name": "Longshot",
+      "accent_color": "#38BDF8",
+      "tags": [
+        "Ray Tracing",
+        "Zelda"
+      ],
+      "description_en": "Native PC recompilation of the Switch 2 Ocarina of Time remake (Ray Tracing, DLSS/FSR 4, profiles, mods).",
+      "tags_en": [
+        "Ray Tracing",
+        "Zelda"
+      ]
+    },
+    {
+      "id": "mhgurecomp",
+      "name": "Monster Hunter Generations Ultimate",
+      "project_name": "MHGU Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "morerokk/MHGURecomp",
+      "website": "https://github.com/morerokk/MHGURecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Monster Hunter Generations Ultimate - MHGU Recomp",
+      "accent_color": "#38BDF8",
+      "tags": [
+        "Action",
+        "Haut FPS",
+        "60 FPS",
+        "En ligne"
+      ],
+      "tags_en": [
+        "Action",
+        "High FPS",
+        "60 FPS",
+        "Online"
+      ]
+    },
+    {
+      "id": "fefw-recomp",
+      "name": "Fire Emblem: Fortune's Weave",
+      "project_name": "fefw-recomp",
+      "platform": "Switch 2",
+      "description": "Port PC natif de Fire Emblem: Fortune's Weave via recompilation statique et backend Vulkan.",
+      "repo": "metrist38/fefw-recomp",
+      "website": "https://github.com/metrist38/fefw-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Fire Emblem Fortunes Weave",
+      "accent_color": "#818CF8",
+      "tags": [
+        "Tactical RPG"
+      ],
+      "description_en": "Native PC port of Fire Emblem: Fortune's Weave via static recompilation and Vulkan backend.",
+      "tags_en": [
+        "Tactical RPG"
+      ]
+    },
+    {
+      "id": "odyssey-recomp",
+      "name": "Super Mario Odyssey",
+      "project_name": "Super Odyssey PC Recomp",
+      "platform": "Switch",
+      "description": "Port PC natif de Super Mario Odyssey (haut FPS, SMAA/FXAA, ombres/textures améliorées, ultrawide).",
+      "repo": "Simon3Sarkis/super-odyssey-pc-recomp",
+      "website": "https://github.com/Simon3Sarkis/super-odyssey-pc-recomp",
+      "adapter": "odyssey_recomp",
+      "default_folder_name": "Super Mario Odyssey",
+      "accent_color": "#E11D48",
+      "tags": [
+        "Mario",
+        "144 FPS",
+        "Auto-MAJ"
+      ],
+      "description_en": "Native PC port of Super Mario Odyssey (high FPS, SMAA/FXAA, enhanced shadows/textures, ultrawide).",
+      "tags_en": [
+        "Mario",
+        "144 FPS",
+        "Auto-Update"
+      ]
+    },
+    {
+      "id": "opensmash-ultimate",
+      "name": "Super Smash Bros. Ultimate",
+      "project_name": "Open Smash-Ultimate",
+      "platform": "Switch",
+      "description": "",
+      "repo": "OpenSmash-Ultimate/OpenSmash-Ultimate",
+      "website": "https://github.com/OpenSmash-Ultimate/OpenSmash-Ultimate",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Smash Bros. Ultimate - Open Smash-Ultimate",
+      "accent_color": "#A78BFA",
+      "tags": []
+    },
+    {
+      "id": "pokez-arecomp",
+      "name": "Pokémon Legends: Z-A",
+      "project_name": "ZA Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Hexveil404/PokeZ-ARecomp",
+      "website": "https://github.com/Hexveil404/PokeZ-ARecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Legends Z-A - ZA Recomp",
+      "accent_color": "#22C58B",
+      "tags": []
+    },
+    {
+      "id": "witch-time",
+      "name": "Bayonetta 3",
+      "project_name": "Witch Time",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Zexyen/Witch-Time",
+      "website": "https://github.com/Zexyen/Witch-Time",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Bayonetta 3 - Witch Time",
+      "accent_color": "#818CF8",
+      "tags": [
+        "4K",
+        "120 FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "4K",
+        "120 FPS",
+        "Ultrawide"
+      ]
+    },
+    {
+      "id": "lasrecomp",
+      "name": "The Legend of Zelda: Link's Awakening",
+      "project_name": "LAS Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "peiikai/LASRecomp",
+      "website": "https://github.com/peiikai/LASRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Link's Awakening - LAS Recomp",
+      "accent_color": "#84CC16",
+      "tags": [
+        "Aventure",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "gu-native",
+      "name": "Monster Hunter Generations Ultimate",
+      "project_name": "MHGU Native",
+      "platform": "Switch",
+      "description": "",
+      "repo": "khorne-hub/gu-native",
+      "website": "https://github.com/khorne-hub/gu-native",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Monster Hunter Generations Ultimate - MHGU Native",
+      "accent_color": "#FBBF24",
+      "tags": []
+    },
+    {
+      "id": "ocarina-recomp",
+      "name": "The Legend of Zelda: Ocarina of Time",
+      "project_name": "ocarina-recomp",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "sostenesfreitas/ocarina-recomp",
+      "website": "https://github.com/sostenesfreitas/ocarina-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Ocarina of Time - ocarina-recomp",
+      "accent_color": "#14B8A6",
+      "tags": []
+    },
+    {
+      "id": "astral-chain-pc-recomp",
+      "name": "Astral Chain",
+      "project_name": "Astral Chain Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "captainj-sparrow/astral-chain-pc-recomp",
+      "website": "https://github.com/captainj-sparrow/astral-chain-pc-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Astral Chain - Astral Chain Recomp",
+      "accent_color": "#A78BFA",
+      "tags": []
+    },
+    {
+      "id": "ssbu-recomp",
+      "name": "Super Smash Bros. Ultimate",
+      "project_name": "OpenSmash Ultimate",
+      "platform": "Switch",
+      "description": "",
+      "repo": "OpenSmash-Ultimate/ssbu-recomp",
+      "website": "https://github.com/OpenSmash-Ultimate/ssbu-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Smash Bros. Ultimate - OpenSmash Ultimate",
+      "accent_color": "#FBBF24",
+      "tags": [
+        "Combat",
+        "Mods"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Mods"
+      ]
+    },
+    {
+      "id": "superwonders",
+      "name": "Super Mario Bros. Wonder",
+      "project_name": "SuperWonders",
+      "platform": "Switch",
+      "description": "",
+      "repo": "vfjoo888/SuperWonders",
+      "website": "https://github.com/vfjoo888/SuperWonders",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Bros. Wonder",
+      "accent_color": "#FB7185",
+      "tags": [
+        "4K",
+        "Haut FPS",
+        "Mods"
+      ],
+      "tags_en": [
+        "4K",
+        "High FPS",
+        "Mods"
+      ]
+    },
+    {
+      "id": "mk8-online",
+      "name": "Mario Kart 8 Deluxe",
+      "project_name": "MK8-online",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Vnnc1/MK8-online",
+      "website": "https://github.com/Vnnc1/MK8-online",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Kart 8 Deluxe - MK8-online",
+      "accent_color": "#14B8A6",
+      "tags": [
+        "Course"
+      ],
+      "tags_en": [
+        "Racing"
+      ]
+    },
+    {
+      "id": "metroid-dread-recomp",
+      "name": "Metroid Dread",
+      "project_name": "Metroid Dread Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "yozander2009-stack/Metroid-Dread-Recomp",
+      "website": "https://github.com/yozander2009-stack/Metroid-Dread-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Metroid Dread",
+      "accent_color": "#F59E0B",
+      "tags": [
+        "Action"
+      ],
+      "tags_en": [
+        "Action"
+      ]
+    },
+    {
+      "id": "fe3h-recomp-2",
+      "name": "Fire Emblem: Three Houses",
+      "project_name": "FE3H Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "forgejo:git.onerag90.de/recomps/fe3h-recomp",
+      "website": "https://git.onerag90.de/recomps/fe3h-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Fire Emblem Three Houses",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "RPG",
+        "Upscaling",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "Upscaling",
+        "Mods"
+      ]
+    },
+    {
+      "id": "acnhrecomp",
+      "name": "Animal Crossing: New Horizons",
+      "project_name": "ACNHRecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Nycolazs/ProjectDodo",
+      "website": "https://github.com/Nycolazs/ProjectDodo",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Animal Crossing New Horizons - ACNHRecomp",
+      "accent_color": "#0EA5E9",
+      "tags": []
+    },
+    {
+      "id": "primerecomp",
+      "name": "Metroid Prime Remastered",
+      "project_name": "PrimeRecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "gminustwo/primerecomp",
+      "website": "https://github.com/gminustwo/primerecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Metroid Prime Remastered",
+      "accent_color": "#818CF8",
+      "tags": [
+        "Aventure",
+        "4K",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Adventure",
+        "4K",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "hotel-luigi",
+      "name": "Luigi's Mansion 3",
+      "project_name": "Hotel Luigi",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Zexyen/Hotel-Luigi",
+      "website": "https://github.com/Zexyen/Hotel-Luigi",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Luigi's Mansion 3",
+      "accent_color": "#F472B6",
+      "tags": [
+        "Aventure",
+        "HDR",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Adventure",
+        "HDR",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "ultratears",
+      "name": "The Legend of Zelda: Tears of the Kingdom",
+      "project_name": "UltraTears",
+      "platform": "Switch",
+      "description": "",
+      "repo": "kuraeow/ultratears",
+      "website": "https://github.com/kuraeow/ultratears",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Tears of the Kingdom - UltraTears",
+      "accent_color": "#FB7185",
+      "tags": [
+        "Aventure"
+      ],
+      "tags_en": [
+        "Adventure"
+      ]
+    },
+    {
+      "id": "space-animals",
+      "name": "Star Fox (Switch 2)",
+      "project_name": "SpaceAnimalsRecomp",
+      "platform": "Switch 2",
+      "description": "Recompilation PC native de Star Fox (Switch 2) traduisant ARM64/NVN2 vers Vulkan/SPIR-V.",
+      "repo": "SerenityG4K/SpaceAnimalsRecomp",
+      "website": "https://github.com/SerenityG4K/SpaceAnimalsRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Star Fox",
+      "accent_color": "#60A5FA",
+      "tags": [
+        "Action",
+        "Vulkan"
+      ],
+      "description_en": "Native PC recompilation of Star Fox (Switch 2) translating ARM64/NVN2 to Vulkan/SPIR-V.",
+      "tags_en": [
+        "Action",
+        "Vulkan"
+      ]
+    },
+    {
+      "id": "xc2-ns2-recomp",
+      "name": "Xenoblade Chronicles 2 (Switch 2 Edition)",
+      "project_name": "xc2-ns2-recomp",
+      "platform": "Switch 2",
+      "description": "Recompilation statique PC de Xenoblade Chronicles 2 — Nintendo Switch 2 Edition.",
+      "repo": "weile10000/xc2-ns2-recomp",
+      "website": "https://github.com/weile10000/xc2-ns2-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Xenoblade Chronicles 2",
+      "accent_color": "#06B6D4",
+      "tags": [
+        "JRPG"
+      ],
+      "description_en": "Static PC recompilation of Xenoblade Chronicles 2 — Nintendo Switch 2 Edition.",
+      "tags_en": [
+        "JRPG"
+      ]
+    },
+    {
+      "id": "b2recomp",
+      "name": "Bayonetta 2",
+      "project_name": "B2 Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "K0NL/B2recomp",
+      "website": "https://github.com/K0NL/B2recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Bayonetta 2 - B2 Recomp",
+      "accent_color": "#34D399",
+      "tags": [
+        "Action",
+        "4K",
+        "Haut FPS"
+      ],
+      "tags_en": [
+        "Action",
+        "4K",
+        "High FPS"
+      ]
+    },
+    {
+      "id": "xcx-recomp",
+      "name": "Xenoblade Chronicles X: Definitive Edition",
+      "project_name": "XCX Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "jmars125/xcx-recomp",
+      "website": "https://github.com/jmars125/xcx-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Xenoblade Chronicles X Definitive Edition",
+      "accent_color": "#F59E0B",
+      "tags": [
+        "RPG"
+      ],
+      "tags_en": [
+        "RPG"
+      ]
+    },
+    {
+      "id": "monado-fix-portable",
+      "name": "Xenoblade Chronicles: Definitive Edition",
+      "project_name": "Monado",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Ivanprestef2/Monado-Reborn",
+      "website": "https://github.com/Ivanprestef2/Monado-Reborn",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Xenoblade Chronicles Definitive Edition",
+      "accent_color": "#84CC16",
+      "tags": []
+    },
+    {
+      "id": "xc2-recomp-2",
+      "name": "Xenoblade Chronicles 2",
+      "project_name": "XC2 Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "AksharDP/xc2-recomp",
+      "website": "https://github.com/AksharDP/xc2-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Xenoblade Chronicles 2 - XC2 Recomp",
+      "accent_color": "#38BDF8",
+      "tags": []
+    },
+    {
+      "id": "odysseyrecomp",
+      "name": "Super Mario Odyssey",
+      "project_name": "Odyssey Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "rwwo8/OdysseyRecomp",
+      "website": "https://github.com/rwwo8/OdysseyRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Odyssey - Odyssey Recomp",
+      "accent_color": "#A78BFA",
+      "tags": []
+    },
+    {
+      "id": "xc3-recomp",
+      "name": "Xenoblade Chronicles 3",
+      "project_name": "XC3 Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "jmars125/xc3-recomp",
+      "website": "https://github.com/jmars125/xc3-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Xenoblade Chronicles 3",
+      "accent_color": "#60A5FA",
+      "tags": []
+    },
+    {
+      "id": "letsgo-recomp",
+      "name": "Pokémon: Let's Go, Pikachu!",
+      "project_name": "Let's Go Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "raulzrrs/letsgo-recomp",
+      "website": "https://github.com/raulzrrs/letsgo-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Let's Go, Pikachu!",
+      "accent_color": "#EF4444",
+      "tags": [
+        "RPG",
+        "4K",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "RPG",
+        "4K",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "smm2recomp",
+      "name": "Super Mario Maker 2",
+      "project_name": "SMM2 Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "smm2recomp/smm2recomp",
+      "website": "https://github.com/smm2recomp/smm2recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Maker 2 - SMM2 Recomp",
+      "accent_color": "#22C58B",
+      "tags": [
+        "Plateforme",
+        "Coop locale",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Local co-op",
+        "Mods"
+      ]
+    },
+    {
+      "id": "super3d",
+      "name": "Super Mario 3D World + Bowser's Fury",
+      "project_name": "Super3D",
+      "platform": "Switch",
+      "description": "",
+      "repo": "vfjoo888/Super3D",
+      "website": "https://github.com/vfjoo888/Super3D",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario 3D World + Bowser's Fury - Super3D",
+      "accent_color": "#A78BFA",
+      "tags": [
+        "Plateforme",
+        "HDR",
+        "Haut FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "Platformer",
+        "HDR",
+        "High FPS",
+        "Ultrawide"
+      ]
+    },
+    {
+      "id": "emblemweave",
+      "name": "Fire Emblem: Fortune's Weave",
+      "project_name": "EmblemWeave",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "XiONDiGiTaL/EmblemWeave",
+      "website": "https://github.com/XiONDiGiTaL/EmblemWeave",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Fire Emblem Fortune's Weave - EmblemWeave",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "RPG",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "Mods"
+      ]
+    },
+    {
+      "id": "racing-8-dx-recomp",
+      "name": "Mario Kart 8 Deluxe",
+      "project_name": "Racing 8 DX Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "galarianpikachu2021-hue/Racing-8-DX-Recomp",
+      "website": "https://github.com/galarianpikachu2021-hue/Racing-8-DX-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Kart 8 Deluxe - Racing 8 DX Recomp",
+      "accent_color": "#F472B6",
+      "tags": [
+        "DLSS",
+        "Frame Gen",
+        "Upscaling",
+        "Mods"
+      ],
+      "tags_en": [
+        "DLSS",
+        "Frame Gen",
+        "Upscaling",
+        "Mods"
+      ]
+    },
+    {
+      "id": "switch2-recomp",
+      "name": "Pokémon Pokopia",
+      "project_name": "Pokopia Recomp",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "drakolordx7/switch2-recomp",
+      "website": "https://github.com/drakolordx7/switch2-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Pokopia - Pokopia Recomp",
+      "accent_color": "#818CF8",
+      "tags": []
+    },
+    {
+      "id": "salsburysteaks",
+      "name": "Metroid Prime 4: Beyond",
+      "project_name": "Metroid Prime 4 Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "PlagueDrRiess/salsburysteaks",
+      "website": "https://github.com/PlagueDrRiess/salsburysteaks",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Metroid Prime 4 Beyond - Metroid Prime 4 Recomp",
+      "accent_color": "#10B981",
+      "tags": []
+    },
+    {
+      "id": "age-of-decomp",
+      "name": "Hyrule Warriors: Age of Imprisonment",
+      "project_name": "Age of Decomp",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "iCosiSenpai/age-of-decomp",
+      "website": "https://github.com/iCosiSenpai/age-of-decomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Hyrule Warriors Age of Imprisonment - Age of Decomp",
+      "accent_color": "#A78BFA",
+      "tags": [
+        "Action",
+        "HDR",
+        "60 FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "Action",
+        "HDR",
+        "60 FPS",
+        "Ultrawide"
+      ]
+    },
+    {
+      "id": "karpur",
+      "name": "Pokémon Scarlet and Violet",
+      "project_name": "KarPur [discontinued]",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Grunttanamo/KarPur",
+      "website": "https://github.com/Grunttanamo/KarPur",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Scarlet and Violet - KarPur [discontinued]",
+      "accent_color": "#FB7185",
+      "tags": [
+        "4K",
+        "60 FPS",
+        "DLSS"
+      ],
+      "tags_en": [
+        "4K",
+        "60 FPS",
+        "DLSS"
+      ]
+    },
+    {
+      "id": "ssbu-arena",
+      "name": "Super Smash Bros. Ultimate",
+      "project_name": "SSBU Arena",
+      "platform": "Switch",
+      "description": "",
+      "repo": "SSBUArena/ssbu-arena",
+      "website": "https://github.com/SSBUArena/ssbu-arena",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Smash Bros. Ultimate - SSBU Arena",
+      "accent_color": "#EF4444",
+      "tags": []
+    },
+    {
+      "id": "spr-recomp-project",
+      "name": "Splatoon Raiders",
+      "project_name": "SPR Recomp",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "Elie-0066/SPR-Recomp-Project",
+      "website": "https://github.com/Elie-0066/SPR-Recomp-Project",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Splatoon Raiders",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "Tir",
+        "60 FPS",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "Shooter",
+        "60 FPS",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "oot2026-pc-recomp",
+      "name": "The Legend of Zelda: Ocarina of Time",
+      "project_name": "Ocarina Reborn",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "misterrageguy-cyber/OoT2026-PC-Recomp",
+      "website": "https://github.com/misterrageguy-cyber/OoT2026-PC-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Ocarina of Time - Ocarina Reborn",
+      "accent_color": "#FB7185",
+      "tags": [
+        "Aventure",
+        "HDR",
+        "Haut FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "Adventure",
+        "HDR",
+        "High FPS",
+        "Ultrawide"
+      ]
+    },
+    {
+      "id": "inhale",
+      "name": "Kirby and the Forgotten Land",
+      "project_name": "Inhale",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "mario-ttide/Inhale",
+      "website": "https://github.com/mario-ttide/Inhale",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Kirby and the Forgotten Land - Inhale",
+      "accent_color": "#FB7185",
+      "tags": [
+        "Plateforme",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Platformer",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "ageofcalamityrecomp",
+      "name": "Hyrule Warriors: Age of Calamity",
+      "project_name": "Age of Calamity Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "eliasm4r/AgeOfCalamityRecomp",
+      "website": "https://github.com/eliasm4r/AgeOfCalamityRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Hyrule Warriors Age of Calamity - Age of Calamity Recomp",
+      "accent_color": "#FBBF24",
+      "tags": [
+        "Action",
+        "HDR",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Action",
+        "HDR",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "skywardrecomp",
+      "name": "The Legend of Zelda: Skyward Sword HD",
+      "project_name": "Skyward Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Ramasanjaya22/SkywardRecomp",
+      "website": "https://github.com/Ramasanjaya22/SkywardRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Skyward Sword HD",
+      "accent_color": "#38BDF8",
+      "tags": [
+        "Aventure",
+        "120 FPS",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Adventure",
+        "120 FPS",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "obeliskchamber",
+      "name": "Fire Emblem: Fortune's Weave",
+      "project_name": "Obelisk Chamber",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "xinthefreefallxai/ObeliskChamber",
+      "website": "https://github.com/xinthefreefallxai/ObeliskChamber",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Fire Emblem Fortune's Weave - Obelisk Chamber",
+      "accent_color": "#60A5FA",
+      "tags": [
+        "RPG",
+        "Haut FPS",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "High FPS",
+        "Mods"
+      ]
+    },
+    {
+      "id": "pokinative",
+      "name": "Pokémon Scarlet and Violet",
+      "project_name": "PokiNative",
+      "platform": "Switch",
+      "description": "",
+      "repo": "privacymatters42069-del/PokiNative",
+      "website": "https://github.com/privacymatters42069-del/PokiNative",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Scarlet and Violet - PokiNative",
+      "accent_color": "#E11D48",
+      "tags": [
+        "RPG",
+        "60 FPS",
+        "Upscaling",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "60 FPS",
+        "Upscaling",
+        "Mods"
+      ]
+    },
+    {
+      "id": "hwder",
+      "name": "Hyrule Warriors: Definitive Edition",
+      "project_name": "HWDER",
+      "platform": "Switch",
+      "description": "",
+      "repo": "blocker-3/HWDER",
+      "website": "https://github.com/blocker-3/HWDER",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Hyrule Warriors Definitive Edition",
+      "accent_color": "#FBBF24",
+      "tags": [
+        "Action",
+        "4K",
+        "Haut FPS",
+        "Coop locale"
+      ],
+      "tags_en": [
+        "Action",
+        "4K",
+        "High FPS",
+        "Local co-op"
+      ]
+    },
+    {
+      "id": "wondershot",
+      "name": "Super Mario Bros. Wonder (Switch 2 Edition)",
+      "project_name": "Wondershot",
+      "platform": "Switch 2",
+      "description": "Recompilation Switch 2 Edition basée sur l'architecture Longshot (haut FPS, ultrawide, HDR).",
+      "repo": "Kendoismebutmaybenot/wondershot",
+      "website": "https://github.com/Kendoismebutmaybenot/wondershot",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Bros Wonder",
+      "accent_color": "#FB7185",
+      "tags": [
+        "Mario",
+        "Plateforme"
+      ],
+      "description_en": "Switch 2 Edition recompilation built on the Longshot architecture (high FPS, ultrawide, HDR).",
+      "tags_en": [
+        "Mario",
+        "Platformer"
+      ]
+    },
+    {
+      "id": "retri",
+      "name": "The Legend of Zelda: Echoes of Wisdom",
+      "project_name": "ReTri",
+      "platform": "Switch",
+      "description": "",
+      "repo": "peiikai/ReTri",
+      "website": "https://github.com/peiikai/ReTri",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Echoes of Wisdom - ReTri",
+      "accent_color": "#14B8A6",
+      "tags": [
+        "Aventure",
+        "60 FPS",
+        "Ultrawide",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "Adventure",
+        "60 FPS",
+        "Ultrawide",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "swsh-recomp",
+      "name": "Pokémon Sword and Shield",
+      "project_name": "SwSh Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "raulzrrs/swsh-recomp",
+      "website": "https://github.com/raulzrrs/swsh-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Sword and Shield - SwSh Recomp",
+      "accent_color": "#34D399",
+      "tags": []
+    },
+    {
+      "id": "smrpg-recompiled",
+      "name": "Super Mario RPG",
+      "project_name": "SMRPG Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "ElKiro1311/smrpg-recompiled",
+      "website": "https://github.com/ElKiro1311/smrpg-recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario RPG",
+      "accent_color": "#10B981",
+      "tags": [
+        "RPG",
+        "4K",
+        "Haut FPS",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "RPG",
+        "4K",
+        "High FPS",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "orbitalspcrecomp",
+      "name": "Orbitals",
+      "project_name": "Liftoff — Orbitals PC Recomp",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "Dimi-Sama/OrbitalsPCRecomp",
+      "website": "https://github.com/Dimi-Sama/OrbitalsPCRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Orbitals - Liftoff — Orbitals PC Recomp",
+      "accent_color": "#06B6D4",
+      "tags": [
+        "Aventure",
+        "Ultrawide",
+        "Upscaling",
+        "Multijoueur"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Ultrawide",
+        "Upscaling",
+        "Multiplayer"
+      ]
+    },
+    {
+      "id": "pokel-arecomp",
+      "name": "Pokémon Legends: Arceus",
+      "project_name": "PokeL-ARecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "fabioschmidt01/PokeL-ARecomp",
+      "website": "https://github.com/fabioschmidt01/PokeL-ARecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Legends Arceus - PokeL-ARecomp",
+      "accent_color": "#FB7185",
+      "tags": [
+        "RPG",
+        "HDR",
+        "60 FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "RPG",
+        "HDR",
+        "60 FPS",
+        "Ultrawide"
+      ]
+    },
+    {
+      "id": "mlbts-native",
+      "name": "MLB The Show 26",
+      "project_name": "Fastball: MLB The Show 26 for PC",
+      "platform": "Switch",
+      "description": "",
+      "repo": "sam110411/fastball",
+      "website": "https://github.com/sam110411/fastball",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "MLB The Show 26",
+      "accent_color": "#84CC16",
+      "tags": [
+        "Sport",
+        "HDR",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "Sports",
+        "HDR",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "udpre",
+      "name": "Pokémon Brilliant Diamond",
+      "project_name": "uDPRE",
+      "platform": "Switch",
+      "description": "",
+      "repo": "u2-bot/uDPRE",
+      "website": "https://github.com/u2-bot/uDPRE",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Brilliant Diamond - uDPRE",
+      "accent_color": "#E11D48",
+      "tags": []
+    },
+    {
+      "id": "yw4recomp",
+      "name": "Yo-kai Watch 4++",
+      "project_name": "YW4 Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "ILFforever/YW4Recomp",
+      "website": "https://github.com/ILFforever/YW4Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Yo-kai Watch 4++",
+      "accent_color": "#A78BFA",
+      "tags": []
+    },
+    {
+      "id": "brothership-recomp",
+      "name": "Mario & Luigi: Brothership",
+      "project_name": "Brothership-Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Coaltergeist/Brothership-Recomp",
+      "website": "https://github.com/Coaltergeist/Brothership-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario & Luigi Brothership",
+      "accent_color": "#F472B6",
+      "tags": []
+    },
+    {
+      "id": "mtf-recomp",
+      "name": "Mario Tennis Fever",
+      "project_name": "MTF Recomp",
+      "platform": "Switch 2",
+      "description": "Port PC natif de Mario Tennis Fever (rendu Vulkan, upscaling, haut FPS, HDR, jeu à distance via navigateur).",
+      "repo": "rafael-fj/mtf-recompiled",
+      "website": "https://github.com/rafael-fj/mtf-recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Tennis Fever",
+      "accent_color": "#84CC16",
+      "tags": [
+        "Sport",
+        "HDR"
+      ],
+      "description_en": "Native PC port of Mario Tennis Fever (Vulkan renderer, upscaling, high FPS, HDR, browser-based remote play).",
+      "tags_en": [
+        "Sports",
+        "HDR"
+      ]
+    },
+    {
+      "id": "hwaoi-recomp",
+      "name": "Hyrule Warriors: Age of Imprisonment",
+      "project_name": "hwaoi-recomp",
+      "platform": "Switch 2",
+      "description": "Recompilation statique Windows/Linux avec rendu Vulkan pour Hyrule Warriors: Age of Imprisonment.",
+      "repo": "Alano6678/hwaoi-recomp",
+      "website": "https://github.com/Alano6678/hwaoi-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Hyrule Warriors Age of Imprisonment",
+      "accent_color": "#FBBF24",
+      "tags": [
+        "Zelda",
+        "Action"
+      ],
+      "description_en": "Static Windows/Linux recompilation with Vulkan rendering for Hyrule Warriors: Age of Imprisonment.",
+      "tags_en": [
+        "Zelda",
+        "Action"
+      ]
+    },
+    {
+      "id": "b3-express",
+      "name": "Bayonetta 3",
+      "project_name": "B3-Express",
+      "platform": "Switch",
+      "description": "",
+      "repo": "LuvAbyss/B3-Express",
+      "website": "https://github.com/LuvAbyss/B3-Express",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Bayonetta 3 - B3-Express",
+      "accent_color": "#A78BFA",
+      "tags": [
+        "Action"
+      ],
+      "tags_en": [
+        "Action"
+      ]
+    },
+    {
+      "id": "excuuuuse-me-princess",
+      "name": "Hyrule Warriors: Age of Calamity",
+      "project_name": "AoC Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Azzulin/EXCUUUUSE-ME-PRINCESS-",
+      "website": "https://github.com/Azzulin/EXCUUUUSE-ME-PRINCESS-",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Hyrule Warriors Age of Calamity - AoC Recomp",
+      "accent_color": "#818CF8",
+      "tags": [
+        "Action",
+        "HDR",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "Action",
+        "HDR",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "kirby-forgotten-land-recompiled",
+      "name": "Kirby and the Forgotten Land",
+      "project_name": "Kirby and the Forgotten Land Recompiled",
+      "platform": "Switch",
+      "description": "",
+      "repo": "scarxity/kirby-forgotten-land-recompiled",
+      "website": "https://github.com/scarxity/kirby-forgotten-land-recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Kirby and the Forgotten Land - Kirby and the Forgotten Land Recompiled",
+      "accent_color": "#F472B6",
+      "tags": [
+        "Plateforme"
+      ],
+      "tags_en": [
+        "Platformer"
+      ]
+    },
+    {
+      "id": "mkdd-nx",
+      "name": "Mario Kart: Double Dash!!",
+      "project_name": "MKDD-NX: Mario Kart: Double Dash!!",
+      "platform": "Switch",
+      "description": "",
+      "repo": "digdat0/mkdd-nx",
+      "website": "https://github.com/digdat0/mkdd-nx",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Kart Double Dash!!",
+      "accent_color": "#22C58B",
+      "tags": [
+        "60 FPS",
+        "Multijoueur",
+        "Mods"
+      ],
+      "tags_en": [
+        "60 FPS",
+        "Multiplayer",
+        "Mods"
+      ]
+    },
+    {
+      "id": "pla-recomp-2",
+      "name": "Pokémon Legends: Arceus",
+      "project_name": "PL:A Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "MrWifi1143/PLA-Recomp",
+      "website": "https://github.com/MrWifi1143/PLA-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Legends Arceus - PL A Recomp",
+      "accent_color": "#EF4444",
+      "tags": [
+        "RPG",
+        "Haut FPS",
+        "Upscaling",
+        "En ligne"
+      ],
+      "tags_en": [
+        "RPG",
+        "High FPS",
+        "Upscaling",
+        "Online"
+      ]
+    },
+    {
+      "id": "pokev-recomp",
+      "name": "Pokémon Violet",
+      "project_name": "PokeV Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "didslima/PokeV-Recomp",
+      "website": "https://github.com/didslima/PokeV-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Violet",
+      "accent_color": "#34D399",
+      "tags": [
+        "RPG",
+        "HDR",
+        "60 FPS",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "RPG",
+        "HDR",
+        "60 FPS",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "3dnew-world",
+      "name": "Super Mario 3D World + Bowser's Fury",
+      "project_name": "3DNewWorld",
+      "platform": "Switch",
+      "description": "",
+      "repo": "gminustwo/3dnew-world",
+      "website": "https://github.com/gminustwo/3dnew-world",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario 3D World + Bowser's Fury - 3DNewWorld",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "moon-river",
+      "name": "Bayonetta 2",
+      "project_name": "Moon River",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Zexyen/Moon-River",
+      "website": "https://github.com/Zexyen/Moon-River",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Bayonetta 2 - Moon River",
+      "accent_color": "#84CC16",
+      "tags": [
+        "Action",
+        "HDR",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Action",
+        "HDR",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "strahlender-xnu",
+      "name": "Pokémon Brilliant Diamond",
+      "project_name": "Strahlender XNU",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Veemyu/strahlender-xnu",
+      "website": "https://github.com/Veemyu/strahlender-xnu",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Brilliant Diamond - Strahlender XNU",
+      "accent_color": "#10B981",
+      "tags": []
+    },
+    {
+      "id": "power-moon-recomp-k10",
+      "name": "Super Mario Odyssey",
+      "project_name": "Power Moon Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "dos-ise/power-moon-recomp-k10",
+      "website": "https://github.com/dos-ise/power-moon-recomp-k10",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Odyssey - Power Moon Recomp",
+      "accent_color": "#F97316",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Upscaling",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Upscaling",
+        "Mods"
+      ]
+    },
+    {
+      "id": "metroid-prime-4-recomp",
+      "name": "Metroid Prime 4: Beyond",
+      "project_name": "Metroid Prime 4 Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "jaigner-hub/metroid-prime-4-recomp",
+      "website": "https://github.com/jaigner-hub/metroid-prime-4-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Metroid Prime 4 Beyond - Metroid Prime 4 Recomp 2",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "Action",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Action",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "mkw-thwomp",
+      "name": "Mario Kart World",
+      "project_name": "MKW THWOMP",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "STS78721/MKW-THWOMP",
+      "website": "https://github.com/STS78721/MKW-THWOMP",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Kart World - MKW THWOMP",
+      "accent_color": "#38BDF8",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "mua3-native",
+      "name": "Marvel Ultimate Alliance 3: The Black Order",
+      "project_name": "MUA3 Native",
+      "platform": "Switch",
+      "description": "",
+      "repo": "KaikoClanworth1/mua3-native",
+      "website": "https://github.com/KaikoClanworth1/mua3-native",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Marvel Ultimate Alliance 3 The Black Order - MUA3 Native",
+      "accent_color": "#FBBF24",
+      "tags": [
+        "Action",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Action",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "toot-r",
+      "name": "The Legend of Zelda: Ocarina of Time",
+      "project_name": "TOoT:R",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "Unkn0wnAli4n/TOoT-R",
+      "website": "https://github.com/Unkn0wnAli4n/TOoT-R",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Ocarina of Time - TOoT R",
+      "accent_color": "#FB7185",
+      "tags": []
+    },
+    {
+      "id": "catherinefullbody",
+      "name": "Catherine: Full Body",
+      "project_name": "Catherine: Full Body PC Port",
+      "platform": "Switch",
+      "description": "",
+      "repo": "ThreeToucansInATrenchcoat/catherinefullbody",
+      "website": "https://github.com/ThreeToucansInATrenchcoat/catherinefullbody",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Catherine Full Body",
+      "accent_color": "#14B8A6",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "En ligne"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Online"
+      ]
+    },
+    {
+      "id": "yatmb",
+      "name": "Yoshi and the Mysterious Book",
+      "project_name": "SteelTemple YATMB",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "STS78721/YATMB",
+      "website": "https://github.com/STS78721/YATMB",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Yoshi and the Mysterious Book",
+      "accent_color": "#F472B6",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "tera-recomp",
+      "name": "Pokémon Scarlet and Violet",
+      "project_name": "Tera Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "tukidev-lgtm/Tera-recomp",
+      "website": "https://github.com/tukidev-lgtm/Tera-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Scarlet and Violet - Tera Recomp",
+      "accent_color": "#22C58B",
+      "tags": []
+    },
+    {
+      "id": "powerfulmoon",
+      "name": "Super Mario Odyssey",
+      "project_name": "PowerfulMoon",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "yngvifreyr1810/PowerfulMoon",
+      "website": "https://github.com/yngvifreyr1810/PowerfulMoon",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Odyssey - PowerfulMoon",
+      "accent_color": "#F97316",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "bros35",
+      "name": "Super Mario Bros. 35",
+      "project_name": "Bros35",
+      "platform": "Switch",
+      "description": "",
+      "repo": "gminustwo/bros35",
+      "website": "https://github.com/gminustwo/bros35",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Bros. 35",
+      "accent_color": "#F59E0B",
+      "tags": [
+        "Plateforme",
+        "En ligne"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Online"
+      ]
+    },
+    {
+      "id": "plarecomp",
+      "name": "Pokémon Legends: Arceus",
+      "project_name": "PLARecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "artesanalintelligence/PLARecomp",
+      "website": "https://github.com/artesanalintelligence/PLARecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Legends Arceus - PLARecomp",
+      "accent_color": "#818CF8",
+      "tags": []
+    },
+    {
+      "id": "botw-vr-recomp",
+      "name": "The Legend of Zelda: Breath of the Wild",
+      "project_name": "BOTW VR Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "guideahon/BOTW-VR-RECOMP",
+      "website": "https://github.com/guideahon/BOTW-VR-RECOMP",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Breath of the Wild - BOTW VR Recomp",
+      "accent_color": "#E11D48",
+      "tags": [
+        "Aventure",
+        "HDR",
+        "Haut FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "Adventure",
+        "HDR",
+        "High FPS",
+        "Ultrawide"
+      ]
+    },
+    {
+      "id": "zonith",
+      "name": "The Legend of Zelda: Tears of the Kingdom",
+      "project_name": "Zonith",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Dittobyte/Zonith",
+      "website": "https://github.com/Dittobyte/Zonith",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Tears of the Kingdom - Zonith",
+      "accent_color": "#F59E0B",
+      "tags": [
+        "Réflexion",
+        "Haut FPS",
+        "Mods"
+      ],
+      "tags_en": [
+        "Puzzle",
+        "High FPS",
+        "Mods"
+      ]
+    },
+    {
+      "id": "lm2-recomp",
+      "name": "Luigi's Mansion 2 HD",
+      "project_name": "LM2 Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "williamlavant7-dev/LM2-Recomp",
+      "website": "https://github.com/williamlavant7-dev/LM2-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Luigi's Mansion 2 HD",
+      "accent_color": "#14B8A6",
+      "tags": [
+        "Aventure",
+        "Haut FPS"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS"
+      ]
+    },
+    {
+      "id": "tmsrecomp",
+      "name": "Tokyo Mirage Sessions #FE Encore",
+      "project_name": "TMSRecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "godofknife/TMSRecomp",
+      "website": "https://github.com/godofknife/TMSRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Tokyo Mirage Sessions #FE Encore",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "RPG",
+        "Ray Tracing",
+        "Haut FPS",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "Ray Tracing",
+        "High FPS",
+        "Mods"
+      ]
+    },
+    {
+      "id": "marvel-ultimate-alliance-3-recomp",
+      "name": "Marvel Ultimate Alliance 3: The Black Order",
+      "project_name": "MUA3 Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "VirtuaQuest/Marvel-Ultimate-Alliance-3-recomp",
+      "website": "https://github.com/VirtuaQuest/Marvel-Ultimate-Alliance-3-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Marvel Ultimate Alliance 3 The Black Order - MUA3 Recomp",
+      "accent_color": "#34D399",
+      "tags": [
+        "Action",
+        "Haut FPS",
+        "60 FPS",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "Action",
+        "High FPS",
+        "60 FPS",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "mp4-recomp",
+      "name": "Metroid Prime 4: Beyond",
+      "project_name": "mp4-recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "linuxopt/mp4-recomp",
+      "website": "https://github.com/linuxopt/mp4-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Metroid Prime 4 Beyond - mp4-recomp",
+      "accent_color": "#E11D48",
+      "tags": []
+    },
+    {
+      "id": "openjamboree",
+      "name": "Super Mario Party Jamboree",
+      "project_name": "OpenJamboree",
+      "platform": "Switch",
+      "description": "",
+      "repo": "ZabianGaming/OpenJamboree",
+      "website": "https://github.com/ZabianGaming/OpenJamboree",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Party Jamboree - OpenJamboree",
+      "accent_color": "#F472B6",
+      "tags": [
+        "Haut FPS"
+      ],
+      "tags_en": [
+        "High FPS"
+      ]
+    },
+    {
+      "id": "strikers-recomp",
+      "name": "Mario Strikers: Battle League",
+      "project_name": "Strikers Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "MTG9T4/strikers-recomp",
+      "website": "https://github.com/MTG9T4/strikers-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Strikers Battle League",
+      "accent_color": "#E11D48",
+      "tags": [
+        "Sport",
+        "HDR",
+        "60 FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "Sports",
+        "HDR",
+        "60 FPS",
+        "Ultrawide"
+      ]
+    },
+    {
+      "id": "newsnaprecomp",
+      "name": "New Pokémon Snap",
+      "project_name": "NewSnap Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "MatyMeatBoy/NewSnapRecomp",
+      "website": "https://github.com/MatyMeatBoy/NewSnapRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "New Pokémon Snap - NewSnap Recomp",
+      "accent_color": "#34D399",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "60 FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "60 FPS",
+        "Ultrawide"
+      ]
+    },
+    {
+      "id": "doa-xtreme-3rd",
+      "name": "Dead or Alive Xtreme 3 Scarlet",
+      "project_name": "Dead or Alive Xtreme 3 Scarlet",
+      "platform": "Switch",
+      "description": "",
+      "repo": "VirtuaQuest/DOA-Xtreme-3rd",
+      "website": "https://github.com/VirtuaQuest/DOA-Xtreme-3rd",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Dead or Alive Xtreme 3 Scarlet",
+      "accent_color": "#FBBF24",
+      "tags": [
+        "Mods"
+      ],
+      "tags_en": [
+        "Mods"
+      ]
+    },
+    {
+      "id": "donkey-kong-bananza-pc-lowspec",
+      "name": "Donkey Kong Bananza",
+      "project_name": "Donkey Kong Bananza Recomp (Low-Spec)",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "evolis-game/donkey-kong-bananza-pc-lowspec",
+      "website": "https://github.com/evolis-game/donkey-kong-bananza-pc-lowspec",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Donkey Kong Bananza - Donkey Kong Bananza Recomp (Low-Spec)",
+      "accent_color": "#10B981",
+      "tags": [
+        "Plateforme",
+        "HDR",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Platformer",
+        "HDR",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "swsh-recomp-2",
+      "name": "Pokémon Sword and Shield",
+      "project_name": "SwSh Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "voerasdotcom/swsh-recomp",
+      "website": "https://github.com/voerasdotcom/swsh-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokémon Sword and Shield - SwSh Recomp 2",
+      "accent_color": "#38BDF8",
+      "tags": [
+        "RPG",
+        "Upscaling",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "Upscaling",
+        "Mods"
+      ]
+    },
+    {
+      "id": "few-recomp",
+      "name": "Fire Emblem Warriors",
+      "project_name": "FEW Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Azzulin/FEW-Recomp",
+      "website": "https://github.com/Azzulin/FEW-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Fire Emblem Warriors",
+      "accent_color": "#22C58B",
+      "tags": [
+        "RPG",
+        "Haut FPS"
+      ],
+      "tags_en": [
+        "RPG",
+        "High FPS"
+      ]
+    },
+    {
+      "id": "fefw-recomp-2",
+      "name": "Fire Emblem: Fortune's Weave",
+      "project_name": "FEFW Recomp Preview",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "GregorioRuiz98/fefw-recomp",
+      "website": "https://github.com/GregorioRuiz98/fefw-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Fire Emblem Fortune's Weave - FEFW Recomp Preview",
+      "accent_color": "#F59E0B",
+      "tags": []
+    },
+    {
+      "id": "superstarsrecomp",
+      "name": "Mario Party Superstars",
+      "project_name": "SuperstarsRecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Buguinha0202/SuperstarsRecomp",
+      "website": "https://github.com/Buguinha0202/SuperstarsRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mario Party Superstars",
+      "accent_color": "#FBBF24",
+      "tags": [
+        "Réflexion",
+        "4K",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Puzzle",
+        "4K",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "origamikingrecomp",
+      "name": "Paper Mario: The Origami King",
+      "project_name": "Origami King Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "WenVil/OrigamiKingRecomp",
+      "website": "https://github.com/WenVil/OrigamiKingRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Paper Mario The Origami King - Origami King Recomp",
+      "accent_color": "#F97316",
+      "tags": [
+        "RPG",
+        "60 FPS",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "RPG",
+        "60 FPS",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "kalamar",
+      "name": "Splatoon 3",
+      "project_name": "Kalamar",
+      "platform": "Switch",
+      "description": "",
+      "repo": "CyriacFR/Kalamar",
+      "website": "https://github.com/CyriacFR/Kalamar",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Splatoon 3",
+      "accent_color": "#22C58B",
+      "tags": [
+        "Réflexion",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "Puzzle",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "dreamstarrecomp",
+      "name": "Kirby Star Allies",
+      "project_name": "Dreamstar Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "pixelnorth/DreamstarRecomp",
+      "website": "https://github.com/pixelnorth/DreamstarRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Kirby Star Allies",
+      "accent_color": "#F97316",
+      "tags": [
+        "Plateforme",
+        "HDR",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Platformer",
+        "HDR",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "astralchain-pc",
+      "name": "Astral Chain",
+      "project_name": "Astral Chain PC",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Puddz/AstralChain-PC",
+      "website": "https://github.com/Puddz/AstralChain-PC",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Astral Chain - Astral Chain PC",
+      "accent_color": "#10B981",
+      "tags": [
+        "Action"
+      ],
+      "tags_en": [
+        "Action"
+      ]
+    },
+    {
+      "id": "smm2-dx",
+      "name": "Super Mario Maker 2",
+      "project_name": "SMM2 DX",
+      "platform": "Switch",
+      "description": "",
+      "repo": "sometimes-steve/smm2-dx",
+      "website": "https://github.com/sometimes-steve/smm2-dx",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Maker 2 - SMM2 DX",
+      "accent_color": "#84CC16",
+      "tags": [
+        "Plateforme",
+        "Ultrawide",
+        "Upscaling",
+        "En ligne"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Ultrawide",
+        "Upscaling",
+        "Online"
+      ]
+    },
+    {
+      "id": "storybook",
+      "name": "Bayonetta Origins: Cereza and the Lost Demon",
+      "project_name": "Storybook",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Zexyen/storybook",
+      "website": "https://github.com/Zexyen/storybook",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Bayonetta Origins Cereza and the Lost Demon",
+      "accent_color": "#84CC16",
+      "tags": [
+        "Réflexion",
+        "Mods"
+      ],
+      "tags_en": [
+        "Puzzle",
+        "Mods"
+      ]
+    },
+    {
+      "id": "cruisn-blast-recomp",
+      "name": "Cruis'n Blast",
+      "project_name": "Cruis'n Blast Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "darkuni/cruisn-blast-recomp",
+      "website": "https://github.com/darkuni/cruisn-blast-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Cruis'n Blast",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "Course"
+      ],
+      "tags_en": [
+        "Racing"
+      ]
+    },
+    {
+      "id": "zelda-inside-the-dream",
+      "name": "The Legend of Zelda: Link's Awakening",
+      "project_name": "Zelda: Inside The Dream",
+      "platform": "Switch",
+      "description": "",
+      "repo": "jacquesdupontd/zelda-inside-the-dream",
+      "website": "https://github.com/jacquesdupontd/zelda-inside-the-dream",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Link's Awakening - Zelda Inside The Dream",
+      "accent_color": "#06B6D4",
+      "tags": [
+        "Réflexion",
+        "Mods"
+      ],
+      "tags_en": [
+        "Puzzle",
+        "Mods"
+      ]
+    },
+    {
+      "id": "cadence-pc-recomp",
+      "name": "Cadence of Hyrule",
+      "project_name": "Cadence of Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "SilvioDiaz/cadence-pc-recomp",
+      "website": "https://github.com/SilvioDiaz/cadence-pc-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Cadence of Hyrule",
+      "accent_color": "#A78BFA",
+      "tags": []
+    },
+    {
+      "id": "trirod",
+      "name": "The Legend of Zelda: Echoes of Wisdom",
+      "project_name": "TriRod",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Azrapha3l/trirod",
+      "website": "https://github.com/Azrapha3l/trirod",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Echoes of Wisdom - TriRod",
+      "accent_color": "#E11D48",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "60 FPS",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "60 FPS",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "origamirecomp",
+      "name": "Paper Mario: The Origami King",
+      "project_name": "OrigamiRecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "gminustwo/origamirecomp",
+      "website": "https://github.com/gminustwo/origamirecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Paper Mario The Origami King - OrigamiRecomp",
+      "accent_color": "#E11D48",
+      "tags": [
+        "Réflexion",
+        "Haut FPS",
+        "Mods"
+      ],
+      "tags_en": [
+        "Puzzle",
+        "High FPS",
+        "Mods"
+      ]
+    },
+    {
+      "id": "kirbyrecomp",
+      "name": "Super Kirby Clash",
+      "project_name": "KirbyRecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "xtamqispeak/KirbyRecomp",
+      "website": "https://github.com/xtamqispeak/KirbyRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Kirby Clash",
+      "accent_color": "#F97316",
+      "tags": [
+        "Action",
+        "Haut FPS",
+        "60 FPS"
+      ],
+      "tags_en": [
+        "Action",
+        "High FPS",
+        "60 FPS"
+      ]
+    },
+    {
+      "id": "ttydrecomp",
+      "name": "Paper Mario: The Thousand-Year Door",
+      "project_name": "TTYDRecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "gminustwo/ttydrecomp",
+      "website": "https://github.com/gminustwo/ttydrecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Paper Mario The Thousand-Year Door",
+      "accent_color": "#22C58B",
+      "tags": [
+        "RPG",
+        "Haut FPS",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "High FPS",
+        "Mods"
+      ]
+    },
+    {
+      "id": "knife",
+      "name": "Tsukihime: A Piece of Blue Glass Moon",
+      "project_name": "Knife",
+      "platform": "Switch",
+      "description": "",
+      "repo": "AuroraWright/knife",
+      "website": "https://github.com/AuroraWright/knife",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Tsukihime A Piece of Blue Glass Moon",
+      "accent_color": "#EF4444",
+      "tags": [
+        "Aventure",
+        "Mods"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Mods"
+      ]
+    },
+    {
+      "id": "arms-rearmed",
+      "name": "ARMS",
+      "project_name": "ARMS Rearmed",
+      "platform": "Switch",
+      "description": "",
+      "repo": "VirtuaQuest/Arms-Rearmed",
+      "website": "https://github.com/VirtuaQuest/Arms-Rearmed",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "ARMS",
+      "accent_color": "#10B981",
+      "tags": []
+    },
+    {
+      "id": "unbarreled",
+      "name": "Donkey Kong Country Returns HD",
+      "project_name": "Unbarreled",
+      "platform": "Switch",
+      "description": "",
+      "repo": "williamlavant7-dev/Unbarreled",
+      "website": "https://github.com/williamlavant7-dev/Unbarreled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Donkey Kong Country Returns HD",
+      "accent_color": "#84CC16",
+      "tags": [
+        "Plateforme",
+        "Haut FPS",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "High FPS",
+        "Mods"
+      ]
+    },
+    {
+      "id": "openjamboree-2",
+      "name": "Super Mario Party Jamboree",
+      "project_name": "Super Mario Party Jamboree",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Fulixts/OpenJamboree",
+      "website": "https://github.com/Fulixts/OpenJamboree",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Party Jamboree - Super Mario Party Jamboree",
+      "accent_color": "#34D399",
+      "tags": [
+        "Haut FPS",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "dekuforge",
+      "name": "The Legend of Zelda: Ocarina of Time",
+      "project_name": "DekuForge",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "BrutusBossNL/DekuForge",
+      "website": "https://github.com/BrutusBossNL/DekuForge",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Ocarina of Time - DekuForge",
+      "accent_color": "#E11D48",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "Ultrawide",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "Ultrawide",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "orbitals-together",
+      "name": "Orbitals",
+      "project_name": "Orbitals-Together",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "sinedgiveaways/Orbitals-Together",
+      "website": "https://github.com/sinedgiveaways/Orbitals-Together",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Orbitals - Orbitals-Together",
+      "accent_color": "#FB7185",
+      "tags": [
+        "Plateforme",
+        "En ligne"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Online"
+      ]
+    },
+    {
+      "id": "sp2recomp",
+      "name": "Splatoon 2",
+      "project_name": "Sploon2recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "bangmcpe3321/sp2recomp",
+      "website": "https://github.com/bangmcpe3321/sp2recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Splatoon 2",
+      "accent_color": "#EF4444",
+      "tags": [
+        "Tir",
+        "60 FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Shooter",
+        "60 FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "13sentinelsrecomp",
+      "name": "13 Sentinels: Aegis Rim",
+      "project_name": "13Sentinels Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "WenVil/13SentinelsRecomp",
+      "website": "https://github.com/WenVil/13SentinelsRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "13 Sentinels Aegis Rim",
+      "accent_color": "#EF4444",
+      "tags": [
+        "RPG",
+        "60 FPS",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "RPG",
+        "60 FPS",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "yokaiwatch1recomp",
+      "name": "Yo-kai Watch",
+      "project_name": "YokaiWatch1Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "WenVil/YokaiWatch1Recomp",
+      "website": "https://github.com/WenVil/YokaiWatch1Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Yo-kai Watch",
+      "accent_color": "#06B6D4",
+      "tags": [
+        "RPG",
+        "60 FPS",
+        "Upscaling",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "60 FPS",
+        "Upscaling",
+        "Mods"
+      ]
+    },
+    {
+      "id": "uo-pc-recomp",
+      "name": "Unicorn Overlord",
+      "project_name": "Unicorn Overlord PC Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "imalti0r/uo-pc-recomp",
+      "website": "https://github.com/imalti0r/uo-pc-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Unicorn Overlord",
+      "accent_color": "#818CF8",
+      "tags": [
+        "RPG",
+        "Upscaling",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "Upscaling",
+        "Mods"
+      ]
+    },
+    {
+      "id": "open-catbox-project",
+      "name": "Umineko no Naku Koro ni Saku: Nekobako to Musou no Koukyoukyoku",
+      "project_name": "Umineko no Naku Koro ni Saku (Open Catbox)",
+      "platform": "Switch",
+      "description": "",
+      "repo": "vVKamiVv/Open-Catbox-Project",
+      "website": "https://github.com/vVKamiVv/Open-Catbox-Project",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Umineko no Naku Koro ni Saku Nekobako to Musou no Koukyoukyoku",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "Aventure",
+        "Mods"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Mods"
+      ]
+    },
+    {
+      "id": "starfall",
+      "name": "Orbitals",
+      "project_name": "Starfall",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "asomimlrxd/Starfall",
+      "website": "https://github.com/asomimlrxd/Starfall",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Orbitals - Starfall",
+      "accent_color": "#06B6D4",
+      "tags": [
+        "Haut FPS",
+        "Coop locale",
+        "Écran large"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Local co-op",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "fua3",
+      "name": "Marvel Ultimate Alliance 3: The Black Order",
+      "project_name": "Fraudware's Ultimate Alliance 3 (FUA3)",
+      "platform": "Switch",
+      "description": "",
+      "repo": "Fraudware/FUA3",
+      "website": "https://github.com/Fraudware/FUA3",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Marvel Ultimate Alliance 3 The Black Order - Fraudware's Ultimate Alliance 3 (FUA3)",
+      "accent_color": "#38BDF8",
+      "tags": [
+        "RPG",
+        "En ligne",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "new-pokemon-snap-recomp",
+      "name": "New Pokémon Snap",
+      "project_name": "Snap Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "finalpantasy/new-pokemon-snap-recomp",
+      "website": "https://github.com/finalpantasy/new-pokemon-snap-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "New Pokémon Snap - Snap Recomp",
+      "accent_color": "#F59E0B",
+      "tags": [
+        "HDR",
+        "Haut FPS",
+        "Ultrawide",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "HDR",
+        "High FPS",
+        "Ultrawide",
+        "Upscaling"
+      ]
+    },
+    {
+      "id": "fastrmx-recomp",
+      "name": "Fast RMX",
+      "project_name": "FAST RMX Recomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "hcc35980-ai/FASTRMX-Recomp",
+      "website": "https://github.com/hcc35980-ai/FASTRMX-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Fast RMX",
+      "accent_color": "#34D399",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "En ligne"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Online"
+      ]
+    },
+    {
+      "id": "penguin-explosion",
+      "name": "Prinny 1 & 2: Exploded and Reloaded",
+      "project_name": "Penguin Explosion",
+      "platform": "Switch",
+      "description": "",
+      "repo": "r44x/penguin-explosion",
+      "website": "https://github.com/r44x/penguin-explosion",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Prinny 1 & 2 Exploded and Reloaded",
+      "accent_color": "#10B981",
+      "tags": [
+        "Plateforme",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "supertreasure",
+      "name": "Captain Toad: Treasure Tracker",
+      "project_name": "SuperTreasure",
+      "platform": "Switch",
+      "description": "",
+      "repo": "vfjoo888/SuperTreasure",
+      "website": "https://github.com/vfjoo888/SuperTreasure",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Captain Toad Treasure Tracker",
+      "accent_color": "#10B981",
+      "tags": [
+        "Plateforme",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Mods"
+      ]
+    },
+    {
+      "id": "goodjobrecomp",
+      "name": "Good Job!",
+      "project_name": "GoodJobRecomp",
+      "platform": "Switch",
+      "description": "",
+      "repo": "sumeriangod/goodjobrecomp",
+      "website": "https://github.com/sumeriangod/goodjobrecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Good Job!",
+      "accent_color": "#0EA5E9",
+      "tags": [
+        "Réflexion"
+      ],
+      "tags_en": [
+        "Puzzle"
+      ]
+    },
+    {
+      "id": "horizons",
+      "name": "Animal Crossing: New Horizons",
+      "project_name": "Project Horizons",
+      "platform": "Switch",
+      "description": "",
+      "repo": "ProjectHorizons/Horizons",
+      "website": "https://github.com/ProjectHorizons/Horizons",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Animal Crossing New Horizons - Project Horizons",
+      "accent_color": "#14B8A6",
+      "tags": [
+        "60 FPS",
+        "Ultrawide",
+        "Upscaling",
+        "En ligne"
+      ],
+      "tags_en": [
+        "60 FPS",
+        "Ultrawide",
+        "Upscaling",
+        "Online"
+      ]
+    },
+    {
+      "id": "lza-recomp",
+      "name": "Pokémon Legends: Z-A",
+      "project_name": "LZA-Recomp",
+      "platform": "Switch 2",
+      "description": "Recompilation PC native de Pokémon Legends: Z-A avec support des mises à jour et DLC.",
+      "repo": "MrWifi1143/LZA-Recomp",
+      "website": "https://github.com/MrWifi1143/LZA-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pokemon Legends Z-A",
+      "accent_color": "#10B981",
+      "tags": [
+        "Pokémon"
+      ],
+      "description_en": "Native PC recompilation of Pokémon Legends: Z-A with update and DLC support.",
+      "tags_en": [
+        "Pokémon"
+      ]
+    }
+  ]
+}

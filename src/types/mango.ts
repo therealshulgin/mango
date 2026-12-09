@@ -169,13 +169,16 @@ export interface CatalogItem {
   name: string;
   project_name: string;
   platform: string;
+  /** French description (may be empty). */
   description: string;
+  description_en?: string | null;
   repo: string;
   website?: string | null;
   adapter: AdapterKind;
   default_folder_name: string;
   accent_color: string;
   tags: string[];
+  tags_en?: string[];
 }
 
 export interface CatalogResponse {

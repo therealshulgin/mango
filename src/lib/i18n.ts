@@ -1,3 +1,5 @@
+import type { CatalogItem } from "../types/mango";
+
 export type Lang = "fr" | "en";
 
 export function resolveLang(raw?: string | null): Lang {
@@ -1046,87 +1048,16 @@ export function formatBackendError(lang: Lang, raw: unknown): string {
   return s;
 }
 
-const CATALOG_EN: Record<string, { description: string; tags: string[] }> = {
-  "totk-recomp": {
-    description:
-      "Native static PC recompilation (Vulkan, 60–240 FPS, DLSS/DLAA, FSR 3/4, HDR, mods, ultrawide).",
-    tags: ["Zelda", "Vulkan", "DLSS", "Auto-Update"],
-  },
-  "dkb-recomp": {
-    description:
-      "Native PC port of Donkey Kong Bananza (Vulkan, DLSS + Frame Gen, native HDR, RenHDrum, Ultrawide).",
-    tags: ["Switch 2", "DLSS", "Frame Gen", "Auto-Update"],
-  },
-  longshot: {
-    description:
-      "Native PC recompilation of the Switch 2 Ocarina of Time remake (Ray Tracing, DLSS/FSR 4, profiles, mods).",
-    tags: ["Switch 2", "Ray Tracing", "Zelda"],
-  },
-  heylisten: {
-    description:
-      "Switch 2 Ocarina of Time PC recomp built on Hookshot (DLSS 4/4.5, FSR 4, Frame Gen, RenoDX HDR, ultrawide).",
-    tags: ["Switch 2", "DLSS", "Frame Gen", "Auto-Update"],
-  },
-  "mkw-recomp": {
-    description:
-      "Static PC recompilation of Mario Kart World with resolutions up to 5K, HDR, and ultrawide.",
-    tags: ["Switch 2", "Racing", "5K", "Auto-Update"],
-  },
-  "odyssey-recomp": {
-    description:
-      "Native PC port of Super Mario Odyssey (high FPS, SMAA/FXAA, enhanced shadows/textures, ultrawide).",
-    tags: ["Mario", "144 FPS", "Auto-Update"],
-  },
-  wondershot: {
-    description:
-      "Switch 2 Edition recompilation built on the Longshot architecture (high FPS, ultrawide, HDR).",
-    tags: ["Switch 2", "Mario", "Platformer"],
-  },
-  "mtf-recomp": {
-    description:
-      "Native PC port of Mario Tennis Fever (Vulkan renderer, upscaling, high FPS, HDR, browser-based remote play).",
-    tags: ["Switch 2", "Sports", "HDR"],
-  },
-  "space-animals": {
-    description:
-      "Native PC recompilation of Star Fox (Switch 2) translating ARM64/NVN2 to Vulkan/SPIR-V.",
-    tags: ["Switch 2", "Action", "Vulkan"],
-  },
-  recompia: {
-    description:
-      "Native Windows/Linux/macOS recompilation of Pokémon Pokopia with Link Play support.",
-    tags: ["Switch 2", "Pokémon", "Cozy"],
-  },
-  "fefw-recomp": {
-    description:
-      "Native PC port of Fire Emblem: Fortune's Weave via static recompilation and Vulkan backend.",
-    tags: ["Switch 2", "Tactical RPG"],
-  },
-  "hwaoi-recomp": {
-    description:
-      "Static Windows/Linux recompilation with Vulkan rendering for Hyrule Warriors: Age of Imprisonment.",
-    tags: ["Switch 2", "Zelda", "Action"],
-  },
-  "xc2-ns2-recomp": {
-    description:
-      "Static PC recompilation of Xenoblade Chronicles 2 — Nintendo Switch 2 Edition.",
-    tags: ["Switch 2", "JRPG"],
-  },
-  "lza-recomp": {
-    description:
-      "Native PC recompilation of Pokémon Legends: Z-A with update and DLC support.",
-    tags: ["Switch 2", "Pokémon"],
-  },
-};
-
+/** Catalog texts in the UI language: English ones come from `catalog.json` when provided. */
 export function localizeCatalogItem(
   lang: Lang,
-  id: string,
-  fallbackDesc: string,
-  fallbackTags: string[]
+  item: Pick<CatalogItem, "description" | "description_en" | "tags" | "tags_en">
 ): { description: string; tags: string[] } {
-  if (lang === "en" && CATALOG_EN[id]) {
-    return CATALOG_EN[id];
+  if (lang === "en") {
+    return {
+      description: item.description_en || item.description,
+      tags: item.tags_en && item.tags_en.length > 0 ? item.tags_en : item.tags,
+    };
   }
-  return { description: fallbackDesc, tags: fallbackTags };
+  return { description: item.description, tags: item.tags };
 }

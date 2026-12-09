@@ -117,6 +117,16 @@ pub mod net {
         Ok(parsed)
     }
 
+    fn client_builder(timeout_secs: u64) -> reqwest::ClientBuilder {
+        reqwest::Client::builder()
+            .user_agent(concat!(
+                "Mango-Recomp-Launcher/",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(timeout_secs.max(5)))
+    }
+
     /// Builds an HTTP client with connect/request timeouts and redirect target validation.
     pub fn http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
         let policy = reqwest::redirect::Policy::custom(|attempt| {
@@ -128,14 +138,16 @@ pub mod net {
                 Err(e) => attempt.error(e),
             }
         });
-        reqwest::Client::builder()
-            .user_agent(concat!(
-                "Mango-Recomp-Launcher/",
-                env!("CARGO_PKG_VERSION")
-            ))
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(timeout_secs.max(5)))
+        client_builder(timeout_secs)
             .redirect(policy)
+            .build()
+            .map_err(|e| e.to_string())
+    }
+
+    /// Same client, but redirects are returned as-is so their target can be read.
+    pub fn http_client_no_redirect(timeout_secs: u64) -> Result<reqwest::Client, String> {
+        client_builder(timeout_secs)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| e.to_string())
     }

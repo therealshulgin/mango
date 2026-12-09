@@ -1,10 +1,11 @@
 use crate::config::{catalog_cache_path, catalog_status_path, write_atomic};
-use crate::models::{AdapterKind, CatalogItem, CatalogItemStatus, CatalogResponse};
+use crate::models::{CatalogItem, CatalogItemStatus, CatalogResponse};
 use chrono::Utc;
 use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 const MAX_CATALOG_BYTES: usize = 2 * 1024 * 1024;
@@ -12,8 +13,8 @@ const MAX_CATALOG_ITEMS: usize = 500;
 /// A project's availability is checked again after this long (or on a manual refresh).
 const STATUS_TTL_SECS: i64 = 12 * 3600;
 const STATUS_CONCURRENCY: usize = 6;
-/// Enough of a GitHub releases feed to read its newest entries; the rest is release notes.
-const FEED_PREFIX_BYTES: usize = 256 * 1024;
+/// Enough of a GitHub releases feed to read its newest entry; the rest is release notes.
+const FEED_PREFIX_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct RemoteCatalogEnvelope {
@@ -306,18 +307,51 @@ fn is_fresh(status: &CatalogItemStatus) -> bool {
         .unwrap_or(false)
 }
 
-/// Releases feeds do not say which releases are prereleases; their tags usually do.
-fn looks_like_prerelease(tag: &str) -> bool {
-    const MARKERS: &[&str] = &[
-        "alpha", "beta", "rc", "pre", "prerelease", "preview", "nightly", "dev", "canary", "test",
-    ];
-    tag.to_ascii_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|token| {
-            MARKERS.iter().any(|m| {
-                token.starts_with(m) && token[m.len()..].chars().all(|c| c.is_ascii_digit())
-            })
-        })
+/// What `HEAD https://github.com/<repo>/releases/latest` tells, without downloading anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LatestRelease {
+    /// No such repository (deleted or made private).
+    Missing,
+    /// Tag of the newest stable release.
+    Stable(String),
+    /// No stable release: only prereleases, or no release at all.
+    NoStable,
+    /// The repository was renamed: ask again at this URL.
+    Moved(String),
+    Unknown,
+}
+
+fn interpret_latest_redirect(status: u16, location: Option<&str>) -> LatestRelease {
+    if status == 404 {
+        return LatestRelease::Missing;
+    }
+    if !(300..400).contains(&status) {
+        return LatestRelease::Unknown;
+    }
+    let Some(location) = location else {
+        return LatestRelease::Unknown;
+    };
+    let url = if location.starts_with('/') {
+        format!("https://github.com{}", location)
+    } else {
+        location.to_string()
+    };
+    let path = url.split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
+    if let Some((_, tag)) = path.split_once("/releases/tag/") {
+        let tag = percent_decode(tag);
+        return if tag.is_empty() {
+            LatestRelease::Unknown
+        } else {
+            LatestRelease::Stable(tag)
+        };
+    }
+    if path.ends_with("/releases/latest") {
+        return LatestRelease::Moved(path.to_string());
+    }
+    if path.ends_with("/releases") {
+        return LatestRelease::NoStable;
+    }
+    LatestRelease::Unknown
 }
 
 fn percent_decode(raw: &str) -> String {
@@ -339,9 +373,9 @@ fn percent_decode(raw: &str) -> String {
     String::from_utf8_lossy(&out).replace("&amp;", "&")
 }
 
-/// Reads the releases of a GitHub `releases.atom` feed, newest first. Entries cut off by a
-/// truncated download are skipped.
-fn parse_release_feed(xml: &str) -> Vec<PublishedRelease> {
+/// Reads `(tag, date)` for each release of a GitHub `releases.atom` feed, newest first.
+/// Entries cut off by a truncated download are skipped.
+fn parse_release_feed(xml: &str) -> Vec<(String, Option<String>)> {
     xml.split("<entry>")
         .skip(1)
         .filter_map(|entry| {
@@ -355,12 +389,7 @@ fn parse_release_feed(xml: &str) -> Vec<PublishedRelease> {
                 .split_once("<updated>")
                 .and_then(|(_, rest)| rest.split_once("</updated>"))
                 .map(|(d, _)| d.trim().to_string());
-            let prerelease = looks_like_prerelease(&tag);
-            Some(PublishedRelease {
-                tag,
-                date,
-                prerelease,
-            })
+            Some((tag, date))
         })
         .collect()
 }
@@ -405,8 +434,78 @@ async fn get_public(client: &reqwest::Client, url: &str) -> Option<reqwest::Resp
     client.get(validated).send().await.ok()
 }
 
+/// Status of a GitHub project from public pages, which do not count against the API quota
+/// (60 requests per hour without an account) that installs and update checks need.
+/// A HEAD request on `/releases/latest` is enough when there is a stable release; the
+/// releases feed is only read for projects without one.
+async fn probe_github(
+    client: &reqwest::Client,
+    owner: &str,
+    name: &str,
+    checked_at: String,
+) -> Option<CatalogItemStatus> {
+    let mut latest_url = format!("https://github.com/{}/{}/releases/latest", owner, name);
+    for _ in 0..3 {
+        let validated = crate::net::validate_public_https_url(&latest_url).await.ok()?;
+        let resp = client.head(validated).send().await.ok()?;
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .map(String::from);
+        match interpret_latest_redirect(resp.status().as_u16(), location.as_deref()) {
+            LatestRelease::Missing => {
+                return Some(CatalogItemStatus {
+                    state: "not_found".into(),
+                    latest_tag: None,
+                    published_at: None,
+                    prerelease: false,
+                    checked_at,
+                })
+            }
+            LatestRelease::Stable(tag) => {
+                return Some(CatalogItemStatus {
+                    state: "ok".into(),
+                    latest_tag: Some(tag),
+                    published_at: None,
+                    prerelease: false,
+                    checked_at,
+                })
+            }
+            LatestRelease::NoStable => {
+                let feed_url = format!("{}.atom", latest_url.trim_end_matches("/latest"));
+                let resp = get_public(client, &feed_url).await?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let body = read_body_prefix(resp, FEED_PREFIX_BYTES).await?;
+                // Without a stable release, every published release is a prerelease.
+                let releases: Vec<PublishedRelease> =
+                    parse_release_feed(&String::from_utf8_lossy(&body))
+                        .into_iter()
+                        .map(|(tag, date)| PublishedRelease {
+                            tag,
+                            date,
+                            prerelease: true,
+                        })
+                        .collect();
+                return Some(status_from_releases(&releases, checked_at));
+            }
+            LatestRelease::Moved(next) if next.starts_with("https://github.com/") => {
+                latest_url = next;
+            }
+            LatestRelease::Moved(_) | LatestRelease::Unknown => return None,
+        }
+    }
+    None
+}
+
 /// Checks one project online. `None` when it could not be checked (offline, rate limited...).
-async fn probe_repo(client: &reqwest::Client, repo: &str) -> Option<CatalogItemStatus> {
+async fn probe_repo(
+    client: &reqwest::Client,
+    no_redirect: &reqwest::Client,
+    repo: &str,
+) -> Option<CatalogItemStatus> {
     let checked_at = Utc::now().to_rfc3339();
     let not_found = |checked_at: String| CatalogItemStatus {
         state: "not_found".into(),
@@ -416,7 +515,11 @@ async fn probe_repo(client: &reqwest::Client, repo: &str) -> Option<CatalogItemS
         checked_at,
     };
 
-    let releases = if let Some(rest) = repo.strip_prefix("forgejo:") {
+    let Some(rest) = repo.strip_prefix("forgejo:") else {
+        let (owner, name) = repo.split_once('/')?;
+        return probe_github(no_redirect, owner, name, checked_at).await;
+    };
+    let releases = {
         let mut parts = rest.split('/');
         let (host, owner, name) = (parts.next()?, parts.next()?, parts.next()?);
         let url = format!(
@@ -448,20 +551,6 @@ async fn probe_repo(client: &reqwest::Client, repo: &str) -> Option<CatalogItemS
                 })
             })
             .collect::<Vec<_>>()
-    } else {
-        // The public releases feed does not count against the GitHub API quota (60 requests
-        // per hour without an account), which installs and update checks need.
-        let (owner, name) = repo.split_once('/')?;
-        let url = format!("https://github.com/{}/{}/releases.atom", owner, name);
-        let resp = get_public(client, &url).await?;
-        if resp.status() == reqwest::StatusCode::NOT_FOUND {
-            return Some(not_found(checked_at));
-        }
-        if !resp.status().is_success() {
-            return None;
-        }
-        let body = read_body_prefix(resp, FEED_PREFIX_BYTES).await?;
-        parse_release_feed(&String::from_utf8_lossy(&body))
     };
     Some(status_from_releases(&releases, checked_at))
 }
@@ -489,12 +578,16 @@ pub async fn check_catalog_status(
     to_check.dedup_by_key(|r| repo_key(r));
 
     if !to_check.is_empty() {
-        if let Ok(client) = crate::net::http_client(15) {
+        if let (Ok(client), Ok(no_redirect)) = (
+            crate::net::http_client(15),
+            crate::net::http_client_no_redirect(15),
+        ) {
             let results: Vec<(String, Option<CatalogItemStatus>)> = stream::iter(to_check)
                 .map(|repo| {
                     let client = client.clone();
+                    let no_redirect = no_redirect.clone();
                     async move {
-                        let status = probe_repo(&client, &repo).await;
+                        let status = probe_repo(&client, &no_redirect, &repo).await;
                         (repo_key(&repo), status)
                     }
                 })
@@ -526,191 +619,21 @@ pub async fn check_catalog_status(
         .collect()
 }
 
+/// Mango's built-in catalog. It lives in `catalog.json` at the root of the repository and is
+/// compiled into the executable; the same file can also be served as a remote catalog.
+const BUILTIN_CATALOG_JSON: &str = include_str!("../../catalog.json");
+
 pub fn builtin_catalog() -> Vec<CatalogItem> {
-    vec![
-        CatalogItem {
-            id: "totk-recomp".into(),
-            name: "The Legend of Zelda: Tears of the Kingdom".into(),
-            project_name: "TotK Recomp".into(),
-            platform: "Switch".into(),
-            description: "Recompilation statique PC native (Vulkan, 60-240 FPS, DLSS/DLAA, FSR 3/4, HDR, mods, ultrawide).".into(),
-            repo: "valentderah/totk-pc-recomp".into(),
-            website: Some("https://github.com/valentderah/totk-pc-recomp".into()),
-            adapter: AdapterKind::TotkRecomp,
-            default_folder_name: "The Legend of Zelda Tears of the Kingdom".into(),
-            accent_color: "#22C58B".into(),
-            tags: vec!["Zelda".into(), "Vulkan".into(), "DLSS".into(), "Auto-MAJ".into()],
-        },
-        CatalogItem {
-            id: "dkb-recomp".into(),
-            name: "Donkey Kong Bananza".into(),
-            project_name: "DKB Recomp".into(),
-            platform: "Switch 2".into(),
-            description: "Port PC natif de Donkey Kong Bananza (Vulkan, DLSS + Frame Gen, HDR natif, RenHDrum, UltraWide).".into(),
-            repo: "Lucas-blip-png/dkb-pc-recomp".into(),
-            website: Some("https://github.com/Lucas-blip-png/dkb-pc-recomp".into()),
-            adapter: AdapterKind::DkbRecomp,
-            default_folder_name: "Donkey Kong Bananza".into(),
-            accent_color: "#F59E0B".into(),
-            tags: vec!["Switch 2".into(), "DLSS".into(), "Frame Gen".into(), "Auto-MAJ".into()],
-        },
-        CatalogItem {
-            id: "longshot".into(),
-            name: "The Legend of Zelda: Ocarina of Time".into(),
-            project_name: "Longshot".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation native PC du remake Switch 2 d'Ocarina of Time (Ray Tracing, DLSS/FSR 4, profils, mods).".into(),
-            repo: "forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher".into(),
-            website: Some("https://longshot.magicbean.dev/".into()),
-            adapter: AdapterKind::Longshot,
-            default_folder_name: "Longshot".into(),
-            accent_color: "#38BDF8".into(),
-            tags: vec!["Switch 2".into(), "Ray Tracing".into(), "Zelda".into()],
-        },
-        CatalogItem {
-            id: "heylisten".into(),
-            name: "The Legend of Zelda: Ocarina of Time (HeyListen)".into(),
-            project_name: "HeyListen".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation PC Switch 2 d'Ocarina of Time basée sur Hookshot (DLSS 4/4.5, FSR 4, Frame Gen, HDR RenoDX, ultrawide).".into(),
-            repo: "Sacrappy/HeyListen".into(),
-            website: Some("https://github.com/Sacrappy/HeyListen".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Ocarina of Time HeyListen".into(),
-            accent_color: "#0EA5E9".into(),
-            tags: vec!["Switch 2".into(), "DLSS".into(), "Frame Gen".into(), "Auto-MAJ".into()],
-        },
-        CatalogItem {
-            id: "mkw-recomp".into(),
-            name: "Mario Kart World".into(),
-            project_name: "MKW Recomp".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation statique PC de Mario Kart World avec résolution jusqu'en 5K, HDR et ultrawide.".into(),
-            repo: "adriadam10/mkw-recomp".into(),
-            website: Some("https://github.com/adriadam10/mkw-recomp".into()),
-            adapter: AdapterKind::MkwRecomp,
-            default_folder_name: "Mario Kart World".into(),
-            accent_color: "#EF4444".into(),
-            tags: vec!["Switch 2".into(), "Course".into(), "5K".into(), "Auto-MAJ".into()],
-        },
-        CatalogItem {
-            id: "odyssey-recomp".into(),
-            name: "Super Mario Odyssey".into(),
-            project_name: "Super Odyssey PC Recomp".into(),
-            platform: "Switch".into(),
-            description: "Port PC natif de Super Mario Odyssey (haut FPS, SMAA/FXAA, ombres/textures améliorées, ultrawide).".into(),
-            repo: "Simon3Sarkis/super-odyssey-pc-recomp".into(),
-            website: Some("https://github.com/Simon3Sarkis/super-odyssey-pc-recomp".into()),
-            adapter: AdapterKind::OdysseyRecomp,
-            default_folder_name: "Super Mario Odyssey".into(),
-            accent_color: "#E11D48".into(),
-            tags: vec!["Mario".into(), "144 FPS".into(), "Auto-MAJ".into()],
-        },
-        CatalogItem {
-            id: "wondershot".into(),
-            name: "Super Mario Bros. Wonder (Switch 2 Edition)".into(),
-            project_name: "Wondershot".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation Switch 2 Edition basée sur l'architecture Longshot (haut FPS, ultrawide, HDR).".into(),
-            repo: "Kendoismebutmaybenot/wondershot".into(),
-            website: Some("https://github.com/Kendoismebutmaybenot/wondershot".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Super Mario Bros Wonder".into(),
-            accent_color: "#FB7185".into(),
-            tags: vec!["Switch 2".into(), "Mario".into(), "Plateforme".into()],
-        },
-        CatalogItem {
-            id: "mtf-recomp".into(),
-            name: "Mario Tennis Fever".into(),
-            project_name: "MTF Recomp".into(),
-            platform: "Switch 2".into(),
-            description: "Port PC natif de Mario Tennis Fever (rendu Vulkan, upscaling, haut FPS, HDR, jeu à distance via navigateur).".into(),
-            repo: "rafael-fj/mtf-recompiled".into(),
-            website: Some("https://github.com/rafael-fj/mtf-recompiled".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Mario Tennis Fever".into(),
-            accent_color: "#84CC16".into(),
-            tags: vec!["Switch 2".into(), "Sport".into(), "HDR".into()],
-        },
-        CatalogItem {
-            id: "space-animals".into(),
-            name: "Star Fox (Switch 2)".into(),
-            project_name: "SpaceAnimalsRecomp".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation PC native de Star Fox (Switch 2) traduisant ARM64/NVN2 vers Vulkan/SPIR-V.".into(),
-            repo: "SerenityG4K/SpaceAnimalsRecomp".into(),
-            website: Some("https://github.com/SerenityG4K/SpaceAnimalsRecomp".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Star Fox".into(),
-            accent_color: "#60A5FA".into(),
-            tags: vec!["Switch 2".into(), "Action".into(), "Vulkan".into()],
-        },
-        CatalogItem {
-            id: "recompia".into(),
-            name: "Pokémon Pokopia".into(),
-            project_name: "Recompia".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation native Windows/Linux/macOS de Pokémon Pokopia avec support Link Play.".into(),
-            repo: "Dittobyte/Recompia".into(),
-            website: Some("https://github.com/Dittobyte/Recompia".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Pokemon Pokopia".into(),
-            accent_color: "#34D399".into(),
-            tags: vec!["Switch 2".into(), "Pokémon".into(), "Cozy".into()],
-        },
-        CatalogItem {
-            id: "fefw-recomp".into(),
-            name: "Fire Emblem: Fortune's Weave".into(),
-            project_name: "fefw-recomp".into(),
-            platform: "Switch 2".into(),
-            description: "Port PC natif de Fire Emblem: Fortune's Weave via recompilation statique et backend Vulkan.".into(),
-            repo: "metrist38/fefw-recomp".into(),
-            website: Some("https://github.com/metrist38/fefw-recomp".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Fire Emblem Fortunes Weave".into(),
-            accent_color: "#818CF8".into(),
-            tags: vec!["Switch 2".into(), "Tactical RPG".into()],
-        },
-        CatalogItem {
-            id: "hwaoi-recomp".into(),
-            name: "Hyrule Warriors: Age of Imprisonment".into(),
-            project_name: "hwaoi-recomp".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation statique Windows/Linux avec rendu Vulkan pour Hyrule Warriors: Age of Imprisonment.".into(),
-            repo: "Alano6678/hwaoi-recomp".into(),
-            website: Some("https://github.com/Alano6678/hwaoi-recomp".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Hyrule Warriors Age of Imprisonment".into(),
-            accent_color: "#FBBF24".into(),
-            tags: vec!["Switch 2".into(), "Zelda".into(), "Action".into()],
-        },
-        CatalogItem {
-            id: "xc2-ns2-recomp".into(),
-            name: "Xenoblade Chronicles 2 (Switch 2 Edition)".into(),
-            project_name: "xc2-ns2-recomp".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation statique PC de Xenoblade Chronicles 2 — Nintendo Switch 2 Edition.".into(),
-            repo: "weile10000/xc2-ns2-recomp".into(),
-            website: Some("https://github.com/weile10000/xc2-ns2-recomp".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Xenoblade Chronicles 2".into(),
-            accent_color: "#06B6D4".into(),
-            tags: vec!["Switch 2".into(), "JRPG".into()],
-        },
-        CatalogItem {
-            id: "lza-recomp".into(),
-            name: "Pokémon Legends: Z-A".into(),
-            project_name: "LZA-Recomp".into(),
-            platform: "Switch 2".into(),
-            description: "Recompilation PC native de Pokémon Legends: Z-A avec support des mises à jour et DLC.".into(),
-            repo: "MrWifi1143/LZA-Recomp".into(),
-            website: Some("https://github.com/MrWifi1143/LZA-Recomp".into()),
-            adapter: AdapterKind::RecompManifest,
-            default_folder_name: "Pokemon Legends Z-A".into(),
-            accent_color: "#10B981".into(),
-            tags: vec!["Switch 2".into(), "Pokémon".into()],
-        },
-    ]
+    static BUILTIN: OnceLock<Vec<CatalogItem>> = OnceLock::new();
+    BUILTIN
+        .get_or_init(|| match parse_catalog_json(BUILTIN_CATALOG_JSON) {
+            Ok((items, _)) => items,
+            Err(e) => {
+                eprintln!("[mango] built-in catalog.json is invalid: {}", e);
+                Vec::new()
+            }
+        })
+        .clone()
 }
 
 #[cfg(test)]
@@ -730,31 +653,62 @@ mod tests {
         format!("<?xml version=\"1.0\"?><feed>{}</feed>", body)
     }
 
-    #[test]
-    fn prerelease_tags_are_recognised() {
-        for tag in ["v0.1.1-alpha.69", "v0.5.3-rc1", "1.0-beta2", "v2-preview", "nightly-2026-12-01"] {
-            assert!(looks_like_prerelease(tag), "{}", tag);
-        }
-        for tag in ["v0.5.2", "LegendsZA-v1.3.1", "v2.1.0", "recomp-1.0", "devkit-2"] {
-            assert!(!looks_like_prerelease(tag), "{}", tag);
-        }
+    fn published(tags: &[(&str, bool)]) -> Vec<PublishedRelease> {
+        tags.iter()
+            .map(|(tag, prerelease)| PublishedRelease {
+                tag: tag.to_string(),
+                date: None,
+                prerelease: *prerelease,
+            })
+            .collect()
     }
 
     #[test]
-    fn feed_status_prefers_the_newest_stable_release() {
-        // TotK: an rc is newer than the stable release that gets installed.
-        let releases = parse_release_feed(&feed(&["v0.5.3-rc1", "v0.5.2", "v0.5.1"]));
+    fn latest_redirect_is_interpreted() {
+        // TotK has a stable release
+        assert_eq!(
+            interpret_latest_redirect(
+                302,
+                Some("https://github.com/valentderah/totk-pc-recomp/releases/tag/v0.5.2")
+            ),
+            LatestRelease::Stable("v0.5.2".into())
+        );
+        // Wondershot only publishes alphas (Kirby Air Riders, nothing at all)
+        assert_eq!(
+            interpret_latest_redirect(
+                302,
+                Some("https://github.com/Kendoismebutmaybenot/wondershot/releases")
+            ),
+            LatestRelease::NoStable
+        );
+        // Deleted repository (the former Mario Tennis Fever one)
+        assert_eq!(interpret_latest_redirect(404, None), LatestRelease::Missing);
+        // Renamed repository, relative redirect, encoded tag, errors
+        assert_eq!(
+            interpret_latest_redirect(301, Some("https://github.com/new/name/releases/latest")),
+            LatestRelease::Moved("https://github.com/new/name/releases/latest".into())
+        );
+        assert_eq!(
+            interpret_latest_redirect(302, Some("/o/r/releases/tag/v1.0%2Bbuild7")),
+            LatestRelease::Stable("v1.0+build7".into())
+        );
+        assert_eq!(interpret_latest_redirect(500, None), LatestRelease::Unknown);
+        assert_eq!(interpret_latest_redirect(200, None), LatestRelease::Unknown);
+    }
+
+    #[test]
+    fn status_prefers_the_newest_stable_release() {
+        // Forgejo lists prereleases too: an rc newer than the stable release is not shown.
+        let releases = published(&[("v0.5.3-rc1", true), ("v0.5.2", false)]);
         let status = status_from_releases(&releases, "now".into());
         assert_eq!(status.state, "ok");
         assert_eq!(status.latest_tag.as_deref(), Some("v0.5.2"));
         assert!(!status.prerelease);
-        assert_eq!(status.published_at.as_deref(), Some("2026-12-09T13:52:42Z"));
     }
 
     #[test]
     fn prerelease_only_project_is_available_as_prerelease() {
-        // Wondershot only publishes alphas.
-        let releases = parse_release_feed(&feed(&["v0.1.1-alpha.69", "v0.1.1-alpha.68"]));
+        let releases = published(&[("v0.1.1-alpha.69", true), ("v0.1.1-alpha.68", true)]);
         let status = status_from_releases(&releases, "now".into());
         assert_eq!(status.state, "ok");
         assert_eq!(status.latest_tag.as_deref(), Some("v0.1.1-alpha.69"));
@@ -762,58 +716,196 @@ mod tests {
     }
 
     #[test]
-    fn empty_feed_means_no_release() {
-        let status = status_from_releases(&parse_release_feed(&feed(&[])), "now".into());
+    fn no_release_at_all() {
+        let status = status_from_releases(&[], "now".into());
         assert_eq!(status.state, "no_release");
         assert_eq!(status.latest_tag, None);
     }
 
     #[test]
-    fn truncated_entry_and_encoded_tag() {
-        let mut xml = feed(&["v1.0%2Bbuild7"]);
-        xml.push_str("<entry><link href=\"https://github.com/o/r/releases/tag/v0.9");
+    fn feed_entries_give_tags_and_dates() {
+        let mut xml = feed(&["v1.0%2Bbuild7", "v0.9"]);
+        // An entry cut off by the download limit is skipped
+        xml.push_str("<entry><link href=\"https://github.com/o/r/releases/tag/v0.8");
         let releases = parse_release_feed(&xml);
-        assert_eq!(releases.len(), 1);
-        assert_eq!(releases[0].tag, "v1.0+build7");
-    }
-
-    /// Live check of every built-in project, to run before a release (network, ~20 GitHub
-    /// API requests): `cargo test --lib -- --ignored --nocapture live_catalog`
-    #[tokio::test]
-    #[ignore]
-    async fn live_catalog_every_project_is_installable() {
-        let client = crate::net::http_client(20).unwrap();
-        let mut failures = Vec::new();
-        for item in builtin_catalog() {
-            let feed = probe_repo(&client, &item.repo)
-                .await
-                .map(|s| format!("{} {}", s.state, s.latest_tag.unwrap_or_default()))
-                .unwrap_or_else(|| "unchecked".into());
-            match crate::updater::fetch_latest_release(&item.repo, None).await {
-                Ok(info) => println!(
-                    "OK   {:<16} {:<18} {}{}  [feed: {}]",
-                    item.id,
-                    info.latest_version,
-                    info.asset_name.unwrap_or_default(),
-                    if info.prerelease { " (prerelease)" } else { "" },
-                    feed
-                ),
-                Err(e) => {
-                    println!("FAIL {:<16} {}  [feed: {}]", item.id, e, feed);
-                    failures.push(item.id);
-                }
-            }
-        }
-        assert!(failures.is_empty(), "not installable: {:?}", failures);
+        assert_eq!(releases.len(), 2);
+        assert_eq!(
+            releases[0],
+            ("v1.0+build7".to_string(), Some("2026-12-09T13:52:42Z".to_string()))
+        );
+        assert!(parse_release_feed(&feed(&[])).is_empty());
     }
 
     #[test]
     fn builtin_catalog_is_valid() {
+        // Nothing may be dropped by the sanitizer that remote catalogs also go through.
+        let raw: RemoteCatalogEnvelope =
+            serde_json::from_str(BUILTIN_CATALOG_JSON).expect("catalog.json parses");
         let items = builtin_catalog();
+        assert_eq!(items.len(), raw.items.len(), "invalid items in catalog.json");
         let mut ids = HashSet::new();
+        let mut folders = HashSet::new();
         for item in &items {
             assert!(ids.insert(item.id.clone()), "duplicate id {}", item.id);
-            assert!(sanitize_remote_item(item.clone()).is_some(), "invalid item {}", item.id);
+            assert!(
+                folders.insert(item.default_folder_name.to_lowercase()),
+                "duplicate install folder {}",
+                item.default_folder_name
+            );
+            assert!(
+                matches!(item.platform.as_str(), "Switch" | "Switch 2"),
+                "unknown platform for {}",
+                item.id
+            );
         }
+    }
+
+    // ---- Live check (network), to run before a release ----
+
+    /// Turns the file list of `github.com/<repo>/releases/expanded_assets/<tag>` into the
+    /// shape of GitHub API release assets.
+    fn parse_expanded_assets(html: &str) -> Vec<serde_json::Value> {
+        html.split("<li")
+            .skip(1)
+            .filter_map(|block| {
+                let (_, after) = block.split_once("href=\"")?;
+                let (href, _) = after.split_once('"')?;
+                if !href.contains("/releases/download/") {
+                    return None;
+                }
+                let name = percent_decode(href.rsplit('/').next()?);
+                let size = block
+                    .split(['>', '<'])
+                    .find_map(|text| {
+                        let (num, unit) = text.trim().split_once(' ')?;
+                        let n: f64 = num.parse().ok()?;
+                        let mult = match unit {
+                            "Bytes" => 1.0,
+                            "KB" => 1024.0,
+                            "MB" => 1_048_576.0,
+                            "GB" => 1_073_741_824.0,
+                            _ => return None,
+                        };
+                        Some((n * mult) as u64)
+                    })
+                    .unwrap_or(0);
+                Some(serde_json::json!({
+                    "name": name,
+                    "size": size,
+                    "browser_download_url": format!("https://github.com{}", href),
+                }))
+            })
+            .collect()
+    }
+
+    async fn get_text(client: &reqwest::Client, url: &str) -> Result<String, String> {
+        let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {} for {}", resp.status(), url));
+        }
+        resp.text().await.map_err(|e| e.to_string())
+    }
+
+    async fn windows_asset_at(
+        client: &reqwest::Client,
+        repo: &str,
+        tag: &str,
+    ) -> Result<Option<String>, String> {
+        let url = format!("https://github.com/{}/releases/expanded_assets/{}", repo, tag);
+        let html = get_text(client, &url).await?;
+        Ok(crate::updater::pick_windows_asset_for(&parse_expanded_assets(&html), true)
+            .map(|asset| asset.name))
+    }
+
+    /// Release and file Mango would install, read from public pages only (no API quota):
+    /// the latest stable release when it has a Windows build, else the newest release that has one.
+    async fn resolve_from_web(
+        client: &reqwest::Client,
+        repo: &str,
+    ) -> Result<(String, String), String> {
+        if repo.starts_with("forgejo:") {
+            let info = crate::updater::fetch_latest_release(repo, None).await?;
+            return Ok((info.latest_version, info.asset_name.unwrap_or_default()));
+        }
+        let resp = client
+            .head(format!("https://github.com/{}/releases/latest", repo))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .map(String::from);
+        match interpret_latest_redirect(resp.status().as_u16(), location.as_deref()) {
+            LatestRelease::Stable(tag) => {
+                if let Some(asset) = windows_asset_at(client, repo, &tag).await? {
+                    return Ok((tag, asset));
+                }
+            }
+            LatestRelease::NoStable => {}
+            other => return Err(format!("{:?}", other)),
+        }
+        let feed = get_text(client, &format!("https://github.com/{}/releases.atom", repo)).await?;
+        for (tag, _) in parse_release_feed(&feed).into_iter().take(6) {
+            if let Some(asset) = windows_asset_at(client, repo, &tag).await? {
+                return Ok((tag, asset));
+            }
+        }
+        Err("no Windows build in recent releases".into())
+    }
+
+    /// The availability probe on four real cases: stable release, alpha-only project, project
+    /// without any release, deleted repository.
+    #[tokio::test]
+    #[ignore]
+    async fn live_status_probe() {
+        let client = crate::net::http_client(15).unwrap();
+        let no_redirect = crate::net::http_client_no_redirect(15).unwrap();
+        let probe = |repo: &'static str| {
+            let (client, no_redirect) = (client.clone(), no_redirect.clone());
+            async move { probe_repo(&client, &no_redirect, repo).await.expect(repo) }
+        };
+        let totk = probe("valentderah/totk-pc-recomp").await;
+        assert_eq!((totk.state.as_str(), totk.prerelease), ("ok", false));
+        let wonder = probe("Kendoismebutmaybenot/wondershot").await;
+        assert_eq!((wonder.state.as_str(), wonder.prerelease), ("ok", true));
+        assert!(wonder.published_at.is_some());
+        let kirby = probe("voerasdotcom/Kirby-Air-Riders-Recomp").await;
+        assert_eq!(kirby.state, "no_release");
+        let mtf = probe("kayochiaradia/mtf-recomp").await;
+        assert_eq!(mtf.state, "not_found");
+        let longshot = probe("forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher").await;
+        assert_eq!(longshot.state, "ok");
+        println!("{:?}\n{:?}\n{:?}", totk, wonder, longshot);
+    }
+
+    /// Every catalog project resolves to a Windows build with Mango's rules:
+    /// `cargo test --lib -- --ignored --nocapture live_catalog`
+    #[tokio::test]
+    #[ignore]
+    async fn live_catalog_every_project_is_installable() {
+        let client = crate::net::http_client_no_redirect(30).unwrap();
+        let items = builtin_catalog();
+        let results: Vec<(String, Result<(String, String), String>)> = stream::iter(items.iter())
+            .map(|item| {
+                let client = client.clone();
+                async move { (item.id.clone(), resolve_from_web(&client, &item.repo).await) }
+            })
+            .buffer_unordered(6)
+            .collect()
+            .await;
+        let mut failures = Vec::new();
+        for (id, result) in &results {
+            match result {
+                Ok((tag, asset)) => println!("OK   {:<34} {:<26} {}", id, tag, asset),
+                Err(e) => {
+                    println!("FAIL {:<34} {}", id, e);
+                    failures.push(id.clone());
+                }
+            }
+        }
+        println!("{} projects checked, {} failures", results.len(), failures.len());
+        assert!(failures.is_empty(), "not installable: {:?}", failures);
     }
 }

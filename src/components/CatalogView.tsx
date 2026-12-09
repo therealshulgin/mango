@@ -93,7 +93,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         return false;
       }
       if (!q) return true;
-      const loc = localizeCatalogItem(lang, item.id, item.description, item.tags);
+      const loc = localizeCatalogItem(lang, item);
       return (
         item.name.toLowerCase().includes(q) ||
         item.project_name.toLowerCase().includes(q) ||
@@ -347,12 +347,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         {filtered.map((item) => {
           const isInstalled = installedRepos.has(item.repo.toLowerCase());
           const isBusy = installingId === item.id;
-          const loc = localizeCatalogItem(
-            lang,
-            item.id,
-            item.description,
-            item.tags
-          );
+          const loc = localizeCatalogItem(lang, item);
           const status = catalogStatus[item.id];
           const unavailable = isUnavailable(status);
           const notFound = status?.state === "not_found";
@@ -411,12 +406,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   <h3 className="text-base font-extrabold leading-snug">
                     {item.name}
                   </h3>
-                  <p
-                    className="text-xs leading-relaxed mt-1.5"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    {loc.description}
-                  </p>
+                  {loc.description && (
+                    <p
+                      className="text-xs leading-relaxed mt-1.5"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {loc.description}
+                    </p>
+                  )}
                   {unavailable ? (
                     <p
                       className="text-[11px] font-semibold leading-snug mt-1.5"
