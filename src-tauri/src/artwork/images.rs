@@ -45,7 +45,7 @@ pub(super) fn decode_image_bytes(bytes: &[u8]) -> Result<DynamicImage, String> {
         .map_err(|e| format!("Image decode failed: {}", e))
 }
 
-fn read_image_file(path: &Path) -> Result<Vec<u8>, String> {
+pub(super) fn read_image_file(path: &Path) -> Result<Vec<u8>, String> {
     let meta = fs::metadata(path).map_err(|e| format!("Invalid image: {}", e))?;
     if !meta.is_file() {
         return Err("File not found".into());

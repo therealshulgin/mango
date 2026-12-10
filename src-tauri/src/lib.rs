@@ -42,8 +42,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(app_state)
+        .register_asynchronous_uri_scheme_protocol(
+            commands::artwork::THUMB_SCHEME,
+            commands::artwork::thumbnail_protocol,
+        )
         .setup(move |app| {
             sync_asset_scope(app.handle(), &scope_seed);
+            tauri::async_runtime::spawn_blocking(artwork::prune_thumbnails);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

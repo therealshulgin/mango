@@ -42,6 +42,13 @@ pub fn icons_dir() -> PathBuf {
     dir
 }
 
+/// Light copies of the covers shown on the tiles (see `artwork::thumbs`).
+pub fn thumbs_dir() -> PathBuf {
+    let dir = app_data_dir().join("thumbs");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 pub fn runtimes_dir() -> PathBuf {
     let dir = app_data_dir().join("runtimes");
     let _ = fs::create_dir_all(&dir);

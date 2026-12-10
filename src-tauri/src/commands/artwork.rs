@@ -1,4 +1,4 @@
-//! Covers and icons: eShop, SteamGridDB and local files.
+//! Covers and icons: eShop, SteamGridDB and local files, and the thumbnails of the tiles.
 
 use crate::guards::*;
 use crate::launcher::AppState;
@@ -7,7 +7,54 @@ use crate::{artwork, config};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use tauri::{AppHandle, State};
+use tauri::http::{header, Request, Response, StatusCode};
+use tauri::{AppHandle, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
+
+/// Scheme of the thumbnails: `thumb://localhost/<source>?side=<px>`, which the webview on
+/// Windows reaches as `http://thumb.localhost/…` (allowed by the CSP in `tauri.conf.json`).
+pub const THUMB_SCHEME: &str = "thumb";
+
+/// Serves the thumbnail of a catalog cover (its https URL) or of a library image (its path),
+/// read from the cache or made on the spot. A failure answers 404, and the tile shows the full
+/// image instead.
+pub fn thumbnail_protocol<R: Runtime>(
+    ctx: UriSchemeContext<'_, R>,
+    request: Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let app = ctx.app_handle().clone();
+    let parsed = artwork::parse_thumb_request(request.uri().path(), request.uri().query());
+    tauri::async_runtime::spawn(async move {
+        let result = match parsed {
+            None => Err("INVALID_REQUEST".to_string()),
+            Some((source, side)) if source.starts_with("https://") => {
+                artwork::remote_thumbnail(&source, side).await
+            }
+            Some((source, side)) => {
+                let allowed = ensure_allowed_image_path(&app.state::<AppState>(), &source);
+                match allowed {
+                    Ok(path) => artwork::local_thumbnail(path, side).await,
+                    Err(e) => Err(e),
+                }
+            }
+        };
+        let response = match result {
+            Ok(thumb) => Response::builder()
+                .header(header::CONTENT_TYPE, thumb.mime)
+                .header(header::CACHE_CONTROL, "max-age=604800")
+                .body(thumb.bytes),
+            Err(_) => Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(Vec::new()),
+        };
+        responder.respond(response.unwrap_or_else(|_| {
+            let mut failed = Response::new(Vec::new());
+            *failed.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+            failed
+        }));
+    });
+}
 
 #[tauri::command]
 pub async fn sgdb_search_games(

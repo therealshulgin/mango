@@ -1,5 +1,5 @@
 //! Covers and icons: the cover kept for each game and its HD `.ico`, where covers are found
-//! online, and the desktop shortcuts that show them.
+//! online, the light thumbnails shown on the tiles, and the desktop shortcuts.
 
 use crate::config::{artwork_dir, icons_dir};
 use crate::models::{GameEntry, SteamGridAsset, SteamGridGame};
@@ -15,6 +15,7 @@ mod icon;
 mod images;
 mod search;
 mod shortcut;
+mod thumbs;
 
 #[allow(unused_imports)]
 use self::icon::*;
@@ -27,6 +28,7 @@ use self::shortcut::*;
 pub use self::images::{can_decode_local_image, read_image_as_data_url};
 pub use self::search::{auto_fetch_artwork_for_game, nintendo_search_artwork, sgdb_get_assets, sgdb_search};
 pub use self::shortcut::create_desktop_shortcut;
+pub use self::thumbs::{local_thumbnail, parse_thumb_request, prune_thumbnails, remote_thumbnail};
 
 /// Game ids end up in cache file names; only the formats Mango generates are accepted
 /// (`game-<hex>`, `manual-<uuid>`, `cat-<catalog id>`).
