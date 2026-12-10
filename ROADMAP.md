@@ -23,8 +23,7 @@ Lichii. Chaque ajout doit servir le joueur sans alourdir l'application.
   3. **Le reste** : une trentaine de trouvailles de gravité basse, traitées à l'étape 8.
 - **Découpage des fichiers trop gros (fait)** : `App.tsx`, `lib.rs`, `updater.rs`, `scanner.rs`,
   `dumps.rs`, `i18n.ts`, `GraphicsView.tsx` et, avec l'étape 5, `artwork.rs` sont répartis en
-  modules, sans rien changer au comportement. Les derniers gros fichiers sont découpés à
-  l'étape 11.
+  modules, sans rien changer au comportement. Les derniers gros fichiers l'ont été à l'étape 11.
 - **Textes de l'interface (fait)** : impersonnels, sobres et courts, sans tutoiement ni
   parenthèses explicatives.
 
@@ -105,8 +104,10 @@ GPL-3.0), essayé avec succès.
     toutes des codes, traduits par le tableau de l'interface : sauvegardes, mods, jaquettes,
     raccourcis, lancement, DLL d'upscaling, éditeur .ini, écriture des fichiers. Un test refuse
     toute nouvelle erreur écrite comme une phrase.
-11. **Découpage des derniers gros fichiers** : `SettingsModal.tsx`, `GameDetailDrawer.tsx` et
-    `catalog.rs`, sans rien changer au comportement.
+11. **Découpage des derniers gros fichiers (fait)** : `SettingsModal.tsx` et `GameDetailDrawer.tsx`
+    sont répartis en sections dans `settings/` et `drawer/`, `catalog.rs` devient le dossier
+    `catalog/`. Rien ne change à l'écran : les captures de chaque section et de chaque onglet sont
+    identiques avant et après.
 12. **Remonter à l'auteur de Wondershot le cas des `.nup` en plusieurs titres**, que Mango
     contourne depuis l'étape 4.
 
