@@ -298,16 +298,24 @@ fn remove_dir_clean(dir: &Path) {
 
 fn extract_backup_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), String> {
     fs::create_dir_all(staging_dir).map_err(|e| e.to_string())?;
-    let file = fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut file = fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let too_many = |count: u64| {
+        format!(
+            "Archive de sauvegarde refusée : trop d'entrées ({} > {}).",
+            count, MAX_BACKUP_ZIP_FILES
+        )
+    };
+    // Counted from its end before the zip crate builds a record for each entry it declares, as
+    // for releases (NET-11)
+    let declared = crate::updater::declared_zip_entries(&mut file)?;
+    if declared > MAX_BACKUP_ZIP_FILES as u64 {
+        return Err(too_many(declared));
+    }
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide : {}", e))?;
-
+    // The zip crate goes on to an earlier end record when the last ones cannot be read
     if archive.len() > MAX_BACKUP_ZIP_FILES {
-        return Err(format!(
-            "Archive de sauvegarde refusée : trop d'entrées ({} > {}).",
-            archive.len(),
-            MAX_BACKUP_ZIP_FILES
-        ));
+        return Err(too_many(archive.len() as u64));
     }
 
     let mut total_written: u64 = 0;
@@ -517,6 +525,24 @@ mod tests {
         let mut game = emulated(Path::new(r"C:\saves"), None);
         game.adapter = AdapterKind::RecompManifest;
         assert_eq!(rom_hash(&game).unwrap(), None);
+    }
+
+    #[test]
+    fn a_backup_s_entry_count_is_read_before_its_directory() {
+        // As for releases (NET-11): the zip crate built a record for each entry declared
+        let dir = std::env::temp_dir().join(format!("mango-backup-zip-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        // An end record declaring 25,001 entries, with no directory behind it
+        let mut zip = vec![7u8; 100];
+        zip.extend_from_slice(b"PK\x05\x06\0\0\0\0");
+        zip.extend_from_slice(&25_001u16.to_le_bytes());
+        zip.extend_from_slice(&25_001u16.to_le_bytes());
+        zip.extend_from_slice(&[0; 10]);
+        let archive = dir.join("backup.zip");
+        fs::write(&archive, &zip).unwrap();
+        let refused = extract_backup_to_staging(&archive, &dir.join("staging")).unwrap_err();
+        assert!(refused.contains("(25001 > 25000)"), "{refused}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

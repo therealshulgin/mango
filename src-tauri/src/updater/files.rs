@@ -100,7 +100,7 @@ pub(crate) async fn download_file(
 /// starts. The largest count wins when there are several. When none of those can be read, the
 /// zip crate goes on to earlier end records, which are not read here: the entry limit checked
 /// after `ZipArchive::new` still applies then.
-pub(super) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
+pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
     use std::io::{Seek, SeekFrom};
     const END: &[u8] = b"PK\x05\x06";
     const ZIP64_LOCATOR: &[u8] = b"PK\x06\x07";

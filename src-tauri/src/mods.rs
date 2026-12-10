@@ -448,6 +448,13 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
                 }
             }
         }
+        // A folder of this game's own mods (`mods\.disabled\<mod>`, picked to turn it back on)
+        // was deleted below before being copied, and the mod emptied (DATA-06)
+        if let Ok(mods_canon) = mods_dir.canonicalize() {
+            if crate::guards::path_starts_with_ci(&src_canon, &mods_canon) {
+                return Err("Ce dossier fait déjà partie des mods du jeu.".into());
+            }
+        }
         if path_within(&target, source) || path_within(source, &target) {
             return Err("Impossible de copier un dossier de mod dans lui-même.".into());
         }
@@ -480,15 +487,24 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
         fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
 
         let extract_result = (|| -> Result<PathBuf, String> {
-            let file = fs::File::open(source).map_err(|e| e.to_string())?;
+            let mut file = fs::File::open(source).map_err(|e| e.to_string())?;
+            let too_many = |count: u64| {
+                format!(
+                    "Archive ZIP refusée : trop d'entrées ({} > {}).",
+                    count, MAX_MOD_ZIP_FILES
+                )
+            };
+            // Counted from its end before the zip crate builds a record for each entry it
+            // declares, as for releases (NET-11)
+            let declared = crate::updater::declared_zip_entries(&mut file)?;
+            if declared > MAX_MOD_ZIP_FILES as u64 {
+                return Err(too_many(declared));
+            }
             let mut archive =
                 zip::ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide : {}", e))?;
+            // The zip crate goes on to an earlier end record when the last ones cannot be read
             if archive.len() > MAX_MOD_ZIP_FILES {
-                return Err(format!(
-                    "Archive ZIP refusée : trop d'entrées ({} > {}).",
-                    archive.len(),
-                    MAX_MOD_ZIP_FILES
-                ));
+                return Err(too_many(archive.len() as u64));
             }
 
             let mut total_written: u64 = 0;
@@ -618,4 +634,74 @@ pub fn delete_game_mod(game: &GameEntry, mod_name: &str) -> Result<ModListRespon
     }
 
     list_game_mods(game)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A game whose mods are in `<root>\game\mods`.
+    fn game_in(root: &Path) -> (GameEntry, PathBuf) {
+        let game_dir = root.join("game");
+        let mods_dir = game_dir.join("mods");
+        fs::create_dir_all(&mods_dir).unwrap();
+        let game = serde_json::from_value(serde_json::json!({
+            "id": "game-1", "name": "Game", "platform": "Switch", "adapter": "recomp_manifest",
+            "install_dir": game_dir, "data_dir": game_dir, "exe_path": game_dir.join("game.exe"),
+            "launch_args": [], "launch_env": {}, "mods_dir": mods_dir, "accent_color": "#FF6B4A",
+            "playtime_seconds": 0, "settings_schema": [], "prepare_args": [], "manual": false,
+            "hidden": false,
+        }))
+        .unwrap();
+        (game, mods_dir)
+    }
+
+    fn temp_root() -> PathBuf {
+        let root = std::env::temp_dir().join(format!("mango-mods-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn a_folder_of_the_game_s_own_mods_is_not_installed_over_itself() {
+        // DATA-06: `mods\.disabled\<mod>` picked to install it was deleted before being copied
+        let root = temp_root();
+        let (game, mods_dir) = game_in(&root);
+        let disabled = mods_dir.join(".disabled").join("CoolMod");
+        fs::create_dir_all(disabled.join("romfs")).unwrap();
+        fs::write(disabled.join("romfs").join("a.bin"), b"aaaa").unwrap();
+        fs::write(disabled.join("readme.txt"), b"mod").unwrap();
+        assert!(install_mod_from_path(&game, &disabled).is_err());
+        assert!(disabled.join("romfs").join("a.bin").is_file());
+        assert!(disabled.join("readme.txt").is_file());
+        assert!(!mods_dir.join("CoolMod").exists());
+
+        // A new version from elsewhere still replaces it, its disabled copy included
+        let download = root.join("Downloads").join("CoolMod");
+        fs::create_dir_all(&download).unwrap();
+        fs::write(download.join("v2.txt"), b"v2").unwrap();
+        install_mod_from_path(&game, &download).unwrap();
+        assert!(mods_dir.join("CoolMod").join("v2.txt").is_file());
+        assert!(!disabled.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_mod_archive_s_entry_count_is_read_before_its_directory() {
+        // As for releases (NET-11): the zip crate built a record for each entry declared
+        let root = temp_root();
+        let (game, mods_dir) = game_in(&root);
+        // An end record declaring 25,001 entries, with no directory behind it
+        let mut zip = vec![7u8; 100];
+        zip.extend_from_slice(b"PK\x05\x06\0\0\0\0");
+        zip.extend_from_slice(&25_001u16.to_le_bytes());
+        zip.extend_from_slice(&25_001u16.to_le_bytes());
+        zip.extend_from_slice(&[0; 10]);
+        let archive = root.join("Big mod.zip");
+        fs::write(&archive, &zip).unwrap();
+        let refused = install_mod_from_path(&game, &archive).unwrap_err();
+        assert!(refused.contains("(25001 > 25000)"), "{refused}");
+        assert_eq!(fs::read_dir(&mods_dir).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
 }
