@@ -1,0 +1,429 @@
+//! Finding covers online: the catalog, the Nintendo eShop and SteamGridDB.
+
+use super::*;
+
+pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame>, String> {
+    if api_key.trim().is_empty() {
+        return Err("Clé API SteamGridDB manquante : l'ajouter dans les Paramètres.".into());
+    }
+    let client = crate::net::http_client(15)?;
+    let encoded: String = query
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{:02X}", b),
+        })
+        .collect();
+    let url = format!(
+        "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
+        encoded
+    );
+    let resp: Value = client
+        .get(&url)
+        .header("Authorization", format!("Bearer {}", api_key.trim()))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| format!("Erreur API SteamGridDB: {}", e))?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut games = Vec::new();
+    if let Some(arr) = resp.get("data").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let (Some(id), Some(name)) = (
+                item.get("id").and_then(|v| v.as_u64()),
+                item.get("name").and_then(|v| v.as_str()),
+            ) {
+                games.push(SteamGridGame {
+                    id,
+                    name: name.to_string(),
+                    release_date: item.get("release_date").and_then(|v| v.as_i64()),
+                });
+            }
+        }
+    }
+    Ok(games)
+}
+
+pub async fn sgdb_get_assets(api_key: &str, sgdb_game_id: u64) -> Result<Vec<SteamGridAsset>, String> {
+    if api_key.trim().is_empty() {
+        return Err("Clé API SteamGridDB manquante.".into());
+    }
+    let client = crate::net::http_client(15)?;
+
+    let mut results = Vec::new();
+
+    // Fetch square grids (512x512 / 1024x1024 — ideal for Switch 2 square tiles!) + official icons
+    let endpoints = [
+        (
+            "grid_square",
+            format!(
+                "https://www.steamgriddb.com/api/v2/grids/game/{}?dimensions=512x512,1024x1024&types=static&nsfw=false&humor=false&limit=18",
+                sgdb_game_id
+            ),
+        ),
+        (
+            "icon",
+            format!(
+                "https://www.steamgriddb.com/api/v2/icons/game/{}?types=static&nsfw=false&humor=false&limit=18",
+                sgdb_game_id
+            ),
+        ),
+        (
+            "grid",
+            format!(
+                "https://www.steamgriddb.com/api/v2/grids/game/{}?types=static&nsfw=false&humor=false&limit=12",
+                sgdb_game_id
+            ),
+        ),
+    ];
+
+    for (kind, url) in endpoints {
+        let resp = client
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", api_key.trim()))
+            .send()
+            .await;
+        if let Ok(ok_resp) = resp {
+            if let Ok(json) = ok_resp.json::<Value>().await {
+                if let Some(arr) = json.get("data").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        let Some(id) = item.get("id").and_then(|v| v.as_u64()) else {
+                            continue;
+                        };
+                        let Some(u) = item.get("url").and_then(|v| v.as_str()) else {
+                            continue;
+                        };
+                        if u.to_lowercase().ends_with(".gif") {
+                            continue;
+                        }
+                        let thumb = item
+                            .get("thumb")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(u);
+                        let width = item.get("width").and_then(|v| v.as_u64()).unwrap_or(512) as u32;
+                        let height = item.get("height").and_then(|v| v.as_u64()).unwrap_or(512) as u32;
+                        let style = item
+                            .get("style")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string());
+                        if !results.iter().any(|r: &SteamGridAsset| r.url == u) {
+                            results.push(SteamGridAsset {
+                                id,
+                                url: u.to_string(),
+                                thumb: thumb.to_string(),
+                                width,
+                                height,
+                                style,
+                                kind: kind.to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(results)
+}
+
+fn normalize_title_for_match(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn clean_sgdb_query(name: &str) -> String {
+    let mut cleaned = String::new();
+    let mut depth = 0usize;
+    for ch in name.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => cleaned.push(if ch == ':' { ' ' } else { ch }),
+            _ => {}
+        }
+    }
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn pick_best_sgdb_game<'a>(query: &str, candidates: &'a [SteamGridGame]) -> Option<&'a SteamGridGame> {
+    let target = normalize_title_for_match(query);
+    if let Some(exact) = candidates
+        .iter()
+        .find(|g| normalize_title_for_match(&g.name) == target)
+    {
+        return Some(exact);
+    }
+    if let Some(starts) = candidates
+        .iter()
+        .find(|g| normalize_title_for_match(&g.name).starts_with(&target))
+    {
+        return Some(starts);
+    }
+    candidates.first()
+}
+
+/// Searches Nintendo of Europe's public eShop catalog for official 1:1 Switch & Switch 2 artwork.
+/// Requires ZERO API key.
+pub async fn nintendo_search_artwork(
+    query: &str,
+    preferred_platform: Option<&str>,
+) -> Result<Vec<SteamGridAsset>, String> {
+    let cleaned = clean_sgdb_query(query);
+    if cleaned.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let client = crate::net::http_client(15)?;
+
+    let encoded: String = cleaned
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{:02X}", b),
+        })
+        .collect();
+
+    let url = format!(
+        "https://search.nintendo-europe.com/en/select?q={}&wt=json&rows=14&fq=type:GAME",
+        encoded
+    );
+
+    let resp: Value = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Nintendo eShop search failed: {}", e))?
+        .error_for_status()
+        .map_err(|e| format!("Nintendo eShop HTTP error: {}", e))?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let target_norm = normalize_title_for_match(&cleaned);
+    let want_sw2 = preferred_platform
+        .map(|p| p.to_lowercase().contains("switch 2"))
+        .unwrap_or(false);
+    let want_sw1 = preferred_platform
+        .map(|p| p.to_lowercase() == "switch")
+        .unwrap_or(false);
+
+    let mut scored: Vec<(i32, SteamGridAsset)> = Vec::new();
+
+    if let Some(docs) = resp
+        .get("response")
+        .and_then(|r| r.get("docs"))
+        .and_then(|d| d.as_array())
+    {
+        for (idx, doc) in docs.iter().enumerate() {
+            let title = doc.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let title_norm = normalize_title_for_match(title);
+
+            let systems: Vec<String> = doc
+                .get("system_type")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_lowercase()))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let is_sw2 = systems.iter().any(|s| s.contains("switch2"));
+            let is_sw1 = systems
+                .iter()
+                .any(|s| s.contains("nintendoswitch") && !s.contains("switch2"));
+
+            let mut base_score = 0i32;
+            if title_norm == target_norm {
+                base_score += 120;
+            } else if title_norm.starts_with(&target_norm) || target_norm.starts_with(&title_norm)
+            {
+                base_score += 70;
+            } else if title_norm.contains(&target_norm) {
+                base_score += 45;
+            }
+
+            if want_sw2 && is_sw2 {
+                base_score += 90;
+            } else if want_sw1 && is_sw1 {
+                base_score += 75;
+            } else if is_sw2 {
+                base_score += 45;
+            } else if is_sw1 {
+                base_score += 35;
+            }
+
+            let platform_label = if is_sw2 {
+                "Nintendo Switch 2"
+            } else if is_sw1 {
+                "Nintendo Switch"
+            } else {
+                "Nintendo"
+            };
+
+            let candidates = [
+                ("nintendo_sq", doc.get("image_url_sq_s").and_then(|v| v.as_str()), 30),
+                ("nintendo_box", doc.get("image_url").and_then(|v| v.as_str()), 10),
+            ];
+
+            for (kind, maybe_url, kind_bonus) in candidates {
+                let Some(raw_u) = maybe_url else {
+                    continue;
+                };
+                if raw_u.trim().is_empty() {
+                    continue;
+                }
+                let full_url = if raw_u.starts_with("//") {
+                    format!("https:{}", raw_u)
+                } else {
+                    raw_u.to_string()
+                };
+                if scored.iter().any(|(_, a)| a.url == full_url) {
+                    continue;
+                }
+                scored.push((
+                    base_score + kind_bonus - (idx as i32),
+                    SteamGridAsset {
+                        id: 900_000 + scored.len() as u64,
+                        url: full_url.clone(),
+                        thumb: full_url,
+                        width: 500,
+                        height: 500,
+                        style: Some(format!("{} · {}", title, platform_label)),
+                        kind: kind.to_string(),
+                    },
+                ));
+            }
+        }
+    }
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    Ok(scored.into_iter().map(|(_, a)| a).take(20).collect())
+}
+
+/// Automatically searches for a game cover using Official Nintendo eShop (no API key required)
+/// and/or SteamGridDB (optional API key), downloads it, and builds its HD multi-size `.ico`.
+pub async fn auto_fetch_artwork_for_game(
+    api_key: &str,
+    provider: &str,
+    game: &GameEntry,
+) -> Result<(String, String), String> {
+    let mut last_err = format!("No artwork found for {}", game.name);
+
+    // 0. A catalog project comes with a checked cover (eShop for Switch, box art for N64)
+    if provider == "auto" {
+        let catalog_cover = game
+            .repo
+            .as_deref()
+            .and_then(crate::catalog::find_builtin_by_repo)
+            .and_then(|item| item.cover_url.clone());
+        if let Some(url) = catalog_cover {
+            match download_artwork(&game.id, &url).await {
+                Ok(paths) => return Ok(paths),
+                Err(e) => last_err = e,
+            }
+        }
+    }
+
+    // 1. Keyless Nintendo eShop official 1:1 covers (used for "auto" or "nintendo")
+    if provider == "auto" || provider == "nintendo" {
+        let primary = clean_sgdb_query(&game.name);
+        let mut queries = vec![primary.clone()];
+        if let Some((_, sub)) = game.name.split_once(':') {
+            let sub_clean = clean_sgdb_query(sub);
+            if sub_clean.len() >= 4 && !queries.contains(&sub_clean) {
+                queries.push(sub_clean);
+            }
+        }
+
+        for q in queries {
+            match nintendo_search_artwork(&q, Some(&game.platform)).await {
+                Ok(assets) if !assets.is_empty() => {
+                    for asset in assets.iter().take(3) {
+                        match download_artwork(&game.id, &asset.url).await {
+                            Ok(paths) => return Ok(paths),
+                            Err(e) => last_err = e,
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => last_err = e,
+            }
+        }
+
+        if provider == "nintendo" {
+            return Err(last_err);
+        }
+    }
+
+    // 2. SteamGridDB (explicit "steamgriddb" or fallback from "auto" if API key is configured)
+    if api_key.trim().is_empty() {
+        return Err(last_err);
+    }
+
+    let primary = clean_sgdb_query(&game.name);
+    let mut queries = vec![primary.clone()];
+    if let Some((_, sub)) = game.name.split_once(':') {
+        let sub_clean = clean_sgdb_query(sub);
+        if sub_clean.len() >= 4 && !queries.contains(&sub_clean) {
+            queries.push(sub_clean);
+        }
+    }
+
+    for q in queries {
+        let games = match sgdb_search(api_key, &q).await {
+            Ok(list) if !list.is_empty() => list,
+            Ok(_) => continue,
+            Err(e) => {
+                last_err = e;
+                continue;
+            }
+        };
+
+        let Some(best) = pick_best_sgdb_game(&q, &games) else {
+            continue;
+        };
+        let assets = match sgdb_get_assets(api_key, best.id).await {
+            Ok(list) if !list.is_empty() => list,
+            Ok(_) => continue,
+            Err(e) => {
+                last_err = e;
+                continue;
+            }
+        };
+
+        // Prefer square grids (512/1024), then icons, then regular grids; try up to 4 candidates
+        let mut ordered: Vec<&SteamGridAsset> = assets
+            .iter()
+            .filter(|a| a.kind == "grid_square")
+            .chain(assets.iter().filter(|a| a.kind == "icon"))
+            .chain(assets.iter().filter(|a| a.kind == "grid"))
+            .collect();
+        ordered.truncate(4);
+
+        for asset in ordered {
+            match download_artwork(&game.id, &asset.url).await {
+                Ok(paths) => return Ok(paths),
+                Err(e) => last_err = e,
+            }
+        }
+    }
+
+    Err(last_err)
+}
