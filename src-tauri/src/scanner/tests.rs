@@ -193,6 +193,7 @@ fn entry_at(install: &Path, exe: &Path, manual: bool) -> GameEntry {
         use_global_graphics: true,
         offline: false,
         missing_files: false,
+        rom: None,
     };
     refresh_presence(&mut entry);
     entry

@@ -2,7 +2,7 @@
 
 use crate::guards::*;
 use crate::launcher::AppState;
-use crate::{artwork, graphics, launcher};
+use crate::{artwork, emulation, graphics, launcher};
 use tauri::{AppHandle, State};
 
 #[tauri::command]
@@ -20,10 +20,8 @@ pub async fn launch_game(
     if is_game_busy(&game_id) {
         return Err("GAME_BUSY".into());
     }
-    let (minimize, global_graphics) = {
-        let cfg = lock_recover(&state.config);
-        (cfg.minimize_on_launch, cfg.global_graphics.clone())
-    };
+    let config = lock_recover(&state.config).clone();
+    let (minimize, global_graphics) = (config.minimize_on_launch, config.global_graphics.clone());
     let game = {
         let lib = lock_recover(&state.library);
         lib.iter()
@@ -31,6 +29,12 @@ pub async fn launch_game(
             .cloned()
             .ok_or("Jeu introuvable")?
     };
+
+    // An emulated game: the engine gets the controllers and Mango's settings, then plays the ROM
+    if emulation::library::is_emulated(&game) {
+        let game = emulation::prepare_launch(&app, game, &config).await?;
+        return launcher::launch_game_process(app, game, minimize).await;
+    }
 
     // Apply Mango global graphics overrides automatically right before launching
     let game_for_gfx = game.clone();

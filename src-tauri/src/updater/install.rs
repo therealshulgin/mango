@@ -116,6 +116,7 @@ pub(super) async fn install_catalog_project_inner(
                 use_global_graphics: true,
                 offline: false,
                 missing_files: false,
+                rom: None,
             }
         }
     };

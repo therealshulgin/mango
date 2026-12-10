@@ -37,6 +37,8 @@ use self::release::*;
 use self::pages::*;
 #[allow(unused_imports)]
 use self::files::*;
+/// The emulator engines are downloaded like releases.
+pub(crate) use self::files::download_file;
 #[allow(unused_imports)]
 use self::prepare::*;
 #[allow(unused_imports)]
@@ -70,7 +72,7 @@ impl Drop for StagingGuard {
     }
 }
 
-fn emit_progress(
+pub(crate) fn emit_progress(
     app: &AppHandle,
     game_id: &str,
     title: &str,

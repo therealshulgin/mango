@@ -99,6 +99,7 @@ pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             use_global_graphics: true,
             offline: false,
             missing_files: false,
+            rom: None,
         });
     }
 
@@ -143,6 +144,7 @@ pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             use_global_graphics: true,
             offline: false,
             missing_files: false,
+            rom: None,
         });
     }
 
@@ -188,6 +190,7 @@ pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             use_global_graphics: true,
             offline: false,
             missing_files: false,
+            rom: None,
         });
     }
 
@@ -233,6 +236,7 @@ pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             use_global_graphics: true,
             offline: false,
             missing_files: false,
+            rom: None,
         });
     }
 
@@ -315,6 +319,7 @@ pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
                     use_global_graphics: true,
                     offline: false,
                     missing_files: false,
+                    rom: None,
                 });
             }
         }

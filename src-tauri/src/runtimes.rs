@@ -11,14 +11,12 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 
 /// Signature checks already made this session, by path, size and modification date.
-static SIGNATURE_CACHE: Mutex<Option<HashMap<(PathBuf, u64, SystemTime), bool>>> = Mutex::new(None);
+type SignatureCache = HashMap<(PathBuf, u64, SystemTime), Option<String>>;
+static SIGNATURE_CACHE: Mutex<Option<SignatureCache>> = Mutex::new(None);
 
-/// True when `path` carries a valid Authenticode signature whose organisation is NVIDIA or AMD,
-/// the only publishers of the DLLs the vault handles: a forged version number cannot pass this.
-pub fn is_vendor_signed(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
+/// The subject of the valid Authenticode signature `path` carries, if it carries one.
+pub fn signer_subject(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
     let key = (
         path.to_path_buf(),
         meta.len(),
@@ -30,39 +28,56 @@ pub fn is_vendor_signed(path: &Path) -> bool {
         .get_or_insert_with(HashMap::new)
         .get(&key)
     {
-        return *known;
+        return known.clone();
     }
-    let signed = query_vendor_signature(path);
+    let subject = query_signer_subject(path);
     SIGNATURE_CACHE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(HashMap::new)
-        .insert(key, signed);
-    signed
+        .insert(key, subject.clone());
+    subject
+}
+
+fn subject_has(subject: &Option<String>, wanted: &[&str]) -> bool {
+    subject
+        .as_deref()
+        .is_some_and(|s| s.split(", ").any(|part| wanted.contains(&part)))
+}
+
+/// True when `path` carries a valid Authenticode signature whose organisation is NVIDIA or AMD,
+/// the only publishers of the DLLs the vault handles: a forged version number cannot pass this.
+pub fn is_vendor_signed(path: &Path) -> bool {
+    subject_has(
+        &signer_subject(path),
+        &["O=NVIDIA Corporation", "O=Advanced Micro Devices"],
+    )
+}
+
+/// True when `path` carries a valid Authenticode signature issued to `common_name`.
+pub fn is_signed_by(path: &Path, common_name: &str) -> bool {
+    subject_has(&signer_subject(path), &[&format!("CN={common_name}")])
 }
 
 #[cfg(windows)]
-fn query_vendor_signature(path: &Path) -> bool {
+fn query_signer_subject(path: &Path) -> Option<String> {
     use std::os::windows::process::CommandExt;
     // Static script: the path is read from the environment, never spliced into the code
     const SCRIPT: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:MANGO_DLL; \
         if ($s.Status -eq 'Valid') { [Console]::Out.Write($s.SignerCertificate.Subject) }";
-    let Ok(out) = std::process::Command::new("powershell.exe")
+    let out = std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
         .env("MANGO_DLL", path)
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .output()
-    else {
-        return false;
-    };
-    String::from_utf8_lossy(&out.stdout)
-        .split(", ")
-        .any(|part| part == "O=NVIDIA Corporation" || part == "O=Advanced Micro Devices")
+        .ok()?;
+    let subject = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!subject.is_empty()).then_some(subject)
 }
 
 #[cfg(not(windows))]
-fn query_vendor_signature(_path: &Path) -> bool {
-    false
+fn query_signer_subject(_path: &Path) -> Option<String> {
+    None
 }
 
 pub const DLL_DLSS: &str = "nvngx_dlss.dll";

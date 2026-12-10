@@ -1,0 +1,317 @@
+{
+  "input": {
+    "input_profiles": {
+      "default": {
+        "inputs": [
+          [
+            {
+              "Key": {
+                "id": 7
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 14
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 4
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 13
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 22
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 12
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 26
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 11
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 40
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 6
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 29
+              }
+            },
+            {
+              "ControllerAxis": {
+                "id": 4,
+                "axis": 1,
+                "initial_state": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 224
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 2
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 225
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 15
+              }
+            },
+            {
+              "ControllerAxis": {
+                "id": 2,
+                "axis": 1,
+                "initial_state": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 13
+              }
+            },
+            {
+              "ControllerAxis": {
+                "id": 2,
+                "axis": -1,
+                "initial_state": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 14
+              }
+            },
+            {
+              "ControllerAxis": {
+                "id": 3,
+                "axis": 1,
+                "initial_state": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 12
+              }
+            },
+            {
+              "ControllerAxis": {
+                "id": 3,
+                "axis": -1,
+                "initial_state": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 6
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 10
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 27
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 9
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 79
+              }
+            },
+            {
+              "ControllerAxis": {
+                "id": 0,
+                "axis": 1,
+                "initial_state": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 80
+              }
+            },
+            {
+              "ControllerAxis": {
+                "id": 0,
+                "axis": -1,
+                "initial_state": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 81
+              }
+            },
+            {
+              "ControllerAxis": {
+                "id": 1,
+                "axis": 1,
+                "initial_state": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 82
+              }
+            },
+            {
+              "ControllerAxis": {
+                "id": 1,
+                "axis": -1,
+                "initial_state": 0
+              }
+            }
+          ],
+          [
+            {
+              "Key": {
+                "id": 54
+              }
+            },
+            {
+              "ControllerButton": {
+                "id": 4
+              }
+            }
+          ]
+        ],
+        "dinput": false,
+        "deadzone": 5
+      }
+    },
+    "input_profile_binding": [
+      "default",
+      "default",
+      "default",
+      "default"
+    ],
+    "controller_assignment": [
+      "\\\\?\\HID#VID_057E&PID_2009#0&fixture&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}",
+      null,
+      null,
+      null
+    ],
+    "controller_enabled": [
+      true,
+      false,
+      false,
+      false
+    ],
+    "transfer_pak": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "gb_rom_path": [
+      "",
+      "",
+      "",
+      ""
+    ],
+    "gb_ram_path": [
+      "",
+      "",
+      "",
+      ""
+    ],
+    "emulate_vru": false
+  },
+  "video": {
+    "upscale": 1,
+    "ssaa": false,
+    "integer_scaling": false,
+    "fullscreen": false,
+    "widescreen": false,
+    "vsync": true,
+    "crt": false
+  },
+  "emulation": {
+    "overclock": false,
+    "disable_expansion_pak": false,
+    "usb": false,
+    "rewind": false
+  },
+  "ui": {
+    "theme": 0,
+    "rom_dir": "",
+    "recent_roms": [
+      "D:/ROMs/N64/Super Mario 64 (Europe) (En,Fr,De).n64"
+    ]
+  }
+}

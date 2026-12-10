@@ -5,6 +5,7 @@ mod commands;
 mod config;
 mod diagnostics;
 mod dumps;
+mod emulation;
 mod graphics;
 mod guards;
 mod ini_editor;
@@ -26,7 +27,7 @@ use std::sync::{Arc, Mutex};
 pub fn run() {
     let cfg = config::load_config();
     let existing = config::load_library();
-    let initial_library = scanner::scan_and_merge(&cfg.scan_dirs, &existing);
+    let initial_library = emulation::library::scan_with_roms(&cfg, &existing);
     if let Err(e) = config::save_library(&initial_library) {
         eprintln!("[mango] failed to persist initial library: {}", e);
     }
@@ -106,6 +107,8 @@ pub fn run() {
             commands::saves::delete_save_backup,
             commands::saves::open_backups_folder,
             commands::updates::run_prepare_wizard,
+            commands::emulation::emulation_status,
+            commands::emulation::install_emulation_engine,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mango");

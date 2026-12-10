@@ -1,0 +1,205 @@
+//! What Mango reads from an N64 ROM: its identity, a readable title and its save files.
+
+use crate::dumps::n64_to_z64;
+use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::Path;
+
+/// Bytes read for the library: the header is enough for the identity and the title.
+const HEADER_SIZE: usize = 0x40;
+
+/// What the library keeps of an N64 ROM's header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RomHeader {
+    /// Header name, trimmed: "SUPER MARIO 64".
+    pub internal_name: String,
+    /// Header checksums: the same dump keeps them when renamed, moved or byte-swapped.
+    pub crc1: u32,
+    pub crc2: u32,
+    /// Media, two-letter cartridge ID and region: "NSMP".
+    pub game_code: String,
+}
+
+impl RomHeader {
+    /// Library id: stable for a given dump, and safe for file names (`is_safe_game_id`).
+    pub fn game_id(&self) -> String {
+        format!("n64-{:08x}{:08x}", self.crc1, self.crc2)
+    }
+}
+
+/// Reads a header from the first bytes of a ROM file, in any byte order.
+pub fn header_from(head: Vec<u8>) -> Option<RomHeader> {
+    if head.len() < HEADER_SIZE {
+        return None;
+    }
+    let head = n64_to_z64(head)?;
+    let word = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    let internal_name: String = head[0x20..0x34].iter().map(|&b| b as char).collect();
+    let game_code = head[0x3B..0x3F]
+        .iter()
+        .map(|b| if b.is_ascii_alphanumeric() { b.to_ascii_uppercase() as char } else { '?' })
+        .collect();
+    Some(RomHeader {
+        internal_name: internal_name.trim_end_matches(['\0', ' ']).trim().to_string(),
+        crc1: word(0x10),
+        crc2: word(0x14),
+        game_code,
+    })
+}
+
+pub fn read_header(path: &Path) -> Option<RomHeader> {
+    let mut head = Vec::with_capacity(HEADER_SIZE);
+    std::fs::File::open(path)
+        .ok()?
+        .take(HEADER_SIZE as u64)
+        .read_to_end(&mut head)
+        .ok()?;
+    header_from(head)
+}
+
+/// SHA-256 of a whole ROM in .z64 order, uppercase hex: gopher64 names its saves after it.
+pub fn sha256_z64(path: &Path) -> Option<String> {
+    let data = n64_to_z64(std::fs::read(path).ok()?)?;
+    Some(super::engine::hex_upper(&Sha256::digest(&data)))
+}
+
+/// A readable title from a No-Intro file name:
+/// "Legend of Zelda, The - Ocarina of Time (Europe) (En,Fr,De) (Rev A).n64"
+/// gives "The Legend of Zelda: Ocarina of Time".
+pub fn display_name(file_name: &str) -> String {
+    let stem = match file_name.rsplit_once('.') {
+        Some((stem, ext)) if !ext.is_empty() && ext.len() <= 4 && !ext.contains(' ') => stem,
+        _ => file_name,
+    };
+    // Tags such as "(Europe)", "(Rev A)" or "[!]" come after the title
+    let mut title = stem.trim();
+    loop {
+        let open = match title.chars().last() {
+            Some(')') => '(',
+            Some(']') => '[',
+            _ => break,
+        };
+        match title.rfind(open) {
+            Some(at) if at > 0 => title = title[..at].trim_end(),
+            _ => break,
+        }
+    }
+    // "Main title, The - Subtitle": the article goes back in front
+    let (main, sub) = match title.split_once(" - ") {
+        Some((main, sub)) => (main.trim(), Some(sub.trim())),
+        None => (title, None),
+    };
+    let main = ["The", "A", "An"]
+        .iter()
+        .find_map(|article| {
+            main.strip_suffix(&format!(", {article}"))
+                .map(|rest| format!("{article} {rest}"))
+        })
+        .unwrap_or_else(|| main.to_string());
+    match sub {
+        Some(sub) if !sub.is_empty() => format!("{main}: {sub}"),
+        _ => main,
+    }
+}
+
+/// Save files gopher64 keeps for one ROM, among the names of its saves folder:
+/// `<NAME>-<SHA-256>.<eep|sra|fla|mpk>`.
+pub fn save_files<'a>(names: impl IntoIterator<Item = &'a str>, sha256: &str) -> Vec<&'a str> {
+    let suffix = format!("-{}", sha256.to_ascii_uppercase());
+    names
+        .into_iter()
+        .filter(|name| {
+            let Some((stem, ext)) = name.rsplit_once('.') else {
+                return false;
+            };
+            matches!(ext.to_ascii_lowercase().as_str(), "eep" | "sra" | "fla" | "mpk")
+                && stem.to_ascii_uppercase().ends_with(&suffix)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first bytes of a ROM in .z64 order with the given header fields.
+    fn head(name: &str, code: &str, crc1: u32, crc2: u32) -> Vec<u8> {
+        let mut data = vec![0u8; HEADER_SIZE];
+        data[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+        data[0x10..0x14].copy_from_slice(&crc1.to_be_bytes());
+        data[0x14..0x18].copy_from_slice(&crc2.to_be_bytes());
+        let mut padded = name.as_bytes().to_vec();
+        padded.resize(20, b' ');
+        data[0x20..0x34].copy_from_slice(&padded);
+        data[0x3B..0x3F].copy_from_slice(code.as_bytes());
+        data
+    }
+
+    #[test]
+    fn a_rom_header_reads_the_same_in_every_byte_order() {
+        let z64 = head("SUPER MARIO 64", "NSMP", 0xA03C_F036, 0xBCC1_C5D2);
+        let header = header_from(z64.clone()).unwrap();
+        assert_eq!(header.internal_name, "SUPER MARIO 64");
+        assert_eq!(header.game_code, "NSMP");
+        assert_eq!(header.game_id(), "n64-a03cf036bcc1c5d2");
+
+        let mut v64 = z64.clone();
+        v64.chunks_exact_mut(2).for_each(|c| c.swap(0, 1));
+        assert_eq!(header_from(v64), Some(header.clone()));
+        let mut n64 = z64;
+        n64.chunks_exact_mut(4).for_each(|c| c.reverse());
+        assert_eq!(header_from(n64), Some(header));
+    }
+
+    #[test]
+    fn other_files_have_no_rom_header() {
+        assert_eq!(header_from(b"PK\x03\x04 not a rom at all, not even close......".repeat(2)), None);
+        assert_eq!(header_from(vec![0x80, 0x37, 0x12, 0x40]), None);
+    }
+
+    #[test]
+    fn no_intro_names_read_like_titles() {
+        let cases = [
+            ("Legend of Zelda, The - Ocarina of Time (Europe) (En,Fr,De) (Rev A).n64", "The Legend of Zelda: Ocarina of Time"),
+            ("Super Mario 64 (Europe) (En,Fr,De).n64", "Super Mario 64"),
+            ("Bug's Life, A (Europe).n64", "A Bug's Life"),
+            ("Star Wars - Rogue Squadron (Europe) (En,Fr,De).z64", "Star Wars: Rogue Squadron"),
+            ("Mario Kart 64 (Europe) (Rev A).v64", "Mario Kart 64"),
+            ("Clay Fighter 63 1-3 (Europe).n64", "Clay Fighter 63 1-3"),
+            ("Beetle Adventure Racing! (Europe) (En,Fr,De).n64", "Beetle Adventure Racing!"),
+            ("Dr. Mario 64 (USA).z64", "Dr. Mario 64"),
+            ("GoldenEye 007 [!].z64", "GoldenEye 007"),
+            ("Homebrew Demo.z64", "Homebrew Demo"),
+        ];
+        for (file, title) in cases {
+            assert_eq!(display_name(file), title, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_game_s_saves_are_found_by_its_rom_hash() {
+        let sha = "C792E5EBCBA34C8D98C0C44CF29747C8EE67E7B907FCC77887F9FF2523F80572";
+        let names = [
+            "SUPER MARIO 64-C792E5EBCBA34C8D98C0C44CF29747C8EE67E7B907FCC77887F9FF2523F80572.eep",
+            "SUPER MARIO 64-C792E5EBCBA34C8D98C0C44CF29747C8EE67E7B907FCC77887F9FF2523F80572.mpk",
+            "SUPER MARIO 64-C792E5EBCBA34C8D98C0C44CF29747C8EE67E7B907FCC77887F9FF2523F80572.txt",
+            "THE LEGEND OF ZELDA-74F9266FD7FA23CC700B5B46A21FBE99CDC6EA10438BC4B48EEB625763B8611C.sra",
+        ];
+        assert_eq!(save_files(names, &sha.to_lowercase()), names[..2].to_vec());
+    }
+
+    /// The European Super Mario 64 tested by hand: its save was named after this hash.
+    #[test]
+    #[ignore]
+    fn live_the_tested_rom_gives_the_hash_of_its_save() {
+        let path = std::path::PathBuf::from(std::env::var("N64_TEST_ROM").expect("N64_TEST_ROM"));
+        let header = read_header(&path).unwrap();
+        assert_eq!(header.internal_name, "SUPER MARIO 64");
+        assert_eq!(header.game_code, "NSMP");
+        assert_eq!(header.game_id(), "n64-a03cf036bcc1c5d2");
+        assert_eq!(
+            sha256_z64(&path).unwrap(),
+            "C792E5EBCBA34C8D98C0C44CF29747C8EE67E7B907FCC77887F9FF2523F80572"
+        );
+    }
+}

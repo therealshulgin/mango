@@ -129,6 +129,9 @@ pub struct MangoConfig {
     /// subfolders to fill in the prepare wizard.
     #[serde(default)]
     pub dump_dirs: Vec<String>,
+    /// The N64 ROMs of the dump folders join the library, played through the emulator.
+    #[serde(default)]
+    pub n64_emulation: bool,
 }
 
 impl Default for MangoConfig {
@@ -157,6 +160,27 @@ pub enum AdapterKind {
     LasRecomp,
     RecompManifest,
     Manual,
+    /// An N64 ROM from the dump folders, played through the emulator (`GameEntry::rom`).
+    Emulated,
+}
+
+/// The emulator Mango installs for the N64, as the settings show it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmulationStatus {
+    pub engine: String,
+    pub version: String,
+    pub installed: bool,
+}
+
+/// The ROM behind an emulated game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RomRef {
+    pub path: String,
+    /// Media, two-letter cartridge ID and region, from the header: "NSMP".
+    pub game_code: String,
+    /// SHA-256 of the ROM in .z64 order, once computed: the emulator names saves after it.
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -282,6 +306,9 @@ pub struct GameEntry {
     /// an antivirus...). A reinstall puts them back.
     #[serde(default)]
     pub missing_files: bool,
+    /// For `AdapterKind::Emulated`: the ROM to play.
+    #[serde(default)]
+    pub rom: Option<RomRef>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -328,6 +355,10 @@ pub struct CatalogItem {
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags_en: Vec<String>,
+    /// For N64 projects: the two-letter cartridge IDs of the game they recompile ("SM" for
+    /// Super Mario 64), the same in every region. Links a ROM to its recomp.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub n64_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

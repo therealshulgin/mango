@@ -100,6 +100,29 @@ enum N64Order {
     Little,
 }
 
+/// Largest file taken for an N64 ROM: cartridges hold 64 MB at most, homebrew a little more.
+const N64_ROM_MAX_SIZE: u64 = 128 * 1024 * 1024;
+
+/// The N64 ROMs of the dump folders, subfolders included: files with an N64 extension and an
+/// N64 header, in any byte order. Zipped ROMs are not opened.
+pub(crate) fn n64_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
+    let roots = distinct_roots(dump_dirs);
+    let extensions: HashSet<String> = N64_EXTENSIONS.iter().map(|e| e.to_string()).collect();
+    walk(&roots, &extensions, &HashSet::new(), false)
+        .into_iter()
+        .filter(|f| !f.folder && (0x1000..=N64_ROM_MAX_SIZE).contains(&f.size))
+        .filter(|f| n64_game_code(&f.path).is_some())
+        .map(|f| f.path)
+        .collect()
+}
+
+/// An N64 ROM's bytes in the .z64 byte order, or `None` when they are not an N64 ROM's.
+pub(crate) fn n64_to_z64(mut data: Vec<u8>) -> Option<Vec<u8>> {
+    let order = n64_order(&data)?;
+    to_big_endian(&mut data, order);
+    Some(data)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Base,

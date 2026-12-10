@@ -86,9 +86,13 @@ pub(super) fn walk_detect_recursive(
 /// temporarily disconnected external drives marked as `offline: true`, as well as games whose
 /// files went missing (`missing_files`), so a reinstall can repair them.
 pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameEntry> {
-    let mut existing_by_id: HashMap<String, GameEntry> = existing
+    // Emulated games come from the dump folders, not from these: they pass through untouched
+    let (emulated, existing): (Vec<GameEntry>, Vec<GameEntry>) = existing
         .iter()
         .cloned()
+        .partition(|g| g.adapter == AdapterKind::Emulated);
+    let mut existing_by_id: HashMap<String, GameEntry> = existing
+        .into_iter()
         .map(|g| (g.id.clone(), g))
         .collect();
 
@@ -134,19 +138,26 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         }
     }
 
-    // Sort: online before offline, most recently played first, then alphabetically
-    results.sort_by(|a, b| {
+    results.extend(emulated);
+    sort_library(&mut results);
+    results
+}
+
+/// Library order: online before offline, most recently played first; among games never played,
+/// recomps before emulated games, then by name.
+pub fn sort_library(entries: &mut [GameEntry]) {
+    entries.sort_by(|a, b| {
         a.offline
             .cmp(&b.offline)
             .then_with(|| match (&b.last_played, &a.last_played) {
                 (Some(bl), Some(al)) => bl.cmp(al),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                (None, None) => (a.adapter == AdapterKind::Emulated)
+                    .cmp(&(b.adapter == AdapterKind::Emulated))
+                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
             })
     });
-
-    results
 }
 
 /// Quick multi-drive auto-discovery for public/multi-PC onboarding.

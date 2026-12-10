@@ -169,12 +169,7 @@ pub(super) fn n64_game_code(path: &Path) -> Option<(String, N64Order)> {
     if head.len() < 0x40 {
         return None;
     }
-    let order = match &head[0..4] {
-        [0x80, 0x37, 0x12, 0x40] => N64Order::Big,
-        [0x37, 0x80, 0x40, 0x12] => N64Order::Swapped,
-        [0x40, 0x12, 0x37, 0x80] => N64Order::Little,
-        _ => return None,
-    };
+    let order = n64_order(&head)?;
     to_big_endian(&mut head, order);
     let code = &head[0x3B..0x3F];
     if !code[1..3].iter().all(u8::is_ascii_alphanumeric) {
@@ -191,6 +186,16 @@ pub(super) fn n64_game_code(path: &Path) -> Option<(String, N64Order)> {
         })
         .collect();
     Some((code, order))
+}
+
+/// An N64 ROM's byte order, from its first four bytes.
+pub(super) fn n64_order(head: &[u8]) -> Option<N64Order> {
+    match head.get(..4)? {
+        [0x80, 0x37, 0x12, 0x40] => Some(N64Order::Big),
+        [0x37, 0x80, 0x40, 0x12] => Some(N64Order::Swapped),
+        [0x40, 0x12, 0x37, 0x80] => Some(N64Order::Little),
+        _ => None,
+    }
 }
 
 /// .v64 and .n64 ROMs back to the .z64 byte order, which dump CRCs are given for.

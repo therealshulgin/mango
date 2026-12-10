@@ -7,7 +7,7 @@ pub(super) const MAX_DOWNLOAD_BYTES: u64 = 6 * 1024 * 1024 * 1024; // 6 GiB
 pub(super) const MAX_RELEASE_ZIP_FILES: usize = 40_000;
 pub(super) const MAX_RELEASE_ZIP_BYTES: u64 = 10 * 1024 * 1024 * 1024; // 10 GiB
 
-pub(super) async fn download_file(
+pub(crate) async fn download_file(
     app: &AppHandle,
     game_id: &str,
     title: &str,

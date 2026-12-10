@@ -1,5 +1,5 @@
 use crate::config::backups_dir;
-use crate::models::{GameEntry, SaveBackupInfo};
+use crate::models::{AdapterKind, GameEntry, SaveBackupInfo};
 use chrono::{DateTime, Local, Utc};
 use std::fs;
 use std::io::Read;
@@ -50,6 +50,38 @@ fn sanitize_label(raw: &str) -> String {
     } else {
         trimmed.chars().take(48).collect()
     }
+}
+
+/// An emulated game's saves sit in the emulator's folder, next to every other ROM's: its
+/// backups only take the files named after its ROM (`<NAME>-<SHA-256>.<eep|sra|fla|mpk>`).
+/// `None` for any other game, whose saves folder is its own.
+fn rom_hash(game: &GameEntry) -> Result<Option<String>, String> {
+    if game.adapter != AdapterKind::Emulated {
+        return Ok(None);
+    }
+    let rom = game.rom.as_ref().ok_or("NO_SAVES_DIR")?;
+    if let Some(hash) = &rom.sha256 {
+        return Ok(Some(hash.clone()));
+    }
+    crate::emulation::rom::sha256_z64(Path::new(&rom.path))
+        .map(Some)
+        .ok_or_else(|| format!("EMU_ROM_MISSING|{}", rom.path))
+}
+
+/// The files of one ROM in an emulator's saves folder.
+fn rom_save_files(dir: &Path, hash: &str) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let names: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    crate::emulation::rom::save_files(names.iter().map(String::as_str), hash)
+        .into_iter()
+        .map(|name| dir.join(name))
+        .collect()
 }
 
 fn has_any_files(dir: &Path) -> bool {
@@ -144,7 +176,12 @@ pub fn create_save_backup(
         .ok_or("NO_SAVES_DIR")?;
     let saves_dir = Path::new(saves_str);
 
-    if !has_any_files(saves_dir) {
+    let rom_files = rom_hash(game)?.map(|hash| rom_save_files(saves_dir, &hash));
+    let empty = match &rom_files {
+        Some(files) => files.is_empty(),
+        None => !has_any_files(saves_dir),
+    };
+    if empty {
         return Err("NO_SAVE_FILES".into());
     }
 
@@ -165,7 +202,26 @@ pub fn create_save_backup(
         let options =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
-        for entry in WalkDir::new(saves_dir).follow_links(false).into_iter().flatten() {
+        if let Some(files) = &rom_files {
+            for path in files {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                zip_writer
+                    .start_file(name.as_ref(), options)
+                    .map_err(|e| e.to_string())?;
+                let mut f = fs::File::open(path).map_err(|e| e.to_string())?;
+                std::io::copy(&mut f, &mut zip_writer).map_err(|e| e.to_string())?;
+            }
+        }
+        let whole_folder = if rom_files.is_some() {
+            Vec::new()
+        } else {
+            WalkDir::new(saves_dir)
+                .follow_links(false)
+                .into_iter()
+                .flatten()
+                .collect()
+        };
+        for entry in whole_folder {
             if entry.path_is_symlink() {
                 continue;
             }
@@ -297,6 +353,10 @@ pub fn restore_save_backup(
         .ok_or("NO_SAVES_DIR")?;
     let saves_dir = Path::new(saves_str);
 
+    if let Some(hash) = rom_hash(game)? {
+        return restore_rom_saves(game, &target_zip, saves_dir, &hash);
+    }
+
     let saves_parent = saves_dir
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -351,6 +411,53 @@ pub fn restore_save_backup(
     Ok(list_save_backups(game))
 }
 
+/// Restores an emulated game's saves in the emulator's shared folder: only the files of its own
+/// ROM are replaced, the other games' saves next to them are left as they are.
+fn restore_rom_saves(
+    game: &GameEntry,
+    zip_path: &Path,
+    saves_dir: &Path,
+    hash: &str,
+) -> Result<Vec<SaveBackupInfo>, String> {
+    fs::create_dir_all(saves_dir).map_err(|e| e.to_string())?;
+    let staging = saves_dir.join(format!(
+        ".restore-staging-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    if let Err(e) = extract_backup_to_staging(zip_path, &staging) {
+        remove_dir_clean(&staging);
+        return Err(e);
+    }
+    // Anything in the archive that is not this ROM's save is ignored
+    let restored = rom_save_files(&staging, hash);
+
+    let current = rom_save_files(saves_dir, hash);
+    if !current.is_empty() {
+        if let Err(e) = create_save_backup(game, Some("pre-restore"), true) {
+            remove_dir_clean(&staging);
+            return Err(format!(
+                "Restauration annulée : impossible de créer le backup de sécurité pre-restore ({})",
+                e
+            ));
+        }
+    }
+    let result = (|| -> Result<(), String> {
+        for path in &current {
+            fs::remove_file(path).map_err(|e| {
+                format!("Impossible de remplacer les sauvegardes (fermer le jeu s'il est ouvert) : {e}")
+            })?;
+        }
+        for path in &restored {
+            let name = path.file_name().ok_or("Nom de sauvegarde invalide.")?;
+            fs::copy(path, saves_dir.join(name)).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })();
+    remove_dir_clean(&staging);
+    result?;
+    Ok(list_save_backups(game))
+}
+
 pub fn delete_save_backup(
     game: &GameEntry,
     backup_path: &Path,
@@ -358,4 +465,64 @@ pub fn delete_save_backup(
     let target_zip = ensure_inside_game_backups(game, backup_path)?;
     fs::remove_file(&target_zip).map_err(|e| format!("Suppression échouée : {}", e))?;
     Ok(list_save_backups(game))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::RomRef;
+
+    const SHA: &str = "C792E5EBCBA34C8D98C0C44CF29747C8EE67E7B907FCC77887F9FF2523F80572";
+
+    fn emulated(saves_dir: &Path, sha256: Option<&str>) -> GameEntry {
+        let mut game = crate::emulation::library::entry_for(
+            Path::new(r"C:\ROMS\Super Mario 64 (Europe).n64"),
+            &crate::emulation::rom::RomHeader {
+                internal_name: "SUPER MARIO 64".into(),
+                crc1: 1,
+                crc2: 2,
+                game_code: "NSMP".into(),
+            },
+            "",
+        );
+        game.saves_dir = Some(saves_dir.to_string_lossy().into_owned());
+        game.rom = Some(RomRef {
+            path: r"C:\ROMS\Super Mario 64 (Europe).n64".into(),
+            game_code: "NSMP".into(),
+            sha256: sha256.map(String::from),
+        });
+        game
+    }
+
+    #[test]
+    fn an_emulated_game_s_backup_holds_only_its_rom_s_saves() {
+        let dir = std::env::temp_dir().join(format!("mango-rom-saves-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mine = dir.join(format!("SUPER MARIO 64-{SHA}.eep"));
+        fs::write(&mine, b"mario").unwrap();
+        fs::write(dir.join("THE LEGEND OF ZELDA-74F9266F.sra"), b"zelda").unwrap();
+        fs::create_dir_all(dir.join("sub")).unwrap();
+
+        let game = emulated(&dir, Some(SHA));
+        assert_eq!(rom_hash(&game).unwrap().as_deref(), Some(SHA));
+        assert_eq!(rom_save_files(&dir, SHA), vec![mine]);
+        // Another ROM's saves never count as this game's
+        assert!(rom_save_files(&dir, "00").is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_recomp_keeps_its_whole_saves_folder() {
+        let mut game = emulated(Path::new(r"C:\saves"), None);
+        game.adapter = AdapterKind::RecompManifest;
+        assert_eq!(rom_hash(&game).unwrap(), None);
+    }
+
+    #[test]
+    fn an_emulated_game_without_its_rom_says_so() {
+        let game = emulated(Path::new(r"C:\saves"), None);
+        let err = rom_hash(&game).unwrap_err();
+        assert!(err.starts_with("EMU_ROM_MISSING|"), "{err}");
+    }
 }

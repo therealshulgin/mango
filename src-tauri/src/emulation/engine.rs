@@ -1,0 +1,305 @@
+//! The emulator Mango installs: one pinned, tested version per engine, checked before it runs.
+//!
+//! Mango never takes "the latest" release. A new version comes with Mango (or, later, with the
+//! remote catalog) once its command line and config format have been checked.
+
+use crate::config::{app_data_dir, engines_dir};
+use crate::runtimes;
+use crate::updater::{download_file, emit_progress};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use tauri::AppHandle;
+
+/// One downloadable engine build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnginePin {
+    /// Folder name under `engines\`.
+    pub id: &'static str,
+    pub name: &'static str,
+    pub version: &'static str,
+    /// The release asset is saved under this name.
+    pub file_name: &'static str,
+    pub url: &'static str,
+    pub size: u64,
+    /// Uppercase hex.
+    pub sha256: &'static str,
+    /// Common name of the Authenticode certificate the file must be signed with.
+    pub signer: &'static str,
+}
+
+/// gopher64 1.2.4 for Windows x64, tested with Mango on 2026-12-10 (HANDOVER-18).
+pub const GOPHER64: EnginePin = EnginePin {
+    id: "gopher64",
+    name: "gopher64",
+    version: "1.2.4",
+    file_name: "gopher64.exe",
+    url: "https://github.com/gopher64/gopher64/releases/download/v1.2.4/gopher64-windows-x86_64.exe",
+    size: 58_081_088,
+    sha256: "FB73DB8E3F532B68C6FCE0A0171F3683CB1899659664C683E50E59729D9ECB8F",
+    signer: "SignPath Foundation",
+};
+
+pub fn engine_dir(pin: &EnginePin) -> PathBuf {
+    engines_dir().join(pin.id)
+}
+
+pub fn exe_path(pin: &EnginePin) -> PathBuf {
+    engine_dir(pin).join(pin.file_name)
+}
+
+/// What gopher64 keeps in portable mode (`portable.txt` next to its exe): config and saves.
+pub fn data_dir(pin: &EnginePin) -> PathBuf {
+    engine_dir(pin).join("portable_data")
+}
+
+pub fn config_path(pin: &EnginePin) -> PathBuf {
+    data_dir(pin).join("config").join("config.json")
+}
+
+/// The exe is in place at its pinned size; its hash and signature were checked on install.
+pub fn is_installed(pin: &EnginePin) -> bool {
+    fs::metadata(exe_path(pin)).is_ok_and(|m| m.is_file() && m.len() == pin.size)
+}
+
+/// Uppercase hex of a digest.
+pub fn hex_upper(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02X}")).collect()
+}
+
+/// SHA-256 of a file, read in chunks.
+pub fn sha256_file(path: &Path) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex_upper(&hasher.finalize()))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum CheckError {
+    Size { expected: u64, found: u64 },
+    Hash { expected: String, found: String },
+    Io(String),
+}
+
+/// Size, then SHA-256: a download that fails either is never run.
+pub fn check_download(path: &Path, pin: &EnginePin) -> Result<(), CheckError> {
+    let found = fs::metadata(path)
+        .map_err(|e| CheckError::Io(e.to_string()))?
+        .len();
+    if found != pin.size {
+        return Err(CheckError::Size { expected: pin.size, found });
+    }
+    let hash = sha256_file(path).map_err(|e| CheckError::Io(e.to_string()))?;
+    if !hash.eq_ignore_ascii_case(pin.sha256) {
+        return Err(CheckError::Hash { expected: pin.sha256.to_string(), found: hash });
+    }
+    Ok(())
+}
+
+/// Installs the engine if needed (download, size, SHA-256, signature, portable mode) and
+/// returns its exe. Progress goes to `game_id`'s progress panel.
+pub async fn ensure_installed(
+    app: &AppHandle,
+    game_id: &str,
+    title: &str,
+    pin: &EnginePin,
+) -> Result<PathBuf, String> {
+    let exe = exe_path(pin);
+    if is_installed(pin) {
+        write_portable_marker(pin)?;
+        return Ok(exe);
+    }
+    let staging = app_data_dir().join("staging").join(format!("engine-{}", pin.id));
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let result = install_from(app, game_id, title, pin, &staging).await;
+    let _ = fs::remove_dir_all(&staging);
+    if let Err(e) = &result {
+        emit_progress(app, game_id, title, "error", 1.0, e, None, true, Some(e.clone()));
+    }
+    result
+}
+
+async fn install_from(
+    app: &AppHandle,
+    game_id: &str,
+    title: &str,
+    pin: &EnginePin,
+    staging: &Path,
+) -> Result<PathBuf, String> {
+    let message = format!("{} {}", pin.name, pin.version);
+    emit_progress(app, game_id, title, "download", 0.02, &message, None, false, None);
+    let part = staging.join(pin.file_name);
+    download_file(app, game_id, title, pin.url, &part, 0.02, 0.9).await?;
+
+    emit_progress(app, game_id, title, "verify", 0.92, &message, None, false, None);
+    let (checked, owned) = (part.clone(), *pin);
+    tokio::task::spawn_blocking(move || check_download(&checked, &owned))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| match e {
+            CheckError::Io(e) => e,
+            _ => "EMU_ENGINE_CHECK".to_string(),
+        })?;
+    let (signed_path, signer) = (part.clone(), pin.signer);
+    let signed = tokio::task::spawn_blocking(move || runtimes::is_signed_by(&signed_path, signer))
+        .await
+        .map_err(|e| e.to_string())?;
+    if !signed {
+        return Err("EMU_ENGINE_SIGNATURE".into());
+    }
+
+    let dir = engine_dir(pin);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let exe = exe_path(pin);
+    if exe.exists() {
+        fs::remove_file(&exe).map_err(|e| e.to_string())?;
+    }
+    if fs::rename(&part, &exe).is_err() {
+        fs::copy(&part, &exe).map_err(|e| e.to_string())?;
+    }
+    write_portable_marker(pin)?;
+    let imported = import_previous_saves(dirs::config_dir().map(|d| d.join(pin.id)), &data_dir(pin));
+    // Progress messages are in French for now, like the others (roadmap step 9)
+    let done = if imported > 0 {
+        format!("{message} · {imported} sauvegardes importées")
+    } else {
+        message
+    };
+    emit_progress(app, game_id, title, "done", 1.0, &done, None, true, None);
+    Ok(exe)
+}
+
+/// `portable.txt` keeps the engine's config and saves in its own folder, away from any
+/// gopher64 the player runs on their own.
+fn write_portable_marker(pin: &EnginePin) -> Result<(), String> {
+    let marker = engine_dir(pin).join("portable.txt");
+    if marker.is_file() {
+        return Ok(());
+    }
+    fs::write(&marker, b"").map_err(|e| e.to_string())
+}
+
+/// Saves and save states left by a gopher64 the player ran on their own (its profile folder,
+/// `%APPDATA%\gopher64`), copied once into Mango's engine. Nothing is moved or overwritten.
+/// Returns how many files were copied.
+pub fn import_previous_saves(profile: Option<PathBuf>, engine_data: &Path) -> usize {
+    let Some(profile) = profile.filter(|p| p.is_dir()) else {
+        return 0;
+    };
+    let mut copied = 0;
+    for sub in ["saves", "states"] {
+        let Ok(entries) = fs::read_dir(profile.join(sub)) else {
+            continue;
+        };
+        let target = engine_data.join("data").join(sub);
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            let to = target.join(entry.file_name());
+            if to.exists() || fs::create_dir_all(&target).is_err() {
+                continue;
+            }
+            if fs::copy(entry.path(), &to).is_ok() {
+                copied += 1;
+            }
+        }
+    }
+    copied
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mango-engine-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_file_s_sha256_is_uppercase_hex() {
+        let path = temp_dir("hash").join("abc.bin");
+        fs::write(&path, b"abc").unwrap();
+        assert_eq!(
+            sha256_file(&path).unwrap(),
+            "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"
+        );
+    }
+
+    #[test]
+    fn a_download_must_match_its_pin() {
+        let path = temp_dir("check").join("engine.exe");
+        fs::write(&path, b"abc").unwrap();
+        let pin = EnginePin {
+            size: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ..GOPHER64
+        };
+        assert_eq!(check_download(&path, &pin), Ok(()));
+        assert_eq!(
+            check_download(&path, &EnginePin { size: 4, ..pin }),
+            Err(CheckError::Size { expected: 4, found: 3 })
+        );
+        assert!(matches!(
+            check_download(&path, &EnginePin { sha256: "00", ..pin }),
+            Err(CheckError::Hash { .. })
+        ));
+    }
+
+    #[test]
+    fn the_gopher64_pin_is_complete() {
+        assert_eq!(GOPHER64.sha256.len(), 64);
+        assert!(GOPHER64
+            .url
+            .starts_with("https://github.com/gopher64/gopher64/releases/download/v"));
+        assert!(GOPHER64.url.contains(GOPHER64.version));
+    }
+
+    #[test]
+    fn earlier_saves_are_copied_once_and_never_overwritten() {
+        let root = temp_dir("import");
+        let profile = root.join("profile");
+        fs::create_dir_all(profile.join("saves")).unwrap();
+        fs::create_dir_all(profile.join("states")).unwrap();
+        fs::write(profile.join("saves").join("GAME-AA.eep"), b"old").unwrap();
+        fs::write(profile.join("saves").join("GAME-BB.sra"), b"other").unwrap();
+        fs::write(profile.join("states").join("GAME-AA.state0"), b"state").unwrap();
+
+        let engine_data = root.join("portable_data");
+        let target = engine_data.join("data");
+        fs::create_dir_all(target.join("saves")).unwrap();
+        fs::write(target.join("saves").join("GAME-AA.eep"), b"newer").unwrap();
+
+        assert_eq!(import_previous_saves(Some(profile.clone()), &engine_data), 2);
+        assert_eq!(fs::read(target.join("saves").join("GAME-AA.eep")).unwrap(), b"newer");
+        assert_eq!(fs::read(target.join("saves").join("GAME-BB.sra")).unwrap(), b"other");
+        assert_eq!(fs::read(target.join("states").join("GAME-AA.state0")).unwrap(), b"state");
+        // The player's own files stay where they were
+        assert!(profile.join("saves").join("GAME-BB.sra").is_file());
+        assert_eq!(import_previous_saves(Some(profile), &engine_data), 0);
+        assert_eq!(import_previous_saves(None, &engine_data), 0);
+    }
+
+    /// The build tested by hand on 2026-12-10, while it is still in the session's scratchpad.
+    #[test]
+    #[ignore]
+    fn live_the_downloaded_gopher64_matches_its_pin() {
+        let path = PathBuf::from(std::env::var("GOPHER64_EXE").expect("GOPHER64_EXE"));
+        assert_eq!(check_download(&path, &GOPHER64), Ok(()));
+        assert!(runtimes::is_signed_by(&path, GOPHER64.signer));
+        assert!(!runtimes::is_signed_by(&path, "Someone Else"));
+    }
+}

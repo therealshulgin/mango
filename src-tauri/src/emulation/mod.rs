@@ -1,0 +1,151 @@
+//! Emulation in Mango: one engine per console, driven without ever showing itself.
+//!
+//! The rule (ROADMAP.md): a console enters Mango only if a mature emulator can be driven
+//! invisibly. The game starts in one click, straight in full screen; the controllers work
+//! without setup, Switch ones included; quitting the game hands back to Mango. For the N64,
+//! the engine is gopher64 (GPL-3.0), downloaded from its own releases, never bundled.
+
+pub mod engine;
+pub mod gopher64;
+pub mod library;
+pub mod rom;
+
+use crate::config::write_atomic;
+use crate::models::{GameEntry, GlobalGraphicsConfig, MangoConfig};
+use serde_json::Value;
+use std::path::Path;
+use tauri::{AppHandle, Manager};
+
+/// One engine operation at a time: installing it, or getting it ready for a game.
+static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Installs the engine if it is missing, with progress shown under `game_id`.
+pub async fn install_engine(app: &AppHandle, game_id: &str, title: &str) -> Result<(), String> {
+    let _engine = ENGINE_LOCK.lock().await;
+    engine::ensure_installed(app, game_id, title, &engine::GOPHER64)
+        .await
+        .map(|_| ())
+}
+
+/// How one emulated game is shown, from Mango's graphics settings (global, unless the game
+/// keeps its own) and the screen it starts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Display {
+    pub fullscreen: bool,
+    pub widescreen: bool,
+    pub vsync: bool,
+    pub upscale: u8,
+}
+
+pub fn display_for(graphics: &GlobalGraphicsConfig, screen_height: u32) -> Display {
+    Display {
+        // Borderless and exclusive full screen look the same here: gopher64 draws borderless
+        fullscreen: graphics.display_mode != "windowed",
+        // gopher64 only knows 4:3 and 16:9; the wider formats keep the original picture
+        widescreen: graphics.aspect_ratio == "16:9",
+        vsync: graphics.vsync != "off",
+        upscale: match graphics.resolution.as_str() {
+            "720p" => 2,
+            "1080p" | "1440p" | "3440x1440" => 4,
+            "2160p" | "5120x1440" => 8,
+            _ => gopher64::upscale_for(screen_height),
+        },
+    }
+}
+
+fn screen_height(app: &AppHandle) -> u32 {
+    app.get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .map(|m| m.size().height)
+        .unwrap_or(1080)
+}
+
+/// Gets an emulated game ready: engine installed, controllers given to the players, settings
+/// written. Returns the entry with the program and arguments to start.
+pub async fn prepare_launch(
+    app: &AppHandle,
+    mut game: GameEntry,
+    config: &MangoConfig,
+) -> Result<GameEntry, String> {
+    let rom = game.rom.clone().ok_or("EMU_ROM_MISSING")?;
+    if !Path::new(&rom.path).is_file() {
+        return Err(format!("EMU_ROM_MISSING|{}", rom.path));
+    }
+    let _engine = ENGINE_LOCK.lock().await;
+    let pin = &engine::GOPHER64;
+    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+
+    // The controllers plugged in now go to players 1 to 4
+    let controllers = gopher64::list_controllers(&exe).await?;
+    let plan = gopher64::port_plan(&controllers);
+    for &(number, port) in &plan {
+        gopher64::assign_controller(&exe, number, port).await?;
+    }
+
+    let defaults = GlobalGraphicsConfig::default();
+    let graphics = if game.use_global_graphics {
+        &config.global_graphics
+    } else {
+        &defaults
+    };
+    let display = display_for(graphics, screen_height(app));
+    let settings = gopher64::Settings {
+        upscale: display.upscale,
+        widescreen: display.widescreen,
+        vsync: display.vsync,
+        layout: if config.controller_layout == "nintendo" {
+            gopher64::Layout::Nintendo
+        } else {
+            gopher64::Layout::Positional
+        },
+        players: plan.len(),
+    };
+    write_engine_config(&engine::config_path(pin), &settings)?;
+
+    game.exe_path = exe.to_string_lossy().into_owned();
+    game.launch_args = gopher64::launch_args(&rom.path, display.fullscreen);
+    game.launch_env.clear();
+    Ok(game)
+}
+
+/// gopher64 writes its `config.json` on first run (`--list-controllers` is enough); Mango then
+/// changes only its own keys in it.
+fn write_engine_config(path: &Path, settings: &gopher64::Settings) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+    let mut config: Value =
+        serde_json::from_str(&text).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+    gopher64::patch_config(&mut config, settings)
+        .map_err(|e| format!("EMU_ENGINE_FAILED|{e:?}"))?;
+    let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    write_atomic(path, text.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn graphics(display_mode: &str, resolution: &str, aspect: &str, vsync: &str) -> GlobalGraphicsConfig {
+        GlobalGraphicsConfig {
+            display_mode: display_mode.into(),
+            resolution: resolution.into(),
+            aspect_ratio: aspect.into(),
+            vsync: vsync.into(),
+            ..GlobalGraphicsConfig::default()
+        }
+    }
+
+    #[test]
+    fn mango_s_defaults_play_in_full_screen_at_the_screen_s_resolution() {
+        let d = display_for(&GlobalGraphicsConfig::default(), 2160);
+        assert_eq!(d, Display { fullscreen: true, widescreen: false, vsync: true, upscale: 8 });
+        assert_eq!(display_for(&GlobalGraphicsConfig::default(), 1080).upscale, 4);
+    }
+
+    #[test]
+    fn the_global_graphics_settings_reach_the_emulator() {
+        let d = display_for(&graphics("windowed", "720p", "16:9", "off"), 2160);
+        assert_eq!(d, Display { fullscreen: false, widescreen: true, vsync: false, upscale: 2 });
+        let d = display_for(&graphics("borderless", "1440p", "21:9", "fast"), 1080);
+        assert_eq!(d, Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4 });
+    }
+}

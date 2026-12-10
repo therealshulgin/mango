@@ -29,7 +29,7 @@ use self::discovery::*;
 #[allow(unused_imports)]
 use self::presence::*;
 pub use self::discovery::discover_recomp_folders;
-pub use self::discovery::scan_and_merge;
+pub use self::discovery::{scan_and_merge, sort_library};
 pub use self::paths::is_allowed_game_path;
 pub use self::paths::path_within;
 pub use self::presence::{files_missing, refresh_presence};

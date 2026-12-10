@@ -49,6 +49,11 @@ pub fn thumbs_dir() -> PathBuf {
     dir
 }
 
+/// Where Mango keeps the emulators it installs, one folder per engine.
+pub fn engines_dir() -> PathBuf {
+    app_data_dir().join("engines")
+}
+
 pub fn runtimes_dir() -> PathBuf {
     let dir = app_data_dir().join("runtimes");
     let _ = fs::create_dir_all(&dir);
@@ -111,6 +116,7 @@ pub fn default_config() -> MangoConfig {
         language: "fr".to_string(),
         global_graphics: GlobalGraphicsConfig::default(),
         dump_dirs: Vec::new(),
+        n64_emulation: false,
         catalog_url: String::new(),
         show_unprepared: true,
     }

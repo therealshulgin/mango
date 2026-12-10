@@ -35,13 +35,14 @@ pub async fn scan_library(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<GameEntry>, String> {
-    let scan_dirs = lock_recover(&state.config).scan_dirs.clone();
+    let config = lock_recover(&state.config).clone();
     let snapshot = lock_recover(&state.library).clone();
 
-    let mut merged =
-        tokio::task::spawn_blocking(move || scanner::scan_and_merge(&scan_dirs, &snapshot))
-            .await
-            .map_err(|e| e.to_string())?;
+    let mut merged = tokio::task::spawn_blocking(move || {
+        crate::emulation::library::scan_with_roms(&config, &snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
 
     let final_lib = {
         let mut lib = lock_recover(&state.library);
@@ -136,6 +137,7 @@ pub async fn add_manual_game(
         use_global_graphics: true,
         offline: false,
         missing_files: false,
+        rom: None,
     });
 
     if !req.name.trim().is_empty() {
