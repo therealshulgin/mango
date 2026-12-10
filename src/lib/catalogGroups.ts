@@ -20,13 +20,21 @@ const DEDICATED_ADAPTERS = new Set([
   "las_recomp",
 ]);
 
-function normalizedTitle(name: string): string {
-  return name
+/**
+ * What tells a game's title apart: its letters and digits in every script ("スーパーマリオ64" and
+ * "マリオカート64" are two games), without Latin accents, case or a project name in parentheses.
+ * Keeping Latin letters only reduced such titles to "64", or to nothing, and merged distinct
+ * games into one tile. A title with no letter or digit at all keeps its raw form.
+ */
+export function normalizedTitle(name: string): string {
+  const key = name
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFC")
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
-    .replace(/[^a-z0-9]+/g, "");
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+  return key || name.trim().toLowerCase();
 }
 
 /** Same game on the same console, whatever the project ("(HeyListen)" suffixes ignored). */

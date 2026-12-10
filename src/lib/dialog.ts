@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from "react";
+import { sounds } from "./sounds";
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -34,11 +35,39 @@ export function moveFocus(root: HTMLElement, delta: number): boolean {
   return true;
 }
 
-/** Activates the focused control inside `root` (controller A button). */
+/**
+ * The choice after `selected` among a list's options, wrapping around and skipping disabled
+ * ones (the "unknown value" an .ini setting may show); -1 when there is none.
+ */
+export function nextEnabledIndex(disabled: boolean[], selected: number): number {
+  const n = disabled.length;
+  for (let step = 1; step <= n; step++) {
+    const i = (((selected + step) % n) + n) % n;
+    if (!disabled[i]) return i;
+  }
+  return -1;
+}
+
+/**
+ * Activates the focused control inside `root` (controller A button). A controller cannot open
+ * a drop-down list: A moves it to its next choice instead, as a change of the player's would.
+ */
 export function activateFocused(root: HTMLElement): void {
   const el = document.activeElement as HTMLElement | null;
   if (!el || el === root || !root.contains(el)) return;
-  if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return;
+  if (el instanceof HTMLSelectElement) {
+    const options = Array.from(el.options);
+    const next = nextEnabledIndex(
+      options.map((o) => o.disabled),
+      el.selectedIndex
+    );
+    if (next < 0 || next === el.selectedIndex) return;
+    el.selectedIndex = next;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    sounds.tick();
+    return;
+  }
+  if (el.tagName === "TEXTAREA") return;
   if (el.tagName === "INPUT") {
     const type = (el as HTMLInputElement).type;
     if (type !== "checkbox" && type !== "radio") return;
