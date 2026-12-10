@@ -1,5 +1,6 @@
 use futures_util::StreamExt;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub fn is_disallowed_ip(ip: IpAddr) -> bool {
@@ -48,7 +49,11 @@ pub fn check_https_url(raw: &str) -> Result<reqwest::Url, String> {
     let host = parsed
         .host_str()
         .ok_or_else(|| "URL is missing a host.".to_string())?;
-    let host_lc = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    // `localhost.` is `localhost`: a name may end with the dot of the DNS root
+    let host_lc = host
+        .trim_matches(['[', ']'])
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
     if host_lc.is_empty()
         || host_lc == "localhost"
         || host_lc.ends_with(".localhost")
@@ -106,19 +111,55 @@ pub async fn validate_public_https_url(raw: &str) -> Result<reqwest::Url, String
     Ok(parsed)
 }
 
-fn client_builder(timeout_secs: u64) -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
+/// Resolves the host names of every connection Mango makes, and refuses a name that leads to a
+/// non-public address (NET-08). The redirect policy runs synchronously and can only check a
+/// target's syntax: `127.0.0.1.nip.io` or `printer.lan` pass it, and are refused here. The
+/// check is made on the very addresses connected to, so a name that answers otherwise between
+/// `validate_public_https_url` and the connection (DNS rebinding) is refused too. Literal IP
+/// addresses are never resolved: `check_https_url` covers them, redirects included.
+struct PublicOnlyResolver;
+
+impl reqwest::dns::Resolve for PublicOnlyResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .collect();
+            if addrs.is_empty() || addrs.iter().any(|a| is_disallowed_ip(a.ip())) {
+                return Err(format!("Host {} resolves to a non-public IP address.", host).into());
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// A proxy set in the environment resolves the names itself, and may well be on this PC or the
+/// local network: the resolver above would only see the proxy, and refuse it.
+fn proxy_in_environment() -> bool {
+    ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()))
+}
+
+fn client_builder() -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder()
         .user_agent(concat!(
             "Mango-Recomp-Launcher/",
             env!("CARGO_PKG_VERSION")
         ))
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(timeout_secs.max(5)))
+        .connect_timeout(Duration::from_secs(10));
+    if proxy_in_environment() {
+        builder
+    } else {
+        builder.dns_resolver(Arc::new(PublicOnlyResolver))
+    }
 }
 
-/// Builds an HTTP client with connect/request timeouts and redirect target validation.
-pub fn http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
-    let policy = reqwest::redirect::Policy::custom(|attempt| {
+/// At most six redirects, each to an https URL that `check_https_url` accepts; the names they
+/// lead to then go through `PublicOnlyResolver` like any other.
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 6 {
             return attempt.error("Too many HTTP redirects");
         }
@@ -126,17 +167,33 @@ pub fn http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
             Ok(_) => attempt.follow(),
             Err(e) => attempt.error(e),
         }
-    });
-    client_builder(timeout_secs)
-        .redirect(policy)
+    })
+}
+
+/// Builds an HTTP client with connect/request timeouts and redirect target validation.
+pub fn http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    client_builder()
+        .timeout(Duration::from_secs(timeout_secs.max(5)))
+        .redirect(redirect_policy())
         .build()
         .map_err(|e| e.to_string())
 }
 
 /// Same client, but redirects are returned as-is so their target can be read.
 pub fn http_client_no_redirect(timeout_secs: u64) -> Result<reqwest::Client, String> {
-    client_builder(timeout_secs)
+    client_builder()
+        .timeout(Duration::from_secs(timeout_secs.max(5)))
         .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// For release downloads: no overall deadline, which cut a big release that was still coming
+/// on a slow line (NET-12), but a connection that stays silent for a minute is dropped.
+pub fn http_client_download() -> Result<reqwest::Client, String> {
+    client_builder()
+        .read_timeout(Duration::from_secs(60))
+        .redirect(redirect_policy())
         .build()
         .map_err(|e| e.to_string())
 }
@@ -167,4 +224,67 @@ pub async fn read_body_limited(
         buf.extend_from_slice(&bytes);
     }
     Ok(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::dns::Resolve;
+
+    /// An error's message followed by those of its causes.
+    fn with_causes(err: &(dyn std::error::Error + 'static)) -> String {
+        let mut text = err.to_string();
+        let mut cause = err.source();
+        while let Some(c) = cause {
+            text.push_str(" | ");
+            text.push_str(&c.to_string());
+            cause = c.source();
+        }
+        text
+    }
+
+    #[test]
+    fn a_name_ending_with_the_root_dot_is_the_same_name() {
+        // NET-08: `localhost.` passed the check made on redirect targets
+        for url in ["https://localhost./", "https://LOCALHOST./x", "https://nas.local./"] {
+            assert!(check_https_url(url).is_err(), "{url}");
+        }
+        assert!(check_https_url("https://github.com./o/r").is_ok());
+    }
+
+    #[tokio::test]
+    async fn names_are_only_resolved_to_public_addresses() {
+        // NET-08: a redirect to `127.0.0.1.nip.io` or `printer.lan` reached this PC or the network
+        let resolve = |host: &str| PublicOnlyResolver.resolve(host.parse().unwrap());
+        assert!(resolve("1.1.1.1").await.is_ok());
+        for host in ["127.0.0.1", "192.168.1.10", "localhost"] {
+            let err = resolve(host).await.err().expect(host);
+            assert!(err.to_string().contains("non-public"), "{host}: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn every_client_refuses_a_name_that_leads_to_this_pc() {
+        if proxy_in_environment() {
+            return; // the proxy resolves the names
+        }
+        for client in [
+            http_client(5).unwrap(),
+            http_client_no_redirect(5).unwrap(),
+            http_client_download().unwrap(),
+        ] {
+            let err = client.get("https://localhost:9/").send().await.unwrap_err();
+            assert!(with_causes(&err).contains("non-public"), "{}", with_causes(&err));
+        }
+    }
+
+    #[test]
+    fn a_download_has_no_overall_deadline() {
+        // NET-12: the 30-minute deadline cut big releases that were still coming
+        let described = |client: reqwest::Client| format!("{:?}", client);
+        assert!(described(http_client(30).unwrap()).contains("TotalTimeout"));
+        let download = described(http_client_download().unwrap());
+        assert!(!download.contains("TotalTimeout"), "{download}");
+        assert!(download.contains("read_timeout"), "{download}");
+    }
 }

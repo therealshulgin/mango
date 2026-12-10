@@ -17,7 +17,9 @@ pub(crate) async fn download_file(
     end_p: f64,
 ) -> Result<(), String> {
     let validated_url = crate::net::validate_public_https_url(url).await?;
-    let client = crate::net::http_client(30 * 60)?;
+    // No overall deadline: a big release keeps coming on a slow line. A minute without any data
+    // ends it (the client's read timeout, and the guard on each chunk below).
+    let client = crate::net::http_client_download()?;
 
     let resp = client
         .get(validated_url)
@@ -43,14 +45,21 @@ pub(crate) async fn download_file(
     let mut downloaded: u64 = 0;
     let mut last_emit = std::time::Instant::now();
 
+    const STALLED: &str = "Téléchargement interrompu : délai d'attente réseau dépassé.";
     loop {
         let next_chunk = tokio::time::timeout(Duration::from_secs(60), stream.next())
             .await
-            .map_err(|_| "Téléchargement interrompu : délai d'attente réseau dépassé.".to_string())?;
+            .map_err(|_| STALLED.to_string())?;
         let Some(chunk) = next_chunk else {
             break;
         };
-        let bytes = chunk.map_err(|e| format!("Flux interrompu: {}", e))?;
+        let bytes = chunk.map_err(|e| {
+            if e.is_timeout() {
+                STALLED.to_string()
+            } else {
+                format!("Flux interrompu: {}", e)
+            }
+        })?;
         downloaded = downloaded.saturating_add(bytes.len() as u64);
         if downloaded > MAX_DOWNLOAD_BYTES {
             return Err("Téléchargement interrompu : taille maximale dépassée.".into());
