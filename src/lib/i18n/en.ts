@@ -259,6 +259,7 @@ export const en: Record<keyof typeof fr, string> = {
   "toast.updateFailed": "Update failed",
   "toast.installPrep": "Preparing download...",
   "toast.installed": "{name} added to library!",
+  "toast.installedPrepare": "{name} is installed! Last step: preparing it.",
   "toast.installFailed": "Download failed",
   "toast.shortcutCreated": "Desktop shortcut created ({file})",
   "toast.addedToMango": "{name} added to Mango",

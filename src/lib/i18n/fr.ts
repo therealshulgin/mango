@@ -259,6 +259,7 @@ export const fr = {
   "toast.updateFailed": "Échec de la mise à jour",
   "toast.installPrep": "Préparation du téléchargement...",
   "toast.installed": "{name} ajouté à la bibliothèque !",
+  "toast.installedPrepare": "{name} est installé ! Dernière étape : la préparation.",
   "toast.installFailed": "Téléchargement impossible",
   "toast.shortcutCreated": "Raccourci Bureau créé ({file})",
   "toast.addedToMango": "{name} ajouté à Mango",

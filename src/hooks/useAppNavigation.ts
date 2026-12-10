@@ -81,12 +81,14 @@ export function useAppNavigation({
   const handleNavAction = useCallback(
     (action: PadAction) => {
       if (action === "back") {
-        if (openGroup) {
-          sounds.back();
-          setOpenGameKey(null);
-        } else if (prepareGame) {
+        // The prepare wizard first: it opens on its own after a catalog install, over a game
+        // sheet the player may have opened meanwhile
+        if (prepareGame) {
           sounds.back();
           setPrepareGameId(null);
+        } else if (openGroup) {
+          sounds.back();
+          setOpenGameKey(null);
         } else if (artworkGame) {
           sounds.back();
           setArtworkGameId(null);

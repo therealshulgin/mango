@@ -272,7 +272,17 @@ export function useLibraryActions({
             : [entry, ...prev];
         });
         setLibraryVersion((v) => v + 1);
-        showToast(t(lang, "toast.installed", { name: item.name }));
+        if (entry.needs_prepare && entry.prepare_program) {
+          // Straight on to the prepare wizard, which looks for the player's dumps itself. The
+          // banner's "done" would sit over the wizard's buttons, and a wizard the player is
+          // already filling in for another game stays open.
+          sounds.confirm();
+          setProgressEv(null);
+          showToast(t(lang, "toast.installedPrepare", { name: item.name }));
+          setPrepareGameId((current) => current ?? entry.id);
+        } else {
+          showToast(t(lang, "toast.installed", { name: item.name }));
+        }
         runAutoFetchArtwork(false, lang, true, "auto");
       } catch (e) {
         setProgressEv({
