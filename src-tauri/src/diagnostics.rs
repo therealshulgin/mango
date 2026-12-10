@@ -331,50 +331,146 @@ fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> 
     out
 }
 
-fn anonymize_user(input: &str) -> String {
-    let mut out = input.to_string();
+/// What names the player in a report: their profile folders, their account and their computer.
+struct Identity {
+    profiles: Vec<String>,
+    user: Option<String>,
+    host: Option<String>,
+}
 
-    // 1. Redact full profile directory prefixes first (handles Microsoft accounts where
-    //    %USERPROFILE% folder differs from %USERNAME% and different drive letters/casing).
-    let mut profile_dirs: Vec<String> = Vec::new();
-    if let Ok(up) = std::env::var("USERPROFILE") {
-        let trimmed = up.trim().trim_end_matches(['\\', '/']);
-        if trimmed.len() >= 4 {
-            profile_dirs.push(trimmed.to_string());
+impl Identity {
+    fn current() -> Self {
+        // Microsoft accounts: the profile folder may differ from %USERNAME%, and its drive
+        // letter or casing from what logs print
+        let mut profiles: Vec<String> = Vec::new();
+        if let Ok(up) = std::env::var("USERPROFILE") {
+            let trimmed = up.trim().trim_end_matches(['\\', '/']);
+            if trimmed.len() >= 4 {
+                profiles.push(trimmed.to_string());
+            }
+        }
+        if let Some(home) = dirs::home_dir() {
+            let hs = home.to_string_lossy();
+            let trimmed = hs.trim().trim_end_matches(['\\', '/']);
+            if trimmed.len() >= 4 && !profiles.iter().any(|p| p.eq_ignore_ascii_case(trimmed)) {
+                profiles.push(trimmed.to_string());
+            }
+        }
+        Identity {
+            profiles,
+            user: std::env::var("USERNAME").or_else(|_| std::env::var("USER")).ok(),
+            host: std::env::var("COMPUTERNAME").ok(),
         }
     }
-    if let Some(home) = dirs::home_dir() {
-        let hs = home.to_string_lossy();
-        let trimmed = hs.trim().trim_end_matches(['\\', '/']);
-        if trimmed.len() >= 4 && !profile_dirs.iter().any(|p| p.eq_ignore_ascii_case(trimmed)) {
-            profile_dirs.push(trimmed.to_string());
-        }
-    }
-    for prof in profile_dirs {
+}
+
+fn anonymize_user(input: &str) -> String {
+    anonymize_as(input, &Identity::current())
+}
+
+fn anonymize_as(input: &str, me: &Identity) -> String {
+    // E-mail addresses first: an account name replaced inside one would leave the rest of it
+    let mut out = redact_emails(input);
+
+    // 1. Full profile folders, as paths and as file:/// URLs (a space written %20)
+    for prof in &me.profiles {
         let win_form = prof.replace('/', "\\");
         let slash_form = prof.replace('\\', "/");
-        out = replace_case_insensitive(&out, &win_form, "<USER_HOME>");
-        out = replace_case_insensitive(&out, &slash_form, "<USER_HOME>");
+        let url_form = slash_form.replace(' ', "%20");
+        for form in [&win_form, &slash_form, &url_form] {
+            out = replace_case_insensitive(&out, form, "<USER_HOME>");
+        }
     }
 
     // 2. Redact path-delimited username occurrences case-insensitively without corrupting
     //    unrelated words when %USERNAME% is short (e.g. "Al", "Ed").
-    if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
-        let u = user.trim();
-        if !u.is_empty() {
-            for (pat, rep) in [
-                (format!("\\{}\\", u), "\\<USER>\\"),
-                (format!("/{}/", u), "/<USER>/"),
-                (format!("\\{}/", u), "\\<USER>/"),
-                (format!("/{}\\", u), "/<USER>\\"),
-            ] {
-                out = replace_case_insensitive(&out, &pat, rep);
-            }
-            if u.len() >= 4 {
-                out = replace_case_insensitive(&out, u, "<USER>");
-            }
+    if let Some(u) = me.user.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+        for (pat, rep) in [
+            (format!("\\{}\\", u), "\\<USER>\\"),
+            (format!("/{}/", u), "/<USER>/"),
+            (format!("\\{}/", u), "\\<USER>/"),
+            (format!("/{}\\", u), "/<USER>\\"),
+        ] {
+            out = replace_case_insensitive(&out, &pat, rep);
+        }
+        if u.len() >= 4 {
+            out = replace_case_insensitive(&out, u, "<USER>");
         }
     }
+
+    // 3. What still names the player (DATA-05): a profile folder's 8.3 short form, which spells
+    //    most of the account's name (C:\Users\JEAN-B~1), and the computer's name
+    out = redact_short_profiles(&out);
+    if let Some(host) = me.host.as_deref().map(str::trim).filter(|h| h.len() >= 3) {
+        out = replace_case_insensitive(&out, host, "<HOST>");
+    }
+    out
+}
+
+/// `C:\Users\JEAN-B~1\...` -> `<USER_HOME>\...`: a profile folder in its 8.3 short form.
+fn redact_short_profiles(input: &str) -> String {
+    // ASCII lowercase keeps every byte offset of `input`
+    let lower = input.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let (mut copied, mut from) = (0, 0);
+    while let Some((at, len)) = ["\\users\\", "/users/"]
+        .iter()
+        .filter_map(|n| lower[from..].find(n).map(|i| (from + i, n.len())))
+        .min()
+    {
+        let segment = at + len;
+        let end = lower[segment..]
+            .find(|c: char| matches!(c, '\\' | '/' | '"' | '\'') || c.is_whitespace())
+            .map_or(lower.len(), |i| segment + i);
+        let short = lower[segment..end]
+            .rsplit_once('~')
+            .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if short {
+            // With its drive letter
+            let drive = at >= 2 && bytes[at - 1] == b':' && bytes[at - 2].is_ascii_alphabetic();
+            let start = if drive { at - 2 } else { at };
+            out.push_str(&input[copied..start.max(copied)]);
+            out.push_str("<USER_HOME>");
+            copied = end;
+        }
+        from = end;
+    }
+    out.push_str(&input[copied..]);
+    out
+}
+
+/// `name@example.com` -> `<EMAIL>`.
+fn redact_emails(input: &str) -> String {
+    let b = input.as_bytes();
+    let local = |c: u8| c.is_ascii_alphanumeric() || b"._%+-".contains(&c);
+    let domain = |c: u8| c.is_ascii_alphanumeric() || c == b'.' || c == b'-';
+    let mut out = String::with_capacity(input.len());
+    let (mut copied, mut i) = (0, 0);
+    while i < b.len() {
+        if b[i] == b'@' {
+            let mut start = i;
+            while start > copied && local(b[start - 1]) {
+                start -= 1;
+            }
+            let mut end = i + 1;
+            while end < b.len() && domain(b[end]) {
+                end += 1;
+            }
+            while end > i + 1 && b[end - 1] == b'.' {
+                end -= 1;
+            }
+            if start < i && input[i + 1..end].contains('.') {
+                out.push_str(&input[copied..start]);
+                out.push_str("<EMAIL>");
+                copied = end;
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&input[copied..]);
     out
 }
 
@@ -455,10 +551,12 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
     }
 
     if let Some(sel) = &logs.selected_path {
-        let fname = Path::new(sel)
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy();
+        let fname = anonymize_user(
+            &Path::new(sel)
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy(),
+        );
         out.push_str(&format!(
             "\n### Latest Log (`{}` - {} errors, {} warnings)\n",
             fname, logs.error_count, logs.warn_count
@@ -489,4 +587,39 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
     }
 
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_names_neither_the_player_nor_the_computer() {
+        // DATA-05: the 8.3 short name, the computer's name, e-mails and file:/// URLs got through
+        let me = Identity {
+            profiles: vec![r"C:\Users\Jean-Baptiste Martin".into()],
+            user: Some("Jean-Baptiste Martin".into()),
+            host: Some("JBM-GAMING-PC".into()),
+        };
+        for line in [
+            r"[error] failed to open C:\Users\Jean-Baptiste Martin\Documents\x.sav",
+            r"[error] failed to open C:\Users\JEAN-B~1\AppData\Local\Temp\shader_cache.bin",
+            "[warn] loading file:///C:/Users/Jean-Baptiste%20Martin/AppData/Roaming/game/a.toml",
+            "[warn] fallback: host JBM-GAMING-PC, account jean.baptiste.martin@example.com",
+            "[error] crash dump written to C:/Users/JEAN-B~1/AppData/Local/CrashDumps/game.dmp",
+        ] {
+            let out = anonymize_as(line, &me);
+            for leak in ["JEAN-B", "Jean-Baptiste", "jean.baptiste", "JBM-GAMING", "example.com"] {
+                assert!(!out.contains(leak), "{line} -> {out}");
+            }
+        }
+        assert_eq!(anonymize_as(r"C:\Users\JEAN-B~1\x.log", &me), r"<USER_HOME>\x.log");
+        assert_eq!(anonymize_as("write to me@example.com.", &me), "write to <EMAIL>.");
+        // What says nothing of the player stays as it is, other alphabets included
+        let neutral =
+            ["[info] 12 shaders, 3 missing", "vsync @ 144 Hz", r"D:\Mods~2\a.pak", "ü@ünï ~1"];
+        for line in neutral {
+            assert_eq!(anonymize_as(line, &me), line);
+        }
+    }
 }
