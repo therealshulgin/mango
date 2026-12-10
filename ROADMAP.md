@@ -87,14 +87,16 @@ GPL-3.0), essayé avec succès.
 
 ### Qualité : solder la dette
 
-8. **Les dernières trouvailles de la revue**, et les petits défauts relevés depuis :
-   - la trentaine de trouvailles de gravité basse de la revue adverse ;
-   - une recomp' installée depuis le catalogue sans manifeste peut apparaître en double quand sa
-     nouvelle release en apporte un ;
-   - les releases lues sur les pages publiques n'ont ni date ni nom ;
-   - la recherche automatique de jaquette peut donner une boîte sans rapport à un jeu au nom
-     inconnu ;
-   - l'assistant de préparation peut proposer comme dump un dossier qui contient le jeu lui-même.
+8. **Les dernières trouvailles de la revue (fait)**, et les petits défauts relevés depuis :
+   - les trouvailles de gravité basse de la revue adverse sont corrigées : réseau et catalogue
+     distant, scan et fichiers, sauvegardes et mods, interface et manette, lancement élevé, mises
+     à jour annulées proprement en cas d'échec. Seule la bannière de progression en anglais
+     attend l'étape 9 ;
+   - un dossier n'a plus qu'une entrée dans la bibliothèque, même quand une release apporte un
+     manifeste ou qu'une installation vise un dossier déjà suivi ;
+   - une release trouvée par le flux public garde son titre et sa date ;
+   - l'eShop ne donne plus qu'une boîte du même jeu, et jamais pour un jeu N64 ;
+   - l'assistant ne propose plus le dossier du jeu lui-même comme dump.
 9. **Messages de progression traduits.** Les messages qu'envoie Mango pendant une installation,
    une mise à jour ou une préparation sont encore en français seulement. Ils suivront la langue
    choisie.
