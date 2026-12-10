@@ -48,8 +48,8 @@ fn ensure_safe_game_id(id: &str) -> Result<(), String> {
     }
 }
 
-/// True for `<game_id>.png` (legacy) and `<game_id>-<millis>.png` cache names only, so that
-/// ids sharing a prefix (`cat-totk` / `cat-totk-recomp`) never delete each other's covers.
+/// True for `<game_id>.png` (legacy) and `<game_id>-<millis>.<png|jpg>` cache names only, so
+/// that ids sharing a prefix (`cat-totk` / `cat-totk-recomp`) never delete each other's covers.
 fn is_cover_file_of(fname: &str, game_id: &str) -> bool {
     if fname == format!("{}.png", game_id) {
         return true;
@@ -57,23 +57,37 @@ fn is_cover_file_of(fname: &str, game_id: &str) -> bool {
     fname
         .strip_prefix(game_id)
         .and_then(|rest| rest.strip_prefix('-'))
-        .and_then(|rest| rest.strip_suffix(".png"))
+        .and_then(|rest| rest.strip_suffix(".png").or_else(|| rest.strip_suffix(".jpg")))
         .map(|stamp| !stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_digit()))
         .unwrap_or(false)
 }
 
 fn save_cover_png(game_id: &str, img: &DynamicImage) -> Result<PathBuf, String> {
+    let mut buf = Cursor::new(Vec::new());
+    img.write_to(&mut buf, ImageFormat::Png)
+        .map_err(|e| format!("Failed to save cover: {}", e))?;
+    save_cover_file(game_id, "png", buf.get_ref())
+}
+
+/// A downloaded PNG or JPEG is kept as it came: re-encoding it as PNG made it 2 to 5 times
+/// heavier (HANDOVER-20). Other formats are converted to PNG.
+fn save_downloaded_cover(game_id: &str, bytes: &[u8], img: &DynamicImage) -> Result<PathBuf, String> {
+    match image::guess_format(bytes) {
+        Ok(ImageFormat::Png) => save_cover_file(game_id, "png", bytes),
+        Ok(ImageFormat::Jpeg) => save_cover_file(game_id, "jpg", bytes),
+        _ => save_cover_png(game_id, img),
+    }
+}
+
+fn save_cover_file(game_id: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     ensure_safe_game_id(game_id)?;
     let dir = artwork_dir();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let cover_path = dir.join(format!("{}-{}.png", game_id, stamp));
-    let mut buf = Cursor::new(Vec::new());
-    img.write_to(&mut buf, ImageFormat::Png)
-        .map_err(|e| format!("Failed to save cover: {}", e))?;
-    crate::config::write_atomic(&cover_path, buf.get_ref())
+    let cover_path = dir.join(format!("{}-{}.{}", game_id, stamp, ext));
+    crate::config::write_atomic(&cover_path, bytes)
         .map_err(|e| format!("Failed to save cover: {}", e))?;
 
     // Remove older covers only once the new one is safely on disk
@@ -119,7 +133,7 @@ pub async fn download_artwork(game_id: &str, url: &str) -> Result<(String, Strin
     let gid = game_id.to_string();
     tokio::task::spawn_blocking(move || {
         let img = decode_image_bytes(&bytes)?;
-        let cover_path = save_cover_png(&gid, &img)?;
+        let cover_path = save_downloaded_cover(&gid, &bytes, &img)?;
         let ico_path = generate_hd_ico(&cover_path, &gid, true)?;
         Ok((
             cover_path.to_string_lossy().to_string(),
