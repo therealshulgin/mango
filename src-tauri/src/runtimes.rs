@@ -676,6 +676,6 @@ mod signature_tests {
         let _ = fs::remove_dir_all(&dir);
 
         // Validly signed, but by Microsoft
-        assert!(!is_vendor_signed(Path::new(r"C:Windowsexplorer.exe")));
+        assert!(!is_vendor_signed(Path::new(r"C:\Windows\explorer.exe")));
     }
 }
