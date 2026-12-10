@@ -236,6 +236,47 @@ fn catalog_installs_never_go_over_another_program() {
 }
 
 #[test]
+fn a_catalog_install_updates_the_entry_already_in_its_folder() {
+    // A folder a scan had found (`game-…`), installed again from the catalog with a release
+    // without a manifest (`cat-…`): the game used to show twice
+    let root = std::env::temp_dir().join(format!("mango-upsert-{}", uuid::Uuid::new_v4()));
+    let dir = root.join("Game");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("game.exe"), b"MZ").unwrap();
+    fs::write(
+        dir.join("recomplauncher.json"),
+        r#"{"name":"Game","repo":"someone/proj","start":{"program":["game.exe"]}}"#,
+    )
+    .unwrap();
+    let mut found = scan_single_folder(&dir).unwrap();
+    found.playtime_seconds = 5_400;
+    found.hidden = true;
+    let mut elsewhere = found.clone();
+    elsewhere.id = "game-elsewhere".into();
+    elsewhere.install_dir = root.join("Other").to_string_lossy().to_string();
+    let mut library = vec![elsewhere.clone(), found.clone()];
+
+    let mut installed = found.clone();
+    installed.id = "cat-proj".into();
+    installed.install_dir.push('\\');
+    installed.playtime_seconds = 0;
+    installed.installed_version = Some("v2".into());
+    let kept = upsert_installed(&mut library, installed.clone());
+    assert_eq!(library.len(), 2);
+    assert_eq!((kept.id.as_str(), kept.playtime_seconds), (found.id.as_str(), 5_400));
+    assert_eq!(kept.installed_version.as_deref(), Some("v2"));
+    assert!(!kept.hidden, "installed again: shown");
+    assert_eq!(library[1], kept);
+    assert_eq!(library[0], elsewhere);
+
+    // A folder no entry lives in: a new entry
+    installed.install_dir = root.join("New").to_string_lossy().to_string();
+    let added = upsert_installed(&mut library, installed);
+    assert_eq!((library.len(), added.id.as_str()), (3, "cat-proj"));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn an_installed_latest_release_needs_no_api_request() {
     // NET-B02: installed versions as this PC's library has them, against release page tags
     assert!(!is_newer(Some("0.1.23"), "v0.1.23"));

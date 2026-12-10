@@ -39,7 +39,8 @@ pub(super) fn normalize_lexical(p: &Path) -> PathBuf {
     out
 }
 
-pub(super) fn path_key(p: &Path) -> String {
+/// How a folder is compared: lexically, case-insensitively, without a trailing separator.
+pub(crate) fn path_key(p: &Path) -> String {
     normalize_lexical(p)
         .to_string_lossy()
         .replace('/', "\\")

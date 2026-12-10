@@ -35,12 +35,42 @@ pub(super) fn may_install_into(dir: &Path, repo: &str, library: &[GameEntry]) ->
     if marker.trim().eq_ignore_ascii_case(repo) {
         return true;
     }
-    let key = |p: &str| p.trim_end_matches(['\\', '/']).to_lowercase();
-    let dir_key = key(&dir.to_string_lossy());
     library.iter().any(|g| {
-        key(&g.install_dir) == dir_key
-            && g.repo.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(repo))
+        holds_folder(g, dir) && g.repo.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(repo))
     })
+}
+
+/// True when `game` lives in `dir`.
+fn holds_folder(game: &GameEntry, dir: &Path) -> bool {
+    path_key(Path::new(&game.install_dir)) == path_key(dir)
+}
+
+/// Puts a project just installed into the library: over the entry of the same id, else over the
+/// entry already living in its folder (a `game-…` a scan found, a `cat-…` installed without a
+/// manifest), which keeps its id, play time and cover. A second entry used to be added for the
+/// same folder. Installing shows the game, hidden or not before.
+pub(super) fn upsert_installed(library: &mut Vec<GameEntry>, entry: GameEntry) -> GameEntry {
+    let dir = PathBuf::from(&entry.install_dir);
+    let slot = library
+        .iter()
+        .position(|g| g.id == entry.id)
+        .or_else(|| library.iter().position(|g| holds_folder(g, &dir)));
+    let mut kept = match slot {
+        Some(i) => {
+            let id = library[i].id.clone();
+            let mut merged = merge_one(entry, Some(library[i].clone()));
+            merged.id = id;
+            merged
+        }
+        None => entry,
+    };
+    kept.hidden = false;
+    refresh_presence(&mut kept);
+    match slot {
+        Some(i) => library[i] = kept.clone(),
+        None => library.push(kept.clone()),
+    }
+    kept
 }
 
 pub(super) async fn install_catalog_project_inner(
@@ -59,14 +89,27 @@ pub(super) async fn install_catalog_project_inner(
         return Err("Chemin cible d'installation non autorisé.".into());
     }
     // Before anything is downloaded: a folder of the same name may belong to something else
-    let allowed = {
+    let (allowed, holder) = {
         let state = app.state::<AppState>();
         let lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
-        may_install_into(&target_dir, &item.repo, &lib)
+        let holder = lib
+            .iter()
+            .find(|g| holds_folder(g, &target_dir))
+            .map(|g| g.id.clone());
+        (may_install_into(&target_dir, &item.repo, &lib), holder)
     };
     if !allowed {
         return Err(format!("INSTALL_DIR_IN_USE|{}", target_dir.display()));
     }
+    // The game already living there is installed over, like an update: never while it runs, nor
+    // during another operation on it
+    let _holder_guard = match holder {
+        Some(id) => Some(crate::guards::ensure_not_running_and_lock_op(
+            app.state::<AppState>().inner(),
+            &id,
+        )?),
+        None => None,
+    };
 
     let release = download_release(app, &item.id, &item.name, &item.repo, &safe_item_id).await?;
     unpack_release(app, &item.id, &item.name, &release, &target_dir, &item.repo).await?;
@@ -132,18 +175,9 @@ pub(super) async fn install_catalog_project_inner(
     let entry = {
         let state = app.state::<AppState>();
         let mut lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(slot) = lib.iter_mut().find(|g| g.id == entry.id) {
-            let mut merged = merge_one(entry.clone(), Some(slot.clone()));
-            refresh_presence(&mut merged);
-            *slot = merged.clone();
-            save_library(&lib)?;
-            merged
-        } else {
-            refresh_presence(&mut entry);
-            lib.push(entry.clone());
-            save_library(&lib)?;
-            entry
-        }
+        let entry = upsert_installed(&mut lib, entry);
+        save_library(&lib)?;
+        entry
     };
 
     emit_progress(

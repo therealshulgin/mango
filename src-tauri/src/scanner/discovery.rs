@@ -104,6 +104,7 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         .iter()
         .cloned()
         .partition(|g| g.adapter == AdapterKind::Emulated);
+    let existing = merge_same_folder(existing);
     // The library's ids by folder, in library order
     let mut ids_by_folder: HashMap<String, Vec<String>> = HashMap::new();
     for g in &existing {
@@ -175,6 +176,50 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
     results.extend(emulated);
     sort_library(&mut results);
     results
+}
+
+/// One entry per folder. A library could hold a game twice, under two ids: a catalog project
+/// installed without a manifest (`cat-…`) that a scan found again as `game-…` once a release
+/// brought one, or a catalog install into a folder a scan had found, before scans and installs
+/// matched folders. The copies become one, with the older id: one given before a scan named the
+/// folder after its path (`cat-…`, a game added by hand), else the first. Its settings stay; play
+/// times add up, the latest session counts, a cover and an icon are kept, and the game stays
+/// hidden only when every copy was (a copy hidden to tidy the library must not hide the game).
+pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
+    let mut out: Vec<GameEntry> = Vec::with_capacity(entries.len());
+    let mut slot_by_folder: HashMap<String, usize> = HashMap::new();
+    for entry in entries {
+        let key = path_key(Path::new(&entry.install_dir));
+        let Some(&slot) = slot_by_folder.get(&key).filter(|_| !key.is_empty()) else {
+            slot_by_folder.insert(key, out.len());
+            out.push(entry);
+            continue;
+        };
+        let scan_id = stable_id(Path::new(&out[slot].install_dir));
+        let (mut kept, copy) = if out[slot].id == scan_id && entry.id != scan_id {
+            (entry, out[slot].clone())
+        } else {
+            (out[slot].clone(), entry)
+        };
+        kept.playtime_seconds = kept.playtime_seconds.saturating_add(copy.playtime_seconds);
+        // RFC 3339 times in UTC: their text sorts as they do
+        if copy.last_played > kept.last_played {
+            kept.last_played = copy.last_played;
+        }
+        kept.hidden = kept.hidden && copy.hidden;
+        let usable = |p: &Option<String>| p.as_deref().is_some_and(|p| Path::new(p).is_file());
+        if !usable(&kept.cover_path) && usable(&copy.cover_path) {
+            kept.cover_path = copy.cover_path;
+        }
+        if !usable(&kept.icon_path) && usable(&copy.icon_path) {
+            kept.icon_path = copy.icon_path;
+        }
+        if kept.prepared_version.is_none() {
+            kept.prepared_version = copy.prepared_version;
+        }
+        out[slot] = kept;
+    }
+    out
 }
 
 /// The library once a scan of `snapshot` is done, `live` being the library now: a game that

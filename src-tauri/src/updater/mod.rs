@@ -3,7 +3,7 @@ use crate::config::{app_data_dir, save_library};
 use crate::launcher::AppState;
 use crate::models::{AdapterKind, CatalogItem, GameEntry, ProgressEvent, UpdateInfo};
 use crate::scanner::{
-    files_missing, is_allowed_game_path, merge_one, path_within, prepared_by_the_player,
+    files_missing, is_allowed_game_path, merge_one, path_key, path_within, prepared_by_the_player,
     refresh_presence, scan_single_folder,
 };
 use futures_util::StreamExt;

@@ -492,6 +492,45 @@ fn a_folder_found_under_a_new_id_keeps_its_entry() {
 }
 
 #[test]
+fn two_entries_of_one_folder_become_one() {
+    // Before scans matched folders, a `cat-…` install whose next release brought a manifest was
+    // found again as `game-…`: both stayed, each with part of the play time
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
+    let cover = tmp.0.join("cover.png");
+    fs::write(&cover, b"png").unwrap();
+    let mut installed = entry_at(&game, &game.join("game.exe"), true);
+    installed.id = "cat-game-recomp".into();
+    installed.name = "Game Recomp".into();
+    installed.playtime_seconds = 7_200;
+    installed.last_played = Some("2026-11-02T20:00:00+00:00".into());
+    installed.hidden = true;
+    let mut scanned = entry_at(&game, &game.join("game.exe"), false);
+    scanned.playtime_seconds = 1_800;
+    scanned.last_played = Some("2026-12-01T20:00:00+00:00".into());
+    scanned.cover_path = Some(cover.to_string_lossy().to_string());
+    assert_eq!(scanned.id, stable_id(&game));
+
+    let dirs = vec![tmp.0.to_string_lossy().to_string()];
+    // Whatever their order in the library
+    for library in [vec![scanned.clone(), installed.clone()], vec![installed.clone(), scanned.clone()]] {
+        let lib = scan_and_merge(&dirs, &library);
+        assert_eq!(lib.len(), 1);
+        let g = &lib[0];
+        assert_eq!(g.id, "cat-game-recomp", "the older id");
+        assert_eq!(g.name, "Game Recomp");
+        assert_eq!(g.playtime_seconds, 9_000);
+        assert_eq!(g.last_played.as_deref(), Some("2026-12-01T20:00:00+00:00"));
+        assert_eq!(g.cover_path.as_deref(), Some(cover.to_string_lossy().as_ref()));
+        assert!(!g.hidden, "only one copy was hidden");
+        assert_eq!(scan_and_merge(&dirs, &lib).len(), 1);
+    }
+    // Hidden on purpose
+    scanned.hidden = true;
+    assert!(scan_and_merge(&dirs, &[installed, scanned])[0].hidden);
+}
+
+#[test]
 fn a_scan_keeps_what_changed_in_the_library_while_it_ran() {
     // The scan's result used to replace the library: a game installed meanwhile was lost, one
     // removed came back, a game hidden showed again (DATA-B02, UI-04)
