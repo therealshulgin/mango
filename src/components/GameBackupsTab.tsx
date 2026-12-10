@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/api";
+import { isDeliberateConfirm } from "../lib/confirm";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, SaveBackupInfo } from "../types/mango";
@@ -37,6 +38,8 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
   const reqSeqRef = useRef(0);
   const restoreTimerRef = useRef<number | null>(null);
   const deleteTimerRef = useRef<number | null>(null);
+  // When the last confirmation was armed: a double-click is not a confirmation
+  const armedAtRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -87,6 +90,7 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
       return;
     }
     if (confirmRestore !== b.id) {
+      armedAtRef.current = Date.now();
       setConfirmRestore(b.id);
       if (restoreTimerRef.current !== null) {
         window.clearTimeout(restoreTimerRef.current);
@@ -97,6 +101,7 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
       }, 4000);
       return;
     }
+    if (!isDeliberateConfirm(armedAtRef.current)) return;
     setConfirmRestore(null);
     if (restoreTimerRef.current !== null) {
       window.clearTimeout(restoreTimerRef.current);
@@ -118,6 +123,7 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
   const handleDelete = async (b: SaveBackupInfo) => {
     if (confirmDelete !== b.id) {
       sounds.tick();
+      armedAtRef.current = Date.now();
       setConfirmDelete(b.id);
       if (deleteTimerRef.current !== null) {
         window.clearTimeout(deleteTimerRef.current);
@@ -128,6 +134,7 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
       }, 3500);
       return;
     }
+    if (!isDeliberateConfirm(armedAtRef.current)) return;
     setConfirmDelete(null);
     if (deleteTimerRef.current !== null) {
       window.clearTimeout(deleteTimerRef.current);

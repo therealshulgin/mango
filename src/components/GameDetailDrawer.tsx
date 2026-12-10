@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { api, formatPlaytime } from "../lib/api";
 import { formatArgs, parseArgs } from "../lib/args";
+import { isDeliberateConfirm } from "../lib/confirm";
 import { useDialog } from "../lib/dialog";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
@@ -113,14 +114,19 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   const [editExe, setEditExe] = useState(game.exe_path);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const removeTimerRef = useRef<number | null>(null);
+  // When the removal was armed: a double-click is not a confirmation
+  const removeArmedAtRef = useRef(0);
 
+  // Every library refresh (covers found, a scan...) brings new arrays: the typed values are
+  // reset when the arguments' text changes, not their array
+  const argsText = formatArgs(game.launch_args);
   useEffect(() => {
     setEditName(game.name);
-    setEditArgs(formatArgs(game.launch_args));
+    setEditArgs(argsText);
     setEditRepo(game.repo || "");
     setEditExe(game.exe_path);
     setConfirmRemove(false);
-  }, [game.id, game.name, game.launch_args, game.repo, game.exe_path]);
+  }, [game.id, game.name, argsText, game.repo, game.exe_path]);
 
   useEffect(() => {
     return () => {
@@ -146,6 +152,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   const handleRemoveClick = () => {
     if (!confirmRemove) {
       sounds.tick();
+      removeArmedAtRef.current = Date.now();
       setConfirmRemove(true);
       if (removeTimerRef.current !== null) {
         window.clearTimeout(removeTimerRef.current);
@@ -156,6 +163,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
       }, 3500);
       return;
     }
+    if (!isDeliberateConfirm(removeArmedAtRef.current)) return;
     setConfirmRemove(false);
     if (removeTimerRef.current !== null) {
       window.clearTimeout(removeTimerRef.current);

@@ -11,6 +11,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/api";
+import { isDeliberateConfirm } from "../lib/confirm";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, ModListResponse } from "../types/mango";
@@ -32,6 +33,8 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
   const deleteTimerRef = useRef<number | null>(null);
+  // When the deletion was armed: a double-click is not a confirmation
+  const armedAtRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -124,6 +127,7 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
 
   const handleDelete = async (modName: string) => {
     if (confirmDelete !== modName) {
+      armedAtRef.current = Date.now();
       setConfirmDelete(modName);
       if (deleteTimerRef.current !== null) {
         window.clearTimeout(deleteTimerRef.current);
@@ -134,6 +138,7 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
       }, 3500);
       return;
     }
+    if (!isDeliberateConfirm(armedAtRef.current)) return;
     setConfirmDelete(null);
     if (deleteTimerRef.current !== null) {
       window.clearTimeout(deleteTimerRef.current);

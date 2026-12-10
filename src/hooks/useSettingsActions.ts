@@ -197,19 +197,23 @@ export function useSettingsActions({
     ) => {
       if (!configLoadedRef.current) return;
       const prev = configRef.current;
-      const merged: MangoConfig = {
-        ...draftCfg,
-        global_graphics: prev.global_graphics,
-      };
-      const nextLang = resolveLang(merged.language);
-      setConfig(merged);
-      try {
-        await api.saveConfig(merged);
-        await runAutoFetchArtwork(force, nextLang, false, provider);
-      } catch (e) {
-        setConfig(prev);
-        showToast(formatBackendError(nextLang, e));
+      // The window's own language for its messages
+      const nextLang = resolveLang(draftCfg.language);
+      // Only what the covers need, a new SteamGridDB key: the rest of the draft waits for
+      // "Save", which then sees what changed (folders to scan, catalog address), or "Cancel"
+      const key = draftCfg.steamgriddb_api_key;
+      if (key !== prev.steamgriddb_api_key) {
+        const withKey: MangoConfig = { ...prev, steamgriddb_api_key: key };
+        setConfig(withKey);
+        try {
+          await api.saveConfig(withKey);
+        } catch (e) {
+          setConfig(prev);
+          showToast(formatBackendError(nextLang, e));
+          return;
+        }
       }
+      await runAutoFetchArtwork(force, nextLang, false, provider);
     },
     [runAutoFetchArtwork, showToast]
   );
