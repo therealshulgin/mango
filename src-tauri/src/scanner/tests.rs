@@ -452,6 +452,20 @@ fn a_junction_loop_is_walked_once() {
 }
 
 #[test]
+fn a_scan_folder_inside_another_is_walked_to_its_own_depth() {
+    // The guard against junction loops must not skip a folder first reached near the depth
+    // limit, here as a folder of the outer scan folder
+    let tmp = TempDir::new();
+    let outer = tmp.0.join("Games");
+    let inner = outer.join("x").join("y").join("Recomps");
+    let game = inner.join("Ports").join("Donkey Kong Bananza");
+    fs::create_dir_all(&game).unwrap();
+    fs::write(game.join("dkb.exe"), b"MZ").unwrap();
+    let dirs = [outer, inner].map(|d| d.to_string_lossy().to_string());
+    assert_eq!(scan_and_merge(&dirs, &[]).len(), 1);
+}
+
+#[test]
 fn a_folder_found_under_a_new_id_keeps_its_entry() {
     // A catalog project installed without a manifest is `cat-…`: once a release brought one,
     // the scan found its folder as `game-…` and the game appeared twice (HANDOVER-15)

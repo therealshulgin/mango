@@ -56,21 +56,27 @@ pub(super) fn walk_detect_recursive(
     max_depth: usize,
     out: &mut Vec<GameEntry>,
     seen_ids: &mut HashSet<String>,
-    visited: &mut HashSet<PathBuf>,
+    walked: &mut HashMap<PathBuf, usize>,
 ) {
     // Junctions and symbolic links are followed (a game moved to another disk stays found), but
-    // a folder reached twice, through a loop or two links, is walked once: a few junctions to
+    // a folder reached again, through a loop or two links, is walked again only when more levels
+    // are left below it than the first time (a scan folder inside another): a few junctions to
     // their parent multiplied the walk and the games found below them (DATA-04)
-    if !visited.insert(fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())) {
+    let real = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let levels_left = max_depth.saturating_sub(depth);
+    if walked.get(&real).is_some_and(|&levels| levels >= levels_left) {
         return;
     }
     if let Some(found) = detect_known_folder(dir) {
+        // Found once, whatever path leads to it
+        walked.insert(real, usize::MAX);
         if seen_ids.insert(found.id.clone()) {
             out.push(found);
         }
         // Stop descending inside an identified game root so `game/` or `tools/` isn't double-scanned
         return;
     }
+    walked.insert(real, levels_left);
 
     if depth >= max_depth {
         return;
@@ -84,7 +90,7 @@ pub(super) fn walk_detect_recursive(
         if !p.is_dir() || should_skip_dir(&p) {
             continue;
         }
-        walk_detect_recursive(&p, depth + 1, max_depth, out, seen_ids, visited);
+        walk_detect_recursive(&p, depth + 1, max_depth, out, seen_ids, walked);
     }
 }
 
@@ -112,7 +118,7 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         .collect();
 
     let mut seen_ids = HashSet::new();
-    let mut visited = HashSet::new();
+    let mut walked = HashMap::new();
     let mut fresh_found = Vec::new();
 
     for root_str in scan_dirs {
@@ -120,7 +126,7 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         if !root.is_dir() {
             continue;
         }
-        walk_detect_recursive(root, 0, 4, &mut fresh_found, &mut seen_ids, &mut visited);
+        walk_detect_recursive(root, 0, 4, &mut fresh_found, &mut seen_ids, &mut walked);
     }
 
     let mut results = Vec::new();
@@ -292,7 +298,7 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
     let mut visited_roots = HashSet::new();
     let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut seen_game_ids = HashSet::new();
-    let mut visited_dirs = HashSet::new();
+    let mut walked_dirs = HashMap::new();
 
     for root in candidate_roots {
         let norm = root
@@ -303,7 +309,7 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
             continue;
         }
         let mut found = Vec::new();
-        walk_detect_recursive(&root, 0, 4, &mut found, &mut seen_game_ids, &mut visited_dirs);
+        walk_detect_recursive(&root, 0, 4, &mut found, &mut seen_game_ids, &mut walked_dirs);
         for g in found {
             // Group by parent directory of each detected game folder (e.g. D:\Games\Recomps)
             let parent = Path::new(&g.install_dir)
