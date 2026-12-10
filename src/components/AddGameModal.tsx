@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { parseArgs } from "../lib/args";
 import { useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
+import { PLATFORMS } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
 import type { AddManualGameRequest } from "../types/mango";
 
@@ -21,7 +22,8 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
   const dialogRef = useRef<HTMLFormElement | null>(null);
   useDialog(dialogRef);
   const [name, setName] = useState("");
-  const [platform, setPlatform] = useState("Switch 2");
+  // "": the console Mango finds (manifest, catalog, names), kept unless one is picked
+  const [platform, setPlatform] = useState("");
   const [installDir, setInstallDir] = useState("");
   const [exePath, setExePath] = useState("");
   const [args, setArgs] = useState("");
@@ -198,8 +200,12 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
                   border: "1px solid var(--border-subtle)",
                 }}
               >
-                <option value="Switch 2">Switch 2</option>
-                <option value="Switch">Switch</option>
+                <option value="">{t(lang, "add.platformAuto")}</option>
+                {PLATFORMS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
                 <option value="PC">PC</option>
               </select>
             </div>

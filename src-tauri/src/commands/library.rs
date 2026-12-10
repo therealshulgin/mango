@@ -80,6 +80,9 @@ pub async fn add_manual_game(
         }
     }
 
+    // A folder Mango does not recognise has nothing but its names to tell its console (a bare
+    // N64 port: a program, no manifest), unless one is picked in the window (UI-03)
+    let (guessed_accent, guessed_platform) = manual_console(&req, clean_repo.as_deref());
     let req_clone = req.clone();
     let mut entry = tokio::task::spawn_blocking(move || {
         let dir = Path::new(req_clone.install_dir.trim());
@@ -90,7 +93,7 @@ pub async fn add_manual_game(
     .unwrap_or_else(|| GameEntry {
         id: format!("manual-{}", uuid::Uuid::new_v4()),
         name: req.name.clone(),
-        platform: req.platform.clone(),
+        platform: guessed_platform,
         adapter: AdapterKind::Manual,
         install_dir: install_dir_trimmed.clone(),
         data_dir: install_dir_trimmed.clone(),
@@ -106,7 +109,7 @@ pub async fn add_manual_game(
         logs_dir: None,
         cover_path: None,
         icon_path: None,
-        accent_color: "#FF6B4A".into(),
+        accent_color: guessed_accent,
         playtime_seconds: 0,
         last_played: None,
         settings_schema: Vec::new(),
@@ -168,6 +171,19 @@ pub async fn add_manual_game(
     };
     sync_asset_scope(&app, &out);
     Ok(out)
+}
+
+/// Accent and console of a folder added by hand that Mango does not recognise: those its name,
+/// its folder's or its program's tell (the catalog's, an N64 port's "64"...), Switch 2 otherwise.
+fn manual_console(req: &AddManualGameRequest, repo: Option<&str>) -> (String, String) {
+    let last_part = |path: &str, stem: bool| {
+        let path = Path::new(path.trim());
+        let part = if stem { path.file_stem() } else { path.file_name() };
+        part.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    let folder = last_part(&req.install_dir, false);
+    let program = last_part(&req.exe_path, true);
+    scanner::infer_accent_and_platform_from_names(repo, &[req.name.trim(), &folder, &program])
 }
 
 /// Re-adding a folder Mango already tracks keeps the player's own data (play time, last session,

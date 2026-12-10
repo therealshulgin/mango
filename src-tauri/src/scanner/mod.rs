@@ -30,6 +30,7 @@ use self::discovery::*;
 use self::presence::*;
 pub use self::discovery::discover_recomp_folders;
 pub use self::discovery::{reconcile_scan, scan_and_merge, sort_library};
+pub use self::naming::infer_accent_and_platform_from_names;
 pub use self::paths::is_allowed_game_path;
 pub use self::paths::path_within;
 pub use self::presence::{files_missing, refresh_presence};

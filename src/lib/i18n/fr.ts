@@ -252,6 +252,7 @@ export const fr = {
   "add.pickExeTitle": "Sélectionner l'exécutable (.exe)",
   "add.gameName": "Nom du jeu",
   "add.platform": "Plateforme",
+  "add.platformAuto": "Automatique",
   "add.args": "Arguments",
   "add.repo": "Dépôt des mises à jour, facultatif",
   "add.cancel": "Annuler",

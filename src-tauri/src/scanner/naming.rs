@@ -24,21 +24,61 @@ pub(super) fn looks_like_n64(key: &str) -> bool {
         "spaghettikart", "banjo", "conker", "goldeneye", "perfect dark", "diddy kong racing",
         "dinosaur planet", "goemon", "n64recomp", "majora",
     ];
-    // "Mario Kart 64", "Star Fox 64"... but not an architecture suffix like "-windows-x86_64"
-    let words = key.replace("x86_64", " ").replace("x86-64", " ");
-    N64_PROJECTS.iter().any(|p| key.contains(p))
-        || words
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|t| t == "64" || t == "n64")
+    // Words before a 64 that make it an architecture or a word size: "win64", "x64", "amd64"
+    const NOT_A_CONSOLE: &[&str] = &["x", "win", "amd", "arm", "aarch", "ia", "ppc", "mips"];
+    let text = key.replace("x86_64", " ").replace("x86-64", " ");
+    let b = text.as_bytes();
+    // A 64 on its own or right after a name: "Mario Kart 64", "N64", "Zelda64Recompiled",
+    // "DK64". Not in a number ("1.64", "640"), nor an architecture: "-windows-x86_64",
+    // "win64", "64-bit"
+    let n64_number = (0..b.len().saturating_sub(1))
+        .filter(|&i| &b[i..i + 2] == b"64")
+        .any(|i| {
+            let in_number = (i > 0 && (b[i - 1].is_ascii_digit() || b[i - 1] == b'.'))
+                || b.get(i + 2).is_some_and(u8::is_ascii_digit);
+            let letters = b[..i].iter().rev().take_while(|c| c.is_ascii_alphabetic()).count();
+            let word = &text[i - letters..i];
+            let word_size = text[i + 2..]
+                .trim_start_matches(['-', '_', ' '])
+                .starts_with("bit");
+            !in_number && !word_size && !NOT_A_CONSOLE.contains(&word) && !word.ends_with("win")
+        });
+    N64_PROJECTS.iter().any(|p| key.contains(p)) || n64_number
 }
 
 pub(super) fn infer_accent_and_platform(repo: Option<&str>, name: &str) -> (String, String) {
-    // A project of the built-in catalog knows its own console
-    if let Some(item) = repo.and_then(crate::catalog::find_builtin_by_repo) {
-        return (item.accent_color.clone(), item.platform.clone());
+    known_accent_and_platform(repo, name).unwrap_or_else(|| ("#FF6B4A".into(), "Switch 2".into()))
+}
+
+/// Accent and console of a game known only by these names (the one typed for it, its folder's,
+/// its program's): those of the first name that tells them, Switch 2 when none does.
+pub fn infer_accent_and_platform_from_names(
+    repo: Option<&str>,
+    names: &[&str],
+) -> (String, String) {
+    names
+        .iter()
+        .filter(|n| !n.trim().is_empty())
+        .find_map(|n| known_accent_and_platform(repo, n))
+        .or_else(|| known_accent_and_platform(repo, ""))
+        .unwrap_or_else(|| ("#FF6B4A".into(), "Switch 2".into()))
+}
+
+/// What a project's repository or name tells of its accent and console, if anything.
+fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Option<(String, String)> {
+    // A project of the built-in catalog knows its own console, found by its repository or, for
+    // a folder found without one, by its game's name
+    let item = repo
+        .and_then(crate::catalog::find_builtin_by_repo)
+        .or_else(|| crate::catalog::find_builtin_by_name(name));
+    if let Some(item) = item {
+        return Some((item.accent_color.clone(), item.platform.clone()));
     }
     let key = format!("{} {}", repo.unwrap_or(""), name).to_lowercase();
-    if looks_like_n64(&key) {
+    // An account's name says nothing of the console ("someone64/odyssey-fork")
+    let project = repo.map(|r| r.rsplit('/').next().unwrap_or(r)).unwrap_or("");
+    let n64_key = format!("{} {}", project, name).to_lowercase();
+    let found: (String, String) = if looks_like_n64(&n64_key) {
         ("#E4000F".into(), "N64".into())
     } else if key.contains("totk") || key.contains("tears of the kingdom") {
         ("#22C58B".into(), "Switch".into())
@@ -79,8 +119,9 @@ pub(super) fn infer_accent_and_platform(repo: Option<&str>, name: &str) -> (Stri
     } else if key.contains("splatoon") || key.contains("spr-recomp") {
         ("#FACC15".into(), "Switch 2".into())
     } else {
-        ("#FF6B4A".into(), "Switch 2".into())
-    }
+        return None;
+    };
+    Some(found)
 }
 
 pub(super) fn clean_display_name(raw: &str, folder_name: &str, repo: Option<&str>) -> String {

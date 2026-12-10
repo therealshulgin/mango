@@ -22,6 +22,28 @@ fn nintendo_64_projects_are_recognised_without_a_catalog_entry() {
 }
 
 #[test]
+fn a_port_known_by_its_names_alone_gets_its_console() {
+    // UI-03: a bare N64 port (a program, no manifest) added by hand became a Switch 2 game
+    let console = |names: &[&str]| infer_accent_and_platform_from_names(None, names).1;
+    assert_eq!(console(&["Zelda64Recompiled"]), "N64");
+    assert_eq!(console(&["Jeu recomp'", "DrMario64Recompiled"]), "N64");
+    assert_eq!(console(&["My port", "Ports", "DK64"]), "N64");
+    // A game of the catalog, by its title, its folder or its repository's name
+    assert_eq!(console(&["Mario Party 3"]), "N64");
+    assert_eq!(console(&["Port", "blastcorps-recomp"]), "N64");
+    assert_eq!(console(&["Mario Kart World"]), "Switch 2");
+    assert_eq!(console(&["Unknown game"]), "Switch 2");
+    // A 64-bit build is no N64 game, nor a Switch port from an account named so
+    for name in ["OdysseyRecomp-win64", "totk-x64", "mkw-recomp-windows-amd64", "Odyssey 64-bit"] {
+        assert_ne!(console(&[name]), "N64", "{name}");
+    }
+    let forked = infer_accent_and_platform(Some("someone64/odyssey-fork"), "Super Mario Odyssey");
+    assert_eq!(forked.1, "Switch");
+    // Ocarina of Time has an N64 port and a Switch 2 one: its name alone tells nothing
+    assert!(crate::catalog::find_builtin_by_name("The Legend of Zelda: Ocarina of Time").is_none());
+}
+
+#[test]
 fn catalog_projects_take_their_console_from_the_catalog() {
     // HeyListen (Switch 2 Ocarina of Time) would also match N64 keywords like "ocarina"
     let (_, platform) = infer_accent_and_platform(Some("Sacrappy/HeyListen"), "Ocarina of Time");

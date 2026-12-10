@@ -252,6 +252,7 @@ export const en: Record<keyof typeof fr, string> = {
   "add.pickExeTitle": "Select executable (.exe)",
   "add.gameName": "Game title",
   "add.platform": "Platform",
+  "add.platformAuto": "Automatic",
   "add.args": "Arguments",
   "add.repo": "Update repository, optional",
   "add.cancel": "Cancel",
