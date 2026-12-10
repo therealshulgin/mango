@@ -38,6 +38,14 @@ export function formatBackendError(lang: Lang, raw: unknown): string {
   if (s.includes("NO_SAVES_DIR")) return t(lang, "err.noSavesDir");
   if (s.includes("NO_SAVE_FILES")) return t(lang, "err.noSaveFiles");
   if (s.includes("REINSTALL_NOT_NEEDED")) return t(lang, "err.reinstallNotNeeded");
+  if (s.includes("EMU_ENGINE_CHECK")) return t(lang, "err.emuEngineCheck");
+  if (s.includes("EMU_ENGINE_SIGNATURE")) return t(lang, "err.emuEngineSignature");
+  const emu = /(EMU_ROM_MISSING|EMU_ENGINE_FAILED)(?:\|([^\r\n]*))?/.exec(s);
+  if (emu) {
+    return emu[1] === "EMU_ROM_MISSING"
+      ? t(lang, "err.emuRomMissing", { path: (emu[2] ?? "").trim() })
+      : t(lang, "err.emuEngineFailed", { detail: (emu[2] ?? "").trim() });
+  }
   if (s === "Jeu introuvable" || s === "Game not found") {
     return t(lang, "err.gameNotFound");
   }

@@ -40,6 +40,7 @@ export const fr = {
 
   // Footer hints
   "footer.summary": "{games} recomp' · {dirs} dossier(s)",
+  "footer.emulated": "{count} jeux émulés",
   "footer.keyEnter": "A / Entrée",
   "footer.launch": "Lancer",
   "footer.keyOptions": "X / Espace",
@@ -54,6 +55,7 @@ export const fr = {
   "tile.offline": "Disque débranché",
   "tile.missingFiles": "Fichiers manquants",
   "tile.needsPrepare": "À préparer",
+  "tile.emulation": "Émulation",
 
   // Game Detail Drawer
   "drawer.gameVer": "· Jeu {ver}",
@@ -211,6 +213,8 @@ export const fr = {
   "set.dumpDirsTitle": "Dossiers de dumps",
   "set.dumpDirsDesc":
     "Fichiers recherchés ici lors d'une préparation, sous-dossiers compris : ROM, ISO, .nup, XCI/NSP, jeux extraits et prod.keys.",
+  "set.n64Emulation": "Jeux N64 émulés",
+  "set.n64EmulationDesc": "ROM N64 de ces dossiers, lancées avec {engine}.",
   "set.noDumpDirs": "Aucun dossier de dumps. Exemple :",
   "set.pickDumpDir": "Ajouter un dossier de dumps",
   "set.sgdbTitle": "Jaquettes et icônes",
@@ -504,6 +508,10 @@ export const fr = {
     "Ce jeu a changé depuis le dernier scan : rescanner les dossiers pour vérifier s'il faut encore le réinstaller.",
   "err.reinstallDirInUse":
     "Réinstallation impossible dans {dir} : ce dossier contient maintenant un autre projet, ou n'est plus utilisable. Installer le jeu depuis le catalogue.",
+  "err.emuRomMissing": "ROM introuvable : {path}",
+  "err.emuEngineCheck": "Le moteur d'émulation téléchargé ne correspond pas à la version attendue. Rien n'a été installé.",
+  "err.emuEngineSignature": "Le moteur d'émulation téléchargé n'est pas signé par son éditeur. Rien n'a été installé.",
+  "err.emuEngineFailed": "Le moteur d'émulation ne répond pas ({detail}).",
 
   // Shared
   "common.close": "Fermer",
@@ -512,6 +520,10 @@ export const fr = {
   "drawer.removeConfirm": "Confirmer ?",
   "drawer.launchArgsHint": "(ex. : --play, guillemets pour les espaces)",
   "drawer.adapterManual": "Ajout manuel",
+  "drawer.recompAvailable": "Recomp' disponible",
+  "drawer.seeInCatalog": "Voir au catalogue",
+  "drawer.quitNintendo": "Quitter le jeu : − et + ensemble, ou Échap",
+  "drawer.quitOther": "Quitter le jeu : Select et Start ensemble, ou Échap",
   "saves.deleteConfirm": "Supprimer ?",
   "saves.runningBlocked": "Fermer le jeu avant de restaurer une sauvegarde.",
   "prep.busy": "Une autre opération est en cours.",
@@ -537,6 +549,9 @@ export const fr = {
   "lib.platformEmptyDesc":
     "Le catalogue en propose.",
   "lib.openPlatformCatalog": "Voir le catalogue {platform}",
+  "lib.kindAll": "Tous",
+  "lib.kindRecomp": "Recomp'",
+  "lib.kindEmulated": "Émulation",
   "cat.unavailableNotFound":
     "Le dépôt de ce projet a été supprimé ou rendu privé : il ne peut plus être installé.",
   "cat.unavailableNoRelease":

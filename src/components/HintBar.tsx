@@ -17,7 +17,9 @@ export const HintBar: React.FC<HintBarProps> = ({
   config,
   unpreparedCount,
   persistConfig,
-}) => (
+}) => {
+  const emulatedCount = shownGames.filter((g) => g.adapter === "emulated").length;
+  return (
   <footer
     className="px-7 py-2.5 flex items-center justify-between text-xs shrink-0 z-20"
     style={{
@@ -29,9 +31,11 @@ export const HintBar: React.FC<HintBarProps> = ({
     <div className="flex items-center gap-3 font-semibold">
       <span>
         {t(lang, "footer.summary", {
-          games: shownGames.length,
+          games: shownGames.filter((g) => g.adapter !== "emulated").length,
           dirs: config.scan_dirs.length,
         })}
+        {emulatedCount > 0 &&
+          ` · ${t(lang, "footer.emulated", { count: emulatedCount })}`}
       </span>
       {unpreparedCount > 0 && (
         <button
@@ -102,4 +106,5 @@ export const HintBar: React.FC<HintBarProps> = ({
       </span>
     </div>
   </footer>
-);
+  );
+};

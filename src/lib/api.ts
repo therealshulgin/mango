@@ -12,6 +12,7 @@ import type {
   DiscoveredFolder,
   DumpCandidate,
   DllInfo,
+  EmulationStatus,
   GameEntry,
   GameGraphicsPreview,
   GameLogsResponse,
@@ -54,6 +55,10 @@ export const api = {
 
   getRunningGames: () => invoke<string[]>("get_running_games"),
   launchGame: (gameId: string) => invoke<void>("launch_game", { gameId }),
+
+  emulationStatus: () => invoke<EmulationStatus>("emulation_status"),
+  installEmulationEngine: () =>
+    invoke<EmulationStatus>("install_emulation_engine"),
   stopGame: (gameId: string) => invoke<void>("stop_game", { gameId }),
 
   readIni: (path: string) => invoke<Record<string, string>>("read_ini", { path }),

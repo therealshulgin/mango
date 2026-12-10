@@ -38,6 +38,11 @@ interface GameDetailDrawerProps {
   onOpenArtwork: () => void;
   onOpenPrepare: () => void;
   onReinstall: () => void;
+  /** For an emulated game: its recomp in the catalog, when there is one. */
+  recompName?: string;
+  onOpenRecomp?: () => void;
+  /** For an emulated game: how to quit it with the player's controller. */
+  quitHint?: string;
   onCreateShortcut: () => void;
   onRemove: () => Promise<void> | void;
   onSaveMeta: (updated: GameEntry) => Promise<void> | void;
@@ -64,6 +69,8 @@ function formatAdapterLabel(adapter: AdapterKind, lang: Lang): string {
       return "Recomp Manifest";
     case "manual":
       return t(lang, "drawer.adapterManual");
+    case "emulated":
+      return `${t(lang, "tile.emulation")} · gopher64`;
     default:
       return String(adapter).replace(/_/g, " ");
   }
@@ -83,6 +90,9 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   onOpenArtwork,
   onOpenPrepare,
   onReinstall,
+  recompName,
+  onOpenRecomp,
+  quitHint,
   onCreateShortcut,
   onRemove,
   onSaveMeta,
@@ -92,6 +102,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
 }) => {
   const asideRef = useRef<HTMLElement | null>(null);
   useDialog(asideRef);
+  const emulated = game.adapter === "emulated";
 
   const [tab, setTab] = useState<
     "overview" | "ini" | "mods" | "saves" | "diag" | "paths"
@@ -247,7 +258,10 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
               { id: "saves", label: t(lang, "drawer.tabSaves") },
               { id: "diag", label: t(lang, "drawer.tabDiag") },
               { id: "paths", label: t(lang, "drawer.tabAdvanced") },
-            ].map((tb) => (
+            ]
+              // An emulated game has no .ini, mods or logs of its own
+              .filter((tb) => !emulated || ["overview", "saves", "paths"].includes(tb.id))
+              .map((tb) => (
               <button
                 key={tb.id}
                 onClick={() => {
@@ -279,6 +293,37 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
         <div className="p-6 overflow-y-auto mango-scroll flex-1 space-y-5">
           {tab === "overview" && (
             <>
+              {recompName && onOpenRecomp && (
+                <button
+                  type="button"
+                  onClick={onOpenRecomp}
+                  className="w-full rounded-2xl p-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:brightness-110 transition-all"
+                  style={{
+                    background: "var(--bg-canvas)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <span className="min-w-0">
+                    <span
+                      className="block text-[11px] font-semibold"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {t(lang, "drawer.recompAvailable")}
+                    </span>
+                    <span className="block text-sm font-bold truncate">{recompName}</span>
+                  </span>
+                  <span className="text-xs font-bold shrink-0 text-[var(--accent-text)]">
+                    {t(lang, "drawer.seeInCatalog")}
+                  </span>
+                </button>
+              )}
+
+              {quitHint && (
+                <p className="text-xs font-semibold px-1" style={{ color: "var(--text-muted)" }}>
+                  {quitHint}
+                </p>
+              )}
+
               {game.missing_files && (
                 <MissingFilesCard
                   game={game}

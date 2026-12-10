@@ -73,6 +73,7 @@ export const GameTile: React.FC<GameTileProps> = ({
       .catch(() => setImgSources([]));
   };
 
+  const emulated = game.adapter === "emulated";
   const initials = game.name
     .replace(/^The Legend of Zelda:\s*/i, "")
     .split(/\s+/)
@@ -164,8 +165,15 @@ export const GameTile: React.FC<GameTileProps> = ({
               style={{ background: "#ffffff" }}
             />
             <div className="flex items-center justify-between">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/30 text-white/95 backdrop-blur-sm">
-                {game.platform}
+              <span className="flex items-center gap-1.5">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/30 text-white/95 backdrop-blur-sm">
+                  {game.platform}
+                </span>
+                {emulated && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/30 text-white/95 backdrop-blur-sm">
+                    {t(lang, "tile.emulation")}
+                  </span>
+                )}
               </span>
               {game.installed_version && !updateInfo?.has_update && (
                 <span className="text-[11px] font-semibold text-white/80 tabular-nums">
@@ -187,8 +195,15 @@ export const GameTile: React.FC<GameTileProps> = ({
           <>
             <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent pointer-events-none" />
             <div className="absolute top-3 left-3 flex flex-col items-start gap-1.5">
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/55 text-white backdrop-blur-md">
-                {game.platform}
+              <span className="flex items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/55 text-white backdrop-blur-md">
+                  {game.platform}
+                </span>
+                {emulated && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/55 text-white backdrop-blur-md">
+                    {t(lang, "tile.emulation")}
+                  </span>
+                )}
               </span>
               {projectLabel && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/55 text-white backdrop-blur-md max-w-[160px] truncate">
@@ -270,9 +285,11 @@ export const GameTile: React.FC<GameTileProps> = ({
             className="text-[11px] tabular-nums"
             style={{ color: "var(--text-muted)" }}
           >
-            {game.installed_version
-              ? game.installed_version.split("+")[0]
-              : game.platform}{" "}
+            {emulated
+              ? t(lang, "tile.emulation")
+              : game.installed_version
+                ? game.installed_version.split("+")[0]
+                : game.platform}{" "}
             · {formatPlaytime(game.playtime_seconds, lang)}
           </div>
         </div>

@@ -6,7 +6,24 @@ export type AdapterKind =
   | "odyssey_recomp"
   | "las_recomp"
   | "recomp_manifest"
-  | "manual";
+  | "manual"
+  /** An N64 ROM from the dump folders, played through the emulator (`GameEntry.rom`). */
+  | "emulated";
+
+/** The ROM behind an emulated game. */
+export interface RomRef {
+  path: string;
+  /** Media, two-letter cartridge ID and region, from the header: "NSMP". */
+  game_code: string;
+  sha256?: string | null;
+}
+
+/** The emulator Mango installs for the N64. */
+export interface EmulationStatus {
+  engine: string;
+  version: string;
+  installed: boolean;
+}
 
 export interface GlobalGraphicsConfig {
   display_mode: string;
@@ -58,6 +75,8 @@ export interface MangoConfig {
   show_unprepared: boolean;
   /** Where the player keeps their dumps, searched (subfolders included) by the prepare wizard. */
   dump_dirs: string[];
+  /** The N64 ROMs of the dump folders join the library, played through the emulator. */
+  n64_emulation: boolean;
 }
 
 export interface AutoFetchResult {
@@ -167,6 +186,8 @@ export interface GameEntry {
   offline: boolean;
   /** With `offline`: the drive is there but files of the game are not. A reinstall repairs it. */
   missing_files: boolean;
+  /** For `emulated` games: the ROM to play. */
+  rom?: RomRef | null;
 }
 
 export interface ProgressEvent {
@@ -204,6 +225,8 @@ export interface CatalogItem {
   cover_url?: string | null;
   tags: string[];
   tags_en?: string[];
+  /** For N64 projects: the two-letter cartridge IDs of the game they recompile ("SM"). */
+  n64_ids?: string[];
 }
 
 export interface CatalogResponse {

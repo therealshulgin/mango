@@ -11,6 +11,11 @@ export const PLATFORM_TITLES: Record<Platform, string> = {
   N64: "Nintendo 64",
 };
 
+/** Two-letter cartridge ID of an N64 game code ("NSMP" gives "SM"), the same in every region. */
+export function cartridgeId(gameCode?: string | null): string {
+  return gameCode && gameCode.length >= 3 ? gameCode.slice(1, 3) : "";
+}
+
 /** Counts per filter value ("all" included) for a list of items with a `platform`. */
 export function countByPlatform(
   items: { platform: string }[]

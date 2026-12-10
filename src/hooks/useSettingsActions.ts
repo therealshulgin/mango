@@ -60,6 +60,12 @@ export function useSettingsActions({
       const nextLang = resolveLang(next.language);
       const catalogUrlChanged =
         (next.catalog_url || "").trim() !== (prev.catalog_url || "").trim();
+      // Emulated games come from the dump folders: they follow both settings
+      const emulationTurnedOn = next.n64_emulation && !prev.n64_emulation;
+      const romsChanged =
+        next.n64_emulation !== prev.n64_emulation ||
+        (next.n64_emulation &&
+          JSON.stringify(next.dump_dirs) !== JSON.stringify(prev.dump_dirs));
       setConfig(next);
       try {
         await api.saveConfig(next);
@@ -83,13 +89,25 @@ export function useSettingsActions({
         }
       }
 
-      if (rescan) {
+      if (emulationTurnedOn) {
+        // Installed now, so the first game starts at once; its progress panel shows the download
+        try {
+          await api.installEmulationEngine();
+        } catch (e) {
+          showToast(formatBackendError(nextLang, e));
+        }
+      }
+
+      if (rescan || romsChanged) {
         setScanning(true);
         try {
           const refreshed = await api.scanLibrary();
           updateLib(refreshed);
+          const shown = refreshed.filter(
+            (g) => next.n64_emulation || g.adapter !== "emulated"
+          );
           showToast(
-            t(nextLang, "toast.detectedGames", { count: refreshed.length })
+            t(nextLang, "toast.detectedGames", { count: shown.length })
           );
           await runAutoFetchArtwork(false, nextLang, true, "auto");
         } catch (e) {

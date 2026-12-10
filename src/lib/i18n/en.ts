@@ -42,6 +42,7 @@ export const en: Record<keyof typeof fr, string> = {
 
   // Footer hints
   "footer.summary": "{games} recomp(s) · {dirs} folder(s)",
+  "footer.emulated": "{count} emulated games",
   "footer.keyEnter": "A / Enter",
   "footer.launch": "Play",
   "footer.keyOptions": "X / Space",
@@ -56,6 +57,7 @@ export const en: Record<keyof typeof fr, string> = {
   "tile.offline": "Drive unplugged",
   "tile.missingFiles": "Files missing",
   "tile.needsPrepare": "Setup",
+  "tile.emulation": "Emulation",
 
   // Game Detail Drawer
   "drawer.gameVer": "· Game {ver}",
@@ -211,6 +213,8 @@ export const en: Record<keyof typeof fr, string> = {
   "set.dumpDirsTitle": "Dump folders",
   "set.dumpDirsDesc":
     "Files searched here during preparation, subfolders included: ROMs, ISOs, .nup, XCI/NSP, extracted games and prod.keys.",
+  "set.n64Emulation": "Emulated N64 games",
+  "set.n64EmulationDesc": "N64 ROMs from these folders, played with {engine}.",
   "set.noDumpDirs": "No dump folders. Example:",
   "set.pickDumpDir": "Add a dump folder",
   "set.sgdbTitle": "Covers and icons",
@@ -504,6 +508,10 @@ export const en: Record<keyof typeof fr, string> = {
     "This game changed since the last scan: rescan the folders to check whether it still needs reinstalling.",
   "err.reinstallDirInUse":
     "Can't reinstall into {dir}: that folder now holds another project, or can no longer be used. Install the game from the catalog instead.",
+  "err.emuRomMissing": "ROM not found: {path}",
+  "err.emuEngineCheck": "The downloaded emulation engine does not match the expected version. Nothing was installed.",
+  "err.emuEngineSignature": "The downloaded emulation engine is not signed by its publisher. Nothing was installed.",
+  "err.emuEngineFailed": "The emulation engine is not responding ({detail}).",
 
   // Shared
   "common.close": "Close",
@@ -512,6 +520,10 @@ export const en: Record<keyof typeof fr, string> = {
   "drawer.removeConfirm": "Confirm?",
   "drawer.launchArgsHint": "(e.g. --play, use quotes for spaces)",
   "drawer.adapterManual": "Manual entry",
+  "drawer.recompAvailable": "Recomp available",
+  "drawer.seeInCatalog": "See in the catalog",
+  "drawer.quitNintendo": "Quit the game: − and + together, or Esc",
+  "drawer.quitOther": "Quit the game: Select and Start together, or Esc",
   "saves.deleteConfirm": "Delete?",
   "saves.runningBlocked": "Close the game before restoring a backup.",
   "prep.busy": "Another operation is running.",
@@ -537,6 +549,9 @@ export const en: Record<keyof typeof fr, string> = {
   "lib.platformEmptyDesc":
     "The catalog has some.",
   "lib.openPlatformCatalog": "Browse the {platform} catalog",
+  "lib.kindAll": "All",
+  "lib.kindRecomp": "Recomps",
+  "lib.kindEmulated": "Emulation",
   "cat.unavailableNotFound":
     "This project's repository was deleted or made private: it can no longer be installed.",
   "cat.unavailableNoRelease":

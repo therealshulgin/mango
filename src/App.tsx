@@ -9,6 +9,7 @@ import { CarouselView } from "./components/library/CarouselView";
 import { EmptyLibrary } from "./components/library/EmptyLibrary";
 import { GridView } from "./components/library/GridView";
 import { PlatformEmpty } from "./components/library/PlatformEmpty";
+import { KindFilter, type GameKind } from "./components/KindFilter";
 import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
@@ -25,7 +26,7 @@ import { gameKey, groupCatalog } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
-import { countByPlatform, type PlatformFilterValue } from "./lib/platforms";
+import { cartridgeId, countByPlatform, type PlatformFilterValue } from "./lib/platforms";
 import { sounds } from "./lib/sounds";
 import type {
   CatalogItem,
@@ -68,6 +69,8 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<MainTab>("library");
   const [libraryPlatform, setLibraryPlatform] = useState<PlatformFilterValue>("all");
+  /** Under the N64 filter: recomps, emulated games, or both. */
+  const [libraryKind, setLibraryKind] = useState<GameKind>("all");
   const [catalogPlatform, setCatalogPlatform] = useState<PlatformFilterValue>("all");
   /** Game whose "choose a version" sheet is open (see catalogGroups.gameKey). */
   const [openGameKey, setOpenGameKey] = useState<string | null>(null);
@@ -113,6 +116,14 @@ export default function App() {
     () => (detailGameId ? library.find((g) => g.id === detailGameId) ?? null : null),
     [library, detailGameId]
   );
+  /** An emulated game's recomp in the catalog, found by its cartridge ID. */
+  const detailRecomp = useMemo(() => {
+    if (detailGame?.adapter !== "emulated") return undefined;
+    const cart = cartridgeId(detailGame.rom?.game_code);
+    return cart
+      ? catalog.find((item) => (item.n64_ids ?? []).includes(cart))
+      : undefined;
+  }, [detailGame, catalog]);
   const artworkGame = useMemo(
     () => (artworkGameId ? library.find((g) => g.id === artworkGameId) ?? null : null),
     [library, artworkGameId]
@@ -237,29 +248,6 @@ export default function App() {
     [library]
   );
 
-  // Games the library can show at all (hidden and, if asked, unprepared ones left out)
-  const shownGames = useMemo(
-    () =>
-      library.filter(
-        (g) => !g.hidden && (config.show_unprepared || !neverPrepared(g))
-      ),
-    [library, config.show_unprepared]
-  );
-  const libraryPlatformCounts = useMemo(() => countByPlatform(shownGames), [shownGames]);
-
-  const visibleGames = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return shownGames.filter((g) => {
-      if (libraryPlatform !== "all" && g.platform !== libraryPlatform) return false;
-      if (!q) return true;
-      return (
-        g.name.toLowerCase().includes(q) ||
-        g.platform.toLowerCase().includes(q) ||
-        (g.repo?.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [shownGames, search, libraryPlatform]);
-
   const installedRepos = useMemo(
     () =>
       new Set(
@@ -269,6 +257,54 @@ export default function App() {
       ),
     [library]
   );
+
+  // Cartridges whose recomp is installed: that recomp stands for the game, not its ROM
+  const recompCartridges = useMemo(
+    () =>
+      new Set(
+        catalog
+          .filter((item) => installedRepos.has(item.repo.toLowerCase()))
+          .flatMap((item) => item.n64_ids ?? [])
+      ),
+    [catalog, installedRepos]
+  );
+
+  // Games the library can show at all (hidden and, if asked, unprepared ones left out)
+  const shownGames = useMemo(
+    () =>
+      library.filter((g) => {
+        if (g.hidden || (!config.show_unprepared && neverPrepared(g))) return false;
+        if (g.adapter !== "emulated") return true;
+        return (
+          config.n64_emulation &&
+          !recompCartridges.has(cartridgeId(g.rom?.game_code))
+        );
+      }),
+    [library, config.show_unprepared, config.n64_emulation, recompCartridges]
+  );
+  const libraryPlatformCounts = useMemo(() => countByPlatform(shownGames), [shownGames]);
+  const libraryKindCounts = useMemo(() => {
+    const n64 = shownGames.filter((g) => g.platform === "N64");
+    const emulated = n64.filter((g) => g.adapter === "emulated").length;
+    return { all: n64.length, recomp: n64.length - emulated, emulated };
+  }, [shownGames]);
+  const kindFilterShown = libraryPlatform === "N64" && libraryKindCounts.emulated > 0;
+
+  const visibleGames = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return shownGames.filter((g) => {
+      if (libraryPlatform !== "all" && g.platform !== libraryPlatform) return false;
+      if (kindFilterShown && libraryKind !== "all") {
+        if ((g.adapter === "emulated") !== (libraryKind === "emulated")) return false;
+      }
+      if (!q) return true;
+      return (
+        g.name.toLowerCase().includes(q) ||
+        g.platform.toLowerCase().includes(q) ||
+        (g.repo?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [shownGames, search, libraryPlatform, kindFilterShown, libraryKind]);
 
   const openGroup = useMemo(() => {
     if (!openGameKey) return null;
@@ -511,7 +547,7 @@ export default function App() {
 
       {/* Library: one part per console */}
       {activeTab === "library" && shownGames.length > 0 && (
-        <div className="flex justify-center pt-4 shrink-0 relative z-10">
+        <div className="flex flex-col items-center gap-2 pt-4 shrink-0 relative z-10">
           <PlatformFilter
             lang={lang}
             value={libraryPlatform}
@@ -521,6 +557,17 @@ export default function App() {
             }}
             counts={libraryPlatformCounts}
           />
+          {kindFilterShown && (
+            <KindFilter
+              lang={lang}
+              value={libraryKind}
+              onChange={(value) => {
+                setLibraryKind(value);
+                setSelectedIdx(0);
+              }}
+              counts={libraryKindCounts}
+            />
+          )}
         </div>
       )}
 
@@ -670,6 +717,26 @@ export default function App() {
               setPrepareGameId(detailGame.id);
             }}
             onReinstall={() => handleReinstall(detailGame)}
+            recompName={detailRecomp?.name}
+            quitHint={
+              detailGame.adapter === "emulated"
+                ? t(
+                    lang,
+                    config.controller_layout === "nintendo"
+                      ? "drawer.quitNintendo"
+                      : "drawer.quitOther"
+                  )
+                : undefined
+            }
+            onOpenRecomp={
+              detailRecomp
+                ? () => {
+                    sounds.confirm();
+                    setDetailGameId(null);
+                    setOpenGameKey(gameKey(detailRecomp));
+                  }
+                : undefined
+            }
             onCreateShortcut={() => handleCreateShortcut(detailGame)}
             onRemove={async () => {
               try {

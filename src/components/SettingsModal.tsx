@@ -522,6 +522,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               ))}
             </div>
+
+            {/* N64 ROMs of these folders in the library, played through the emulator */}
+            <label
+              className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-xs font-semibold cursor-pointer"
+              style={{
+                background: "var(--bg-canvas)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              <span className="min-w-0">
+                <span className="block">{t(lang, "set.n64Emulation")}</span>
+                <span
+                  className="block font-normal"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  {t(lang, "set.n64EmulationDesc", { engine: "gopher64" })}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={draft.n64_emulation ?? false}
+                onChange={(e) =>
+                  setDraft({ ...draft, n64_emulation: e.target.checked })
+                }
+                className="accent-[#FF6B4A] w-4 h-4 shrink-0"
+              />
+            </label>
           </section>
 
           {/* Default Install Dir */}

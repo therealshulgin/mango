@@ -16,4 +16,5 @@ export const DEFAULT_CONFIG: MangoConfig = {
   catalog_url: "",
   show_unprepared: true,
   dump_dirs: [],
+  n64_emulation: false,
 };
