@@ -9,10 +9,18 @@ pub(super) fn facts_of(f: &Found, open: bool) -> Facts {
     if open {
         if f.folder {
             facts.title_ids.extend(npdm_program_id(&f.path));
+            facts.program_ids = facts.title_ids.clone();
         } else {
             match f.ext.as_str() {
-                "nup" => match nup_title_ids(&f.path) {
-                    Some(ids) => facts.title_ids = ids,
+                "nup" => match nup_titles(&f.path) {
+                    Some(titles) => {
+                        for (id, code) in titles {
+                            facts.title_ids.push(id);
+                            if code {
+                                facts.program_ids.push(id);
+                            }
+                        }
+                    }
                     None => facts.not_nup = true,
                 },
                 "nsp" | "nsz" => facts.title_ids = nsp_ticket_ids(&f.path),
@@ -95,28 +103,33 @@ pub(super) fn u64_at(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
 }
 
-/// The titles of a `.nup` package (game, update, DLC), or `None` if the file isn't one.
-/// `NUP` and a version at 0; a table of contents at 0x80 (`TOC\x01`, u32 title count...);
-/// 0x40-byte title rows from 0xB0, each starting with its title ID (little-endian).
-pub(super) fn nup_title_ids(path: &Path) -> Option<Vec<u64>> {
+/// The titles of a `.nup` package (game, update, DLC), each with whether it holds code, or
+/// `None` if the file isn't one. `NUP` and a version at 0; a table of contents at 0x80
+/// (`TOC\x01`, u32 title count...); 0x40-byte title rows from 0xB0: u64 title ID, u32 root,
+/// u32 exefs (0xFFFFFFFF when the title has no code, like an add-on), u32 romfs, u32 version,
+/// little-endian.
+pub(super) fn nup_titles(path: &Path) -> Option<Vec<(u64, bool)>> {
     let mut file = File::open(path).ok()?;
     let mut head = [0u8; 0xB0];
     file.read_exact(&mut head).ok()?;
     if &head[0..3] != b"NUP" {
         return None;
     }
-    let mut ids = Vec::new();
+    let mut titles = Vec::new();
     let count = u32_at(&head, 0x84).unwrap_or(0) as usize;
     if &head[0x80..0x84] == b"TOC\x01" && (1..=256).contains(&count) {
         let mut rows = vec![0u8; count * 0x40];
         if file.read_exact(&mut rows).is_ok() {
-            ids = rows.chunks_exact(0x40).filter_map(|row| u64_at(row, 0)).collect();
-            if !ids.iter().all(|id| plausible_title_id(*id)) {
-                ids.clear();
+            titles = rows
+                .chunks_exact(0x40)
+                .filter_map(|row| Some((u64_at(row, 0)?, u32_at(row, 12)? != u32::MAX)))
+                .collect();
+            if !titles.iter().all(|(id, _)| plausible_title_id(*id)) {
+                titles.clear();
             }
         }
     }
-    Some(ids)
+    Some(titles)
 }
 
 /// The title IDs of an NSP's (or NSZ's) tickets: its PFS0 file list names each one after its

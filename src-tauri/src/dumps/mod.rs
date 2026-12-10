@@ -84,6 +84,9 @@ struct Facts {
     /// Switch title IDs, from the content (a .nup's titles, an NSP's tickets, main.npdm), or
     /// else from the names.
     title_ids: Vec<u64>,
+    /// Those that hold code (an exefs): the game or its update, whatever the ID's last digits
+    /// say. A Switch 2 Edition's ends in 001 (Super Mario Bros. Wonder: 040015100B514001).
+    program_ids: Vec<u64>,
     /// A `.nup` that doesn't start like one.
     not_nup: bool,
     /// An N64 ROM's 4-character game code (NSME) and byte order.
@@ -427,6 +430,11 @@ fn score(
     let doubtful = wanted == Kind::Base
         && !f.folder
         && (named(Kind::Update) || (facts.title_ids.is_empty() && named(Kind::Dlc)));
+    // A title that holds code is never DLC, whatever its ID ends with
+    let title_kind = |id: u64| match kind(id) {
+        Kind::Dlc if facts.program_ids.contains(&id) => Kind::Base,
+        k => k,
+    };
     if !facts.title_ids.is_empty() {
         if !families.is_empty() {
             if !facts.title_ids.iter().any(|id| families.contains(&family(*id))) {
@@ -436,9 +444,10 @@ fn score(
             score += if exact { 120 } else { 90 };
             reason = Some("id");
         }
-        let by_id = facts.title_ids.iter().any(|id| kind(*id) == wanted);
+        let by_id = facts.title_ids.iter().any(|id| title_kind(*id) == wanted);
         // An update can keep its game's ID with a newer version (a .nup does): its name tells
-        let by_name = named(wanted) && facts.title_ids.iter().all(|id| kind(*id) == Kind::Base);
+        let by_name =
+            named(wanted) && facts.title_ids.iter().all(|id| title_kind(*id) == Kind::Base);
         if !by_id && !by_name {
             return None; // an update for the game's row, the game for the update's row...
         }

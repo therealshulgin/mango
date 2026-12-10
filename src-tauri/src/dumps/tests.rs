@@ -42,17 +42,26 @@ fn spec(id: &str, role: &str, file: bool, folder: bool, exts: &[&str]) -> Prepar
     }
 }
 
-fn nup(ids: &[u64]) -> Vec<u8> {
+/// A `.nup` with these titles: `(title ID, holds code)`.
+fn nup_with(titles: &[(u64, bool)]) -> Vec<u8> {
     let mut data = vec![0u8; 0xB0];
     data[0..4].copy_from_slice(b"NUP\x01");
     data[0x80..0x84].copy_from_slice(b"TOC\x01");
-    data[0x84..0x88].copy_from_slice(&(ids.len() as u32).to_le_bytes());
-    for id in ids {
+    data[0x84..0x88].copy_from_slice(&(titles.len() as u32).to_le_bytes());
+    for (id, code) in titles {
         let mut row = vec![0u8; 0x40];
         row[0..8].copy_from_slice(&id.to_le_bytes());
+        let exefs: u32 = if *code { 1 } else { u32::MAX };
+        row[12..16].copy_from_slice(&exefs.to_le_bytes());
         data.extend(row);
     }
     data
+}
+
+/// A `.nup` with these titles, an add-on without code as in real packages.
+fn nup(ids: &[u64]) -> Vec<u8> {
+    let titles: Vec<(u64, bool)> = ids.iter().map(|id| (*id, kind(*id) != Kind::Dlc)).collect();
+    nup_with(&titles)
 }
 
 fn nsp(ticket_title: u64) -> Vec<u8> {
@@ -127,13 +136,20 @@ fn reads_title_ids_from_names_and_packages() {
     assert!(ids_in_name("x0100F2C0115B6000 and 0000000000000000").is_empty());
 
     let tmp = TempDir::new();
-    let package = tmp.file("g.nup", &nup(&[0x0400_74A0_1BF1_2000, 0x0400_74A0_1BF1_2800]));
+    let package = tmp.file(
+        "g.nup",
+        &nup(&[0x0400_74A0_1BF1_2000, 0x0400_74A0_1BF1_2800, 0x0400_74A0_1BF1_3001]),
+    );
     assert_eq!(
-        nup_title_ids(&package),
-        Some(vec![0x0400_74A0_1BF1_2000, 0x0400_74A0_1BF1_2800])
+        nup_titles(&package),
+        Some(vec![
+            (0x0400_74A0_1BF1_2000, true),
+            (0x0400_74A0_1BF1_2800, true),
+            (0x0400_74A0_1BF1_3001, false),
+        ])
     );
     let not_nup = tmp.file("h.nup", &[1u8; 0x200]);
-    assert_eq!(nup_title_ids(&not_nup), None);
+    assert_eq!(nup_titles(&not_nup), None);
     let update = tmp.file("u.nsp", &nsp(0x0100_F2C0_115B_6800));
     assert_eq!(nsp_ticket_ids(&update), vec![0x0100_F2C0_115B_6800]);
     tmp.file("x/exefs/main.npdm", &npdm(0x0100_0000_000F_E000));
@@ -191,6 +207,52 @@ fn finds_nup_packages_by_their_titles_and_refuses_another_game() {
         .values()
         .flatten()
         .all(|c| !c.path.contains("other.nup")));
+}
+
+#[test]
+fn a_switch_2_edition_s_nup_is_the_game() {
+    // Super Mario Bros. Wonder - Nintendo Switch 2 Edition (2026-12-10): its program's ID ends in
+    // 001, like an add-on's, and the .nup was left out. Its titles: the game, its update, the
+    // Bellabel Park add-on, which alone has no code.
+    let install = TempDir::new();
+    install.file(
+        "recomplauncher.json",
+        br#"{"format": 1, "inputs": [
+            {"id": "game", "role": "game",
+             "formats": [{"type": "file", "extensions": ["nup"]}, {"type": "folder"}],
+             "check": {"nup_build_id": "ec47e6f8"}}]}"#,
+    );
+    let dumps = TempDir::new();
+    dumps.file(
+        "NUPs/Super.Mario.Bros.Wonders.Switch.2.Edition_(v1.2.1_&_DLC)_(EU)-NX.nup",
+        &nup_with(&[
+            (0x0400_1510_0B51_4001, true),
+            (0x0400_1510_0B51_4001, true),
+            (0x0100_1510_0B51_5001, false),
+        ]),
+    );
+    let found = find_candidates_in(
+        "Super Mario Bros. Wonder",
+        &install.0,
+        &[spec("game", "game", true, true, &["nup"])],
+        &[dumps.path()],
+        &[],
+    );
+    let (name, reason, _) = best(&found, "game").expect("the .nup is offered");
+    assert!(name.starts_with("Super.Mario.Bros.Wonders"), "{name}");
+    assert_eq!(reason, "name");
+
+    // An add-on alone is still not the game
+    let addon = TempDir::new();
+    addon.file("Super Mario Bros. Wonder DLC.nup", &nup_with(&[(0x0100_1510_0B51_5001, false)]));
+    let found = find_candidates_in(
+        "Super Mario Bros. Wonder",
+        &install.0,
+        &[spec("game", "game", true, true, &["nup"])],
+        &[addon.path()],
+        &[],
+    );
+    assert_eq!(best(&found, "game"), None);
 }
 
 #[test]
