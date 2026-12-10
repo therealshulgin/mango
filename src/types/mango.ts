@@ -190,6 +190,13 @@ export interface GameEntry {
   rom?: RomRef | null;
 }
 
+/** One cover found by the automatic search, sent as soon as it is saved. */
+export interface ArtworkUpdatedEvent {
+  game_id: string;
+  cover_path: string;
+  icon_path: string;
+}
+
 export interface ProgressEvent {
   game_id: string;
   title: string;

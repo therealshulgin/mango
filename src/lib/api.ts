@@ -5,6 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AddManualGameRequest,
   ApplyGraphicsResult,
+  ArtworkUpdatedEvent,
   AutoFetchResult,
   CatalogItem,
   CatalogItemStatus,
@@ -232,6 +233,10 @@ export const api = {
 
   onGameStatus: (cb: (ev: GameStatusEvent) => void): Promise<UnlistenFn> =>
     listen<GameStatusEvent>("game-status", (e) => cb(e.payload)),
+
+  /** One cover found by the automatic search, as soon as it is saved. */
+  onArtworkUpdated: (cb: (ev: ArtworkUpdatedEvent) => void): Promise<UnlistenFn> =>
+    listen<ArtworkUpdatedEvent>("artwork-updated", (e) => cb(e.payload)),
 };
 
 export function formatPlaytime(seconds: number, lang: "fr" | "en" = "fr"): string {

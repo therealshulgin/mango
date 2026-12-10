@@ -2,11 +2,15 @@
 
 use crate::guards::*;
 use crate::launcher::AppState;
-use crate::models::{AutoFetchResult, GameEntry, SteamGridAsset, SteamGridGame};
+use crate::models::{
+    ArtworkUpdatedEvent, AutoFetchResult, GameEntry, SteamGridAsset, SteamGridGame,
+};
 use crate::{artwork, config};
-use std::collections::HashMap;
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tauri::Emitter;
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder};
 
@@ -169,43 +173,71 @@ pub async fn auto_fetch_missing_artwork(
     }
 
     let sem = Arc::new(tokio::sync::Semaphore::new(NETWORK_CONCURRENCY));
-    let mut handles = Vec::with_capacity(targets.len());
+    let mut tasks = FuturesUnordered::new();
     for game in targets {
         let key = api_key.clone();
         let prov = provider_str.clone();
         let sem_clone = Arc::clone(&sem);
-        handles.push(tokio::spawn(async move {
+        tasks.push(tokio::spawn(async move {
             let _permit = sem_clone.acquire().await;
+            // A cover a cut-short search already saved is taken back without the network
+            if !force {
+                let gid = game.id.clone();
+                let saved = tokio::task::spawn_blocking(move || artwork::reuse_saved_cover(&gid))
+                    .await
+                    .ok()
+                    .flatten();
+                if let Some(paths) = saved {
+                    return (game.id, game.name, Ok(paths));
+                }
+            }
             let res = artwork::auto_fetch_artwork_for_game(&key, &prov, &game).await;
             (game.id, game.name, res)
         }));
     }
 
-    let mut fetched: HashMap<String, (String, String)> = HashMap::new();
+    // Each cover reaches the library and the interface as soon as it is saved, and the library
+    // is written every few covers: a long search (hundreds of N64 boxes) shows its progress on
+    // the tiles, and closing Mango midway keeps what was found.
+    let mut updated_count = 0usize;
     let mut failed: Vec<String> = Vec::new();
-
-    for h in handles {
-        if let Ok((gid, gname, res)) = h.await {
-            match res {
-                Ok(paths) => {
-                    fetched.insert(gid, paths);
+    let mut unsaved = 0usize;
+    let mut last_save = Instant::now();
+    while let Some(joined) = tasks.next().await {
+        let Ok((gid, gname, res)) = joined else {
+            continue;
+        };
+        match res {
+            Ok((cover, icon)) => {
+                {
+                    let mut lib = lock_recover(&state.library);
+                    if let Some(entry) = lib.iter_mut().find(|g| g.id == gid) {
+                        entry.cover_path = Some(cover.clone());
+                        entry.icon_path = Some(icon.clone());
+                    }
+                    unsaved += 1;
+                    if unsaved >= 20 || last_save.elapsed() >= Duration::from_secs(3) {
+                        let _ = config::save_library(&lib);
+                        unsaved = 0;
+                        last_save = Instant::now();
+                    }
                 }
-                Err(_) => {
-                    failed.push(gname);
-                }
+                let _ = app.emit(
+                    "artwork-updated",
+                    ArtworkUpdatedEvent {
+                        game_id: gid,
+                        cover_path: cover,
+                        icon_path: icon,
+                    },
+                );
+                updated_count += 1;
             }
+            Err(_) => failed.push(gname),
         }
     }
 
-    let updated_count = fetched.len();
     let library = {
-        let mut lib = lock_recover(&state.library);
-        for entry in lib.iter_mut() {
-            if let Some((cover, icon)) = fetched.remove(&entry.id) {
-                entry.cover_path = Some(cover);
-                entry.icon_path = Some(icon);
-            }
-        }
+        let lib = lock_recover(&state.library);
         config::save_library(&lib)?;
         lib.clone()
     };

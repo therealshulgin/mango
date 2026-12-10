@@ -323,6 +323,14 @@ pub struct ProgressEvent {
     pub error: Option<String>,
 }
 
+/// One cover found by the automatic search, sent as soon as it is saved.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArtworkUpdatedEvent {
+    pub game_id: String,
+    pub cover_path: String,
+    pub icon_path: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameStatusEvent {
     pub game_id: String,

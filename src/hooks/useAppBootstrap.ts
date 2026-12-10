@@ -63,6 +63,7 @@ export function useAppBootstrap({
     let disposed = false;
     let unlistenProg: (() => void) | undefined;
     let unlistenStatus: (() => void) | undefined;
+    let unlistenArtwork: (() => void) | undefined;
 
     (async () => {
       try {
@@ -184,10 +185,29 @@ export function useAppBootstrap({
       })
       .catch(() => {});
 
+    // Covers show up one by one while the automatic search runs
+    api
+      .onArtworkUpdated((ev) => {
+        if (disposed) return;
+        setLibrary((prev) =>
+          prev.map((g) =>
+            g.id === ev.game_id
+              ? { ...g, cover_path: ev.cover_path, icon_path: ev.icon_path }
+              : g
+          )
+        );
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenArtwork = fn;
+      })
+      .catch(() => {});
+
     return () => {
       disposed = true;
       unlistenProg?.();
       unlistenStatus?.();
+      unlistenArtwork?.();
     };
   }, [showToast, runAutoFetchArtwork, updateLib]);
 }

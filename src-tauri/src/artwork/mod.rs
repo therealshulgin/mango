@@ -104,6 +104,29 @@ fn save_cover_file(game_id: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf, St
     Ok(cover_path)
 }
 
+/// A cover already in the cache for this game, left by a search that was cut short (Mango
+/// closed midway): reused with a fresh icon instead of being downloaded again.
+pub fn reuse_saved_cover(game_id: &str) -> Option<(String, String)> {
+    if !is_safe_game_id(game_id) {
+        return None;
+    }
+    let newest = fs::read_dir(artwork_dir())
+        .ok()?
+        .flatten()
+        .filter(|e| is_cover_file_of(&e.file_name().to_string_lossy(), game_id))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .max_by_key(|(modified, _)| *modified)?
+        .1;
+    if !can_decode_local_image(&newest) {
+        return None;
+    }
+    let ico = generate_hd_ico(&newest, game_id, true).ok()?;
+    Some((
+        newest.to_string_lossy().to_string(),
+        ico.to_string_lossy().to_string(),
+    ))
+}
+
 /// Imports a local image file as the game's cover (saved as PNG in Mango cache) and creates its HD .ico.
 pub fn import_local_artwork(game_id: &str, source_path: &Path) -> Result<(String, String), String> {
     ensure_safe_game_id(game_id)?;
