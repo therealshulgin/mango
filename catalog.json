@@ -2825,6 +2825,9 @@
       "tags_en": [
         "Adventure",
         "Mods"
+      ],
+      "n64_ids": [
+        "ZL"
       ]
     },
     {
@@ -2840,7 +2843,10 @@
       "accent_color": "#F97316",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Mario%2064%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "SM"
+      ]
     },
     {
       "id": "2ship2harkinian",
@@ -2861,6 +2867,9 @@
       "tags_en": [
         "Adventure",
         "Mods"
+      ],
+      "n64_ids": [
+        "ZS"
       ]
     },
     {
@@ -2886,6 +2895,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "ZS"
       ]
     },
     {
@@ -2907,6 +2919,9 @@
       "tags_en": [
         "Racing",
         "Mods"
+      ],
+      "n64_ids": [
+        "KT"
       ]
     },
     {
@@ -2932,6 +2947,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "FX"
       ]
     },
     {
@@ -2953,6 +2971,9 @@
       "tags_en": [
         "Platformer",
         "Mods"
+      ],
+      "n64_ids": [
+        "SM"
       ]
     },
     {
@@ -2978,6 +2999,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "BK"
       ]
     },
     {
@@ -3003,6 +3027,9 @@
         "Online",
         "Local co-op",
         "Mods"
+      ],
+      "n64_ids": [
+        "AL"
       ]
     },
     {
@@ -3026,6 +3053,9 @@
         "Platformer",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "DO"
       ]
     },
     {
@@ -3047,6 +3077,9 @@
       "tags_en": [
         "RPG",
         "Mods"
+      ],
+      "n64_ids": [
+        "MQ"
       ]
     },
     {
@@ -3066,6 +3099,9 @@
       ],
       "tags_en": [
         "Platformer"
+      ],
+      "n64_ids": [
+        "BK"
       ]
     },
     {
@@ -3091,6 +3127,9 @@
         "Online",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "DY"
       ]
     },
     {
@@ -3116,6 +3155,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "FX"
       ]
     },
     {
@@ -3135,6 +3177,9 @@
       ],
       "tags_en": [
         "Racing"
+      ],
+      "n64_ids": [
+        "KT"
       ]
     },
     {
@@ -3160,6 +3205,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "FU"
       ]
     },
     {
@@ -3179,6 +3227,9 @@
       ],
       "tags_en": [
         "Shooter"
+      ],
+      "n64_ids": [
+        "GE"
       ]
     },
     {
@@ -3204,6 +3255,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "G5"
       ]
     },
     {
@@ -3229,6 +3283,9 @@
         "High FPS",
         "60 FPS",
         "Mods"
+      ],
+      "n64_ids": [
+        "PD"
       ]
     },
     {
@@ -3254,6 +3311,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "BM"
       ]
     },
     {
@@ -3279,6 +3339,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "FZ"
       ]
     },
     {
@@ -3318,6 +3381,9 @@
       ],
       "tags_en": [
         "Platformer"
+      ],
+      "n64_ids": [
+        "FU"
       ]
     },
     {
@@ -3341,6 +3407,9 @@
         "Shooter",
         "Online",
         "Mods"
+      ],
+      "n64_ids": [
+        "PD"
       ]
     },
     {
@@ -3356,7 +3425,10 @@
       "accent_color": "#FFC20E",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Diddy%20Kong%20Racing%20(USA)%20(En%2CFr).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "DY"
+      ]
     },
     {
       "id": "snap64recomp",
@@ -3381,6 +3453,9 @@
         "Mods",
         "Widescreen",
         "Gyro"
+      ],
+      "n64_ids": [
+        "PF"
       ]
     },
     {
@@ -3425,6 +3500,9 @@
         "High FPS",
         "Online",
         "Mods"
+      ],
+      "n64_ids": [
+        "R2"
       ]
     },
     {
@@ -3471,6 +3549,9 @@
       "tags_en": [
         "Action",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "D4"
       ]
     },
     {
@@ -3494,6 +3575,9 @@
         "Shooter",
         "60 FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "GE"
       ]
     },
     {
@@ -3515,6 +3599,9 @@
       "tags_en": [
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "MV"
       ]
     },
     {
@@ -3530,7 +3617,10 @@
       "accent_color": "#38BDF8",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Mario%2064%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "SM"
+      ]
     },
     {
       "id": "bmherorecomp",
@@ -3555,6 +3645,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "BD"
       ]
     },
     {
@@ -3599,6 +3692,9 @@
       "tags_en": [
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "MW"
       ]
     },
     {
@@ -3620,6 +3716,9 @@
       "tags_en": [
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "LB"
       ]
     },
     {
@@ -3639,6 +3738,9 @@
       ],
       "tags_en": [
         "RPG"
+      ],
+      "n64_ids": [
+        "PO"
       ]
     },
     {
@@ -3708,6 +3810,9 @@
         "4K",
         "High FPS",
         "60 FPS"
+      ],
+      "n64_ids": [
+        "RU"
       ]
     },
     {
@@ -3731,6 +3836,9 @@
         "Racing",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "WR"
       ]
     },
     {
@@ -3754,6 +3862,9 @@
         "Racing",
         "Online",
         "Mods"
+      ],
+      "n64_ids": [
+        "RO"
       ]
     },
     {
@@ -3777,6 +3888,9 @@
         "Racing",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "LC"
       ]
     },
     {
@@ -3792,7 +3906,10 @@
       "accent_color": "#F472B6",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Mario%2064%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "SM"
+      ]
     },
     {
       "id": "snprecomp",
@@ -3838,6 +3955,9 @@
       "tags_en": [
         "Action",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "SW"
       ]
     },
     {
@@ -3888,6 +4008,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "K2"
       ]
     },
     {
@@ -3913,6 +4036,9 @@
         "High FPS",
         "60 FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "TM"
       ]
     },
     {
@@ -3959,6 +4085,9 @@
         "Shooter",
         "High FPS",
         "Local co-op"
+      ],
+      "n64_ids": [
+        "JF"
       ]
     },
     {
@@ -3978,6 +4107,9 @@
       ],
       "tags_en": [
         "Racing"
+      ],
+      "n64_ids": [
+        "WR"
       ]
     },
     {
@@ -3999,6 +4131,9 @@
       "tags_en": [
         "Platformer",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "YS"
       ]
     },
     {
@@ -4022,6 +4157,9 @@
         "Racing",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "AG"
       ]
     },
     {
@@ -4037,7 +4175,10 @@
       "accent_color": "#A78BFA",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Banjo-Tooie%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "B7"
+      ]
     },
     {
       "id": "wwfnomercyrecomp",
@@ -4062,6 +4203,9 @@
         "Ray Tracing",
         "High FPS",
         "60 FPS"
+      ],
+      "n64_ids": [
+        "W4"
       ]
     },
     {
@@ -4077,7 +4221,10 @@
       "accent_color": "#0050B5",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Pilotwings%2064%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "PW"
+      ]
     },
     {
       "id": "sssv-recomp",
@@ -4125,6 +4272,9 @@
         "Platformer",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "CT"
       ]
     },
     {
@@ -4148,6 +4298,9 @@
         "Platformer",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "B7"
       ]
     },
     {
@@ -4163,7 +4316,10 @@
       "accent_color": "#14B8A6",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Castlevania%20-%20Legacy%20of%20Darkness%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "D4"
+      ]
     },
     {
       "id": "pilotwings-64-recomp",
@@ -4186,6 +4342,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "PW"
       ]
     },
     {
@@ -4205,6 +4364,9 @@
       ],
       "tags_en": [
         "Shooter"
+      ],
+      "n64_ids": [
+        "JF"
       ]
     },
     {
@@ -4247,6 +4409,9 @@
         "Racing",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "NS"
       ]
     },
     {
@@ -4266,6 +4431,9 @@
       ],
       "tags_en": [
         "Platformer"
+      ],
+      "n64_ids": [
+        "Y2"
       ]
     },
     {
@@ -4285,6 +4453,9 @@
       ],
       "tags_en": [
         "Action"
+      ],
+      "n64_ids": [
+        "BC"
       ]
     },
     {
@@ -4310,6 +4481,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "SK"
       ]
     },
     {
@@ -4329,6 +4503,9 @@
       ],
       "tags_en": [
         "Racing"
+      ],
+      "n64_ids": [
+        "WR"
       ]
     },
     {
@@ -4354,6 +4531,9 @@
         "High FPS",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "TE"
       ]
     },
     {
@@ -4377,6 +4557,9 @@
         "Shooter",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "T2"
       ]
     },
     {
@@ -4421,6 +4604,9 @@
         "Ray Tracing",
         "High FPS",
         "60 FPS"
+      ],
+      "n64_ids": [
+        "W2"
       ]
     },
     {
@@ -4440,6 +4626,9 @@
       ],
       "tags_en": [
         "Sports"
+      ],
+      "n64_ids": [
+        "MF"
       ]
     },
     {
@@ -4455,7 +4644,10 @@
       "accent_color": "#F97316",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Perfect%20Dark%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "PD"
+      ]
     },
     {
       "id": "wcwvsnwoworldtourrecomp",
@@ -4480,6 +4672,9 @@
         "Ray Tracing",
         "High FPS",
         "60 FPS"
+      ],
+      "n64_ids": [
+        "WN"
       ]
     },
     {
@@ -4503,6 +4698,9 @@
         "Shooter",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "RW"
       ]
     },
     {
@@ -4518,7 +4716,10 @@
       "accent_color": "#F472B6",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/F-Zero%20X%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "FZ"
+      ]
     },
     {
       "id": "wwfwrestlemania2000recomp",
@@ -4543,6 +4744,9 @@
         "Ray Tracing",
         "High FPS",
         "60 FPS"
+      ],
+      "n64_ids": [
+        "WX"
       ]
     },
     {
@@ -4568,6 +4772,9 @@
         "Ray Tracing",
         "High FPS",
         "60 FPS"
+      ],
+      "n64_ids": [
+        "RS"
       ]
     },
     {
@@ -4589,6 +4796,9 @@
       "tags_en": [
         "Shooter",
         "Mods"
+      ],
+      "n64_ids": [
+        "DM"
       ]
     },
     {
@@ -4608,6 +4818,9 @@
       ],
       "tags_en": [
         "RPG"
+      ],
+      "n64_ids": [
+        "MQ"
       ]
     },
     {
@@ -4631,6 +4844,9 @@
         "Shooter",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "TU"
       ]
     },
     {
@@ -4671,7 +4887,10 @@
       "accent_color": "#00953A",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/BattleTanx%20-%20Global%20Assault%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "BQ"
+      ]
     },
     {
       "id": "rocket-r",
@@ -4694,6 +4913,9 @@
         "Platformer",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "SU"
       ]
     },
     {
@@ -4757,6 +4979,9 @@
         "Shooter",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "TK"
       ]
     },
     {
@@ -4772,7 +4997,10 @@
       "accent_color": "#E4000F",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Mario%20Tennis%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "M8"
+      ]
     },
     {
       "id": "kigold-recomp",
@@ -4793,6 +5021,9 @@
       "tags_en": [
         "Fighting",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "KI"
       ]
     },
     {
@@ -4812,6 +5043,9 @@
       ],
       "tags_en": [
         "Racing"
+      ],
+      "n64_ids": [
+        "WO"
       ]
     },
     {
@@ -4827,7 +5061,10 @@
       "accent_color": "#22C58B",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/GoldenEye%20007%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "GE"
+      ]
     },
     {
       "id": "hybridheaven-recomp",
@@ -4850,6 +5087,9 @@
         "RPG",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "HV"
       ]
     },
     {
@@ -4875,6 +5115,9 @@
         "High FPS",
         "60 FPS",
         "Mods"
+      ],
+      "n64_ids": [
+        "AY"
       ]
     },
     {
@@ -4898,6 +5141,9 @@
         "Platformer",
         "Mods",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "GV"
       ]
     },
     {
@@ -4944,6 +5190,9 @@
       "tags_en": [
         "Puzzle",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "TP"
       ]
     },
     {
@@ -4992,6 +5241,9 @@
         "4K",
         "High FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "BC"
       ]
     },
     {
@@ -5088,6 +5340,9 @@
         "Sports",
         "Online",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "IS"
       ]
     },
     {
@@ -5103,7 +5358,10 @@
       "accent_color": "#00953A",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/GoldenEye%20007%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "GE"
+      ]
     },
     {
       "id": "thps3-64recomp",
@@ -5141,7 +5399,10 @@
       "accent_color": "#14B8A6",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Smash%20Bros.%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "AL"
+      ]
     },
     {
       "id": "body-harvest-recomp",
@@ -5160,6 +5421,9 @@
       ],
       "tags_en": [
         "Action"
+      ],
+      "n64_ids": [
+        "BH"
       ]
     },
     {
@@ -5183,6 +5447,9 @@
         "Sports",
         "60 FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "TQ"
       ]
     },
     {
@@ -5221,7 +5488,10 @@
       "accent_color": "#F472B6",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/StarCraft%2064%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "SQ"
+      ]
     },
     {
       "id": "pommy-recomp",
@@ -5259,6 +5529,9 @@
         "Sports",
         "60 FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "TF"
       ]
     },
     {
@@ -5312,7 +5585,10 @@
       "accent_color": "#A78BFA",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Pokemon%20Stadium%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "PO"
+      ]
     },
     {
       "id": "40winksrecomp",
@@ -5378,6 +5654,9 @@
       "tags_en": [
         "Action",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "BQ"
       ]
     },
     {
@@ -5393,7 +5672,10 @@
       "accent_color": "#FFC20E",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Banjo-Tooie%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "B7"
+      ]
     },
     {
       "id": "iss2000",
@@ -5408,7 +5690,10 @@
       "accent_color": "#22C58B",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/International%20Superstar%20Soccer%202000%20(USA)%20(En%2CEs).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "IS"
+      ]
     },
     {
       "id": "dora64-3",
@@ -5456,6 +5741,9 @@
         "Sports",
         "60 FPS",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "XG"
       ]
     },
     {
@@ -5486,7 +5774,10 @@
       "accent_color": "#F472B6",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Conker's%20Bad%20Fur%20Day%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "FU"
+      ]
     },
     {
       "id": "wg3d-recomp",
@@ -5507,6 +5798,9 @@
       "tags_en": [
         "Sports",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "WG"
       ]
     },
     {
@@ -5528,6 +5822,9 @@
       "tags_en": [
         "Shooter",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "DT"
       ]
     },
     {
@@ -5543,7 +5840,10 @@
       "accent_color": "#0050B5",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Army%20Men%20-%20Sarge's%20Heroes%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "AM"
+      ]
     },
     {
       "id": "gt64-recomp",
@@ -5600,7 +5900,10 @@
       "accent_color": "#F97316",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Rampage%20-%20World%20Tour%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "RP"
+      ]
     },
     {
       "id": "roguesquadronrecomp",
@@ -5621,6 +5924,9 @@
       "tags_en": [
         "Shooter",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "RS"
       ]
     },
     {
@@ -5642,6 +5948,9 @@
       "tags_en": [
         "Racing",
         "High FPS"
+      ],
+      "n64_ids": [
+        "NS"
       ]
     },
     {
@@ -5657,7 +5966,10 @@
       "accent_color": "#0050B5",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Banjo-Kazooie%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "BK"
+      ]
     },
     {
       "id": "conkers-bfd-recomp",
@@ -5682,6 +5994,9 @@
         "60 FPS",
         "Online",
         "Multiplayer"
+      ],
+      "n64_ids": [
+        "FU"
       ]
     },
     {
@@ -5707,6 +6022,9 @@
         "High FPS",
         "Ultrawide",
         "Multiplayer"
+      ],
+      "n64_ids": [
+        "RX"
       ]
     },
     {
@@ -5726,6 +6044,9 @@
       ],
       "tags_en": [
         "Action"
+      ],
+      "n64_ids": [
+        "HV"
       ]
     },
     {
@@ -5741,7 +6062,10 @@
       "accent_color": "#F472B6",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Wave%20Race%2064%20-%20Kawasaki%20Jet%20Ski%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "WR"
+      ]
     },
     {
       "id": "goemon64recomp3d",
@@ -5766,6 +6090,9 @@
         "High FPS",
         "Ultrawide",
         "Mods"
+      ],
+      "n64_ids": [
+        "G5"
       ]
     },
     {
@@ -5796,7 +6123,10 @@
       "accent_color": "#14B8A6",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Body%20Harvest%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "BH"
+      ]
     },
     {
       "id": "magicalblocks",
@@ -5815,6 +6145,9 @@
       ],
       "tags_en": [
         "Puzzle"
+      ],
+      "n64_ids": [
+        "MT"
       ]
     },
     {
@@ -5838,6 +6171,9 @@
         "Racing",
         "Online",
         "Widescreen"
+      ],
+      "n64_ids": [
+        "DY"
       ]
     },
     {
@@ -5884,6 +6220,9 @@
         "High FPS",
         "Ultrawide",
         "Multiplayer"
+      ],
+      "n64_ids": [
+        "KT"
       ]
     },
     {
@@ -5928,7 +6267,10 @@
       "accent_color": "#F97316",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Donkey%20Kong%2064%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "DO"
+      ]
     },
     {
       "id": "wetrix-recomp",
@@ -5953,6 +6295,9 @@
         "High FPS",
         "Ultrawide",
         "Multiplayer"
+      ],
+      "n64_ids": [
+        "WT"
       ]
     },
     {
@@ -5968,7 +6313,10 @@
       "accent_color": "#00953A",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Hybrid%20Heaven%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "HV"
+      ]
     },
     {
       "id": "top-gear-overdrive-n64-native-pc-port",
@@ -5991,6 +6339,9 @@
         "Racing",
         "Upscaling",
         "Multiplayer"
+      ],
+      "n64_ids": [
+        "RC"
       ]
     },
     {
@@ -6006,7 +6357,10 @@
       "accent_color": "#00953A",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Snowboard%20Kids%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "n64_ids": [
+        "SK"
+      ]
     },
     {
       "id": "birdman64vr",
@@ -6025,6 +6379,9 @@
       ],
       "tags_en": [
         "High FPS"
+      ],
+      "n64_ids": [
+        "PW"
       ]
     },
     {
@@ -6068,6 +6425,9 @@
       ],
       "tags_en": [
         "Action"
+      ],
+      "n64_ids": [
+        "G5"
       ]
     },
     {
@@ -6087,6 +6447,9 @@
       ],
       "tags_en": [
         "Shooter"
+      ],
+      "n64_ids": [
+        "DZ"
       ]
     }
   ]

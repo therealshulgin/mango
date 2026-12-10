@@ -119,6 +119,13 @@ fn sanitize_remote_item(mut item: CatalogItem) -> Option<CatalogItem> {
         .take(12)
         .map(|t| truncate_chars(&t, 40))
         .collect();
+    item.n64_ids = item
+        .n64_ids
+        .into_iter()
+        .filter(|id| id.len() == 2 && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map(|id| id.to_ascii_uppercase())
+        .take(8)
+        .collect();
     Some(item)
 }
 
@@ -143,11 +150,16 @@ fn merge_catalog(builtin: Vec<CatalogItem>, remote: Vec<CatalogItem>) -> Vec<Cat
             let repo = std::mem::take(&mut slot.repo);
             let adapter = slot.adapter.clone();
             let folder = std::mem::take(&mut slot.default_folder_name);
+            let n64_ids = std::mem::take(&mut slot.n64_ids);
             *slot = item;
             slot.id = id;
             slot.repo = repo;
             slot.adapter = adapter;
             slot.default_folder_name = folder;
+            // A remote catalog without cartridge IDs keeps the built-in ones
+            if slot.n64_ids.is_empty() {
+                slot.n64_ids = n64_ids;
+            }
         } else if merged
             .iter()
             .any(|x| x.default_folder_name.eq_ignore_ascii_case(&item.default_folder_name))
