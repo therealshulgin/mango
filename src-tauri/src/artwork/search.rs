@@ -233,6 +233,12 @@ fn same_game_title(title: &str, name: &str) -> bool {
     short.contains(' ') && format!(" {long} ").contains(&format!(" {short} "))
 }
 
+/// The eShop sells Switch games only: for an N64 game, emulated or a port, it answers with a
+/// Switch remake's box (Paper Mario, Ocarina of Time...), never the game's own.
+fn eshop_sells(game: &GameEntry) -> bool {
+    game.adapter != AdapterKind::Emulated && !game.platform.eq_ignore_ascii_case("N64")
+}
+
 /// Searches Nintendo of Europe's public eShop catalog for official 1:1 Switch & Switch 2 artwork.
 /// Requires ZERO API key.
 pub async fn nintendo_search_artwork(
@@ -437,8 +443,9 @@ pub async fn auto_fetch_artwork_for_game(
         }
     }
 
-    // 1. Keyless Nintendo eShop official 1:1 covers (used for "auto" or "nintendo")
-    if rom.is_none() && (provider == "auto" || provider == "nintendo") {
+    // 1. Keyless Nintendo eShop official 1:1 covers (used for "auto" or "nintendo"), for a game
+    // the eShop sells
+    if eshop_sells(game) && (provider == "auto" || provider == "nintendo") {
         let primary = clean_sgdb_query(&game.name);
         let mut queries = vec![primary.clone()];
         if let Some((_, sub)) = game.name.split_once(':') {
@@ -466,10 +473,9 @@ pub async fn auto_fetch_artwork_for_game(
                 Err(e) => last_err = e,
             }
         }
-
-        if provider == "nintendo" {
-            return Err(last_err);
-        }
+    }
+    if provider == "nintendo" {
+        return Err(last_err);
     }
 
     // 2. SteamGridDB (explicit "steamgriddb" or fallback from "auto" if API key is configured)
@@ -570,6 +576,25 @@ mod tests {
         ] {
             assert!(!same_game_title(title, name), "{title} / {name}");
         }
+    }
+
+    #[test]
+    fn the_eshop_is_asked_for_switch_games_only() {
+        // It has no N64 box: for an N64 port it answered with a Switch remake's
+        let game = |platform: &str, adapter: &str| -> GameEntry {
+            serde_json::from_value(serde_json::json!({
+                "id": "game-1", "name": "Paper Mario", "platform": platform, "adapter": adapter,
+                "install_dir": "", "data_dir": "", "exe_path": "", "launch_args": [],
+                "launch_env": {}, "accent_color": "#E4000F", "playtime_seconds": 0,
+                "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+            }))
+            .unwrap()
+        };
+        assert!(!eshop_sells(&game("N64", "recomp_manifest")));
+        assert!(!eshop_sells(&game("N64", "manual")));
+        assert!(!eshop_sells(&game("N64", "emulated")));
+        assert!(eshop_sells(&game("Switch", "recomp_manifest")));
+        assert!(eshop_sells(&game("Switch 2", "manual")));
     }
 
     #[test]
