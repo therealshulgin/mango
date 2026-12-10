@@ -346,6 +346,79 @@ fn the_files_of_a_release_are_read_on_its_public_page() {
     assert!(pick_windows_asset_for(&parse_expanded_assets(&html[..200]), true).is_none());
 }
 
+/// The end record of a zip that declares `entries` entries, its directory at `directory`.
+fn zip_end(entries: u16, directory: u32, comment: &[u8]) -> Vec<u8> {
+    let mut end = b"PK\x05\x06\0\0\0\0".to_vec();
+    end.extend_from_slice(&entries.to_le_bytes()); // on this disk
+    end.extend_from_slice(&entries.to_le_bytes()); // in total
+    end.extend_from_slice(&0u32.to_le_bytes()); // directory size
+    end.extend_from_slice(&directory.to_le_bytes());
+    end.extend_from_slice(&(comment.len() as u16).to_le_bytes());
+    end.extend_from_slice(comment);
+    end
+}
+
+/// A ZIP64 end record declaring `entries`, then its locator (`record_at`: the record's offset).
+fn zip64_end(entries: u64, record_at: u64) -> Vec<u8> {
+    let mut record = b"PK\x06\x06".to_vec();
+    record.extend_from_slice(&44u64.to_le_bytes());
+    record.extend_from_slice(&[45, 0, 45, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // versions, disks
+    record.extend_from_slice(&entries.to_le_bytes()); // on this disk
+    record.extend_from_slice(&entries.to_le_bytes()); // in total
+    record.extend_from_slice(&[0; 16]); // directory size and offset
+    record.extend_from_slice(b"PK\x06\x07\0\0\0\0");
+    record.extend_from_slice(&record_at.to_le_bytes());
+    record.extend_from_slice(&1u32.to_le_bytes());
+    record
+}
+
+#[test]
+fn a_zip_s_entry_count_is_read_before_its_directory() {
+    // NET-11: ZipArchive::new built about 300 bytes per declared entry, for millions of them,
+    // before the 40,000-entry limit was checked
+    use std::io::Write;
+    let dir = std::env::temp_dir().join(format!("mango-zip-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str, parts: &[&[u8]]| {
+        let path = dir.join(name);
+        fs::write(&path, parts.concat()).unwrap();
+        path
+    };
+    let declared = |path: &Path| declared_zip_entries(&mut fs::File::open(path).unwrap());
+
+    // A real archive, still unpacked
+    let real = dir.join("real.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&real).unwrap());
+    for name in ["game.exe", "data/a.pak", "data/b.pak"] {
+        writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(b"x").unwrap();
+    }
+    writer.finish().unwrap();
+    assert_eq!(declared(&real), Ok(3));
+    let root = extract_zip_clean(&real, &dir.join("unpacked")).unwrap();
+    assert!(root.join("data").join("b.pak").is_file());
+
+    // Counts read from the end alone: there is no directory behind them
+    let junk = [7u8; 100];
+    let at_limit = file("limit.zip", &[&junk, &zip_end(40_000, 0, b"")]);
+    assert_eq!(declared(&at_limit), Ok(40_000));
+    let over = file("over.zip", &[&junk, &zip_end(40_001, 0, b"")]);
+    let refused = extract_zip_clean(&over, &dir.join("over")).unwrap_err();
+    assert!(refused.contains("trop de fichiers (40001 > 40000)"), "{refused}");
+    // ZIP64: the count of its own record, whatever the 16-bit fields say
+    let big64 = file("big64.zip", &[&junk, &zip64_end(5_000_000, 100), &zip_end(0xFFFF, u32::MAX, b"")]);
+    assert_eq!(declared(&big64), Ok(5_000_000));
+    let small64 = file("small64.zip", &[&junk, &zip64_end(12, 100), &zip_end(12, u32::MAX, b"")]);
+    assert_eq!(declared(&small64), Ok(12));
+    // A ZIP64 locator without its record, an end record hidden in a comment, no end at all
+    let lost = file("lost64.zip", &[&junk, &zip64_end(3, 100)[56..], &zip_end(0xFFFF, u32::MAX, b"")]);
+    assert!(declared(&lost).is_err());
+    let hidden = file("hidden.zip", &[&junk, &zip_end(3, 0, &zip_end(60_000, 0, b""))]);
+    assert_eq!(declared(&hidden), Ok(60_000));
+    assert!(declared(&file("not.zip", &[b"MZ, not an archive"])).is_err());
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn tags_are_encoded_like_github_addresses() {
     assert_eq!(encode_tag("v0.4.4"), "v0.4.4");

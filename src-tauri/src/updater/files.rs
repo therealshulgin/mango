@@ -91,6 +91,64 @@ pub(crate) async fn download_file(
     Ok(())
 }
 
+/// The number of entries a zip declares, read from its end records before `ZipArchive::new`,
+/// which builds a record in memory (about 300 bytes) for each entry its directory declares: a
+/// hostile release used to cost gigabytes before the entry limit was checked (NET-11).
+///
+/// Looks where the zip crate looks first: the end records near the end of the file (22 bytes,
+/// then a comment of at most 65,535), and for ZIP64 the record that ends where its locator
+/// starts. The largest count wins when there are several. When none of those can be read, the
+/// zip crate goes on to earlier end records, which are not read here: the entry limit checked
+/// after `ZipArchive::new` still applies then.
+pub(super) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
+    use std::io::{Seek, SeekFrom};
+    const END: &[u8] = b"PK\x05\x06";
+    const ZIP64_LOCATOR: &[u8] = b"PK\x06\x07";
+    const ZIP64_END: &[u8] = b"PK\x06\x06";
+    let le = |bytes: &[u8]| bytes.iter().rev().fold(0u64, |n, &b| (n << 8) | u64::from(b));
+    let read_at = |file: &mut fs::File, at: u64, buf: &mut [u8]| {
+        file.seek(SeekFrom::Start(at)).is_ok() && file.read_exact(buf).is_ok()
+    };
+    let unreadable = |e: std::io::Error| format!("Archive ZIP invalide : {}", e);
+
+    let len = file.seek(SeekFrom::End(0)).map_err(unreadable)?;
+    let start = len.saturating_sub(22 + 65_535);
+    let mut tail = vec![0u8; (len - start) as usize];
+    file.seek(SeekFrom::Start(start))
+        .and_then(|_| file.read_exact(&mut tail))
+        .map_err(unreadable)?;
+
+    let mut most: Option<u64> = None;
+    for i in (0..tail.len().saturating_sub(21)).filter(|&i| &tail[i..i + 4] == END) {
+        let at = start + i as u64;
+        let (on_disk, total) = (le(&tail[i + 8..i + 10]), le(&tail[i + 10..i + 12]));
+        let mut count = on_disk.max(total);
+        // A count or a directory offset too big for these fields: the ZIP64 record says
+        let may_be_zip64 = total == 0xFFFF || le(&tail[i + 16..i + 20]) == 0xFFFF_FFFF;
+        let mut locator = [0u8; 4];
+        let zip64 = may_be_zip64
+            && at >= 20
+            && read_at(file, at - 20, &mut locator)
+            && locator == ZIP64_LOCATOR;
+        if zip64 {
+            // Every archiver writes it right before the locator, 56 bytes long: any other is
+            // refused rather than guessed at
+            let mut record = [0u8; 56];
+            let standard = at >= 76
+                && read_at(file, at - 76, &mut record)
+                && &record[..4] == ZIP64_END
+                && le(&record[4..12]) == 44;
+            if !standard {
+                return Err("Archive ZIP invalide : fin d'archive ZIP64 illisible.".into());
+            }
+            count = le(&record[24..32]).max(le(&record[32..40]));
+        }
+        most = Some(most.map_or(count, |m| m.max(count)));
+    }
+    file.seek(SeekFrom::Start(0)).map_err(unreadable)?;
+    most.ok_or_else(|| "Archive ZIP invalide : fin d'archive introuvable.".to_string())
+}
+
 /// Unpacks a `.zip` archive into `extract_dir` and returns the effective release root
 /// (auto-unwrapping a single top-level directory such as `TotK-Setup-0.5.2-windows/`).
 pub(super) fn extract_zip_clean(zip_path: &Path, extract_dir: &Path) -> Result<PathBuf, String> {
@@ -99,9 +157,17 @@ pub(super) fn extract_zip_clean(zip_path: &Path, extract_dir: &Path) -> Result<P
     }
     fs::create_dir_all(extract_dir).map_err(|e| e.to_string())?;
 
-    let file = fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut file = fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let declared = declared_zip_entries(&mut file)?;
+    if declared > MAX_RELEASE_ZIP_FILES as u64 {
+        return Err(format!(
+            "Archive ZIP refusée : trop de fichiers ({} > {}).",
+            declared, MAX_RELEASE_ZIP_FILES
+        ));
+    }
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide: {}", e))?;
+    // The zip crate goes on to an earlier end record when the last ones cannot be read
     if archive.len() > MAX_RELEASE_ZIP_FILES {
         return Err(format!(
             "Archive ZIP refusée : trop de fichiers ({} > {}).",
