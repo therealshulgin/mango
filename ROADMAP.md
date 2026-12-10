@@ -22,9 +22,9 @@ Lichii. Chaque ajout doit servir le joueur sans alourdir l'application.
      - les mises à jour reproposées sans fin, ou suivies d'une préparation à l'aveugle.
   3. **Le reste** : une trentaine de trouvailles de gravité basse, traitées à l'étape 8.
 - **Découpage des fichiers trop gros (fait)** : `App.tsx`, `lib.rs`, `updater.rs`, `scanner.rs`,
-  `dumps.rs`, `i18n.ts` et `GraphicsView.tsx` sont répartis en modules, sans rien changer au
-  comportement. `artwork.rs` est en cours de découpage avec l'étape 5. Les derniers gros
-  fichiers sont découpés à l'étape 10.
+  `dumps.rs`, `i18n.ts`, `GraphicsView.tsx` et, avec l'étape 5, `artwork.rs` sont répartis en
+  modules, sans rien changer au comportement. Les derniers gros fichiers sont découpés à
+  l'étape 10.
 - **Textes de l'interface (fait)** : impersonnels, sobres et courts, sans tutoiement ni
   parenthèses explicatives.
 
@@ -57,10 +57,11 @@ montrer. Le jeu se lance en un clic, directement en plein écran. Les manettes, 
 marchent sans réglage. Quitter le jeu rend la main à Mango. Pour la N64, c'est gopher64 (Rust,
 GPL-3.0), essayé avec succès.
 
-5. **Vignettes N64 allégées.** Les boîtes libretro pèsent environ 300 Ko chacune. Un cache de
-   vignettes réduites, fait avec la bibliothèque d'images déjà présente, les rendrait environ
-   10 fois plus légères et disponibles hors ligne. C'est indispensable avant l'émulation, qui
-   peut ajouter des centaines de jeux.
+5. **Vignettes N64 allégées (fait).** Les tuiles du catalogue et de la bibliothèque affichent une
+   copie des jaquettes faite par Mango, à la taille des tuiles de l'écran, et gardée sur disque.
+   Les boîtes libretro, des PNG de 370 Ko en moyenne, pèsent 5 fois moins sur un écran 4K et
+   8 à 15 fois moins sur un écran ordinaire. Le catalogue s'affiche hors ligne après une première
+   visite.
 6. **Émulation N64**, en trois livraisons. Elle ajoute des jeux sans rien retirer : les recomp'
    restent prioritaires et le catalogue garde tous ses projets N64.
    1. **Moteur.** Une version épinglée de gopher64, installée par Mango et vérifiée par empreinte
