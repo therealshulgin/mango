@@ -293,13 +293,40 @@ mod tests {
         assert_eq!(import_previous_saves(None, &engine_data), 0);
     }
 
-    /// The build tested by hand on 2026-12-10, while it is still in the session's scratchpad.
+    /// A downloaded gopher64 (`GOPHER64_EXE`, for instance Mango's own `engines\gopher64`)
+    /// matches the pin, signature included. Skipped without the variable.
     #[test]
     #[ignore]
     fn live_the_downloaded_gopher64_matches_its_pin() {
-        let path = PathBuf::from(std::env::var("GOPHER64_EXE").expect("GOPHER64_EXE"));
+        let Ok(path) = std::env::var("GOPHER64_EXE") else {
+            eprintln!("GOPHER64_EXE not set: skipped");
+            return;
+        };
+        let path = PathBuf::from(path);
         assert_eq!(check_download(&path, &GOPHER64), Ok(()));
         assert!(runtimes::is_signed_by(&path, GOPHER64.signer));
         assert!(!runtimes::is_signed_by(&path, "Someone Else"));
+    }
+
+    /// Before a release: the pinned build is still published, at its pinned size.
+    #[tokio::test]
+    #[ignore]
+    async fn live_the_pinned_gopher64_is_still_published() {
+        let url = crate::net::validate_public_https_url(GOPHER64.url).await.unwrap();
+        let resp = crate::net::http_client(60)
+            .unwrap()
+            .head(url)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        // A HEAD answer has no body: its size is in the header, not in content_length()
+        let size = resp
+            .headers()
+            .get(reqwest::header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok());
+        assert_eq!(size, Some(GOPHER64.size));
     }
 }

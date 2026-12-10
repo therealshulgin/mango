@@ -188,11 +188,16 @@ mod tests {
         assert_eq!(save_files(names, &sha.to_lowercase()), names[..2].to_vec());
     }
 
-    /// The European Super Mario 64 tested by hand: its save was named after this hash.
+    /// The European Super Mario 64 (`N64_TEST_ROM`): gopher64 named its save after this hash.
+    /// Skipped without the variable.
     #[test]
     #[ignore]
     fn live_the_tested_rom_gives_the_hash_of_its_save() {
-        let path = std::path::PathBuf::from(std::env::var("N64_TEST_ROM").expect("N64_TEST_ROM"));
+        let Ok(path) = std::env::var("N64_TEST_ROM") else {
+            eprintln!("N64_TEST_ROM not set: skipped");
+            return;
+        };
+        let path = std::path::PathBuf::from(path);
         let header = read_header(&path).unwrap();
         assert_eq!(header.internal_name, "SUPER MARIO 64");
         assert_eq!(header.game_code, "NSMP");
