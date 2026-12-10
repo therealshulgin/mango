@@ -56,7 +56,14 @@ pub(super) fn walk_detect_recursive(
     max_depth: usize,
     out: &mut Vec<GameEntry>,
     seen_ids: &mut HashSet<String>,
+    visited: &mut HashSet<PathBuf>,
 ) {
+    // Junctions and symbolic links are followed (a game moved to another disk stays found), but
+    // a folder reached twice, through a loop or two links, is walked once: a few junctions to
+    // their parent multiplied the walk and the games found below them (DATA-04)
+    if !visited.insert(fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())) {
+        return;
+    }
     if let Some(found) = detect_known_folder(dir) {
         if seen_ids.insert(found.id.clone()) {
             out.push(found);
@@ -77,7 +84,7 @@ pub(super) fn walk_detect_recursive(
         if !p.is_dir() || should_skip_dir(&p) {
             continue;
         }
-        walk_detect_recursive(&p, depth + 1, max_depth, out, seen_ids);
+        walk_detect_recursive(&p, depth + 1, max_depth, out, seen_ids, visited);
     }
 }
 
@@ -91,12 +98,21 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         .iter()
         .cloned()
         .partition(|g| g.adapter == AdapterKind::Emulated);
+    // The library's ids by folder, in library order
+    let mut ids_by_folder: HashMap<String, Vec<String>> = HashMap::new();
+    for g in &existing {
+        ids_by_folder
+            .entry(path_key(Path::new(&g.install_dir)))
+            .or_default()
+            .push(g.id.clone());
+    }
     let mut existing_by_id: HashMap<String, GameEntry> = existing
         .into_iter()
         .map(|g| (g.id.clone(), g))
         .collect();
 
     let mut seen_ids = HashSet::new();
+    let mut visited = HashSet::new();
     let mut fresh_found = Vec::new();
 
     for root_str in scan_dirs {
@@ -104,13 +120,25 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         if !root.is_dir() {
             continue;
         }
-        walk_detect_recursive(root, 0, 4, &mut fresh_found, &mut seen_ids);
+        walk_detect_recursive(root, 0, 4, &mut fresh_found, &mut seen_ids, &mut visited);
     }
 
     let mut results = Vec::new();
     for found in fresh_found {
-        let prev = existing_by_id.remove(&found.id);
+        // A folder the library already holds under another id keeps its entry and that id: a
+        // catalog project installed without a manifest (`cat-…`) whose next release brought
+        // one, a folder added by hand, used to come back as a second game
+        let prev = existing_by_id.remove(&found.id).or_else(|| {
+            ids_by_folder
+                .get(&path_key(Path::new(&found.install_dir)))?
+                .iter()
+                .find_map(|id| existing_by_id.remove(id))
+        });
+        let kept_id = prev.as_ref().map(|p| p.id.clone());
         let mut merged = merge_one(found, prev);
+        if let Some(id) = kept_id {
+            merged.id = id;
+        }
         // Its folder is there, manifest included, but its program may not be
         refresh_presence(&mut merged);
         results.push(merged);
@@ -141,6 +169,29 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
     results.extend(emulated);
     sort_library(&mut results);
     results
+}
+
+/// The library once a scan of `snapshot` is done, `live` being the library now: a game that
+/// changed while the disk was walked (installed, hidden, renamed, played, given a cover,
+/// removed) stays as it is now, and the scan decides for the others. The scan's result used to
+/// replace the library, losing a game installed meanwhile or bringing back one removed (DATA-B02,
+/// UI-04); the next scan looks at those again.
+pub fn reconcile_scan(
+    scanned: Vec<GameEntry>,
+    snapshot: &[GameEntry],
+    live: &[GameEntry],
+) -> Vec<GameEntry> {
+    let before: HashMap<&str, &GameEntry> = snapshot.iter().map(|g| (g.id.as_str(), g)).collect();
+    let now: HashMap<&str, &GameEntry> = live.iter().map(|g| (g.id.as_str(), g)).collect();
+    let changed = |id: &str| match (before.get(id), now.get(id)) {
+        (Some(was), Some(is)) => was != is,
+        (None, None) => false,
+        _ => true,
+    };
+    let mut out: Vec<GameEntry> = scanned.into_iter().filter(|g| !changed(&g.id)).collect();
+    out.extend(live.iter().filter(|g| changed(&g.id)).cloned());
+    sort_library(&mut out);
+    out
 }
 
 /// Library order, online games before offline ones:
@@ -241,6 +292,7 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
     let mut visited_roots = HashSet::new();
     let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut seen_game_ids = HashSet::new();
+    let mut visited_dirs = HashSet::new();
 
     for root in candidate_roots {
         let norm = root
@@ -251,7 +303,7 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
             continue;
         }
         let mut found = Vec::new();
-        walk_detect_recursive(&root, 0, 4, &mut found, &mut seen_game_ids);
+        walk_detect_recursive(&root, 0, 4, &mut found, &mut seen_game_ids, &mut visited_dirs);
         for g in found {
             // Group by parent directory of each detected game folder (e.g. D:\Games\Recomps)
             let parent = Path::new(&g.install_dir)

@@ -394,6 +394,129 @@ fn a_junction_in_the_game_folder_does_not_lead_elsewhere() {
     assert_eq!(entry.ini_path, None);
 }
 
+#[cfg(windows)]
+fn junction(link: &Path, target: &Path) {
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_loop_is_walked_once() {
+    // Junctions to their own parent multiplied the walk, and each game below them came back
+    // once per path (DATA-04). A game moved to another disk behind a junction is still found.
+    let tmp = TempDir::new();
+    let games = tmp.0.join("Games");
+    let dkb = games.join("Donkey Kong Bananza");
+    fs::create_dir_all(&dkb).unwrap();
+    fs::write(dkb.join("dkb.exe"), b"MZ").unwrap();
+    for i in 0..3 {
+        junction(&games.join(format!("loop{i}")), &games);
+    }
+    let moved = tmp.0.join("Other disk").join("Tears of the Kingdom");
+    fs::create_dir_all(&moved).unwrap();
+    fs::write(moved.join("totk.exe"), b"MZ").unwrap();
+    junction(&games.join("Tears of the Kingdom"), &moved);
+
+    let lib = scan_and_merge(&[games.to_string_lossy().to_string()], &[]);
+    let mut names: Vec<&str> = lib.iter().map(|g| g.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["Donkey Kong Bananza", "The Legend of Zelda: Tears of the Kingdom"]);
+}
+
+#[test]
+fn a_folder_found_under_a_new_id_keeps_its_entry() {
+    // A catalog project installed without a manifest is `cat-…`: once a release brought one,
+    // the scan found its folder as `game-…` and the game appeared twice (HANDOVER-15)
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
+    let mut installed = entry_at(&game, &game.join("game.exe"), true);
+    installed.id = "cat-game-recomp".into();
+    installed.playtime_seconds = 7_200;
+    let other = tmp.0.join("Other");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("dkb.exe"), b"MZ").unwrap();
+
+    let dirs = vec![tmp.0.to_string_lossy().to_string()];
+    let lib = scan_and_merge(&dirs, &[installed]);
+    assert_eq!(lib.len(), 2);
+    let kept = lib.iter().find(|g| g.install_dir == game.to_string_lossy()).unwrap();
+    assert_eq!(kept.id, "cat-game-recomp");
+    assert_eq!(kept.playtime_seconds, 7_200);
+    assert_eq!(kept.adapter, AdapterKind::RecompManifest);
+    // And at every scan after
+    let again = scan_and_merge(&dirs, &lib);
+    assert_eq!(again.len(), 2);
+    assert!(again.iter().any(|g| g.id == "cat-game-recomp"));
+}
+
+#[test]
+fn a_scan_keeps_what_changed_in_the_library_while_it_ran() {
+    // The scan's result used to replace the library: a game installed meanwhile was lost, one
+    // removed came back, a game hidden showed again (DATA-B02, UI-04)
+    let game = |id: &str| {
+        let mut g = entry_at(Path::new(r"C:\none"), Path::new(r"C:\none\game.exe"), false);
+        g.id = id.into();
+        g.name = id.into();
+        g
+    };
+    let snapshot: Vec<GameEntry> =
+        ["played", "hidden", "removed", "updated", "deleted"].map(game).to_vec();
+    // The disk: "deleted" is gone, "updated" has a new version, "found" is new
+    let mut scanned: Vec<GameEntry> =
+        snapshot.iter().filter(|g| g.id != "deleted").cloned().collect();
+    scanned[3].installed_version = Some("v2".into());
+    scanned.push(game("found"));
+    // Meanwhile, in the library: a game installed, one hidden, one played, one removed
+    let mut live = snapshot.clone();
+    live.retain(|g| g.id != "removed");
+    live[1].hidden = true;
+    live[0].playtime_seconds += 60;
+    live[0].last_played = Some("2026-12-10T20:00:00+00:00".into());
+    live.push(game("installed"));
+
+    let lib = reconcile_scan(scanned, &snapshot, &live);
+    let get = |id: &str| lib.iter().find(|g| g.id == id);
+    let mut ids: Vec<&str> = lib.iter().map(|g| g.id.as_str()).collect();
+    ids.sort();
+    assert_eq!(ids, ["found", "hidden", "installed", "played", "updated"]);
+    assert!(get("hidden").unwrap().hidden);
+    assert_eq!(get("played").unwrap().playtime_seconds, 3_660);
+    assert_eq!(get("updated").unwrap().installed_version.as_deref(), Some("v2"));
+}
+
+#[test]
+fn files_a_scan_reads_are_never_read_whole() {
+    // Read at every scan (DATA-B04): a file bigger than its kind ever is is left unread
+    let tmp = TempDir::new();
+    let version = tmp.0.join("VERSION");
+    fs::write(&version, "v1.2\n").unwrap();
+    assert_eq!(read_text_trimmed(&version).as_deref(), Some("v1.2"));
+    fs::write(&version, vec![b'1'; MAX_SMALL_TEXT_BYTES as usize + 1]).unwrap();
+    assert_eq!(read_text_trimmed(&version), None);
+
+    // A log: its first lines only, however long it grew
+    let log = tmp.0.join("totk.log");
+    let mut text = b"[info] version: 1.4.3\n".to_vec();
+    text.resize(4 * 1024 * 1024, b'x');
+    fs::write(&log, &text).unwrap();
+    assert_eq!(read_version_from_log(&log).as_deref(), Some("1.4.3"));
+    let mut late = vec![b'x'; 2 * MAX_SMALL_TEXT_BYTES as usize];
+    late.extend(b"\nversion: 9\n");
+    fs::write(&log, &late).unwrap();
+    assert_eq!(read_version_from_log(&log), None);
+
+    // A manifest bigger than any real one: not a game
+    let filler = "x".repeat(MAX_MANIFEST_BYTES as usize);
+    let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({ "notes": filler }));
+    assert!(scan_single_folder(&game).is_none());
+}
+
 #[test]
 fn the_prepare_program_gets_the_manifest_s_environment() {
     // Wondershot's builder keeps its tools and caches where `prepare.env` says

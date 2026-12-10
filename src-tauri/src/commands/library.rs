@@ -38,31 +38,18 @@ pub async fn scan_library(
     let config = lock_recover(&state.config).clone();
     let snapshot = lock_recover(&state.library).clone();
 
-    let mut merged = tokio::task::spawn_blocking(move || {
-        crate::emulation::library::scan_with_roms(&config, &snapshot)
+    let (scanned, snapshot) = tokio::task::spawn_blocking(move || {
+        let scanned = crate::emulation::library::scan_with_roms(&config, &snapshot);
+        (scanned, snapshot)
     })
     .await
     .map_err(|e| e.to_string())?;
 
     let final_lib = {
         let mut lib = lock_recover(&state.library);
-        // Preserve any playtime/artwork/flags updated concurrently while the disk scan was running
-        let live_by_id: HashMap<String, &GameEntry> =
-            lib.iter().map(|g| (g.id.clone(), g)).collect();
-        for entry in &mut merged {
-            if let Some(live) = live_by_id.get(&entry.id) {
-                if live.playtime_seconds > entry.playtime_seconds {
-                    entry.playtime_seconds = live.playtime_seconds;
-                    entry.last_played = live.last_played.clone();
-                }
-                if entry.cover_path.is_none() && live.cover_path.is_some() {
-                    entry.cover_path = live.cover_path.clone();
-                }
-                if entry.icon_path.is_none() && live.icon_path.is_some() {
-                    entry.icon_path = live.icon_path.clone();
-                }
-            }
-        }
+        // What other commands wrote while the disk was walked stays (an install, a game hidden,
+        // removed or played...)
+        let merged = scanner::reconcile_scan(scanned, &snapshot, &lib);
         config::save_library(&merged)?;
         *lib = merged.clone();
         merged

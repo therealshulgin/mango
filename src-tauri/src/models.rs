@@ -183,13 +183,13 @@ pub struct RomRef {
     pub sha256: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingChoice {
     pub label: String,
     pub set: HashMap<String, String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingDef {
     pub id: String,
     pub label: String,
@@ -231,7 +231,7 @@ pub struct DumpCandidate {
     pub size: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrepareInputSpec {
     pub id: String,
     pub label: String,
@@ -242,7 +242,7 @@ pub struct PrepareInputSpec {
     pub extensions: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrepareOptionSpec {
     pub id: String,
     pub label: String,
@@ -252,7 +252,7 @@ pub struct PrepareOptionSpec {
     pub gpu: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameEntry {
     pub id: String,
     pub name: String,

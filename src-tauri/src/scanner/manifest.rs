@@ -118,15 +118,43 @@ pub(super) fn find_local_image(dir: &Path, data: &Path) -> (Option<String>, Opti
     (cover, icon)
 }
 
+/// Largest manifest or `*-install.json` a scan reads: a few kilobytes in every real project.
+pub(super) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+/// Largest `VERSION` or `data-folder.txt`, and how much of a log is read for its version.
+pub(super) const MAX_SMALL_TEXT_BYTES: u64 = 64 * 1024;
+
+/// A text file of a scanned folder, read at every scan: one bigger than `max` is not what its
+/// name says, and is left unread instead of being read whole each time (DATA-B04).
+pub(super) fn read_text_capped(path: &Path, max: u64) -> Option<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(max + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > max {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
 pub(super) fn read_text_trimmed(path: &Path) -> Option<String> {
-    fs::read_to_string(path)
-        .ok()
+    read_text_capped(path, MAX_SMALL_TEXT_BYTES)
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
 pub(super) fn read_version_from_log(log_path: &Path) -> Option<String> {
-    let text = fs::read_to_string(log_path).ok()?;
+    use std::io::Read;
+    // Its first lines only: a log grows with every session
+    let mut head = Vec::new();
+    fs::File::open(log_path)
+        .ok()?
+        .take(MAX_SMALL_TEXT_BYTES)
+        .read_to_end(&mut head)
+        .ok()?;
+    let text = String::from_utf8_lossy(&head);
     for line in text.lines().take(25) {
         if let Some(idx) = line.find("version:") {
             let rest = line[idx + 8..].trim();
@@ -138,7 +166,7 @@ pub(super) fn read_version_from_log(log_path: &Path) -> Option<String> {
 
 pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     let manifest_path = dir.join("recomplauncher.json");
-    let text = fs::read_to_string(&manifest_path).ok()?;
+    let text = read_text_capped(&manifest_path, MAX_MANIFEST_BYTES)?;
     let manifest: Value = serde_json::from_str(&text).ok()?;
 
     let folder_name = dir
@@ -249,7 +277,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .or_else(|| read_text_trimmed(&data_dir.join("version.txt")));
     let mut game_version: Option<String> = None;
 
-    if let Ok(t) = fs::read_to_string(data_dir.join("totk-install.json")) {
+    if let Some(t) = read_text_capped(&data_dir.join("totk-install.json"), MAX_MANIFEST_BYTES) {
         if let Ok(v) = serde_json::from_str::<Value>(&t) {
             if let Some(r) = v.get("release").and_then(|x| x.as_str()) {
                 installed_version = Some(r.to_string());
@@ -259,7 +287,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             }
         }
     }
-    if let Ok(t) = fs::read_to_string(data_dir.join("dkb-install.json")) {
+    if let Some(t) = read_text_capped(&data_dir.join("dkb-install.json"), MAX_MANIFEST_BYTES) {
         if let Ok(v) = serde_json::from_str::<Value>(&t) {
             if let Some(r) = v.get("release").and_then(|x| x.as_str()) {
                 installed_version = Some(r.to_string());
