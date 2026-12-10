@@ -205,7 +205,7 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                   id="prepare-modal-title"
                   className="text-base font-extrabold truncate"
                 >
-                  {t(lang, "prep.title")} — {game.name}
+                  {t(lang, "prep.title")} - {game.name}
                 </h2>
               </div>
               <p

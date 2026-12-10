@@ -4,7 +4,7 @@
 
 # Mango
 
-**A fast, lightweight, Nintendo Switch 2–inspired library, settings manager & updater for static Nintendo Switch, Switch 2 and Nintendo 64 PC recompilations.**
+**A fast, lightweight, Nintendo Switch 2-inspired library, settings manager & updater for static Nintendo Switch, Switch 2 and Nintendo 64 PC recompilations.**
 
 [![Version](https://img.shields.io/badge/version-0.4.1-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Platform](https://img.shields.io/badge/platform-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
@@ -14,7 +14,7 @@
 
 **English** · [Français](README.fr.md)
 
-<img src="docs/screenshots/home-en.jpg" alt="Mango home screen: a Switch 2–style carousel of installed recompilations" width="49%" />
+<img src="docs/screenshots/home-en.jpg" alt="Mango home screen: a Switch 2-style carousel of installed recompilations" width="49%" />
 <img src="docs/screenshots/catalog-en.jpg" alt="Mango catalog: Switch and Switch 2 recompilations with their official covers" width="49%" />
 
 </div>
@@ -32,29 +32,29 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ## Features
 
 ### Console-Inspired Library & Multi-Drive Discovery
-- **Switch 2 Carousel & Grid View** — Dark & Light themes, optional Switch UI sound effects, keyboard and controller navigation, and instant **English / French** switching.
-- **Universal Recursive Scanner** — Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
-- **Unplugged Drives & Broken Games** — Games stored on external SSDs stay in your library with a **Drive unplugged** badge until the drive is reconnected. A game whose files went missing while its drive is plugged in (deleted, or quarantined by an antivirus) shows **Files missing** instead, and a **Reinstall** button puts the same recomp back into its folder, keeping its play time, cover and saves.
-- **Seamless Windows Launching** — Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and clean stop controls.
-- **Portable Mode** — Place an empty `portable.txt` file next to `Mango.exe` to store all configuration, artwork, runtimes, and save backups in a local `data/` folder.
+- **Switch 2 Carousel & Grid View** - Dark & Light themes, optional Switch UI sound effects, keyboard and controller navigation, and instant **English / French** switching.
+- **Universal Recursive Scanner** - Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
+- **Unplugged Drives & Broken Games** - Games stored on external SSDs stay in your library with a **Drive unplugged** badge until the drive is reconnected. A game whose files went missing while its drive is plugged in (deleted, or quarantined by an antivirus) shows **Files missing** instead, and a **Reinstall** button puts the same recomp back into its folder, keeping its play time, cover and saves.
+- **Seamless Windows Launching** - Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and clean stop controls.
+- **Portable Mode** - Place an empty `portable.txt` file next to `Mango.exe` to store all configuration, artwork, runtimes, and save backups in a local `data/` folder.
 
 ### Global Graphics, Presets & DLSS / FSR 4 Runtime Vault
-- **Global Overrides ("Let game decide" vs "Override")** — Set display mode, resolution, aspect ratio, FPS cap, V-Sync, HDR10, upscaler (DLSS / FSR 3.1 / FSR 4), DLSS Preset (`K / J / M / L / E`), Frame Generation, Low Latency (Reflex / Anti-Lag 2), FPS overlay, anisotropic filtering, **game language, button prompts, and audio channels** once and apply them across all compatible recomps automatically on launch — or exclude specific games individually.
-- **1-Click Presets** — Instantly switch between *4K DLSS Quality*, *1440p 120 FPS*, *Handheld 40 FPS*, or *Let games decide*.
-- **DLSS & FSR 4 Runtime Vault** — Harvest your newest `nvngx_dlss.dll`, `nvngx_dlssg.dll`, and AMD FSR 4 DLLs from installed games (or import local `.dll` files), inspect exact PE versions, and deploy them across your entire library in one click.
+- **Global Overrides ("Let game decide" vs "Override")** - Set display mode, resolution, aspect ratio, FPS cap, V-Sync, HDR10, upscaler (DLSS / FSR 3.1 / FSR 4), DLSS Preset (`K / J / M / L / E`), Frame Generation, Low Latency (Reflex / Anti-Lag 2), FPS overlay, anisotropic filtering, **game language, button prompts, and audio channels** once and apply them across all compatible recomps automatically on launch - or exclude specific games individually.
+- **1-Click Presets** - Instantly switch between *4K DLSS Quality*, *1440p 120 FPS*, *Handheld 40 FPS*, or *Let games decide*.
+- **DLSS & FSR 4 Runtime Vault** - Harvest your newest `nvngx_dlss.dll`, `nvngx_dlssg.dll`, and AMD FSR 4 DLLs from installed games (or import local `.dll` files), inspect exact PE versions, and deploy them across your entire library in one click.
 
 ### Built-in Mod Manager & Save Backups
-- **Per-Game Mod Manager** — Toggle mods on/off, adjust load order priority (synced directly with `totk.ini` and `dkb.ini`, or `.disabled/` folders for other recomps), and install new mods from `.zip` archives or folders.
-- **Save Backups & Auto-Protection** — Create timestamped `.zip` save snapshots with custom notes, restore safely in one click (automatically creates a `pre-restore` snapshot first), and rely on **automatic `pre-update` backups** before every update pipeline.
+- **Per-Game Mod Manager** - Toggle mods on/off, adjust load order priority (synced directly with `totk.ini` and `dkb.ini`, or `.disabled/` folders for other recomps), and install new mods from `.zip` archives or folders.
+- **Save Backups & Auto-Protection** - Create timestamped `.zip` save snapshots with custom notes, restore safely in one click (automatically creates a `pre-restore` snapshot first), and rely on **automatic `pre-update` backups** before every update pipeline.
 
 ### Prepare Wizard, Updates Center & Catalog
-- **Visual Prepare Wizard** — Recomps that are downloaded but not yet compiled show an **Setup / À préparer** badge with a guided wizard to select your local game files, updates, DLC, keys, and build options (DLSS, FSR 4, etc.) while streaming build progress live. Tell Mango where you keep your dumps (several folders, subfolders included) and it finds and fills in the right files itself: `.nup`, XCI/NSP, extracted games, N64 ROMs (checked by their cartridge ID and known-good CRC) and `prod.keys`, also picked up from Ryujinx, Lichii or yuzu-like emulators. A recomp installed from the catalog that still needs preparing opens the wizard straight away, its files already found.
-- **Updates Center** — Tracks GitHub & Forgejo releases across your library and runs headless update pipelines individually or all at once while preserving saves, mods, and dumps. GitHub releases are read on their public pages, so checks, installs and updates don't use up GitHub's API quota (60 requests an hour without an account).
-- **Built-in & Remote Catalog** — Browse **289 open-source Switch, Switch 2 & Nintendo 64 recomps and ports**, grouped by console, with their official covers or original boxes and install them in one click. A game offered by several projects (Ocarina of Time, Super Mario 64...) gets a single tile and a sheet to choose its version, the recommended one first. Mango checks that each project is still online (deleted repositories and projects without a release are flagged) and picks the right Windows build of every release. You can also point Mango to a custom remote `catalog.json` URL (with 6-hour offline caching).
+- **Visual Prepare Wizard** - Recomps that are downloaded but not yet compiled show an **Setup / À préparer** badge with a guided wizard to select your local game files, updates, DLC, keys, and build options (DLSS, FSR 4, etc.) while streaming build progress live. Tell Mango where you keep your dumps (several folders, subfolders included) and it finds and fills in the right files itself: `.nup`, XCI/NSP, extracted games, N64 ROMs (checked by their cartridge ID and known-good CRC) and `prod.keys`, also picked up from Ryujinx, Lichii or yuzu-like emulators. A recomp installed from the catalog that still needs preparing opens the wizard straight away, its files already found.
+- **Updates Center** - Tracks GitHub & Forgejo releases across your library and runs headless update pipelines individually or all at once while preserving saves, mods, and dumps. GitHub releases are read on their public pages, so checks, installs and updates don't use up GitHub's API quota (60 requests an hour without an account).
+- **Built-in & Remote Catalog** - Browse **289 open-source Switch, Switch 2 & Nintendo 64 recomps and ports**, grouped by console, with their official covers or original boxes and install them in one click. A game offered by several projects (Ocarina of Time, Super Mario 64...) gets a single tile and a sheet to choose its version, the recommended one first. Mango checks that each project is still online (deleted repositories and projects without a release are flagged) and picks the right Windows build of every release. You can also point Mango to a custom remote `catalog.json` URL (with 6-hour offline caching).
 
 ### Official Artwork & Diagnostics
-- **Keyless Nintendo eShop Artwork** — Automatically fetches crisp 1:1 official Switch & Switch 2 covers with **zero API key required**, with optional **SteamGridDB** search, local image import, and HD multi-size `.ico` Desktop shortcuts.
-- **Logs & Diagnostics** — Inspect per-game `.log` files with Error/Warning filters, verify GPU / Vulkan / VC++ / DLSS readiness, and copy an anonymized Markdown diagnostic report in one click.
+- **Keyless Nintendo eShop Artwork** - Automatically fetches crisp 1:1 official Switch & Switch 2 covers with **zero API key required**, with optional **SteamGridDB** search, local image import, and HD multi-size `.ico` Desktop shortcuts.
+- **Logs & Diagnostics** - Inspect per-game `.log` files with Error/Warning filters, verify GPU / Vulkan / VC++ / DLSS readiness, and copy an anonymized Markdown diagnostic report in one click.
 
 ---
 
@@ -66,7 +66,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
    - *(Optional)* Configure **Graphics & DLSS** global overrides and harvest/deploy your DLSS/FSR runtimes.
 3. **Enjoy!** Covers fetch automatically, updates are checked in the background, and every game's `.ini`, mods, save backups, and logs are available from its detail drawer (`X` / `Space` / right-click).
 
-> **Tip — Portable Mode:** Create an empty file named `portable.txt` in the same folder as `Mango.exe`. Mango will automatically store all settings, artwork, runtimes, and save backups inside `./data/`.
+> **Tip - Portable Mode:** Create an empty file named `portable.txt` in the same folder as `Mango.exe`. Mango will automatically store all settings, artwork, runtimes, and save backups inside `./data/`.
 
 ---
 
@@ -81,7 +81,7 @@ The built-in catalog ([`catalog.json`](catalog.json)) lists **289 projects (30 S
 | **Mario Kart World** (`mkw-recomp`) | Switch 2 | Yes | Folder-based | Yes | Yes |
 | **Super Mario Odyssey** (`super-odyssey-pc-recomp`) | Switch | Yes | Folder-based | Yes | Yes |
 | **The Legend of Zelda: Ocarina of Time** (`HeyListen` / `Longshot`) | Switch 2 | Yes | Folder-based | Yes | Yes |
-| **The Legend of Zelda: Link's Awakening** (`LASRecomp`) | Switch | In-game | — | — | Manual |
+| **The Legend of Zelda: Link's Awakening** (`LASRecomp`) | Switch | In-game | - | - | Manual |
 | **Any `recomplauncher.json` project** | Switch / Switch 2 | Dynamic schema | Folder-based | Yes | Yes |
 
 ---
@@ -113,7 +113,7 @@ The compiled executable is output to `src-tauri/target/release/mango.exe`.
 
 ## License
 
-Mango is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for details.
+Mango is licensed under the **GNU General Public License v3.0 (GPL-3.0)** - see the [LICENSE](LICENSE) file for details.
 
 ---
 

@@ -454,7 +454,7 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                   className="py-4 text-center"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  —
+                  -
                 </div>
               ) : (
                 filteredLines.map((line) => (

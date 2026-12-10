@@ -139,7 +139,7 @@ export const GameCompatibilityPanel: React.FC<GameCompatibilityPanelProps> = ({
                       ? rt.dlss.version
                         ? `v${rt.dlss.version.split(".").slice(0, 3).join(".")}`
                         : "OK"
-                      : "—"}
+                      : "-"}
                   </span>
                 )}
                 {rt.supports_dlss_fg && (
@@ -157,7 +157,7 @@ export const GameCompatibilityPanel: React.FC<GameCompatibilityPanelProps> = ({
                           }
                     }
                   >
-                    FG {rt.dlss_fg.present ? "OK" : "—"}
+                    FG {rt.dlss_fg.present ? "OK" : "-"}
                   </span>
                 )}
                 {rt.supports_fsr4 && (
@@ -175,7 +175,7 @@ export const GameCompatibilityPanel: React.FC<GameCompatibilityPanelProps> = ({
                           }
                     }
                   >
-                    FSR4 {rt.fsr4.present ? "OK" : "—"}
+                    FSR4 {rt.fsr4.present ? "OK" : "-"}
                   </span>
                 )}
                 {vaultHasAny && rt.target_dir_exists && (

@@ -283,7 +283,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
                             >
                               {game.installed_version
                                 ? `v${game.installed_version.replace(/^v/i, "")}`
-                                : info?.latest_version || "—"}
+                                : info?.latest_version || "-"}
                             </span>
                             {info?.release_url && (
                               <button

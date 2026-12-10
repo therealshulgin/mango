@@ -390,7 +390,7 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
     };
 
     let mut out = String::new();
-    out.push_str(&format!("## Mango Diagnostic Report — {}\n\n", game.name));
+    out.push_str(&format!("## Mango Diagnostic Report - {}\n\n", game.name));
     out.push_str(&format!(
         "- **Mango**: v{} ({})\n",
         sys.mango_version,
@@ -460,7 +460,7 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
             .unwrap_or_default()
             .to_string_lossy();
         out.push_str(&format!(
-            "\n### Latest Log (`{}` — {} errors, {} warnings)\n",
+            "\n### Latest Log (`{}` - {} errors, {} warnings)\n",
             fname, logs.error_count, logs.warn_count
         ));
 

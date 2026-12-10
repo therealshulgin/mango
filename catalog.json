@@ -19,7 +19,7 @@
         "DLSS",
         "Auto-MAJ"
       ],
-      "description_en": "Native static PC recompilation (Vulkan, 60–240 FPS, DLSS/DLAA, FSR 3/4, HDR, mods, ultrawide).",
+      "description_en": "Native static PC recompilation (Vulkan, 60-240 FPS, DLSS/DLAA, FSR 3/4, HDR, mods, ultrawide).",
       "tags_en": [
         "Zelda",
         "Vulkan",
@@ -566,7 +566,7 @@
       "name": "Xenoblade Chronicles 2 (Switch 2 Edition)",
       "project_name": "xc2-ns2-recomp",
       "platform": "Switch 2",
-      "description": "Recompilation statique PC de Xenoblade Chronicles 2 — Nintendo Switch 2 Edition.",
+      "description": "Recompilation statique PC de Xenoblade Chronicles 2 - Nintendo Switch 2 Edition.",
       "repo": "weile10000/xc2-ns2-recomp",
       "website": "https://github.com/weile10000/xc2-ns2-recomp",
       "adapter": "recomp_manifest",
@@ -576,7 +576,7 @@
       "tags": [
         "JRPG"
       ],
-      "description_en": "Static PC recompilation of Xenoblade Chronicles 2 — Nintendo Switch 2 Edition.",
+      "description_en": "Static PC recompilation of Xenoblade Chronicles 2 - Nintendo Switch 2 Edition.",
       "tags_en": [
         "JRPG"
       ]
@@ -1169,13 +1169,13 @@
     {
       "id": "orbitalspcrecomp",
       "name": "Orbitals",
-      "project_name": "Liftoff — Orbitals PC Recomp",
+      "project_name": "Liftoff - Orbitals PC Recomp",
       "platform": "Switch 2",
       "description": "",
       "repo": "Dimi-Sama/OrbitalsPCRecomp",
       "website": "https://github.com/Dimi-Sama/OrbitalsPCRecomp",
       "adapter": "recomp_manifest",
-      "default_folder_name": "Orbitals - Liftoff — Orbitals PC Recomp",
+      "default_folder_name": "Orbitals - Liftoff - Orbitals PC Recomp",
       "accent_color": "#06B6D4",
       "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/orbitals/1x1_Orbitals_new_image500w.jpg",
       "tags": [
