@@ -420,14 +420,14 @@ fn a_split_nup_is_extracted_title_by_title() {
     let steps: Vec<_> = extraction_steps(&titles, &plan)
         .expect("steps")
         .into_iter()
-        .map(|(title, dlc, romfs_only, _)| (title, dlc, romfs_only))
+        .map(|(index, title, step, _)| (index, title, step))
         .collect();
     assert_eq!(
         steps,
         vec![
-            ("0".to_string(), false, false),
-            ("1".to_string(), false, false),
-            ("010015100b515001".to_string(), true, true),
+            (0, "0".to_string(), Step::Game),
+            (1, "1".to_string(), Step::Update),
+            (2, "010015100b515001".to_string(), Step::Addon),
         ]
     );
     // An earlier title whose version reads as the index: the tool would take that one
@@ -452,5 +452,33 @@ fn a_whole_folder_goes_next_to_its_nup_and_is_reused() {
     fs::write(second.join(".mango-nup"), "s1").unwrap();
     assert_eq!(folder_for(&package, "s1"), Some((second.clone(), true)));
     assert_eq!(folder_for(&package, "s2"), Some((second, false)));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_update_goes_over_the_game_even_where_sizes_match() {
+    // The tool keeps a file already there with its size: Wonder v1.2.1 changes only
+    // RegionLangMask.txt, as long as the game's one (2026-12-10)
+    let dir = std::env::temp_dir().join(format!("mango-merge-{}", uuid::Uuid::new_v4()));
+    let write = |rel: &str, text: &str| {
+        let p = dir.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    };
+    write("game/exefs/main", "old code");
+    write("game/romfs/System/RegionLangMask.txt", "110 f7250f3a");
+    write("game/romfs/Stage/World1.byml", "world");
+    write("game/.mango-step-1/exefs/main", "new code");
+    write("game/.mango-step-1/romfs/System/RegionLangMask.txt", "121 ec47e6f8");
+    write("game/.mango-step-2/romfs/Dlc/Rosalina.byml", "dlc");
+    let game = dir.join("game");
+    merge_step(&game.join(".mango-step-1"), &game, Step::Update).unwrap();
+    merge_step(&game.join(".mango-step-2"), &game, Step::Addon).unwrap();
+    let read = |rel: &str| fs::read_to_string(game.join(rel)).unwrap();
+    assert_eq!(read("exefs/main"), "new code");
+    assert_eq!(read("romfs/System/RegionLangMask.txt"), "121 ec47e6f8");
+    assert_eq!(read("romfs/Stage/World1.byml"), "world");
+    assert_eq!(read("dlc/romfs/Dlc/Rosalina.byml"), "dlc");
+    assert!(!game.join(".mango-step-1").exists() && !game.join(".mango-step-2").exists());
     let _ = fs::remove_dir_all(&dir);
 }

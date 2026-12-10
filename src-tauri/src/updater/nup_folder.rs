@@ -16,7 +16,12 @@ fn extraction_tool(install_dir: &Path) -> Option<(PathBuf, PathBuf)> {
     (python.is_file() && script.is_file()).then_some((python, script))
 }
 
-/// What a finished folder was made from: the package's size and date, and the titles taken.
+/// How Mango makes these folders: a folder made another way is made again (2: each title after
+/// the game is extracted on its own, then put over it).
+const STAMP_FORMAT: u32 = 2;
+
+/// What a finished folder was made from: the way it is made, the package's size and date, and
+/// the titles taken.
 fn stamp_of(package: &Path, plan: &SplitPackage) -> Option<String> {
     let meta = fs::metadata(package).ok()?;
     let modified = meta
@@ -25,7 +30,7 @@ fn stamp_of(package: &Path, plan: &SplitPackage) -> Option<String> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?
         .as_secs();
-    Some(format!("{} {} {:?}", meta.len(), modified, plan))
+    Some(format!("{} {} {} {:?}", STAMP_FORMAT, meta.len(), modified, plan))
 }
 
 fn stamp_in(folder: &Path) -> Option<String> {
@@ -66,19 +71,68 @@ pub(super) fn title_arg(titles: &[NupTitle], index: usize) -> Option<String> {
     (!clash).then(|| index.to_string())
 }
 
-/// The steps that make the folder: `(title argument, into dlc, romfs only, message)`.
+/// What one extraction step makes of its title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    /// The whole game: its exefs and romfs, straight into the folder.
+    Game,
+    /// An update: its exefs replaces the game's, its romfs files replace the game's.
+    Update,
+    /// An add-on: its romfs files go into `dlc/romfs`.
+    Addon,
+}
+
+/// The steps that make the folder, in order: `(title index, title argument, step, message)`.
 pub(super) fn extraction_steps(
     titles: &[NupTitle],
     plan: &SplitPackage,
-) -> Option<Vec<(String, bool, bool, &'static str)>> {
-    let mut steps = vec![(title_arg(titles, plan.base)?, false, false, "Extraction du jeu")];
+) -> Option<Vec<(usize, String, Step, &'static str)>> {
+    let mut steps = vec![(plan.base, title_arg(titles, plan.base)?, Step::Game, "Extraction du jeu")];
     for &u in &plan.updates {
-        steps.push((title_arg(titles, u)?, false, false, "Extraction de la mise à jour"));
+        steps.push((u, title_arg(titles, u)?, Step::Update, "Extraction de la mise à jour"));
     }
     for &a in &plan.addons {
-        steps.push((title_arg(titles, a)?, true, true, "Extraction du contenu additionnel"));
+        steps.push((a, title_arg(titles, a)?, Step::Addon, "Extraction du contenu additionnel"));
     }
     Some(steps)
+}
+
+/// Puts what a step extracted on its own (`from`) over the folder. The tool keeps a file that is
+/// already there with its size (to resume a cut extraction), so a title is never extracted
+/// straight over another one: an update's v1.2.1 `RegionLangMask.txt` has the size of the
+/// game's.
+pub(super) fn merge_step(from: &Path, folder: &Path, step: Step) -> std::io::Result<()> {
+    if step == Step::Update {
+        let exefs = from.join("exefs");
+        if exefs.is_dir() {
+            let target = folder.join("exefs");
+            if target.exists() {
+                fs::remove_dir_all(&target)?;
+            }
+            fs::rename(&exefs, &target)?;
+        }
+    }
+    let romfs = from.join("romfs");
+    let into = match step {
+        Step::Addon => folder.join("dlc").join("romfs"),
+        _ => folder.join("romfs"),
+    };
+    for entry in walkdir::WalkDir::new(&romfs).follow_links(false) {
+        let entry = entry.map_err(std::io::Error::other)?;
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let Ok(rel) = entry.path().strip_prefix(&romfs) else { continue };
+        let target = into.join(rel);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if target.exists() {
+            fs::remove_file(&target)?;
+        }
+        fs::rename(entry.path(), &target)?;
+    }
+    fs::remove_dir_all(from)
 }
 
 fn count_files(dir: &Path) -> usize {
@@ -136,8 +190,12 @@ pub(super) async fn whole_game_folder(
 
     let package_arg = package.to_string_lossy().to_string();
     let step_count = steps.len() as f64;
-    for (i, (title, into_dlc, romfs_only, message)) in steps.into_iter().enumerate() {
-        let target = if into_dlc { partial.join("dlc") } else { partial.clone() };
+    for (i, (index, title, step, message)) in steps.into_iter().enumerate() {
+        // The game straight into the folder; any other title on its own first, then over it
+        let target = match step {
+            Step::Game => partial.clone(),
+            _ => partial.join(format!(".mango-step-{}", i)),
+        };
         let mut args: Vec<String> = ["-I", "-u", "-X", "utf8"].iter().map(|s| s.to_string()).collect();
         args.push(script.to_string_lossy().to_string());
         args.push(package_arg.clone());
@@ -145,7 +203,7 @@ pub(super) async fn whole_game_folder(
         args.push(target.to_string_lossy().to_string());
         args.push("--title".into());
         args.push(title);
-        if romfs_only {
+        if step == Step::Addon {
             args.push("--only".into());
             args.push("romfs".into());
         }
@@ -163,24 +221,29 @@ pub(super) async fn whole_game_folder(
             start + 0.10 / step_count,
         )
         .await;
-        // The game itself first: exactly its romfs, or the tool took another title
+        // Exactly the title's romfs, or the tool took another title; then put over the game
         let checked = match ran {
-            Ok(()) if i == 0 => {
-                let want = titles[plan.base].romfs_files;
-                let romfs = partial.join("romfs");
-                let found = tokio::task::spawn_blocking(move || count_files(&romfs))
-                    .await
-                    .unwrap_or(0);
-                if found == want && partial.join("exefs").is_dir() {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "Extraction du jeu incomplète : {} fichiers de romfs sur {}.",
-                        found, want
-                    ))
-                }
+            Ok(()) => {
+                let want = titles[index].romfs_files;
+                let (from, folder) = (target.clone(), partial.clone());
+                tokio::task::spawn_blocking(move || {
+                    let found = count_files(&from.join("romfs"));
+                    if found != want || (step != Step::Addon && !from.join("exefs").is_dir()) {
+                        return Err(format!(
+                            "Extraction incomplète : {} fichiers de romfs sur {}.",
+                            found, want
+                        ));
+                    }
+                    if step == Step::Game {
+                        return Ok(());
+                    }
+                    merge_step(&from, &folder, step).map_err(|e| e.to_string())
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r)
             }
-            other => other,
+            Err(e) => Err(e),
         };
         if let Err(e) = checked {
             let _ = fs::remove_dir_all(&partial);
