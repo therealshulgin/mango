@@ -499,7 +499,7 @@ pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<S
 
 pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame>, String> {
     if api_key.trim().is_empty() {
-        return Err("Configure d'abord ta clé API SteamGridDB dans les Paramètres (gratuite sur steamgriddb.com/profile/preferences/api).".into());
+        return Err("Clé API SteamGridDB manquante : l'ajouter dans les Paramètres.".into());
     }
     let client = crate::net::http_client(15)?;
     let encoded: String = query

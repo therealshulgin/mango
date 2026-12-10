@@ -459,7 +459,7 @@ pub(super) async fn run_prepare_wizard_inner(
         &game.name,
         "done",
         1.0,
-        "Préparation terminée — prêt à jouer !",
+        "Préparation terminée",
         None,
         true,
         None,
