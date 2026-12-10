@@ -1,8 +1,9 @@
 # Feuille de route de Mango
 
 Mango reste un lanceur simple, léger et efficace pour les recompilations Switch, Switch 2 et
-Nintendo 64. Son esthétique est propre et très Nintendo, inspirée de Lichii. Chaque ajout doit
-servir le joueur sans alourdir l'application.
+Nintendo 64. Il accueille aussi l'émulation, console par console, à une condition : un émulateur
+mûr, piloté sans jamais se montrer. Son esthétique est propre et très Nintendo, inspirée de
+Lichii. Chaque ajout doit servir le joueur sans alourdir l'application.
 
 ## En cours
 
@@ -24,6 +25,8 @@ servir le joueur sans alourdir l'application.
   `dumps.rs`, `i18n.ts` et `GraphicsView.tsx` sont répartis en modules, sans rien changer au
   comportement. Restent gros, à découper quand on y retouchera : `SettingsModal.tsx`,
   `GameDetailDrawer.tsx`, `catalog.rs` et `artwork.rs`.
+- **Textes de l'interface (fait)** : impersonnels, sobres et courts, sans tutoiement ni
+  parenthèses explicatives.
 
 ## Prochaines étapes
 
@@ -41,27 +44,56 @@ servir le joueur sans alourdir l'application.
    branché affiche « Fichiers manquants » au lieu de « Disque débranché ». Un bouton « Réinstaller »
    remet la même recomp' dans son dossier, avec son temps de jeu, sa jaquette et ses sauvegardes,
    puis ouvre l'assistant de préparation si le jeu doit être préparé.
+4. **Les .nup Switch 2 Edition (fait).**
+   - Un `.nup` Switch 2 Edition est reconnu comme le jeu, et plus comme un contenu additionnel.
+   - Quand il est découpé en plusieurs titres (jeu, mise à jour, contenu additionnel), Mango en
+     extrait un dossier complet avec l'outil de la recomp' avant la préparation.
+   - Une préparation qui échoue dit pourquoi.
+
+### Émulation N64
+
+La règle : une console n'entre dans Mango que si un émulateur mûr peut être piloté sans se
+montrer. Le jeu se lance en un clic, directement en plein écran. Les manettes, Switch comprises,
+marchent sans réglage. Quitter le jeu rend la main à Mango. Pour la N64, c'est gopher64 (Rust,
+GPL-3.0), essayé avec succès.
+
+5. **Vignettes N64 allégées.** Les boîtes libretro pèsent environ 300 Ko chacune. Un cache de
+   vignettes réduites, fait avec la bibliothèque d'images déjà présente, les rendrait environ
+   10 fois plus légères et disponibles hors ligne. C'est indispensable avant l'émulation, qui
+   peut ajouter des centaines de jeux.
+6. **Émulation N64**, en trois livraisons. Elle ajoute des jeux sans rien retirer : les recomp'
+   restent prioritaires et le catalogue garde tous ses projets N64.
+   1. **Moteur.** Une version épinglée de gopher64, installée par Mango et vérifiée par empreinte
+      et par signature. Les manettes sont assignées à chaque lancement, et Mango écrit lui-même
+      les réglages.
+   2. **Bibliothèque.**
+      - Les ROM des dossiers de dumps deviennent des jeux, avec des noms propres et leurs boîtes
+        d'origine.
+      - Une recomp' installée garde la place du jeu. Sinon, la page du jeu émulé propose la
+        recomp' quand elle existe.
+      - Le catalogue gagne les codes cartouche, pour un rapprochement exact.
+      - L'onglet N64 se filtre en Recomp' / Émulation.
+   3. **Finitions.** Sauvegardes jeu par jeu, réglages graphiques globaux, jusqu'à quatre
+      manettes.
 
 ### Expérience console
 
-4. **Manette dans le catalogue.** La navigation se fait aujourd'hui bouton par bouton. Elle
+7. **Manette dans le catalogue.** La navigation se fait aujourd'hui bouton par bouton. Elle
    passerait en grille, par lignes et par colonnes.
-5. **Premier lancement guidé**, en trois écrans : dossier d'installation, dossiers de dumps,
-   recomp' déjà installées. La détection automatique des disques existe déjà.
-6. **Vignettes N64 allégées.** Les boîtes libretro pèsent environ 300 Ko chacune. Un cache de
-   vignettes réduites, fait avec la bibliothèque d'images déjà présente, les rendrait environ
-   10 fois plus légères et disponibles hors ligne.
+8. **Premier lancement guidé**, en trois écrans : dossier d'installation, dossiers de dumps (ROM
+   comprises), recomp' déjà installées. La détection automatique des disques existe déjà.
 
 ### Catalogue
 
-7. **Catalogue distant par défaut.**
+9. **Catalogue distant par défaut.**
    - On publierait `catalog.json` dans le dépôt GitHub, et Mango pointerait dessus. Les nouveaux
      projets arriveraient sans mettre à jour l'application. Le mécanisme existe déjà : le catalogue
      distant est assaini et mis en cache.
+   - Il pourrait aussi porter la version épinglée du moteur d'émulation.
    - Il faudrait aussi versionner les scripts de curation du catalogue, aujourd'hui gardés hors du
      dépôt.
-8. **Un champ `recommended` dans le catalogue**, pour imposer la version recommandée d'un jeu
-   quand le choix automatique ne convient pas.
+10. **Un champ `recommended` dans le catalogue**, pour imposer la version recommandée d'un jeu
+    quand le choix automatique ne convient pas.
 
 ## Plus tard
 
@@ -77,3 +109,5 @@ servir le joueur sans alourdir l'application.
 
 - **Pas de synchronisation cloud, de boutique de mods intégrée ni de comptes.** Ce serait tout ce
   qui ferait de Mango une usine à gaz.
+- **Pas de choix d'émulateur, de plugins, de shaders ni de réglages par jeu pour l'émulation.**
+  Un seul moteur par console, choisi par Mango et jamais montré au joueur.
