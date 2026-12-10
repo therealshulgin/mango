@@ -441,9 +441,56 @@ pub(crate) fn percent_decode(raw: &str) -> String {
     String::from_utf8_lossy(&out).replace("&amp;", "&")
 }
 
-/// Reads `(tag, date)` for each release of a GitHub `releases.atom` feed, newest first.
-/// Entries cut off by a truncated download are skipped.
-pub(crate) fn parse_release_feed(xml: &str) -> Vec<(String, Option<String>)> {
+/// One release of a GitHub `releases.atom` feed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FeedRelease {
+    pub(crate) tag: String,
+    pub(crate) date: Option<String>,
+    /// The release's title, when it has one besides its tag.
+    pub(crate) title: Option<String>,
+}
+
+/// The text of an XML element: entities and character references decoded.
+fn xml_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        rest = &rest[amp + 1..];
+        // `&#128512;` at most: never looks further for the `;`
+        let entity = rest.bytes().take(10).position(|b| b == b';').and_then(|end| {
+            let c = match &rest[..end] {
+                "amp" => '&',
+                "lt" => '<',
+                "gt" => '>',
+                "quot" => '"',
+                "apos" => '\'',
+                name => {
+                    let number = name.strip_prefix('#')?;
+                    let code = match number.strip_prefix(['x', 'X']) {
+                        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                        None => number.parse().ok()?,
+                    };
+                    char::from_u32(code)?
+                }
+            };
+            Some((c, end + 1))
+        });
+        match entity {
+            Some((c, used)) => {
+                out.push(c);
+                rest = &rest[used..];
+            }
+            None => out.push('&'),
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Reads each release of a GitHub `releases.atom` feed, newest first. Entries cut off by a
+/// truncated download are skipped.
+pub(crate) fn parse_release_feed(xml: &str) -> Vec<FeedRelease> {
     xml.split("<entry>")
         .skip(1)
         .filter_map(|entry| {
@@ -453,11 +500,17 @@ pub(crate) fn parse_release_feed(xml: &str) -> Vec<(String, Option<String>)> {
             if tag.is_empty() {
                 return None;
             }
-            let date = entry
-                .split_once("<updated>")
-                .and_then(|(_, rest)| rest.split_once("</updated>"))
-                .map(|(d, _)| d.trim().to_string());
-            Some((tag, date))
+            let element = |name: &str| {
+                entry
+                    .split_once(&format!("<{}>", name))
+                    .and_then(|(_, rest)| rest.split_once(&format!("</{}>", name)))
+                    .map(|(text, _)| text.trim())
+            };
+            let date = element("updated").map(String::from);
+            let title = element("title")
+                .map(|t| xml_text(t).trim().chars().take(200).collect::<String>())
+                .filter(|t| !t.is_empty() && *t != tag);
+            Some(FeedRelease { tag, date, title })
         })
         .collect()
 }
@@ -551,9 +604,9 @@ async fn probe_github(
                 let releases: Vec<PublishedRelease> =
                     parse_release_feed(&String::from_utf8_lossy(&body))
                         .into_iter()
-                        .map(|(tag, date)| PublishedRelease {
-                            tag,
-                            date,
+                        .map(|release| PublishedRelease {
+                            tag: release.tag,
+                            date: release.date,
                             prerelease: true,
                         })
                         .collect();
@@ -858,11 +911,29 @@ mod tests {
         xml.push_str("<entry><link href=\"https://github.com/o/r/releases/tag/v0.8");
         let releases = parse_release_feed(&xml);
         assert_eq!(releases.len(), 2);
-        assert_eq!(
-            releases[0],
-            ("v1.0+build7".to_string(), Some("2026-12-09T13:52:42Z".to_string()))
-        );
+        assert_eq!(releases[0].tag, "v1.0+build7");
+        assert_eq!(releases[0].date.as_deref(), Some("2026-12-09T13:52:42Z"));
+        // A title that only repeats the tag is no title
+        assert_eq!(releases[1].title, None);
         assert!(parse_release_feed(&feed(&[])).is_empty());
+    }
+
+    #[test]
+    fn feed_entries_give_the_release_s_title() {
+        // A release found on the public pages was named after its tag (HANDOVER-15)
+        let xml = "<feed><title>Release notes from r</title><entry>\n\
+            <updated>2026-11-29T20:23:17Z</updated>\n\
+            <link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/o/r/releases/tag/v2\"/>\n\
+            <title>Pok&#233;mon &amp; Friends &#x263A; &lt;3 &bogus; 5&amp;6 &#99999999;</title>\n\
+            <content type=\"html\">&lt;title&gt;Notes&lt;/title&gt;</content>\n</entry></feed>";
+        let releases = parse_release_feed(xml);
+        assert_eq!(
+            releases[0].title.as_deref(),
+            Some("Pok\u{e9}mon & Friends \u{263a} <3 &bogus; 5&6 &#99999999;")
+        );
+        assert_eq!(releases[0].date.as_deref(), Some("2026-11-29T20:23:17Z"));
+        let long = format!("<entry><link href=\"/o/r/releases/tag/v3\"/><title>{}</title>", "a".repeat(5000));
+        assert_eq!(parse_release_feed(&long)[0].title.as_ref().map(|t| t.len()), Some(200));
     }
 
     #[test]

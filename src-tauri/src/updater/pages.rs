@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::catalog::{
-    interpret_latest_redirect, parse_release_feed, percent_decode, read_body_prefix,
+    interpret_latest_redirect, parse_release_feed, percent_decode, read_body_prefix, FeedRelease,
     LatestRelease,
 };
 
@@ -137,16 +137,22 @@ pub(crate) async fn release_from_pages(
         return None;
     }
 
-    let found = |tag: &str, asset: ReleaseAsset, prerelease: bool, date: Option<String>| UpdateInfo {
-        current_version: current_version.map(String::from),
-        latest_version: tag.to_string(),
-        release_name: tag.to_string(),
-        published_at: date.unwrap_or_default(),
-        release_url: format!("{}/releases/tag/{}", base, encode_tag(tag)),
-        download_url: Some(asset.url),
-        asset_name: Some(asset.name),
-        has_update: is_newer(current_version, tag),
-        prerelease,
+    // A release found in the feed has its title and date there. The latest stable release is
+    // known from a redirect and its files page, which give neither: its tag stands for both.
+    let found = |tag: &str, asset: ReleaseAsset, prerelease: bool, feed: Option<&FeedRelease>| {
+        UpdateInfo {
+            current_version: current_version.map(String::from),
+            latest_version: tag.to_string(),
+            release_name: feed
+                .and_then(|r| r.title.clone())
+                .unwrap_or_else(|| tag.to_string()),
+            published_at: feed.and_then(|r| r.date.clone()).unwrap_or_default(),
+            release_url: format!("{}/releases/tag/{}", base, encode_tag(tag)),
+            download_url: Some(asset.url),
+            asset_name: Some(asset.name),
+            has_update: is_newer(current_version, tag),
+            prerelease,
+        }
     };
 
     if let Some(tag) = &stable {
@@ -166,15 +172,15 @@ pub(crate) async fn release_from_pages(
     let releases = parse_release_feed(&String::from_utf8_lossy(&body));
     let stable_at = stable
         .as_ref()
-        .and_then(|s| releases.iter().position(|(tag, _)| tag == s));
-    for (i, (tag, date)) in releases.iter().enumerate().take(RECENT_RELEASES) {
+        .and_then(|s| releases.iter().position(|r| &r.tag == s));
+    for (i, release) in releases.iter().enumerate().take(RECENT_RELEASES) {
         if Some(i) == stable_at {
             continue;
         }
-        if let Some(asset) = windows_asset_on_page(&client, &base, tag).await? {
+        if let Some(asset) = windows_asset_on_page(&client, &base, &release.tag).await? {
             // Newer than the latest stable release, or without any: a prerelease
             let prerelease = stable_at.map_or(true, |at| i < at);
-            return Some(found(tag, asset, prerelease, date.clone()));
+            return Some(found(&release.tag, asset, prerelease, Some(release)));
         }
     }
     None
