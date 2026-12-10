@@ -682,6 +682,18 @@ pub fn builtin_catalog() -> Vec<CatalogItem> {
     builtin_items().to_vec()
 }
 
+/// The box of the N64 game with this two-letter cartridge ID, from a built-in project that
+/// recompiles it: the same game's cover whatever the region its ROM was dumped from.
+pub fn builtin_cover_by_n64_id(cartridge: &str) -> Option<String> {
+    if cartridge.len() != 2 {
+        return None;
+    }
+    builtin_items()
+        .iter()
+        .filter(|item| item.n64_ids.iter().any(|id| id.eq_ignore_ascii_case(cartridge)))
+        .find_map(|item| item.cover_url.clone())
+}
+
 /// The built-in catalog project published from `repo` (`owner/name`, with or without the
 /// `forgejo:host/` form), ignoring case.
 pub fn find_builtin_by_repo(repo: &str) -> Option<&'static CatalogItem> {
@@ -702,6 +714,16 @@ pub fn find_builtin_by_repo(repo: &str) -> Option<&'static CatalogItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_n64_game_finds_its_box_by_cartridge_id_whatever_its_region_name() {
+        // "1080 TenEighty Snowboarding (Europe)" is "1080° Snowboarding" in the catalog
+        let url = builtin_cover_by_n64_id("TE").unwrap();
+        assert!(url.contains("Named_Boxarts/1080%20Snowboarding"), "{url}");
+        assert_eq!(builtin_cover_by_n64_id("te"), Some(url));
+        assert_eq!(builtin_cover_by_n64_id("NTEP"), None);
+        assert_eq!(builtin_cover_by_n64_id(""), None);
+    }
 
     fn feed(entries: &[&str]) -> String {
         let body: String = entries

@@ -391,7 +391,16 @@ pub async fn auto_fetch_artwork_for_game(
         .filter(|_| game.adapter == AdapterKind::Emulated);
     if let Some(rom) = rom {
         if provider == "auto" || provider == "nintendo" {
-            for url in libretro_boxart_urls(&rom.path) {
+            // Its own region's box first, then the same game's box from the catalog (found by
+            // cartridge ID: "1080 TenEighty" in Europe is "1080° Snowboarding" in the catalog)
+            let mut urls = libretro_boxart_urls(&rom.path);
+            let cartridge = rom.game_code.get(1..3).unwrap_or("");
+            if let Some(url) = crate::catalog::builtin_cover_by_n64_id(cartridge) {
+                if !urls.contains(&url) {
+                    urls.insert(1.min(urls.len()), url);
+                }
+            }
+            for url in urls {
                 match download_artwork(&game.id, &url).await {
                     Ok(paths) => return Ok(paths),
                     Err(e) => last_err = e,
