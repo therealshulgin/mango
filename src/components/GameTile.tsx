@@ -31,7 +31,7 @@ export const GameTile: React.FC<GameTileProps> = ({
   onLaunch,
   onOpenDetails,
 }) => {
-  const [imgSrc, setImgSrc] = useState<string | null>(null);
+  const [imgSources, setImgSources] = useState<string[]>([]);
   const pointerFocusedRef = useRef(false);
   const wasFocusedOnPressRef = useRef(false);
 
@@ -39,7 +39,7 @@ export const GameTile: React.FC<GameTileProps> = ({
     let cancelled = false;
     const candidate = game.cover_path || game.icon_path;
     if (!candidate) {
-      setImgSrc(null);
+      setImgSources([]);
       return;
     }
     const lower = candidate.toLowerCase();
@@ -47,14 +47,14 @@ export const GameTile: React.FC<GameTileProps> = ({
       api
         .readImageDataUrl(candidate)
         .then((dataUrl) => {
-          if (!cancelled) setImgSrc(dataUrl);
+          if (!cancelled) setImgSources([dataUrl]);
         })
         .catch(() => {
-          if (!cancelled) setImgSrc(null);
+          if (!cancelled) setImgSources([]);
         });
     } else {
-      // Try convertFileSrc first, with data URL fallback on error
-      setImgSrc(api.assetUrl(candidate));
+      // The light thumbnail, then the file itself, then a data URL on error
+      setImgSources([api.thumbUrl(candidate), api.assetUrl(candidate)!]);
     }
     return () => {
       cancelled = true;
@@ -63,14 +63,14 @@ export const GameTile: React.FC<GameTileProps> = ({
 
   const handleImageError = () => {
     const candidate = game.cover_path || game.icon_path;
-    if (!candidate || imgSrc?.startsWith("data:")) {
-      setImgSrc(null);
+    if (!candidate || imgSources.some((s) => s.startsWith("data:"))) {
+      setImgSources([]);
       return;
     }
     api
       .readImageDataUrl(candidate)
-      .then((d) => setImgSrc(d))
-      .catch(() => setImgSrc(null));
+      .then((d) => setImgSources([d]))
+      .catch(() => setImgSources([]));
   };
 
   const initials = game.name
@@ -150,8 +150,8 @@ export const GameTile: React.FC<GameTileProps> = ({
           background: `linear-gradient(145deg, ${game.accent_color}33 0%, var(--bg-surface) 100%)`,
         }}
       >
-        {imgSrc ? (
-          <CoverArt src={imgSrc} alt={game.name} onError={handleImageError} />
+        {imgSources.length > 0 ? (
+          <CoverArt sources={imgSources} alt={game.name} onError={handleImageError} />
         ) : (
           <div
             className="w-full h-full flex flex-col justify-between p-5 relative overflow-hidden"
@@ -183,7 +183,7 @@ export const GameTile: React.FC<GameTileProps> = ({
         )}
 
         {/* Top badges overlay when cover image is shown */}
-        {imgSrc && (
+        {imgSources.length > 0 && (
           <>
             <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent pointer-events-none" />
             <div className="absolute top-3 left-3 flex flex-col items-start gap-1.5">

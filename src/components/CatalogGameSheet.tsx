@@ -9,6 +9,7 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { api } from "../lib/api";
 import { isUnavailableStatus, projectAuthor, type CatalogGroup } from "../lib/catalogGroups";
 import { useDialog } from "../lib/dialog";
 import { localizeCatalogItem, t, type Lang } from "../lib/i18n";
@@ -79,7 +80,9 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
               className="relative w-16 h-16 rounded-2xl overflow-hidden shrink-0 shadow-lg"
               style={{ background: `linear-gradient(145deg, ${accent} 0%, #141821 100%)` }}
             >
-              {cover && <CoverArt src={cover} alt={group.name} remote />}
+              {cover && (
+                <CoverArt sources={[api.thumbUrl(cover), cover]} alt={group.name} remote />
+              )}
             </div>
             <div className="min-w-0">
               <h2 id="game-sheet-title" className="text-base font-extrabold leading-snug">

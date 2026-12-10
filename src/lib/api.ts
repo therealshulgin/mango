@@ -29,6 +29,14 @@ import type {
   UpdateInfo,
 } from "../types/mango";
 
+/**
+ * Side in device pixels of the cover thumbnails: the largest tile on this screen, that is the
+ * carousel's (256 px) or a sixth of the screen in the six-column grid.
+ */
+const THUMB_SIDE = Math.ceil(
+  Math.max(256, window.screen.width / 6) * (window.devicePixelRatio || 1)
+);
+
 export const api = {
   getConfig: () => invoke<MangoConfig>("get_config"),
   saveConfig: (newConfig: MangoConfig) =>
@@ -209,6 +217,10 @@ export const api = {
     if (!filePath) return null;
     return convertFileSrc(filePath);
   },
+
+  /** Light copy of a cover (an https URL or a local path), made once and kept by Mango. */
+  thumbUrl: (source: string): string =>
+    `${convertFileSrc(source, "thumb")}?side=${THUMB_SIDE}`,
 
   onUpdateProgress: (cb: (ev: ProgressEvent) => void): Promise<UnlistenFn> =>
     listen<ProgressEvent>("update-progress", (e) => cb(e.payload)),

@@ -8,6 +8,7 @@ import {
   FolderCog,
   Loader2,
 } from "lucide-react";
+import { api } from "../lib/api";
 import { localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import type { CatalogItem, CatalogItemStatus } from "../types/mango";
 import { CoverArt } from "./CoverArt";
@@ -132,8 +133,9 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
         title={details || undefined}
       >
         {showCover ? (
+          // Loaded right away, not lazily: one visit keeps every cover for offline use
           <CoverArt
-            src={item.cover_url!}
+            sources={[api.thumbUrl(item.cover_url!), item.cover_url!]}
             alt={item.name}
             remote
             onError={() => setCoverFailed(true)}
