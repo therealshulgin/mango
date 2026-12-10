@@ -185,6 +185,7 @@ fn entry_at(install: &Path, exe: &Path, manual: bool) -> GameEntry {
         prepare_done: Vec::new(),
         prepare_inputs: Vec::new(),
         prepare_options: Vec::new(),
+        prepare_env: HashMap::new(),
         needs_prepare: false,
         prepared_version: None,
         manual,
@@ -362,4 +363,22 @@ fn a_junction_in_the_game_folder_does_not_lead_elsewhere() {
     assert!(linked.status.success(), "{}", String::from_utf8_lossy(&linked.stderr));
     let entry = scan_single_folder(&game).expect("manifest game");
     assert_eq!(entry.ini_path, None);
+}
+
+#[test]
+fn the_prepare_program_gets_the_manifest_s_environment() {
+    // Wondershot's builder keeps its tools and caches where `prepare.env` says
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game(
+        "someone/game-recomp",
+        serde_json::json!({ "prepare": {
+            "program": ["game.exe"],
+            "args": ["--prepare"],
+            "env": { "BUILDER_HOME": "{data}/cache/tools", "NOT_TEXT": 3 },
+        } }),
+    );
+    let entry = scan_single_folder(&game).expect("manifest game");
+    let home = entry.prepare_env.get("BUILDER_HOME").expect("prepare.env is read");
+    assert_eq!(PathBuf::from(home), Path::new(&entry.data_dir).join("cache").join("tools"));
+    assert!(!entry.prepare_env.contains_key("NOT_TEXT"));
 }

@@ -353,3 +353,52 @@ fn tags_are_encoded_like_github_addresses() {
     assert_eq!(encode_tag("release/2.0 beta"), "release/2.0%20beta");
     assert_eq!(encode_tag("v1#2?x"), "v1%232%3Fx");
 }
+
+#[test]
+fn a_prepare_program_s_machine_lines_are_read_not_shown() {
+    assert_eq!(
+        parse_prepare_line("progress 0.2500 Reading your game's files"),
+        PrepareLine::Progress(0.25, Some("Reading your game's files".into()))
+    );
+    assert_eq!(parse_prepare_line("progress 1"), PrepareLine::Progress(1.0, None));
+    assert_eq!(
+        parse_prepare_line("@@stage keep Reading your game's files"),
+        PrepareLine::Stage("Reading your game's files".into())
+    );
+    assert_eq!(parse_prepare_line("@@stage compile"), PrepareLine::Stage("compile".into()));
+    assert_eq!(parse_prepare_line("@@progress 0.5"), PrepareLine::Progress(0.5, None));
+    assert_eq!(parse_prepare_line("@@progress nan"), PrepareLine::Machine);
+    assert_eq!(parse_prepare_line("@@eta 120"), PrepareLine::Machine);
+    assert_eq!(parse_prepare_line("@@stage"), PrepareLine::Machine);
+    assert_eq!(
+        parse_prepare_line("@@error The dump is incomplete."),
+        PrepareLine::Error("The dump is incomplete.".into())
+    );
+    assert_eq!(
+        parse_prepare_line("title 0: 040015100b514001 v0"),
+        PrepareLine::Text("title 0: 040015100b514001 v0".into())
+    );
+}
+
+#[test]
+fn a_failed_preparation_says_why() {
+    let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // Wondershot on a .nup whose newest title is a one-file update (2026-12-10): its @@error
+    // came last, behind the progress lines Mango showed first
+    let out = lines(&["Wonder.nup: 6.50 GB, 3 titles", "title 0: 040015100b514001 v0", "done: 6 files written"]);
+    assert_eq!(
+        prepare_failure(Some("This RomFS is missing the Switch 2 heap definition.".into()), &[], &out, Some(1)),
+        "La préparation a échoué : This RomFS is missing the Switch 2 heap definition."
+    );
+    // Without @@error: the last lines, those of the error output first
+    let err = lines(&["Traceback (most recent call last):", "  File \"make.py\", line 3", "    run()", "ValueError: no romfs"]);
+    assert_eq!(
+        prepare_failure(None, &err, &out, Some(1)),
+        "La préparation a échoué :   File \"make.py\", line 3 |     run() | ValueError: no romfs"
+    );
+    assert_eq!(
+        prepare_failure(None, &[], &out, Some(1)),
+        "La préparation a échoué : Wonder.nup: 6.50 GB, 3 titles | title 0: 040015100b514001 v0 | done: 6 files written"
+    );
+    assert_eq!(prepare_failure(None, &[], &[], Some(3)), "La préparation a échoué : code de sortie 3");
+}

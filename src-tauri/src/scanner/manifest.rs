@@ -392,6 +392,18 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
 
+    // Like `start.env` for the game: where the prepare program keeps its tools, caches...
+    let prepare_env: HashMap<String, String> = manifest
+        .get("prepare")
+        .and_then(|p| p.get("env"))
+        .and_then(|v| v.as_object())
+        .map(|env| {
+            env.iter()
+                .filter_map(|(k, v)| Some((k.clone(), expand_template(v.as_str()?, dir, &data_dir))))
+                .collect()
+        })
+        .unwrap_or_default();
+
     let prepare_done: Vec<String> = manifest
         .get("prepare")
         .and_then(|p| p.get("done"))
@@ -607,6 +619,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         prepare_done,
         prepare_inputs,
         prepare_options,
+        prepare_env,
         needs_prepare,
         prepared_version: None,
         manual: false,

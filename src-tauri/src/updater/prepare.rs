@@ -12,12 +12,87 @@ pub(super) fn decode_console_line(bytes: &[u8]) -> String {
     }
 }
 
+/// What one line printed by a prepare program says. Besides RecompLauncher's
+/// `progress <0..1> <text>`, builders print machine lines starting with `@@` (`@@stage <id>
+/// <text>`, `@@progress <0..1>`, `@@error <text>`, `@@eta <seconds>`...): they are read, never
+/// shown as they are.
+#[derive(Debug, PartialEq)]
+pub(super) enum PrepareLine {
+    /// How far the preparation is (0..1), and what it does when the line says it
+    Progress(f64, Option<String>),
+    /// A step begins
+    Stage(String),
+    /// The program stops on this error
+    Error(String),
+    /// Another machine line: nothing to show
+    Machine,
+    /// Anything else the program prints
+    Text(String),
+}
+
+pub(super) fn parse_prepare_line(line: &str) -> PrepareLine {
+    let fraction = |s: &str| s.parse::<f64>().ok().filter(|f| f.is_finite());
+    if let Some(rest) = line.strip_prefix("progress ") {
+        let (num, text) = rest.split_once(' ').unwrap_or((rest, ""));
+        let text = text.trim();
+        return PrepareLine::Progress(
+            fraction(num).unwrap_or(0.0),
+            (!text.is_empty()).then(|| text.to_string()),
+        );
+    }
+    let Some(rest) = line.strip_prefix("@@") else {
+        return PrepareLine::Text(line.to_string());
+    };
+    let (word, tail) = rest.split_once(' ').unwrap_or((rest, ""));
+    let tail = tail.trim();
+    match word {
+        // `@@stage <id> <text>`: the text, or the id alone
+        "stage" if !tail.is_empty() => {
+            let (id, text) = tail.split_once(' ').unwrap_or((tail, ""));
+            let text = text.trim();
+            PrepareLine::Stage(if text.is_empty() { id } else { text }.to_string())
+        }
+        "progress" => fraction(tail).map_or(PrepareLine::Machine, |f| PrepareLine::Progress(f, None)),
+        "error" if !tail.is_empty() => PrepareLine::Error(tail.to_string()),
+        _ => PrepareLine::Machine,
+    }
+}
+
+/// Why a prepare program failed: its own `@@error` when it gave one, else the last lines it
+/// printed (errors first), else its exit code.
+pub(super) fn prepare_failure(
+    reported: Option<String>,
+    err_lines: &[String],
+    out_lines: &[String],
+    exit_code: Option<i32>,
+) -> String {
+    let last = |lines: &[String]| {
+        (!lines.is_empty()).then(|| lines[lines.len().saturating_sub(3)..].join(" | "))
+    };
+    let detail = reported
+        .or_else(|| last(err_lines))
+        .or_else(|| last(out_lines))
+        .unwrap_or_else(|| match exit_code {
+            Some(code) => format!("code de sortie {}", code),
+            None => "le programme a été arrêté".to_string(),
+        });
+    format!("La préparation a échoué : {}", detail)
+}
+
+fn keep_last(lines: &mut Vec<String>, line: String) {
+    lines.push(line);
+    if lines.len() > 15 {
+        lines.remove(0);
+    }
+}
+
 pub(super) async fn run_prepare_stream(
     app: &AppHandle,
     game_id: &str,
     title: &str,
     program: &Path,
     args: &[String],
+    env: &HashMap<String, String>,
     cwd: &Path,
     start_p: f64,
     end_p: f64,
@@ -33,6 +108,10 @@ pub(super) async fn run_prepare_stream(
     // batch-argument escaping (`cmd.exe /d /s /c` with outer quotes & metacharacter protection) applies.
     let mut cmd = Command::new(program);
     cmd.args(args)
+        // The manifest's `prepare.env`, without names Windows would refuse
+        .envs(env.iter().filter(|(k, _)| {
+            !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }))
         .current_dir(cwd)
         .kill_on_drop(true)
         .stdout(std::process::Stdio::piped())
@@ -56,6 +135,10 @@ pub(super) async fn run_prepare_stream(
 
     let stdout_task = tokio::spawn(async move {
         let mut last_lines = Vec::new();
+        let mut reported = None;
+        let mut p = start_p;
+        let mut message = String::from("Préparation en cours...");
+        let mut step: Option<String> = None;
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out);
             let mut raw = Vec::new();
@@ -64,51 +147,45 @@ pub(super) async fn run_prepare_stream(
                 match reader.read_until(b'\n', &mut raw).await {
                     Ok(0) | Err(_) => break,
                     Ok(_) => {
-                        let trimmed = decode_console_line(&raw);
-                        if trimmed.is_empty() {
+                        let line = decode_console_line(&raw);
+                        if line.is_empty() {
                             continue;
                         }
-                        if let Some(rest) = trimmed.strip_prefix("progress ") {
-                            let mut parts = rest.splitn(2, ' ');
-                            let frac = parts
-                                .next()
-                                .and_then(|s| s.parse::<f64>().ok())
-                                .unwrap_or(0.0);
-                            let msg = parts.next().unwrap_or("Mise à jour en cours...").trim();
-                            let p = start_p + (end_p - start_p) * frac.clamp(0.0, 1.0);
-                            emit_progress(
-                                &app_out,
-                                &gid_out,
-                                &title_out,
-                                "build",
-                                p,
-                                msg,
-                                Some(trimmed.clone()),
-                                false,
-                                None,
-                            );
-                        } else {
-                            emit_progress(
-                                &app_out,
-                                &gid_out,
-                                &title_out,
-                                "build",
-                                start_p,
-                                &trimmed,
-                                Some(trimmed.clone()),
-                                false,
-                                None,
-                            );
+                        // Every line goes to the log; the message shows what is being done
+                        match parse_prepare_line(&line) {
+                            PrepareLine::Progress(frac, text) => {
+                                p = start_p + (end_p - start_p) * frac.clamp(0.0, 1.0);
+                                if let Some(text) = text.or_else(|| step.clone()) {
+                                    message = text;
+                                }
+                            }
+                            PrepareLine::Stage(text) => {
+                                step = Some(text.clone());
+                                message = text;
+                            }
+                            PrepareLine::Error(text) => reported = Some(text),
+                            PrepareLine::Machine => {}
+                            PrepareLine::Text(text) => {
+                                keep_last(&mut last_lines, text.clone());
+                                message = text;
+                            }
                         }
-                        last_lines.push(trimmed);
-                        if last_lines.len() > 15 {
-                            last_lines.remove(0);
-                        }
+                        emit_progress(
+                            &app_out,
+                            &gid_out,
+                            &title_out,
+                            "build",
+                            p,
+                            &message,
+                            Some(line),
+                            false,
+                            None,
+                        );
                     }
                 }
             }
         }
-        last_lines
+        (last_lines, reported)
     });
 
     let app_err = app.clone();
@@ -116,6 +193,7 @@ pub(super) async fn run_prepare_stream(
     let title_err = title.to_string();
     let stderr_task = tokio::spawn(async move {
         let mut errs = Vec::new();
+        let mut reported = None;
         if let Some(err) = stderr {
             let mut reader = BufReader::new(err);
             let mut raw = Vec::new();
@@ -124,44 +202,44 @@ pub(super) async fn run_prepare_stream(
                 match reader.read_until(b'\n', &mut raw).await {
                     Ok(0) | Err(_) => break,
                     Ok(_) => {
-                        let trimmed = decode_console_line(&raw);
-                        if !trimmed.is_empty() {
-                            emit_progress(
-                                &app_err,
-                                &gid_err,
-                                &title_err,
-                                "build",
-                                start_p,
-                                "Exécution du pipeline...",
-                                Some(trimmed.clone()),
-                                false,
-                                None,
-                            );
-                            errs.push(trimmed);
-                            if errs.len() > 15 {
-                                errs.remove(0);
-                            }
+                        let line = decode_console_line(&raw);
+                        if line.is_empty() {
+                            continue;
                         }
+                        match parse_prepare_line(&line) {
+                            PrepareLine::Error(text) => reported = Some(text),
+                            PrepareLine::Text(text) => keep_last(&mut errs, text),
+                            _ => {}
+                        }
+                        emit_progress(
+                            &app_err,
+                            &gid_err,
+                            &title_err,
+                            "build",
+                            start_p,
+                            "Préparation en cours...",
+                            Some(line),
+                            false,
+                            None,
+                        );
                     }
                 }
             }
         }
-        errs
+        (errs, reported)
     });
 
     let status = child.wait().await.map_err(|e| e.to_string())?;
-    let out_tail = stdout_task.await.unwrap_or_default();
-    let err_tail = stderr_task.await.unwrap_or_default();
+    let (out_tail, out_error) = stdout_task.await.unwrap_or_default();
+    let (err_tail, err_error) = stderr_task.await.unwrap_or_default();
 
     if !status.success() {
-        let detail = if !err_tail.is_empty() {
-            err_tail.join(" | ")
-        } else if !out_tail.is_empty() {
-            out_tail.join(" | ")
-        } else {
-            format!("Code de sortie {}", status)
-        };
-        return Err(format!("Le pipeline a échoué : {}", detail));
+        return Err(prepare_failure(
+            out_error.or(err_error),
+            &err_tail,
+            &out_tail,
+            status.code(),
+        ));
     }
     Ok(())
 }
@@ -339,6 +417,7 @@ pub(super) async fn run_prepare_wizard_inner(
         &game.name,
         &prog_path,
         &final_args,
+        &game.prepare_env,
         &install_dir,
         0.05,
         0.96,

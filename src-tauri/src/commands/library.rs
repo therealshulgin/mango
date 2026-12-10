@@ -128,6 +128,7 @@ pub async fn add_manual_game(
         prepare_done: Vec::new(),
         prepare_inputs: Vec::new(),
         prepare_options: Vec::new(),
+        prepare_env: HashMap::new(),
         needs_prepare: false,
         prepared_version: None,
         manual: true,

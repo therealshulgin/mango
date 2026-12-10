@@ -262,6 +262,9 @@ pub struct GameEntry {
     pub prepare_inputs: Vec<PrepareInputSpec>,
     #[serde(default)]
     pub prepare_options: Vec<PrepareOptionSpec>,
+    /// Environment variables the manifest gives its prepare program (`prepare.env`).
+    #[serde(default)]
+    pub prepare_env: HashMap<String, String>,
     #[serde(default)]
     pub needs_prepare: bool,
     /// The installed version the last successful preparation was made for: a new release has to

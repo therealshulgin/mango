@@ -155,6 +155,8 @@ export interface GameEntry {
   prepare_done: string[];
   prepare_inputs: PrepareInputSpec[];
   prepare_options: PrepareOptionSpec[];
+  /** Environment variables the manifest gives its prepare program. */
+  prepare_env: Record<string, string>;
   needs_prepare: boolean;
   /** The installed version the last successful preparation was made for. */
   prepared_version?: string | null;
