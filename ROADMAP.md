@@ -24,7 +24,7 @@ Lichii. Chaque ajout doit servir le joueur sans alourdir l'application.
 - **Découpage des fichiers trop gros (fait)** : `App.tsx`, `lib.rs`, `updater.rs`, `scanner.rs`,
   `dumps.rs`, `i18n.ts`, `GraphicsView.tsx` et, avec l'étape 5, `artwork.rs` sont répartis en
   modules, sans rien changer au comportement. Les derniers gros fichiers sont découpés à
-  l'étape 10.
+  l'étape 11.
 - **Textes de l'interface (fait)** : impersonnels, sobres et courts, sans tutoiement ni
   parenthèses explicatives.
 
@@ -90,31 +90,35 @@ GPL-3.0), essayé avec succès.
 8. **Les dernières trouvailles de la revue (fait)**, et les petits défauts relevés depuis :
    - les trouvailles de gravité basse de la revue adverse sont corrigées : réseau et catalogue
      distant, scan et fichiers, sauvegardes et mods, interface et manette, lancement élevé, mises
-     à jour annulées proprement en cas d'échec. Seule la bannière de progression en anglais
-     attend l'étape 9 ;
+     à jour annulées proprement en cas d'échec. La bannière de progression, restée en français,
+     suit la langue depuis l'étape 9 ;
    - un dossier n'a plus qu'une entrée dans la bibliothèque, même quand une release apporte un
      manifeste ou qu'une installation vise un dossier déjà suivi ;
    - une release trouvée par le flux public garde son titre et sa date ;
    - l'eShop ne donne plus qu'une boîte du même jeu, et jamais pour un jeu N64 ;
    - l'assistant ne propose plus le dossier du jeu lui-même comme dump.
-9. **Messages de progression traduits.** Les messages qu'envoie Mango pendant une installation,
-   une mise à jour ou une préparation sont encore en français seulement. Ils suivront la langue
-   choisie.
-10. **Découpage des derniers gros fichiers** : `SettingsModal.tsx`, `GameDetailDrawer.tsx` et
+9. **Messages de progression traduits (fait).** Pendant une installation, une mise à jour ou une
+   préparation, la bannière suit la langue choisie, nombres compris : le backend envoie une clé et
+   ses valeurs, l'interface rédige le message. Les erreurs de ces opérations et du réseau sont des
+   codes, traduits par un seul tableau. Un test vérifie que chaque clé et chaque code a son texte.
+10. **Messages d'erreur traduits, partout.** Une centaine d'erreurs restent écrites en dur, en
+    français ou en anglais : mods, sauvegardes, jaquettes, lancement, éditeur .ini, réglages. Elles
+    passeront par le même tableau de codes que celles de l'étape 9.
+11. **Découpage des derniers gros fichiers** : `SettingsModal.tsx`, `GameDetailDrawer.tsx` et
     `catalog.rs`, sans rien changer au comportement.
-11. **Remonter à l'auteur de Wondershot le cas des `.nup` en plusieurs titres**, que Mango
+12. **Remonter à l'auteur de Wondershot le cas des `.nup` en plusieurs titres**, que Mango
     contourne depuis l'étape 4.
 
 ### Expérience console
 
-12. **Manette dans le catalogue.** La navigation se fait aujourd'hui bouton par bouton. Elle
+13. **Manette dans le catalogue.** La navigation se fait aujourd'hui bouton par bouton. Elle
     passerait en grille, par lignes et par colonnes.
-13. **Premier lancement guidé**, en trois écrans : dossier d'installation, dossiers de dumps (ROM
+14. **Premier lancement guidé**, en trois écrans : dossier d'installation, dossiers de dumps (ROM
     comprises), recomp' déjà installées. La détection automatique des disques existe déjà.
 
 ### Catalogue
 
-14. **Catalogue distant par défaut.**
+15. **Catalogue distant par défaut.**
     - On publierait `catalog.json` dans le dépôt GitHub, et Mango pointerait dessus. Les nouveaux
       projets arriveraient sans mettre à jour l'application. Le mécanisme existe déjà : le
       catalogue distant est assaini et mis en cache.
@@ -122,7 +126,7 @@ GPL-3.0), essayé avec succès.
       cartouche.
     - Il faudrait aussi versionner les scripts de curation du catalogue, aujourd'hui gardés hors
       du dépôt.
-15. **Un champ `recommended` dans le catalogue**, pour imposer la version recommandée d'un jeu
+16. **Un champ `recommended` dans le catalogue**, pour imposer la version recommandée d'un jeu
     quand le choix automatique ne convient pas.
 
 ## Plus tard
