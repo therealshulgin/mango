@@ -89,19 +89,39 @@ fn save_cover_file(game_id: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf, St
     let cover_path = dir.join(format!("{}-{}.{}", game_id, stamp, ext));
     crate::config::write_atomic(&cover_path, bytes)
         .map_err(|e| format!("Failed to save cover: {}", e))?;
+    Ok(cover_path)
+}
 
-    // Remove older covers only once the new one is safely on disk
-    if let Ok(entries) = fs::read_dir(&dir) {
+/// Makes the icon from a cover just saved in `dir`, and only then removes the game's older
+/// covers. A cover the icon cannot be made from (too big to read back once re-encoded...) is
+/// removed instead and the previous one stays: it used to be deleted first, and lost (NET-10).
+fn adopt_cover(
+    dir: &Path,
+    game_id: &str,
+    cover: PathBuf,
+    make_icon: impl FnOnce(&Path) -> Result<PathBuf, String>,
+) -> Result<(String, String), String> {
+    let icon = match make_icon(&cover) {
+        Ok(icon) => icon,
+        Err(e) => {
+            let _ = fs::remove_file(&cover);
+            return Err(e);
+        }
+    };
+    if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let fname = entry.file_name().to_string_lossy().to_string();
-            if entry.path() != cover_path && is_cover_file_of(&fname, game_id) {
+            if entry.path() != cover && is_cover_file_of(&fname, game_id) {
                 if let Err(e) = fs::remove_file(entry.path()) {
                     eprintln!("[mango] could not remove old cover {}: {}", fname, e);
                 }
             }
         }
     }
-    Ok(cover_path)
+    Ok((
+        cover.to_string_lossy().to_string(),
+        icon.to_string_lossy().to_string(),
+    ))
 }
 
 /// A cover already in the cache for this game, left by a search that was cut short (Mango
@@ -131,12 +151,8 @@ pub fn reuse_saved_cover(game_id: &str) -> Option<(String, String)> {
 pub fn import_local_artwork(game_id: &str, source_path: &Path) -> Result<(String, String), String> {
     ensure_safe_game_id(game_id)?;
     let img = open_image_robust(source_path)?;
-    let cover_path = save_cover_png(game_id, &img)?;
-    let ico_path = generate_hd_ico(&cover_path, game_id, true)?;
-    Ok((
-        cover_path.to_string_lossy().to_string(),
-        ico_path.to_string_lossy().to_string(),
-    ))
+    let cover = save_cover_png(game_id, &img)?;
+    adopt_cover(&artwork_dir(), game_id, cover, |c| generate_hd_ico(c, game_id, true))
 }
 
 /// Downloads an image (public https only, 20 MB max) into Mango artwork cache and generates its HD .ico.
@@ -156,13 +172,41 @@ pub async fn download_artwork(game_id: &str, url: &str) -> Result<(String, Strin
     let gid = game_id.to_string();
     tokio::task::spawn_blocking(move || {
         let img = decode_image_bytes(&bytes)?;
-        let cover_path = save_downloaded_cover(&gid, &bytes, &img)?;
-        let ico_path = generate_hd_ico(&cover_path, &gid, true)?;
-        Ok((
-            cover_path.to_string_lossy().to_string(),
-            ico_path.to_string_lossy().to_string(),
-        ))
+        let cover = save_downloaded_cover(&gid, &bytes, &img)?;
+        adopt_cover(&artwork_dir(), &gid, cover, |c| generate_hd_ico(c, &gid, true))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_previous_cover_stays_until_the_new_one_has_its_icon() {
+        // NET-10: a cover too big to read back once re-encoded cost the previous one, and its
+        // own file stayed behind
+        let dir = std::env::temp_dir().join(format!("mango-covers-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| {
+            let path = dir.join(name);
+            fs::write(&path, b"png").unwrap();
+            path
+        };
+        let previous = file("game-ab12-1000.png");
+        let other_game = file("game-ab12-cd-1000.png");
+        let icon = dir.join("game-ab12.ico");
+
+        let refused = file("game-ab12-2000.png");
+        let too_big = |_: &Path| Err("Image file too large (max 20 MB)".to_string());
+        assert!(adopt_cover(&dir, "game-ab12", refused.clone(), too_big).is_err());
+        assert!(previous.is_file() && !refused.is_file());
+
+        let new = file("game-ab12-3000.png");
+        let kept = adopt_cover(&dir, "game-ab12", new.clone(), |_| Ok(icon.clone())).unwrap();
+        assert_eq!(kept, (new.to_string_lossy().to_string(), icon.to_string_lossy().to_string()));
+        assert!(new.is_file() && !previous.is_file() && other_game.is_file());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
