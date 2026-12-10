@@ -603,3 +603,101 @@ fn an_update_leaves_a_recomp_the_player_prepares_to_prepare() {
     assert!(!fresh.needs_prepare);
     let _ = fs::remove_dir_all(&root);
 }
+
+/// A game folder and a release to lay over it, under a new temporary folder.
+#[cfg(windows)]
+fn game_and_release(game_files: &[(&str, &str)], release_files: &[(&str, &str)]) -> (PathBuf, PathBuf, PathBuf) {
+    let root = std::env::temp_dir().join(format!("mango-overlay-{}", uuid::Uuid::new_v4()));
+    let (game, release) = (root.join("Game"), root.join("release"));
+    for (dir, files) in [(&game, game_files), (&release, release_files)] {
+        fs::create_dir_all(dir).unwrap();
+        for (rel, text) in files {
+            let p = dir.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, text).unwrap();
+        }
+    }
+    (root, game, release)
+}
+
+#[cfg(windows)]
+#[test]
+fn an_update_cut_short_leaves_the_game_as_it_was() {
+    use std::os::windows::fs::OpenOptionsExt;
+    // NET-03: a file in use stopped the copy midway, half the old release and half the new
+    let (root, game, release) = game_and_release(
+        &[("a_engine.dll", "v1"), ("game.exe", "v1"), ("z_data.pak", "v1"), ("settings.ini", "mine")],
+        &[
+            ("a_engine.dll", "v2"),
+            ("game.exe", "v2"),
+            ("new.dll", "v2"),
+            ("settings.ini", "default"),
+            ("shaders/new.bin", "v2"),
+            ("z_data.pak", "v2"),
+        ],
+    );
+    // Held open by a program that lets it be read only, neither renamed nor written over
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x1) // FILE_SHARE_READ
+        .open(game.join("z_data.pak"))
+        .unwrap();
+    let mut journal = OverlayJournal::default();
+    let laid = overlay_release(&release, &game, &mut journal);
+    assert!(laid.is_err());
+    journal.rollback();
+    drop(held);
+
+    let read = |rel: &str| fs::read_to_string(game.join(rel)).unwrap();
+    for rel in ["a_engine.dll", "game.exe", "z_data.pak"] {
+        assert_eq!(read(rel), "v1", "{rel}");
+    }
+    assert_eq!(read("settings.ini"), "mine");
+    let mut left: Vec<String> = fs::read_dir(&game)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["a_engine.dll", "game.exe", "settings.ini", "z_data.pak"]);
+
+    // Once free, the same update goes through, a copy left by an older one included
+    fs::write(game.join("game.exe.mango-old"), "v0").unwrap();
+    let mut journal = OverlayJournal::default();
+    overlay_release(&release, &game, &mut journal).unwrap();
+    journal.commit();
+    for rel in ["a_engine.dll", "game.exe", "new.dll", "shaders/new.bin", "z_data.pak"] {
+        assert_eq!(read(rel), "v2", "{rel}");
+    }
+    assert_eq!(read("settings.ini"), "mine");
+    assert!(!game.join("game.exe.mango-old").exists() && !game.join("a_engine.dll.mango-old").exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(windows)]
+#[test]
+fn an_update_replaces_a_program_still_running() {
+    use std::os::windows::process::CommandExt;
+    // A game started outside Mango (its desktop shortcut) used to stop the update midway
+    let (root, game, release) = game_and_release(&[], &[("game.exe", "v2"), ("data.pak", "v2")]);
+    let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    fs::copy(PathBuf::from(system).join("System32").join("cmd.exe"), game.join("game.exe")).unwrap();
+    // A copy of cmd.exe that waits for its input
+    let mut running = std::process::Command::new(game.join("game.exe"))
+        .arg("/q")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .spawn()
+        .unwrap();
+    let mut journal = OverlayJournal::default();
+    let laid = overlay_release(&release, &game, &mut journal);
+    journal.commit();
+    let replaced = fs::read_to_string(game.join("game.exe")).ok();
+    let _ = running.kill();
+    let _ = running.wait();
+    laid.unwrap();
+    assert_eq!(replaced.as_deref(), Some("v2"));
+    assert_eq!(fs::read_to_string(game.join("data.pak")).unwrap(), "v2");
+    let _ = fs::remove_dir_all(&root);
+}

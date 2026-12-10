@@ -81,6 +81,9 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         .map(Path::to_path_buf);
     let mut renamed_program: Option<PathBuf> = None;
 
+    // Every file written into the game folder from here, so that a failure puts the previous
+    // release back (NET-03)
+    let mut journal = OverlayJournal::default();
     if asset_name.to_lowercase().ends_with(".zip") {
         emit_progress(
             app,
@@ -113,9 +116,18 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         );
         let ur = unpacked_root.clone();
         let idir = install_dir.clone();
-        tokio::task::spawn_blocking(move || overlay_release(&ur, &idir))
-            .await
-            .map_err(|e| e.to_string())??;
+        let (laid, written) = tokio::task::spawn_blocking(move || {
+            let mut written = OverlayJournal::default();
+            let laid = overlay_release(&ur, &idir, &mut written);
+            (laid, written)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        journal = written;
+        if let Err(e) = laid {
+            undo_overlay(journal).await;
+            return Err(e);
+        }
         let still_shipped = old_program
             .as_ref()
             .is_some_and(|rel| unpacked_root.join(rel).is_file());
@@ -125,14 +137,58 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         }
     } else if asset_name.to_lowercase().ends_with(".exe") {
         let target = install_dir.join(&asset_name);
-        fs::copy(&archive_path, &target).map_err(|e| e.to_string())?;
+        if let Err(e) = journal.copy_file(&archive_path, &target) {
+            undo_overlay(journal).await;
+            return Err(e);
+        }
         if old_program.as_deref() != Some(Path::new(&asset_name)) {
             renamed_program = Some(target);
         }
     }
 
-    // TotK and DKB rebuild themselves, with the setup they keep. The other recomps the player
-    // prepares are left to prepare (entry_after_update)
+    // A rebuild that fails puts the previous release's files back too
+    if let Err(e) = rebuild_after_update(app, &game, &install_dir).await {
+        undo_overlay(journal).await;
+        return Err(e);
+    }
+    let _ = tokio::task::spawn_blocking(move || journal.commit()).await;
+
+    let fresh = entry_after_update(
+        &game,
+        scan_single_folder(&install_dir),
+        &info.latest_version,
+        renamed_program,
+    );
+    let updated = persist_merged_game(app, fresh, &game, Some(&info.latest_version))?;
+
+    emit_progress(
+        app,
+        &game.id,
+        &game.name,
+        "done",
+        1.0,
+        &format!("Mis à jour vers {}", info.latest_version),
+        None,
+        true,
+        None,
+    );
+
+    Ok(updated)
+}
+
+/// Puts the previous release back after an update failed midway.
+async fn undo_overlay(journal: OverlayJournal) {
+    let _ = tokio::task::spawn_blocking(move || journal.rollback()).await;
+}
+
+/// TotK and DKB rebuild themselves after an update, with the setup they keep (their dump, in
+/// `totk-install.json` and `dkb-install.json`). The other recomps the player prepares are left to
+/// prepare (entry_after_update).
+async fn rebuild_after_update(
+    app: &AppHandle,
+    game: &GameEntry,
+    install_dir: &Path,
+) -> Result<(), String> {
     match game.adapter {
         AdapterKind::TotkRecomp => {
             let cmd_path = install_dir.join("recomplauncher.cmd");
@@ -145,7 +201,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
                     &cmd_path,
                     &args,
                     &HashMap::new(),
-                    &install_dir,
+                    install_dir,
                     0.40,
                     0.96,
                 )
@@ -181,7 +237,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
                     &py,
                     &args,
                     &HashMap::new(),
-                    &install_dir,
+                    install_dir,
                     0.40,
                     0.96,
                 )
@@ -190,28 +246,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         }
         _ => {}
     }
-
-    let fresh = entry_after_update(
-        &game,
-        scan_single_folder(&install_dir),
-        &info.latest_version,
-        renamed_program,
-    );
-    let updated = persist_merged_game(app, fresh, &game, Some(&info.latest_version))?;
-
-    emit_progress(
-        app,
-        &game.id,
-        &game.name,
-        "done",
-        1.0,
-        &format!("Mis à jour vers {}", info.latest_version),
-        None,
-        true,
-        None,
-    );
-
-    Ok(updated)
+    Ok(())
 }
 
 /// The game as an update leaves it, from what a scan finds in its folder now (`scanned`: none for

@@ -279,8 +279,17 @@ pub(super) async fn unpack_release(
 
     let ur = unpacked_root.clone();
     let td = target_dir.to_path_buf();
-    tokio::task::spawn_blocking(move || overlay_release(&ur, &td))
-        .await
-        .map_err(|e| e.to_string())??;
+    // Laid whole or not at all: an install cut short leaves the folder as it was
+    tokio::task::spawn_blocking(move || {
+        let mut journal = OverlayJournal::default();
+        let laid = overlay_release(&ur, &td, &mut journal);
+        match laid {
+            Ok(()) => journal.commit(),
+            Err(_) => journal.rollback(),
+        }
+        laid
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(unpacked_root)
 }

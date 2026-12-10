@@ -235,9 +235,95 @@ pub(super) fn should_preserve_existing_user_file(target: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Copies all files from `src_root` into `dst_root`, preserving user game/save/config directories and `.ini` files.
-pub(super) fn overlay_release(src_root: &Path, dst_root: &Path) -> Result<(), String> {
-    fs::create_dir_all(dst_root).map_err(|e| e.to_string())?;
+/// What an overlay changed in a game's folder, so that an update that fails midway leaves the
+/// folder as it was (NET-03). A file in use (a game started outside Mango, an antivirus), a full
+/// disk or a failed rebuild used to leave half the old release and half the new one. A file
+/// replaced is first moved aside, next to it: Windows lets a running program be renamed, never
+/// written over.
+#[derive(Default)]
+pub(super) struct OverlayJournal {
+    /// Files written, each with its previous version moved aside (`None`: it was not there)
+    files: Vec<(PathBuf, Option<PathBuf>)>,
+    /// Folders created
+    dirs: Vec<PathBuf>,
+}
+
+/// Where a replaced file waits until the overlay is kept or undone.
+fn aside_path(target: &Path) -> PathBuf {
+    let mut name = target.file_name().unwrap_or_default().to_os_string();
+    name.push(".mango-old");
+    target.with_file_name(name)
+}
+
+impl OverlayJournal {
+    /// Creates `dir` and the folders missing above it.
+    fn create_dir(&mut self, dir: &Path) -> Result<(), String> {
+        let missing: Vec<PathBuf> = dir
+            .ancestors()
+            .take_while(|d| !d.as_os_str().is_empty() && !d.exists())
+            .map(Path::to_path_buf)
+            .collect();
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        self.dirs.extend(missing.into_iter().rev());
+        Ok(())
+    }
+
+    /// Copies `src` to `target`, the file there moved aside first.
+    pub(super) fn copy_file(&mut self, src: &Path, target: &Path) -> Result<(), String> {
+        let failed = |e: std::io::Error| format!("Copie échouée ({}) : {}", target.display(), e);
+        let previous = if target.is_file() {
+            if let Ok(meta) = fs::metadata(target) {
+                let mut perms = meta.permissions();
+                if perms.readonly() {
+                    perms.set_readonly(false);
+                    let _ = fs::set_permissions(target, perms);
+                }
+            }
+            let aside = aside_path(target);
+            // Left by an update cut short, or by a program still running at the last one
+            let _ = fs::remove_file(&aside);
+            fs::rename(target, &aside).map_err(failed)?;
+            Some(aside)
+        } else {
+            None
+        };
+        self.files.push((target.to_path_buf(), previous));
+        fs::copy(src, target).map(|_| ()).map_err(failed)
+    }
+
+    /// Puts the folder back as it was: the files written removed, the previous ones moved back,
+    /// the folders created removed when empty.
+    pub(super) fn rollback(self) {
+        for (target, previous) in self.files.into_iter().rev() {
+            let _ = fs::remove_file(&target);
+            if let Some(aside) = previous {
+                let _ = fs::rename(&aside, &target);
+            }
+        }
+        for dir in self.dirs.into_iter().rev() {
+            let _ = fs::remove_dir(&dir);
+        }
+    }
+
+    /// Keeps the new files: the previous ones go. A program still running cannot be deleted: its
+    /// copy goes with the next update of the same file.
+    pub(super) fn commit(self) {
+        for (_, previous) in self.files {
+            if let Some(aside) = previous {
+                let _ = fs::remove_file(aside);
+            }
+        }
+    }
+}
+
+/// Copies all files from `src_root` into `dst_root`, preserving user game/save/config directories
+/// and `.ini` files. `journal` notes what changed, for the caller to keep or undo.
+pub(super) fn overlay_release(
+    src_root: &Path,
+    dst_root: &Path,
+    journal: &mut OverlayJournal,
+) -> Result<(), String> {
+    journal.create_dir(dst_root)?;
     let preserved_dirs = [
         "game",
         "exefs",
@@ -271,23 +357,15 @@ pub(super) fn overlay_release(src_root: &Path, dst_root: &Path) -> Result<(), St
         }
         let target = dst_root.join(rel);
         if entry.file_type().is_dir() {
-            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            journal.create_dir(&target)?;
         } else if entry.file_type().is_file() {
             if should_preserve_existing_user_file(&target) {
                 continue;
             }
             if let Some(p) = target.parent() {
-                fs::create_dir_all(p).map_err(|e| e.to_string())?;
+                journal.create_dir(p)?;
             }
-            if let Ok(meta) = fs::metadata(&target) {
-                let mut perms = meta.permissions();
-                if perms.readonly() {
-                    perms.set_readonly(false);
-                    let _ = fs::set_permissions(&target, perms);
-                }
-            }
-            fs::copy(entry.path(), &target)
-                .map_err(|e| format!("Copie échouée ({}) : {}", target.display(), e))?;
+            journal.copy_file(entry.path(), &target)?;
         }
     }
     Ok(())
