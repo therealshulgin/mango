@@ -54,6 +54,7 @@ export const en: Record<keyof typeof fr, string> = {
   "tile.updateTooltip": "Update available: {ver}",
   "tile.running": "Running",
   "tile.offline": "Drive unplugged",
+  "tile.missingFiles": "Files missing",
   "tile.needsPrepare": "Setup",
 
   // Game Detail Drawer

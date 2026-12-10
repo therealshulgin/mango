@@ -2,7 +2,9 @@ use crate::backups;
 use crate::config::{app_data_dir, save_library};
 use crate::launcher::AppState;
 use crate::models::{AdapterKind, CatalogItem, GameEntry, ProgressEvent, UpdateInfo};
-use crate::scanner::{is_allowed_game_path, merge_one, path_within, scan_single_folder};
+use crate::scanner::{
+    is_allowed_game_path, merge_one, path_within, refresh_presence, scan_single_folder,
+};
 use futures_util::StreamExt;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -108,12 +110,12 @@ fn persist_merged_game(
 
     let mut merged = merge_one(fresh, Some(prev));
     merged.id = fallback_prev.id.clone();
-    merged.offline = false;
     if merged.installed_version.is_none() {
         if let Some(v) = fallback_version {
             merged.installed_version = Some(v.to_string());
         }
     }
+    refresh_presence(&mut merged);
 
     if let Some(i) = slot_idx {
         lib[i] = merged.clone();

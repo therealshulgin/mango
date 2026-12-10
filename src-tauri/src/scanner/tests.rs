@@ -133,22 +133,168 @@ fn a_game_whose_exe_goes_missing_keeps_its_play_time() {
     assert_eq!(lib.len(), 1);
     lib[0].playtime_seconds = 324_000;
 
-    // The exe goes missing while its folder stays, then comes back
+    // The exe goes missing while its folder stays: files missing, not a drive unplugged. Then
+    // it comes back
     fs::remove_file(game_dir.join("dkb.exe")).unwrap();
     let lib = scan_and_merge(&dirs, &lib);
-    assert_eq!((lib.len(), lib[0].offline), (1, true));
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, true));
     fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
     let lib = scan_and_merge(&dirs, &lib);
     assert_eq!((lib.len(), lib[0].playtime_seconds, lib[0].offline), (1, 324_000, false));
+    assert!(!lib[0].missing_files);
 
-    // The whole library folder goes missing (volume not mounted)
+    // The whole library folder goes missing (volume not mounted): its drive, as far as Mango
+    // can tell
     fs::remove_dir_all(&games).unwrap();
     let lib = scan_and_merge(&dirs, &lib);
-    assert_eq!((lib.len(), lib[0].offline), (1, true));
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, false));
 
     // A game folder deleted on purpose is dropped
     fs::create_dir_all(&games).unwrap();
     assert!(scan_and_merge(&dirs, &lib).is_empty());
+}
+
+/// A library entry as the scan left it last time, playable, at `exe` in `install`.
+fn entry_at(install: &Path, exe: &Path, manual: bool) -> GameEntry {
+    let mut entry = GameEntry {
+        id: stable_id(install),
+        name: "Game".into(),
+        platform: "Switch".into(),
+        adapter: AdapterKind::Manual,
+        install_dir: install.to_string_lossy().to_string(),
+        data_dir: install.to_string_lossy().to_string(),
+        exe_path: exe.to_string_lossy().to_string(),
+        launch_args: Vec::new(),
+        launch_env: HashMap::new(),
+        repo: Some("someone/game-recomp".into()),
+        installed_version: Some("v1".into()),
+        game_version: None,
+        ini_path: None,
+        saves_dir: None,
+        mods_dir: None,
+        logs_dir: None,
+        cover_path: None,
+        icon_path: None,
+        accent_color: "#FF6B4A".into(),
+        playtime_seconds: 3_600,
+        last_played: None,
+        settings_schema: Vec::new(),
+        prepare_program: None,
+        prepare_args: Vec::new(),
+        prepare_label: None,
+        prepare_done: Vec::new(),
+        prepare_inputs: Vec::new(),
+        prepare_options: Vec::new(),
+        needs_prepare: false,
+        prepared_version: None,
+        manual,
+        hidden: false,
+        use_global_graphics: true,
+        offline: false,
+        missing_files: false,
+    };
+    refresh_presence(&mut entry);
+    entry
+}
+
+/// A drive letter no disk has on this PC, if there is one.
+fn unused_drive() -> Option<String> {
+    (b'D'..=b'Z')
+        .rev()
+        .map(|l| format!("{}:\\", l as char))
+        .find(|root| !Path::new(root).exists())
+}
+
+#[test]
+fn a_manifest_game_whose_program_is_gone_has_missing_files() {
+    // Its manifest is still there, so the scan finds the folder, but Play would fail with
+    // "executable not found": it used to look playable
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game(
+        "someone/game-recomp",
+        serde_json::json!({ "prepare": { "program": ["setup.exe"], "done": ["{install}/built.txt"] } }),
+    );
+    fs::write(game.join("setup.exe"), b"MZ").unwrap();
+    fs::write(game.join("built.txt"), "ok").unwrap();
+    let dirs = vec![tmp.0.to_string_lossy().to_string()];
+    let lib = scan_and_merge(&dirs, &[]);
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, false, false));
+
+    fs::remove_file(game.join("game.exe")).unwrap();
+    let lib = scan_and_merge(&dirs, &lib);
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, true));
+
+    // Nothing left to start it, nor to prepare it: the scan no longer recognises the folder,
+    // which is kept aside with its play time
+    fs::remove_file(game.join("setup.exe")).unwrap();
+    let lib = scan_and_merge(&dirs, &lib);
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, true));
+
+    fs::write(game.join("game.exe"), b"MZ").unwrap();
+    let lib = scan_and_merge(&dirs, &lib);
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, false, false));
+}
+
+#[test]
+fn a_game_waiting_for_its_preparation_is_not_broken() {
+    // Its program is built by the preparation: missing until then, and that is expected
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game(
+        "someone/game-recomp",
+        serde_json::json!({ "prepare": { "program": ["setup.exe"] } }),
+    );
+    fs::remove_file(game.join("game.exe")).unwrap();
+    fs::write(game.join("setup.exe"), b"MZ").unwrap();
+    let lib = scan_and_merge(&[tmp.0.to_string_lossy().to_string()], &[]);
+    assert_eq!(lib.len(), 1);
+    assert!(lib[0].needs_prepare);
+    assert_eq!((lib[0].offline, lib[0].missing_files), (false, false));
+}
+
+#[test]
+fn a_game_on_an_unplugged_drive_is_not_missing_files() {
+    let Some(drive) = unused_drive() else {
+        return;
+    };
+    let install = PathBuf::from(&drive).join("Games").join("Game");
+    let mut entry = entry_at(&install, &install.join("game.exe"), false);
+    entry.offline = false;
+    let lib = scan_and_merge(&[], &[entry.clone()]);
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, false));
+    assert_eq!(lib[0].playtime_seconds, 3_600);
+    assert!(!files_missing(&entry));
+
+    // A game added by hand whose program sits on that drive
+    let tmp = TempDir::new();
+    let manual = entry_at(&tmp.0, &install.join("game.exe"), true);
+    let lib = scan_and_merge(&[], &[manual]);
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, false));
+}
+
+#[test]
+fn a_game_added_by_hand_whose_program_is_deleted_has_missing_files() {
+    let tmp = TempDir::new();
+    let folder = tmp.0.join("Port");
+    fs::create_dir_all(&folder).unwrap();
+    let exe = folder.join("port.exe");
+    fs::write(&exe, b"MZ").unwrap();
+    let entry = entry_at(&folder, &exe, true);
+    assert_eq!((entry.offline, entry.missing_files), (false, false));
+
+    fs::remove_file(&exe).unwrap();
+    let lib = scan_and_merge(&[], &[entry.clone()]);
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, true));
+    assert!(files_missing(&lib[0]));
+
+    // Its whole folder deleted, the folder above it still there: still kept, files missing
+    fs::remove_dir_all(&folder).unwrap();
+    let lib = scan_and_merge(&[], &lib);
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, true));
+
+    // The folder above it gone too: rather a volume that is not mounted
+    fs::remove_dir_all(&tmp.0).unwrap();
+    let lib = scan_and_merge(&[], &lib);
+    assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, false));
 }
 
 #[test]

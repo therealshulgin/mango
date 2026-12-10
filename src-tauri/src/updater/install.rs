@@ -198,6 +198,7 @@ pub(super) async fn install_catalog_project_inner(
                 hidden: false,
                 use_global_graphics: true,
                 offline: false,
+                missing_files: false,
             }
         }
     };
@@ -214,11 +215,13 @@ pub(super) async fn install_catalog_project_inner(
         let state = app.state::<AppState>();
         let mut lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(slot) = lib.iter_mut().find(|g| g.id == entry.id) {
-            let merged = merge_one(entry.clone(), Some(slot.clone()));
+            let mut merged = merge_one(entry.clone(), Some(slot.clone()));
+            refresh_presence(&mut merged);
             *slot = merged.clone();
             save_library(&lib)?;
             merged
         } else {
+            refresh_presence(&mut entry);
             lib.push(entry.clone());
             save_library(&lib)?;
             entry

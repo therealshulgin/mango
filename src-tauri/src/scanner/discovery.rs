@@ -83,7 +83,8 @@ pub(super) fn walk_detect_recursive(
 
 /// Scans all configured directories recursively (up to depth 4) and merges discovered games with
 /// existing library state. Preserves playtime, custom artwork, manual entries, and keeps games on
-/// temporarily disconnected external drives marked as `offline: true`.
+/// temporarily disconnected external drives marked as `offline: true`, as well as games whose
+/// files went missing (`missing_files`), so a reinstall can repair them.
 pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameEntry> {
     let mut existing_by_id: HashMap<String, GameEntry> = existing
         .iter()
@@ -106,20 +107,16 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
     for found in fresh_found {
         let prev = existing_by_id.remove(&found.id);
         let mut merged = merge_one(found, prev);
-        merged.offline = false;
+        // Its folder is there, manifest included, but its program may not be
+        refresh_presence(&mut merged);
         results.push(merged);
     }
 
     // Keep manual games, existing games still on disk (including unprepared ones), AND games on unplugged drives
     for (_, mut prev) in existing_by_id {
-        let prepare_ready = prev.needs_prepare
-            && prev
-                .prepare_program
-                .as_deref()
-                .map(|p| Path::new(p).is_file())
-                .unwrap_or(false);
-        if Path::new(&prev.exe_path).is_file() || prepare_ready {
+        if is_playable(&prev) {
             prev.offline = false;
+            prev.missing_files = false;
             results.push(prev);
         } else if prev.manual
             || !drive_root_exists(&prev.exe_path)
@@ -132,6 +129,7 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
                 .is_some_and(|parent| !parent.is_dir())
         {
             prev.offline = true;
+            prev.missing_files = files_missing(&prev);
             results.push(prev);
         }
     }

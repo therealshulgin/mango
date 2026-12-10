@@ -52,6 +52,7 @@ export const fr = {
   "tile.updateTooltip": "Mise à jour disponible : {ver}",
   "tile.running": "En cours de jeu",
   "tile.offline": "Disque débranché",
+  "tile.missingFiles": "Fichiers manquants",
   "tile.needsPrepare": "À préparer",
 
   // Game Detail Drawer

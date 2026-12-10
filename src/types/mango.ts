@@ -161,7 +161,10 @@ export interface GameEntry {
   manual: boolean;
   hidden: boolean;
   use_global_graphics: boolean;
+  /** Cannot be played right now: its drive is unplugged, or its files are missing. */
   offline: boolean;
+  /** With `offline`: the drive is there but files of the game are not. A reinstall repairs it. */
+  missing_files: boolean;
 }
 
 export interface ProgressEvent {

@@ -354,6 +354,7 @@ pub(super) async fn run_prepare_wizard_inner(
         if let Some(slot) = lib.iter_mut().find(|g| g.id == updated.id) {
             slot.prepared_version = slot.installed_version.clone();
             slot.needs_prepare = false;
+            refresh_presence(slot);
             updated = slot.clone();
         }
         save_library(&lib)?;

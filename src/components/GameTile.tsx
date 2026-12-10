@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUpCircle, Hammer, HardDrive, Play } from "lucide-react";
+import { ArrowUpCircle, FileWarning, Hammer, HardDrive, Play } from "lucide-react";
 import { api, formatPlaytime } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
 import type { GameEntry, UpdateInfo } from "../types/mango";
@@ -221,8 +221,14 @@ export const GameTile: React.FC<GameTileProps> = ({
           </div>
         ) : game.offline ? (
           <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-black/80 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
-            <HardDrive className="w-3.5 h-3.5" />
-            <span>{t(lang, "tile.offline")}</span>
+            {game.missing_files ? (
+              <FileWarning className="w-3.5 h-3.5" />
+            ) : (
+              <HardDrive className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {t(lang, game.missing_files ? "tile.missingFiles" : "tile.offline")}
+            </span>
           </div>
         ) : game.needs_prepare ? (
           <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-amber-400/95 text-slate-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">

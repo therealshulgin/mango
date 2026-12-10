@@ -134,6 +134,7 @@ pub async fn add_manual_game(
         hidden: false,
         use_global_graphics: true,
         offline: false,
+        missing_files: false,
     });
 
     if !req.name.trim().is_empty() {
@@ -241,6 +242,8 @@ pub fn update_game_metadata(state: State<AppState>, game: GameEntry) -> Result<V
     slot.hidden = game.hidden;
     slot.use_global_graphics = game.use_global_graphics;
     slot.manual = true;
+    // A program picked by hand may repair a game whose files were missing, or not
+    scanner::refresh_presence(slot);
 
     config::save_library(&lib)?;
     Ok(lib.clone())

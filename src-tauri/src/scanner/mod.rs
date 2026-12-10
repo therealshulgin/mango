@@ -12,6 +12,7 @@ mod naming;
 mod manifest;
 mod known;
 mod discovery;
+mod presence;
 #[cfg(test)]
 mod tests;
 
@@ -25,10 +26,13 @@ use self::manifest::*;
 use self::known::*;
 #[allow(unused_imports)]
 use self::discovery::*;
+#[allow(unused_imports)]
+use self::presence::*;
 pub use self::discovery::discover_recomp_folders;
 pub use self::discovery::scan_and_merge;
 pub use self::paths::is_allowed_game_path;
 pub use self::paths::path_within;
+pub use self::presence::{files_missing, refresh_presence};
 
 /// Carries user-owned fields (playtime, artwork, visibility, manual edits) from `prev` onto a fresh scan.
 pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {

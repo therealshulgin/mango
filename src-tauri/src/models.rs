@@ -272,8 +272,13 @@ pub struct GameEntry {
     pub hidden: bool,
     #[serde(default = "default_true")]
     pub use_global_graphics: bool,
+    /// Cannot be played right now: its drive is unplugged, or its files are missing.
     #[serde(default)]
     pub offline: bool,
+    /// With `offline`: its drive is there but files of the game are not (deleted, quarantined by
+    /// an antivirus...). A reinstall puts them back.
+    #[serde(default)]
+    pub missing_files: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
