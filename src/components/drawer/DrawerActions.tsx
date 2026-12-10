@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpCircle, Hammer, Loader2, Play, Square } from "lucide-react";
+import { ArrowUpCircle, Download, Hammer, Loader2, Play, Square } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
 import type { GameEntry, UpdateInfo } from "../../types/mango";
 
@@ -14,9 +14,13 @@ interface DrawerActionsProps {
   onCheckUpdate: () => void;
   onRunUpdate: () => void;
   onOpenPrepare: () => void;
+  onReinstall: () => void;
 }
 
-/** The game sheet's main buttons: play, stop or prepare the game, and update it. */
+/**
+ * The game sheet's main buttons: play, stop or prepare the game, and update it. A game whose
+ * files are missing is reinstalled instead, when Mango knows its repository.
+ */
 export const DrawerActions: React.FC<DrawerActionsProps> = ({
   game,
   lang,
@@ -28,6 +32,7 @@ export const DrawerActions: React.FC<DrawerActionsProps> = ({
   onCheckUpdate,
   onRunUpdate,
   onOpenPrepare,
+  onReinstall,
 }) => (
   <div className="flex items-center gap-2.5 mt-4">
     {running ? (
@@ -37,6 +42,25 @@ export const DrawerActions: React.FC<DrawerActionsProps> = ({
       >
         <Square className="w-4 h-4 fill-current" />
         <span>{t(lang, "drawer.stopGame")}</span>
+      </button>
+    ) : game.missing_files ? (
+      <button
+        onClick={onReinstall}
+        disabled={updating || !game.repo}
+        title={game.repo ? undefined : t(lang, "drawer.missingFilesNoRepo")}
+        className="flex-1 py-2.5 px-5 rounded-2xl text-sm font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-all hover:brightness-110 shadow-md disabled:opacity-50 disabled:cursor-default"
+        style={{
+          background: "var(--info-gradient)",
+        }}
+      >
+        {updating ? (
+          <Loader2 className="w-4 h-4 animate-spin" />
+        ) : (
+          <Download className="w-4 h-4" />
+        )}
+        <span>
+          {updating ? t(lang, "drawer.reinstalling") : t(lang, "drawer.reinstall")}
+        </span>
       </button>
     ) : game.needs_prepare && game.prepare_program ? (
       <button
@@ -62,7 +86,7 @@ export const DrawerActions: React.FC<DrawerActionsProps> = ({
       </button>
     )}
 
-    {game.repo && (
+    {game.repo && !game.missing_files && (
       <button
         onClick={updateInfo?.has_update ? onRunUpdate : onCheckUpdate}
         disabled={updating}

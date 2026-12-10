@@ -64,6 +64,8 @@ export const api = {
     invoke<Record<string, UpdateInfo>>("check_all_updates"),
   runUpdatePipeline: (gameId: string) =>
     invoke<GameEntry>("run_update_pipeline", { gameId }),
+  reinstallGame: (gameId: string) =>
+    invoke<GameEntry>("reinstall_game", { gameId }),
 
   getCatalog: () => invoke<CatalogItem[]>("get_catalog"),
   fetchCatalog: (forceRefresh = false) =>

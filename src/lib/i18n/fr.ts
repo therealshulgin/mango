@@ -74,6 +74,13 @@ export const fr = {
     "Ce recomp' est téléchargé mais pas encore compilé avec tes fichiers de jeu.",
   "drawer.openPrepareWizard": "Lancer l'assistant de préparation",
   "drawer.rebuildBtn": "Re-préparer / Recompiler le jeu",
+  "drawer.reinstall": "Réinstaller",
+  "drawer.reinstalling": "Réinstallation...",
+  "drawer.missingFilesTitle": "Des fichiers du jeu ont disparu",
+  "drawer.missingFilesDesc":
+    "Son disque est branché, mais son programme est introuvable : il a été supprimé, ou mis en quarantaine par l'antivirus. La réinstallation remet la recomp' en place sans toucher à ton temps de jeu, ta jaquette ni tes sauvegardes.",
+  "drawer.missingFilesNoRepo":
+    "Mango ne connaît pas son dépôt : indique-le dans l'onglet Avancé pour pouvoir le réinstaller, ou remets ses fichiers en place puis relance une analyse.",
   "drawer.playtime": "Temps de jeu",
   "drawer.adapter": "Adaptateur",
   "drawer.newVersion": "Nouvelle version : {ver}",
@@ -262,6 +269,10 @@ export const fr = {
   "toast.installed": "{name} ajouté à la bibliothèque !",
   "toast.installedPrepare": "{name} est installé ! Dernière étape : la préparation.",
   "toast.installFailed": "Téléchargement impossible",
+  "toast.reinstallStart": "Réinstallation en cours...",
+  "toast.reinstalled": "{name} est réinstallé !",
+  "toast.reinstalledPrepare": "{name} est réinstallé ! Dernière étape : la préparation.",
+  "toast.reinstallFailed": "Réinstallation impossible",
   "toast.shortcutCreated": "Raccourci Bureau créé ({file})",
   "toast.addedToMango": "{name} ajouté à Mango",
   "toast.defaultInstallDir": "Dossier d'installation : {dir}",
@@ -489,6 +500,10 @@ export const fr = {
     "Archive extraite dans {dir}, mais elle ne contient aucun programme à lancer : le jeu n'a pas été ajouté.",
   "err.installDirInUse":
     "Le dossier {dir} existe déjà et contient autre chose : Mango n'installe pas par-dessus. Choisis un autre dossier d'installation.",
+  "err.reinstallNotNeeded":
+    "Ce jeu a changé depuis la dernière analyse : relance-la pour voir s'il a encore besoin d'être réinstallé.",
+  "err.reinstallDirInUse":
+    "Mango ne réinstalle pas dans {dir} : ce dossier contient maintenant un autre projet, ou n'est plus utilisable. Installe le jeu depuis le catalogue.",
 
   // Shared
   "common.close": "Fermer",

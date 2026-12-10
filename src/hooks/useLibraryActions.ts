@@ -100,6 +100,12 @@ export function useLibraryActions({
 
   const handleLaunch = useCallback(
     async (game: GameEntry) => {
+      if (game.missing_files) {
+        // Its program is gone: its sheet says why and offers the reinstall
+        sounds.confirm();
+        setDetailGameId(game.id);
+        return;
+      }
       if (game.needs_prepare && game.prepare_program) {
         sounds.confirm();
         setPrepareGameId(game.id);
@@ -244,6 +250,31 @@ export function useLibraryActions({
     [lang, showToast]
   );
 
+  // A recomp just put in place (installed or reinstalled): into the library, then straight on to
+  // the prepare wizard when it needs one, which looks for the player's dumps itself. The banner's
+  // "done" would sit over the wizard's buttons, and a wizard the player is already filling in for
+  // another game stays open.
+  const welcomeInstalled = useCallback(
+    (entry: GameEntry, doneMessage: string, prepareMessage: string) => {
+      setLibrary((prev) => {
+        const exists = prev.some((g) => g.id === entry.id);
+        return exists
+          ? prev.map((g) => (g.id === entry.id ? entry : g))
+          : [entry, ...prev];
+      });
+      setLibraryVersion((v) => v + 1);
+      if (entry.needs_prepare && entry.prepare_program) {
+        sounds.confirm();
+        setProgressEv(null);
+        showToast(prepareMessage);
+        setPrepareGameId((current) => current ?? entry.id);
+      } else {
+        showToast(doneMessage);
+      }
+    },
+    [showToast]
+  );
+
   const handleInstallCatalog = useCallback(
     async (item: CatalogItem, customDir?: string) => {
       if (opLockRef.current) {
@@ -265,24 +296,11 @@ export function useLibraryActions({
       });
       try {
         const entry = await api.installFromCatalog(item.id, customDir);
-        setLibrary((prev) => {
-          const exists = prev.some((g) => g.id === entry.id);
-          return exists
-            ? prev.map((g) => (g.id === entry.id ? entry : g))
-            : [entry, ...prev];
-        });
-        setLibraryVersion((v) => v + 1);
-        if (entry.needs_prepare && entry.prepare_program) {
-          // Straight on to the prepare wizard, which looks for the player's dumps itself. The
-          // banner's "done" would sit over the wizard's buttons, and a wizard the player is
-          // already filling in for another game stays open.
-          sounds.confirm();
-          setProgressEv(null);
-          showToast(t(lang, "toast.installedPrepare", { name: item.name }));
-          setPrepareGameId((current) => current ?? entry.id);
-        } else {
-          showToast(t(lang, "toast.installed", { name: item.name }));
-        }
+        welcomeInstalled(
+          entry,
+          t(lang, "toast.installed", { name: item.name }),
+          t(lang, "toast.installedPrepare", { name: item.name })
+        );
         runAutoFetchArtwork(false, lang, true, "auto");
       } catch (e) {
         setProgressEv({
@@ -300,7 +318,58 @@ export function useLibraryActions({
         setInstallingCatalogId(null);
       }
     },
-    [lang, showToast, runAutoFetchArtwork]
+    [lang, showToast, runAutoFetchArtwork, welcomeInstalled]
+  );
+
+  // A game whose files went missing: the same recomp put back into its own folder, with its id,
+  // play time and artwork
+  const handleReinstall = useCallback(
+    async (game: GameEntry) => {
+      if (opLockRef.current) {
+        showToast(t(lang, "toast.opBusy"));
+        return;
+      }
+      opLockRef.current = game.id;
+      progressTargetRef.current = game.id;
+      sounds.confirm();
+      setUpdatingGameId(game.id);
+      setProgressLogs([]);
+      setProgressEv({
+        game_id: game.id,
+        title: game.name,
+        stage: "check",
+        progress: 0.02,
+        message: t(lang, "toast.reinstallStart"),
+        done: false,
+      });
+      try {
+        const entry = await api.reinstallGame(game.id);
+        // The latest release is what got installed
+        setUpdates((prev) =>
+          prev[game.id] ? { ...prev, [game.id]: { ...prev[game.id], has_update: false } } : prev
+        );
+        welcomeInstalled(
+          entry,
+          t(lang, "toast.reinstalled", { name: entry.name }),
+          t(lang, "toast.reinstalledPrepare", { name: entry.name })
+        );
+      } catch (e) {
+        setProgressEv({
+          game_id: game.id,
+          title: game.name,
+          stage: "error",
+          progress: 1,
+          message: t(lang, "toast.reinstallFailed"),
+          done: true,
+          error: formatBackendError(lang, e),
+        });
+      } finally {
+        opLockRef.current = null;
+        progressTargetRef.current = null;
+        setUpdatingGameId(null);
+      }
+    },
+    [lang, showToast, welcomeInstalled]
   );
 
   const handleCreateShortcut = useCallback(
@@ -369,6 +438,7 @@ export function useLibraryActions({
     handleLaunch,
     handleScan,
     handleInstallCatalog,
+    handleReinstall,
     handleStop,
     handleRunUpdate,
     handleCreateShortcut,

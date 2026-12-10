@@ -3,7 +3,8 @@ use crate::config::{app_data_dir, save_library};
 use crate::launcher::AppState;
 use crate::models::{AdapterKind, CatalogItem, GameEntry, ProgressEvent, UpdateInfo};
 use crate::scanner::{
-    is_allowed_game_path, merge_one, path_within, refresh_presence, scan_single_folder,
+    files_missing, is_allowed_game_path, merge_one, path_within, refresh_presence,
+    scan_single_folder,
 };
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -22,6 +23,7 @@ mod files;
 mod prepare;
 mod install;
 mod update;
+mod reinstall;
 #[cfg(test)]
 mod tests;
 
@@ -37,8 +39,11 @@ use self::prepare::*;
 use self::install::*;
 #[allow(unused_imports)]
 use self::update::*;
+#[allow(unused_imports)]
+use self::reinstall::*;
 pub use self::install::install_catalog_project;
 pub use self::prepare::run_prepare_wizard;
+pub use self::reinstall::reinstall_game;
 pub use self::release::fetch_latest_release;
 pub use self::update::run_game_update;
 pub(crate) use self::release::is_newer;

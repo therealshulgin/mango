@@ -122,6 +122,27 @@ pub async fn install_from_catalog(
     Ok(entry)
 }
 
+/// Reinstalls a game whose files went missing: its own repository, into its own folder. The
+/// interface only names the game, everything else comes from the library.
+#[tauri::command]
+pub async fn reinstall_game(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<GameEntry, String> {
+    let _op_guard = ensure_not_running_and_lock_op(&state, &game_id)?;
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("Jeu introuvable")?
+    };
+    let reinstalled = updater::reinstall_game(app.clone(), game).await?;
+    sync_asset_scope(&app, std::slice::from_ref(&reinstalled));
+    Ok(reinstalled)
+}
+
 /// The player's files that fit each input of a game's prepare wizard, found in the dump folders
 /// (subfolders included) and, for keys, in the emulators' folders.
 #[tauri::command]

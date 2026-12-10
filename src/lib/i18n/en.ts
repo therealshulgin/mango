@@ -76,6 +76,13 @@ export const en: Record<keyof typeof fr, string> = {
     "This recomp is downloaded but hasn't been built from your local game files yet.",
   "drawer.openPrepareWizard": "Open Prepare Wizard",
   "drawer.rebuildBtn": "Re-prepare / Rebuild game",
+  "drawer.reinstall": "Reinstall",
+  "drawer.reinstalling": "Reinstalling...",
+  "drawer.missingFilesTitle": "Some of the game's files are gone",
+  "drawer.missingFilesDesc":
+    "Its drive is plugged in, but its program can't be found: it was deleted, or quarantined by your antivirus. Reinstalling puts the recomp back without touching your play time, cover or saves.",
+  "drawer.missingFilesNoRepo":
+    "Mango doesn't know its repository: enter it in the Advanced tab to reinstall it, or put its files back and scan again.",
   "drawer.playtime": "Playtime",
   "drawer.adapter": "Adapter",
   "drawer.newVersion": "New version: {ver}",
@@ -262,6 +269,10 @@ export const en: Record<keyof typeof fr, string> = {
   "toast.installed": "{name} added to library!",
   "toast.installedPrepare": "{name} is installed! Last step: preparing it.",
   "toast.installFailed": "Download failed",
+  "toast.reinstallStart": "Reinstalling...",
+  "toast.reinstalled": "{name} is reinstalled!",
+  "toast.reinstalledPrepare": "{name} is reinstalled! Last step: preparing it.",
+  "toast.reinstallFailed": "Reinstall failed",
   "toast.shortcutCreated": "Desktop shortcut created ({file})",
   "toast.addedToMango": "{name} added to Mango",
   "toast.defaultInstallDir": "Install folder: {dir}",
@@ -489,6 +500,10 @@ export const en: Record<keyof typeof fr, string> = {
     "Archive extracted to {dir}, but it contains no program to start: the game was not added.",
   "err.installDirInUse":
     "The folder {dir} already exists and holds something else: Mango does not install over it. Choose another install folder.",
+  "err.reinstallNotNeeded":
+    "This game changed since the last scan: scan again to see whether it still needs reinstalling.",
+  "err.reinstallDirInUse":
+    "Mango won't reinstall into {dir}: that folder now holds another project, or can no longer be used. Install the game from the catalog instead.",
 
   // Shared
   "common.close": "Close",

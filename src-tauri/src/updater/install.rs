@@ -1,4 +1,5 @@
-//! Installing a catalog project into a new folder.
+//! Installing a catalog project into a new folder, with the download and unpacking steps that
+//! reinstalling a broken game shares.
 
 use super::*;
 
@@ -67,94 +68,9 @@ pub(super) async fn install_catalog_project_inner(
         return Err(format!("INSTALL_DIR_IN_USE|{}", target_dir.display()));
     }
 
-    emit_progress(
-        app,
-        &item.id,
-        &item.name,
-        "check",
-        0.04,
-        "Recherche de la dernière release officielle...",
-        None,
-        false,
-        None,
-    );
-
-    let info = fetch_latest_release(&item.repo, None).await?;
-    let download_url = info.download_url.clone().ok_or(
-        "Aucune archive Windows précompilée trouvée sur la dernière release (consulte le dépôt GitHub).",
-    )?;
-    let raw_asset = info
-        .asset_name
-        .clone()
-        .unwrap_or_else(|| "release.zip".into());
-    let asset_name = validate_single_filename(&raw_asset, "asset_name")?;
-    emit_progress(
-        app,
-        &item.id,
-        &item.name,
-        "check",
-        0.06,
-        "Release trouvée, téléchargement...",
-        Some(format!(
-            "{} {} : {}",
-            if info.prerelease { "Préversion" } else { "Release" },
-            info.latest_version,
-            asset_name
-        )),
-        false,
-        None,
-    );
-
-    let staging_base = app_data_dir().join("staging");
-    let staging_root = staging_base.join(&safe_item_id);
-    if !path_within(&staging_root, &staging_base) {
-        return Err("Dossier de staging invalide.".into());
-    }
-    fs::create_dir_all(&staging_root).map_err(|e| e.to_string())?;
-    let _staging_guard = StagingGuard(staging_root.clone());
-    let archive_path = staging_root.join(&asset_name);
-
-    download_file(
-        app,
-        &item.id,
-        &item.name,
-        &download_url,
-        &archive_path,
-        0.08,
-        0.70,
-    )
-    .await?;
-
-    fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
-    let _ = fs::write(target_dir.join(INSTALL_MARKER), &item.repo);
-
-    if asset_name.to_lowercase().ends_with(".zip") {
-        emit_progress(
-            app,
-            &item.id,
-            &item.name,
-            "extract",
-            0.78,
-            "Extraction dans le dossier d'installation...",
-            None,
-            false,
-            None,
-        );
-        let extract_dir = staging_root.join("unpacked");
-        let ap = archive_path.clone();
-        let ed = extract_dir.clone();
-        let unpacked_root = tokio::task::spawn_blocking(move || extract_zip_clean(&ap, &ed))
-            .await
-            .map_err(|e| e.to_string())??;
-
-        let ur = unpacked_root.clone();
-        let td = target_dir.clone();
-        tokio::task::spawn_blocking(move || overlay_release(&ur, &td))
-            .await
-            .map_err(|e| e.to_string())??;
-    } else {
-        fs::copy(&archive_path, target_dir.join(&asset_name)).map_err(|e| e.to_string())?;
-    }
+    let release = download_release(app, &item.id, &item.name, &item.repo, &safe_item_id).await?;
+    unpack_release(app, &item.id, &item.name, &release, &target_dir, &item.repo).await?;
+    let info = &release.info;
 
     let mut entry = match scan_single_folder(&target_dir) {
         Some(found) => found,
@@ -244,4 +160,125 @@ pub(super) async fn install_catalog_project_inner(
     );
 
     Ok(entry)
+}
+
+/// A release downloaded into Mango's staging folder, which is removed when this is dropped.
+pub(super) struct DownloadedRelease {
+    pub(super) info: UpdateInfo,
+    pub(super) asset_name: String,
+    archive_path: PathBuf,
+    staging_root: PathBuf,
+    _staging_guard: StagingGuard,
+}
+
+/// Finds the release of `repo` Mango installs and downloads its Windows build into staging,
+/// reporting progress under `op_id`.
+pub(super) async fn download_release(
+    app: &AppHandle,
+    op_id: &str,
+    title: &str,
+    repo: &str,
+    staging_id: &str,
+) -> Result<DownloadedRelease, String> {
+    emit_progress(
+        app,
+        op_id,
+        title,
+        "check",
+        0.04,
+        "Recherche de la dernière release officielle...",
+        None,
+        false,
+        None,
+    );
+
+    let info = fetch_latest_release(repo, None).await?;
+    let download_url = info.download_url.clone().ok_or(
+        "Aucune archive Windows précompilée trouvée sur la dernière release (consulte le dépôt GitHub).",
+    )?;
+    let raw_asset = info
+        .asset_name
+        .clone()
+        .unwrap_or_else(|| "release.zip".into());
+    let asset_name = validate_single_filename(&raw_asset, "asset_name")?;
+    emit_progress(
+        app,
+        op_id,
+        title,
+        "check",
+        0.06,
+        "Release trouvée, téléchargement...",
+        Some(format!(
+            "{} {} : {}",
+            if info.prerelease { "Préversion" } else { "Release" },
+            info.latest_version,
+            asset_name
+        )),
+        false,
+        None,
+    );
+
+    let staging_base = app_data_dir().join("staging");
+    let staging_root = staging_base.join(staging_id);
+    if !path_within(&staging_root, &staging_base) {
+        return Err("Dossier de staging invalide.".into());
+    }
+    fs::create_dir_all(&staging_root).map_err(|e| e.to_string())?;
+    let staging_guard = StagingGuard(staging_root.clone());
+    let archive_path = staging_root.join(&asset_name);
+
+    download_file(app, op_id, title, &download_url, &archive_path, 0.08, 0.70).await?;
+
+    Ok(DownloadedRelease {
+        info,
+        asset_name,
+        archive_path,
+        staging_root,
+        _staging_guard: staging_guard,
+    })
+}
+
+/// Puts a downloaded release into `target_dir`, over what is there (saves, settings and dumps
+/// are kept, as for an update), and leaves Mango's marker naming `repo`. Returns the folder
+/// holding the release's own top-level files, to look for its program among them.
+pub(super) async fn unpack_release(
+    app: &AppHandle,
+    op_id: &str,
+    title: &str,
+    release: &DownloadedRelease,
+    target_dir: &Path,
+    repo: &str,
+) -> Result<PathBuf, String> {
+    fs::create_dir_all(target_dir).map_err(|e| e.to_string())?;
+    let _ = fs::write(target_dir.join(INSTALL_MARKER), repo);
+
+    if !release.asset_name.to_lowercase().ends_with(".zip") {
+        // A lone program, the only file of the staging folder
+        fs::copy(&release.archive_path, target_dir.join(&release.asset_name))
+            .map_err(|e| e.to_string())?;
+        return Ok(release.staging_root.clone());
+    }
+    emit_progress(
+        app,
+        op_id,
+        title,
+        "extract",
+        0.78,
+        "Extraction dans le dossier d'installation...",
+        None,
+        false,
+        None,
+    );
+    let ap = release.archive_path.clone();
+    let ed = release.staging_root.join("unpacked");
+    let unpacked_root = tokio::task::spawn_blocking(move || extract_zip_clean(&ap, &ed))
+        .await
+        .map_err(|e| e.to_string())??;
+
+    let ur = unpacked_root.clone();
+    let td = target_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || overlay_release(&ur, &td))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(unpacked_root)
 }

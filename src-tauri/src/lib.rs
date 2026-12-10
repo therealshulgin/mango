@@ -77,6 +77,7 @@ pub fn run() {
             commands::diagnostics::read_game_logs,
             commands::diagnostics::build_diagnostic_report,
             commands::updates::install_from_catalog,
+            commands::updates::reinstall_game,
             commands::artwork::sgdb_search_games,
             commands::artwork::sgdb_get_artwork,
             commands::artwork::nintendo_search_artwork,

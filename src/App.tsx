@@ -353,6 +353,7 @@ export default function App() {
     handleLaunch,
     handleScan,
     handleInstallCatalog,
+    handleReinstall,
     handleStop,
     handleRunUpdate,
     handleCreateShortcut,
@@ -590,6 +591,7 @@ export default function App() {
           handleStop={handleStop}
           setPrepareGameId={setPrepareGameId}
           handleRunUpdate={handleRunUpdate}
+          handleReinstall={handleReinstall}
           setArtworkGameId={setArtworkGameId}
           handleCreateShortcut={handleCreateShortcut}
           showToast={showToast}
@@ -667,6 +669,7 @@ export default function App() {
               sounds.confirm();
               setPrepareGameId(detailGame.id);
             }}
+            onReinstall={() => handleReinstall(detailGame)}
             onCreateShortcut={() => handleCreateShortcut(detailGame)}
             onRemove={async () => {
               try {

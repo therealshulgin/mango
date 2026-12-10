@@ -68,48 +68,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     let install_dir = PathBuf::from(&game.install_dir);
 
     // Automatic pre-update save backup so player progress is always protected
-    if game.saves_dir.is_some() {
-        emit_progress(
-            app,
-            &game.id,
-            &game.name,
-            "backup",
-            0.31,
-            "Sauvegarde automatique du profil avant mise à jour...",
-            None,
-            false,
-            None,
-        );
-        let g_clone = game.clone();
-        let backup_res = tokio::task::spawn_blocking(move || {
-            backups::create_save_backup(&g_clone, Some("pre-update"), true)
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-
-        match backup_res {
-            Ok(b_info) => {
-                emit_progress(
-                    app,
-                    &game.id,
-                    &game.name,
-                    "backup",
-                    0.32,
-                    "Backup automatique créé",
-                    Some(format!("Backup sauvegardes : {}", b_info.filename)),
-                    false,
-                    None,
-                );
-            }
-            Err(e) if e == "NO_SAVE_FILES" || e == "NO_SAVES_DIR" => {}
-            Err(e) => {
-                return Err(format!(
-                    "Mise à jour annulée : impossible de sauvegarder le profil avant MAJ ({})",
-                    e
-                ));
-            }
-        }
-    }
+    backup_saves_before(app, &game, "pre-update", "la mise à jour", 0.31).await?;
 
     // Re-check right before writing into install_dir in case the game was launched during download
     ensure_game_not_running(app, &game.id)?;
@@ -291,4 +250,57 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     );
 
     Ok(updated)
+}
+
+/// Backs up the game's saves before new files are written into its folder, so player progress
+/// is always protected. `label` names the backup (`pre-update`...) and `what` the operation in
+/// the messages ("la mise à jour"). No saves at all is fine; a backup that fails stops everything.
+pub(super) async fn backup_saves_before(
+    app: &AppHandle,
+    game: &GameEntry,
+    label: &'static str,
+    what: &str,
+    progress: f64,
+) -> Result<(), String> {
+    if game.saves_dir.is_none() {
+        return Ok(());
+    }
+    emit_progress(
+        app,
+        &game.id,
+        &game.name,
+        "backup",
+        progress,
+        &format!("Sauvegarde automatique du profil avant {}...", what),
+        None,
+        false,
+        None,
+    );
+    let g_clone = game.clone();
+    let backup_res =
+        tokio::task::spawn_blocking(move || backups::create_save_backup(&g_clone, Some(label), true))
+            .await
+            .map_err(|e| e.to_string())?;
+
+    match backup_res {
+        Ok(b_info) => {
+            emit_progress(
+                app,
+                &game.id,
+                &game.name,
+                "backup",
+                progress + 0.01,
+                "Backup automatique créé",
+                Some(format!("Backup sauvegardes : {}", b_info.filename)),
+                false,
+                None,
+            );
+            Ok(())
+        }
+        Err(e) if e == "NO_SAVE_FILES" || e == "NO_SAVES_DIR" => Ok(()),
+        Err(e) => Err(format!(
+            "Impossible de sauvegarder le profil avant {} : rien n'a été modifié ({})",
+            what, e
+        )),
+    }
 }

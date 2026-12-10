@@ -22,6 +22,7 @@ import { GameDiagnosticsTab } from "./GameDiagnosticsTab";
 import { GameModsTab } from "./GameModsTab";
 import { IniSettingsEditor } from "./IniSettingsEditor";
 import { DrawerActions } from "./drawer/DrawerActions";
+import { MissingFilesCard } from "./drawer/MissingFilesCard";
 
 interface GameDetailDrawerProps {
   game: GameEntry;
@@ -36,6 +37,7 @@ interface GameDetailDrawerProps {
   onRunUpdate: () => void;
   onOpenArtwork: () => void;
   onOpenPrepare: () => void;
+  onReinstall: () => void;
   onCreateShortcut: () => void;
   onRemove: () => Promise<void> | void;
   onSaveMeta: (updated: GameEntry) => Promise<void> | void;
@@ -80,6 +82,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   onRunUpdate,
   onOpenArtwork,
   onOpenPrepare,
+  onReinstall,
   onCreateShortcut,
   onRemove,
   onSaveMeta,
@@ -232,6 +235,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
             onCheckUpdate={onCheckUpdate}
             onRunUpdate={onRunUpdate}
             onOpenPrepare={onOpenPrepare}
+            onReinstall={onReinstall}
           />
 
           {/* Drawer Tabs */}
@@ -275,8 +279,17 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
         <div className="p-6 overflow-y-auto mango-scroll flex-1 space-y-5">
           {tab === "overview" && (
             <>
+              {game.missing_files && (
+                <MissingFilesCard
+                  game={game}
+                  lang={lang}
+                  busy={updating}
+                  onReinstall={onReinstall}
+                />
+              )}
+
               {/* Prepare Wizard prompt when initial setup hasn't been completed yet */}
-              {game.needs_prepare && game.prepare_program && (
+              {game.needs_prepare && game.prepare_program && !game.missing_files && (
                 <div
                   className="rounded-2xl p-4 space-y-2.5"
                   style={{

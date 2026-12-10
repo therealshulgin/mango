@@ -247,3 +247,30 @@ fn an_installed_latest_release_needs_no_api_request() {
     assert!(!info.has_update && info.download_url.is_none());
     assert_eq!(info.release_url, "https://github.com/Sacrappy/HeyListen/releases/tag/v0.4.4");
 }
+
+#[test]
+fn a_broken_game_is_reinstalled_only_into_a_folder_still_its_own() {
+    assert_eq!(repo_key("forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher"), "magicbeandev/longshotlauncher");
+    assert_eq!(repo_key("https://github.com/Sacrappy/HeyListen.git"), "sacrappy/heylisten");
+    assert_eq!(repo_key(" Sacrappy/HeyListen/ "), "sacrappy/heylisten");
+
+    let root = std::env::temp_dir().join(format!("mango-reinstall-{}", uuid::Uuid::new_v4()));
+    let dir = root.join("Game");
+    // Gone, or emptied: put back
+    assert!(may_reinstall_into(&dir, "someone/proj"));
+    fs::create_dir_all(&dir).unwrap();
+    assert!(may_reinstall_into(&dir, "someone/proj"));
+    // What is left of the game, with neither marker nor manifest: the library's word stands
+    fs::write(dir.join("readme.txt"), "x").unwrap();
+    assert!(may_reinstall_into(&dir, "someone/proj"));
+    // Mango's marker and the manifest must name the same project
+    fs::write(dir.join(INSTALL_MARKER), "Someone/Proj").unwrap();
+    assert!(may_reinstall_into(&dir, "someone/proj"));
+    assert!(!may_reinstall_into(&dir, "other/proj"));
+    fs::remove_file(dir.join(INSTALL_MARKER)).unwrap();
+    fs::write(dir.join("recomplauncher.json"), "\u{feff}{\"repo\":\"other/proj\"}").unwrap();
+    assert!(!may_reinstall_into(&dir, "someone/proj"), "another project lives there now");
+    fs::write(dir.join("recomplauncher.json"), r#"{"repo":"someone/proj"}"#).unwrap();
+    assert!(may_reinstall_into(&dir, "SOMEONE/proj"));
+    let _ = fs::remove_dir_all(&root);
+}

@@ -1,6 +1,7 @@
 import React from "react";
 import {
   ArrowUpCircle,
+  Download,
   FolderOpen,
   Hammer,
   Image as ImageIcon,
@@ -35,6 +36,7 @@ interface CarouselViewProps {
   handleStop: (game: GameEntry) => Promise<void>;
   setPrepareGameId: React.Dispatch<React.SetStateAction<string | null>>;
   handleRunUpdate: (game: GameEntry) => Promise<boolean>;
+  handleReinstall: (game: GameEntry) => Promise<void>;
   setArtworkGameId: React.Dispatch<React.SetStateAction<string | null>>;
   handleCreateShortcut: (game: GameEntry) => Promise<void>;
   showToast: (msg: string) => void;
@@ -59,6 +61,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
   handleStop,
   setPrepareGameId,
   handleRunUpdate,
+  handleReinstall,
   setArtworkGameId,
   handleCreateShortcut,
   showToast,
@@ -148,7 +151,21 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
               <Square className="w-4 h-4 fill-current" />
               <span>{t(lang, "home.stop")}</span>
             </button>
-          ) : focusedGame.needs_prepare && focusedGame.prepare_program ? (
+          ) : focusedGame.missing_files && focusedGame.repo ? (
+            <button
+              type="button"
+              onClick={() => handleReinstall(focusedGame)}
+              className="h-12 px-8 rounded-full text-sm font-extrabold text-white flex items-center gap-2 shadow-lg cursor-pointer transition-all hover:scale-105 hover:brightness-110"
+              style={{
+                background: "var(--info-gradient)",
+              }}
+            >
+              <Download className="w-4 h-4" />
+              <span>{t(lang, "drawer.reinstall")}</span>
+            </button>
+          ) : focusedGame.needs_prepare &&
+            focusedGame.prepare_program &&
+            !focusedGame.missing_files ? (
             <button
               type="button"
               onClick={() => {

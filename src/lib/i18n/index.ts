@@ -37,6 +37,7 @@ export function formatBackendError(lang: Lang, raw: unknown): string {
   if (s.includes("NO_API_KEY")) return t(lang, "err.noApiKey");
   if (s.includes("NO_SAVES_DIR")) return t(lang, "err.noSavesDir");
   if (s.includes("NO_SAVE_FILES")) return t(lang, "err.noSaveFiles");
+  if (s.includes("REINSTALL_NOT_NEEDED")) return t(lang, "err.reinstallNotNeeded");
   if (s === "Jeu introuvable" || s === "Game not found") {
     return t(lang, "err.gameNotFound");
   }
@@ -44,7 +45,7 @@ export function formatBackendError(lang: Lang, raw: unknown): string {
   if (exe) return t(lang, "err.exeNotFound", { path: exe[1] });
   // Coded backend errors: `CODE|value`
   const coded =
-    /(RELEASE_REPO_NOT_FOUND|RELEASE_NONE|RELEASE_NO_WINDOWS|GITHUB_RATE_LIMIT|INSTALL_NO_EXE|INSTALL_DIR_IN_USE)\|([^\r\n]*)/.exec(
+    /(RELEASE_REPO_NOT_FOUND|RELEASE_NONE|RELEASE_NO_WINDOWS|GITHUB_RATE_LIMIT|INSTALL_NO_EXE|REINSTALL_DIR_IN_USE|INSTALL_DIR_IN_USE)\|([^\r\n]*)/.exec(
       s
     );
   if (coded) {
@@ -62,6 +63,8 @@ export function formatBackendError(lang: Lang, raw: unknown): string {
         return t(lang, "err.installNoExe", { dir: value });
       case "INSTALL_DIR_IN_USE":
         return t(lang, "err.installDirInUse", { dir: value });
+      case "REINSTALL_DIR_IN_USE":
+        return t(lang, "err.reinstallDirInUse", { dir: value });
     }
   }
   return s;
