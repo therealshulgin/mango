@@ -195,7 +195,7 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
 pub(crate) fn ensure_allowed_image_path(state: &AppState, raw_path: &str) -> Result<PathBuf, String> {
     let raw = Path::new(raw_path);
     if !raw.is_file() {
-        return Err("File not found".into());
+        return Err("FILE_NOT_FOUND".into());
     }
     let target = std::fs::canonicalize(raw).map_err(|_| "PATH_NOT_ALLOWED".to_string())?;
 

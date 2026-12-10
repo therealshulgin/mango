@@ -67,7 +67,7 @@ pub async fn add_manual_game(
 ) -> Result<Vec<GameEntry>, String> {
     let clean_repo = match req.repo.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(r) if catalog::is_valid_repo(r) => Some(r.to_string()),
-        Some(_) => return Err("Invalid repository format (expected owner/repo).".into()),
+        Some(r) => return Err(format!("REPO_INVALID|{}", r)),
         None => None,
     };
 
@@ -76,7 +76,7 @@ pub async fn add_manual_game(
     if !exe_trimmed.is_empty() {
         let exe_p = Path::new(&exe_trimmed);
         if !exe_p.is_file() {
-            return Err(format!("Executable not found: {}", exe_trimmed));
+            return Err(format!("EXE_NOT_FOUND|{}", exe_trimmed));
         }
     }
 
@@ -212,7 +212,7 @@ pub fn upsert_manual_entry(lib: &mut Vec<GameEntry>, entry: GameEntry) {
 pub fn update_game_metadata(state: State<AppState>, game: GameEntry) -> Result<Vec<GameEntry>, String> {
     let clean_repo = match game.repo.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(r) if catalog::is_valid_repo(r) => Some(r.to_string()),
-        Some(_) => return Err("Invalid repository format (expected owner/repo).".into()),
+        Some(r) => return Err(format!("REPO_INVALID|{}", r)),
         None => None,
     };
 
@@ -220,7 +220,7 @@ pub fn update_game_metadata(state: State<AppState>, game: GameEntry) -> Result<V
     let slot = lib
         .iter_mut()
         .find(|g| g.id == game.id)
-        .ok_or("Jeu introuvable")?;
+        .ok_or("GAME_NOT_FOUND")?;
 
     // Only patch user-editable presentation & launch fields; filesystem roots and prepare
     // pipelines stay anchored to the scanned installation.

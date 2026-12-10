@@ -94,6 +94,61 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   EMU_ENGINE_CHECK: ["err.emuEngineCheck"],
   EMU_ENGINE_SIGNATURE: ["err.emuEngineSignature"],
   EMU_ENGINE_FAILED: ["err.emuEngineFailed", "detail"],
+  GAME_NOT_FOUND: ["err.gameNotFound"],
+  EXE_NOT_FOUND: ["err.exeNotFound", "path"],
+  FILE_NOT_FOUND: ["err.fileNotFound"],
+  PATH_INVALID: ["err.pathInvalid", "path"],
+  FILE_WRITE_FAILED: ["err.fileWriteFailed", "path", "detail"],
+  FILE_READ_ONLY: ["err.fileReadOnly", "path"],
+  FILE_IN_USE: ["err.fileInUse", "path", "detail"],
+  DELETE_FAILED: ["err.deleteFailed", "path", "detail"],
+  BACKUP_UNREADABLE: ["err.backupUnreadable"],
+  BACKUP_NOT_FOUND: ["err.backupNotFound"],
+  BACKUP_PATH_REFUSED: ["err.backupPathRefused"],
+  ZIP_UNSAFE_PATH: ["err.zipUnsafePath"],
+  SAVES_DIR_INVALID: ["err.savesDirInvalid"],
+  RESTORE_SAFETY_BACKUP_FAILED: ["err.restoreSafetyBackupFailed", "detail"],
+  SAVES_IN_USE: ["err.savesInUse", "detail"],
+  SAVES_RESTORE_FAILED: ["err.savesRestoreFailed", "detail"],
+  NO_MODS_DIR: ["err.noModsDir"],
+  INI_NOT_FOUND: ["err.iniNotFound"],
+  MOD_NAME_INVALID: ["err.modNameInvalid"],
+  MOD_NAME_TAKEN: ["err.modNameTaken"],
+  MOD_COMMA_CLASH: ["err.modCommaClash", "safe", "name"],
+  MOD_RENAME_FAILED: ["err.modRenameFailed", "detail"],
+  MOD_ENABLE_FAILED: ["err.modEnableFailed", "detail"],
+  MOD_DISABLE_FAILED: ["err.modDisableFailed", "detail"],
+  MOD_ALREADY_THERE: ["err.modAlreadyThere"],
+  MOD_ALREADY_IN_GAME: ["err.modAlreadyInGame"],
+  MOD_INTO_ITSELF: ["err.modIntoItself"],
+  MOD_FORMAT: ["err.modFormat"],
+  MOD_ZIP_EMPTY: ["err.modZipEmpty"],
+  MOD_SOURCE_NOT_FOUND: ["err.modSourceNotFound"],
+  IMAGE_EMPTY: ["err.imageEmpty"],
+  IMAGE_TOO_LARGE: ["err.imageTooLarge", "max"],
+  IMAGE_FILE_TOO_LARGE: ["err.imageFileTooLarge"],
+  IMAGE_UNREADABLE: ["err.imageUnreadable", "detail"],
+  IMAGE_FORMAT: ["err.imageFormat"],
+  ICO_INVALID: ["err.icoInvalid"],
+  IMAGE_ENCODE_FAILED: ["err.imageEncodeFailed", "detail"],
+  ARTWORK_NOT_FOUND: ["err.artworkNotFound", "name"],
+  SGDB_FAILED: ["err.sgdbFailed", "detail"],
+  ESHOP_FAILED: ["err.eshopFailed", "detail"],
+  DESKTOP_NOT_FOUND: ["err.desktopNotFound"],
+  SHORTCUT_FAILED: ["err.shortcutFailed", "detail"],
+  ELEVATION_FAILED: ["err.elevationFailed", "detail"],
+  UAC_TIMEOUT: ["err.uacTimeout"],
+  GAME_STARTING: ["err.gameStarting"],
+  STOP_FAILED: ["err.stopFailed", "detail"],
+  STOP_REFUSED: ["err.stopRefused"],
+  DLL_UNSUPPORTED: ["err.dllUnsupported", "name"],
+  DLL_INVALID: ["err.dllInvalid", "name"],
+  DLL_NOT_SIGNED: ["err.dllNotSigned", "name"],
+  DLL_COPY_FAILED: ["err.dllCopyFailed", "name", "detail"],
+  INI_REFUSED: ["err.iniRefused", "path"],
+  INI_LINE_BREAK: ["err.iniLineBreak"],
+  INI_KEY_INVALID: ["err.iniKeyInvalid", "key"],
+  CATALOG_INVALID: ["err.catalogInvalid"],
 };
 
 /** A code anywhere in the text (an error may come wrapped), and the values after it. */
@@ -101,11 +156,6 @@ const CODE_IN_TEXT = /\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\b(?:\|([^\r\n]*))?/g;
 
 export function formatBackendError(lang: Lang, raw: unknown): string {
   const s = raw instanceof Error ? raw.message : String(raw);
-  if (s === "Jeu introuvable" || s === "Game not found") {
-    return t(lang, "err.gameNotFound");
-  }
-  const exe = /^Executable not found: (.+)$/.exec(s);
-  if (exe) return t(lang, "err.exeNotFound", { path: exe[1] });
   for (const match of s.matchAll(CODE_IN_TEXT)) {
     const coded = own(CODED_ERRORS, match[1]);
     if (!coded) continue;

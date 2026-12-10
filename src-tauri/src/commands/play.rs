@@ -27,7 +27,7 @@ pub async fn launch_game(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
 
     // An emulated game: the engine gets the controllers and Mango's settings, then plays the ROM
@@ -84,7 +84,7 @@ pub async fn create_shortcut(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || artwork::create_desktop_shortcut(&game, rounded_icon))
         .await

@@ -17,7 +17,7 @@ pub async fn list_game_mods(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || mods::list_game_mods(&game))
         .await
@@ -36,7 +36,7 @@ pub async fn set_mod_enabled(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || mods::set_mod_enabled(&game, &mod_name, enabled))
         .await
@@ -54,7 +54,7 @@ pub async fn reorder_game_mods(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || mods::reorder_game_mods(&game, ordered_names))
         .await
@@ -73,7 +73,7 @@ pub async fn install_mod_from_path(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || mods::install_mod_from_path(&game, Path::new(&source_path)))
         .await
@@ -92,7 +92,7 @@ pub async fn delete_game_mod(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || mods::delete_game_mod(&game, &mod_name))
         .await
@@ -109,7 +109,7 @@ pub async fn list_save_backups(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || backups::list_save_backups(&game))
         .await
@@ -127,7 +127,7 @@ pub async fn create_save_backup(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || {
         backups::create_save_backup(&game, label.as_deref(), false)
@@ -148,7 +148,7 @@ pub async fn restore_save_backup(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || {
         backups::restore_save_backup(&game, Path::new(&backup_path))
@@ -168,7 +168,7 @@ pub async fn delete_save_backup(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || {
         backups::delete_save_backup(&game, Path::new(&backup_path))
@@ -184,7 +184,7 @@ pub fn open_backups_folder(state: State<AppState>, game_id: String) -> Result<()
     }
     let exists = lock_recover(&state.library).iter().any(|g| g.id == game_id);
     if !exists {
-        return Err("Jeu introuvable".into());
+        return Err("GAME_NOT_FOUND".into());
     }
     let dir = backups::game_backups_dir(&game_id);
     if !dir.is_dir() {

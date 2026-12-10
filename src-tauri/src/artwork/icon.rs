@@ -52,7 +52,7 @@ pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> R
     let (w, h) = img.dimensions();
     let side = w.min(h);
     if side == 0 {
-        return Err("Invalid image: empty".into());
+        return Err("IMAGE_EMPTY".into());
     }
     let x0 = (w - side) / 2;
     let y0 = (h - side) / 2;
@@ -70,7 +70,7 @@ pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> R
         let mut buf = Cursor::new(Vec::new());
         DynamicImage::ImageRgba8(rgba)
             .write_to(&mut buf, ImageFormat::Png)
-            .map_err(|e| format!("Encodage PNG échoué: {}", e))?;
+            .map_err(|e| format!("IMAGE_ENCODE_FAILED|{}", e))?;
         png_frames.push((sz, buf.into_inner()));
     }
 
@@ -101,7 +101,6 @@ pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> R
     }
 
     let out_path = icons_dir().join(format!("{}.ico", game_id));
-    crate::config::write_atomic(&out_path, &ico_bytes)
-        .map_err(|e| format!("Écriture .ico échouée: {}", e))?;
+    crate::config::write_atomic(&out_path, &ico_bytes)?;
     Ok(out_path)
 }

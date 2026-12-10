@@ -137,7 +137,7 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
                 .await?
                 .collect();
             if addrs.is_empty() || addrs.iter().any(|a| is_disallowed_resolved_ip(a.ip())) {
-                return Err(format!("Host {} resolves to a non-public IP address.", host).into());
+                return Err(format!("URL_NOT_PUBLIC|{}", host).into());
             }
             Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
         })
@@ -263,7 +263,7 @@ mod tests {
         assert!(resolve("1.1.1.1").await.is_ok());
         for host in ["127.0.0.1", "192.168.1.10", "localhost"] {
             let err = resolve(host).await.err().expect(host);
-            assert!(err.to_string().contains("non-public"), "{host}: {err}");
+            assert!(err.to_string().contains("URL_NOT_PUBLIC"), "{host}: {err}");
         }
     }
 
@@ -292,7 +292,7 @@ mod tests {
             http_client_download().unwrap(),
         ] {
             let err = client.get("https://localhost:9/").send().await.unwrap_err();
-            assert!(with_causes(&err).contains("non-public"), "{}", with_causes(&err));
+            assert!(with_causes(&err).contains("URL_NOT_PUBLIC"), "{}", with_causes(&err));
         }
     }
 

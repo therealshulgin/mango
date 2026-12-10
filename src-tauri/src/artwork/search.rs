@@ -46,7 +46,7 @@ pub(super) fn libretro_boxart_urls(rom_path: &str) -> Vec<String> {
 
 pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame>, String> {
     if api_key.trim().is_empty() {
-        return Err("Clé API SteamGridDB manquante : l'ajouter dans les Paramètres.".into());
+        return Err("NO_API_KEY".into());
     }
     let client = crate::net::http_client(15)?;
     let encoded: String = query
@@ -67,7 +67,7 @@ pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame
         .await
         .map_err(|e| e.to_string())?
         .error_for_status()
-        .map_err(|e| format!("Erreur API SteamGridDB: {}", e))?
+        .map_err(|e| format!("SGDB_FAILED|{}", e))?
         .json()
         .await
         .map_err(|e| e.to_string())?;
@@ -92,7 +92,7 @@ pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame
 
 pub async fn sgdb_get_assets(api_key: &str, sgdb_game_id: u64) -> Result<Vec<SteamGridAsset>, String> {
     if api_key.trim().is_empty() {
-        return Err("Clé API SteamGridDB manquante.".into());
+        return Err("NO_API_KEY".into());
     }
     let client = crate::net::http_client(15)?;
 
@@ -280,9 +280,9 @@ async fn nintendo_search(
         .get(&url)
         .send()
         .await
-        .map_err(|e| format!("Nintendo eShop search failed: {}", e))?
+        .map_err(|e| format!("ESHOP_FAILED|{}", e))?
         .error_for_status()
-        .map_err(|e| format!("Nintendo eShop HTTP error: {}", e))?
+        .map_err(|e| format!("ESHOP_FAILED|{}", e))?
         .json()
         .await
         .map_err(|e| e.to_string())?;
@@ -397,7 +397,7 @@ pub async fn auto_fetch_artwork_for_game(
     provider: &str,
     game: &GameEntry,
 ) -> Result<(String, String), String> {
-    let mut last_err = format!("No artwork found for {}", game.name);
+    let mut last_err = format!("ARTWORK_NOT_FOUND|{}", game.name);
 
     // 0. A catalog project comes with a checked cover (eShop for Switch, box art for N64)
     if provider == "auto" {

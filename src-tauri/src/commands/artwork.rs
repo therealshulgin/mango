@@ -90,7 +90,7 @@ pub async fn apply_artwork_url(
     }
     let exists = lock_recover(&state.library).iter().any(|g| g.id == game_id);
     if !exists {
-        return Err("Jeu introuvable".into());
+        return Err("GAME_NOT_FOUND".into());
     }
 
     let (cover, icon) = artwork::download_artwork(&game_id, &url).await?;
@@ -99,7 +99,7 @@ pub async fn apply_artwork_url(
         let entry = lib
             .iter_mut()
             .find(|g| g.id == game_id)
-            .ok_or("Jeu introuvable")?;
+            .ok_or("GAME_NOT_FOUND")?;
         entry.cover_path = Some(cover);
         entry.icon_path = Some(icon);
         let cloned = entry.clone();
@@ -262,7 +262,7 @@ pub async fn apply_artwork_file(
     }
     let exists = lock_recover(&state.library).iter().any(|g| g.id == game_id);
     if !exists {
-        return Err("Jeu introuvable".into());
+        return Err("GAME_NOT_FOUND".into());
     }
 
     let gid = game_id.clone();
@@ -277,7 +277,7 @@ pub async fn apply_artwork_file(
         let entry = lib
             .iter_mut()
             .find(|g| g.id == game_id)
-            .ok_or("Jeu introuvable")?;
+            .ok_or("GAME_NOT_FOUND")?;
         entry.cover_path = Some(cover);
         entry.icon_path = Some(icon);
         let cloned = entry.clone();

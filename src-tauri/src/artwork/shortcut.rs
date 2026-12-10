@@ -71,7 +71,7 @@ const SHORTCUT_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
 
 /// Creates a Windows Desktop `.lnk` shortcut with HD `.ico`, TargetPath, Arguments, and WorkingDirectory.
 pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<String, String> {
-    let desktop = dirs::desktop_dir().ok_or("Impossible de trouver le dossier Bureau")?;
+    let desktop = dirs::desktop_dir().ok_or("DESKTOP_NOT_FOUND")?;
     let shortcut_name = safe_shortcut_name(&game.name);
     let lnk_path = desktop.join(format!("{}.lnk", shortcut_name));
     // Used when a shortcut of that name already starts something else
@@ -135,11 +135,12 @@ pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<S
     }
     let output = ps
         .output()
-        .map_err(|e| format!("Impossible d'exécuter PowerShell: {}", e))?;
+        .map_err(|e| format!("SHORTCUT_FAILED|{}", e))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Création du raccourci échouée: {}", stderr.trim()));
+        // On one line: a coded error ends with its line
+        return Err(format!("SHORTCUT_FAILED|{}", stderr.trim().replace(['\r', '\n'], " ")));
     }
     let saved = String::from_utf8_lossy(&output.stdout).trim().to_string();
     Ok(if saved.is_empty() {

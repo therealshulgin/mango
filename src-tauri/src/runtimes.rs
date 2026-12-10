@@ -284,7 +284,7 @@ fn copy_dll_safe(src: &Path, dst: &Path) -> Result<(), String> {
     }
     let parent = dst
         .parent()
-        .ok_or_else(|| format!("Invalid destination: {}", dst.display()))?;
+        .ok_or_else(|| format!("PATH_INVALID|{}", dst.display()))?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let fname = dst
         .file_name()
@@ -431,12 +431,12 @@ pub fn inspect_overview(games: &[GameEntry]) -> RuntimeOverview {
 /// Imports a user-selected DLSS or FidelityFX DLL into Mango's shared runtime vault.
 pub fn import_dll_to_vault(source_path: &Path) -> Result<DllInfo, String> {
     if !source_path.is_file() {
-        return Err("DLL file not found".into());
+        return Err("FILE_NOT_FOUND".into());
     }
     let fname = source_path
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or("Invalid filename")?
+        .ok_or_else(|| format!("DLL_UNSUPPORTED|{}", source_path.display()))?
         .to_lowercase();
 
     let canonical = match fname.as_str() {
@@ -446,29 +446,20 @@ pub fn import_dll_to_vault(source_path: &Path) -> Result<DllInfo, String> {
         "amd_fidelityfx_upscaler_vk.dll" => DLL_FSR_UPSCALER,
         "amd_fidelityfx_framegeneration_vk.dll" => DLL_FSR_FG,
         _ => {
-            return Err(format!(
-                "Unsupported DLL '{}'. Expected nvngx_dlss.dll, nvngx_dlssg.dll, or amd_fidelityfx_*_vk.dll.",
-                fname
-            ))
+            return Err(format!("DLL_UNSUPPORTED|{}", fname))
         }
     };
 
     if !is_valid_pe_file(source_path) {
-        return Err(format!(
-            "'{}' is not a valid Windows PE DLL binary.",
-            fname
-        ));
+        return Err(format!("DLL_INVALID|{}", fname));
     }
     if !is_vendor_signed(source_path) {
-        return Err(format!(
-            "'{}' n'est pas signée par NVIDIA ou AMD : Mango ne la redistribue pas.",
-            fname
-        ));
+        return Err(format!("DLL_NOT_SIGNED|{}", fname));
     }
 
     let vdir = runtimes_dir();
     let dest = vdir.join(canonical);
-    copy_dll_safe(source_path, &dest).map_err(|e| format!("Failed to copy DLL: {}", e))?;
+    copy_dll_safe(source_path, &dest).map_err(|e| format!("DLL_COPY_FAILED|{}|{}", canonical, e))?;
     Ok(inspect_dll(&vdir, canonical))
 }
 
@@ -551,7 +542,7 @@ pub fn harvest_newest_from_library(games: &[GameEntry]) -> Result<usize, String>
             let dst = vdir.join(dll_name);
             if !same_canonical_path(&src, &dst) {
                 copy_dll_safe(&src, &dst)
-                    .map_err(|e| format!("Failed to harvest {}: {}", dll_name, e))?;
+                    .map_err(|e| format!("DLL_COPY_FAILED|{}|{}", dll_name, e))?;
                 copied += 1;
             }
         }

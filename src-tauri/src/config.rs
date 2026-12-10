@@ -128,8 +128,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| format!("Invalid target path: {}", path.display()))?;
-    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        .ok_or_else(|| format!("PATH_INVALID|{}", path.display()))?;
+    let failed = |e: std::io::Error| format!("FILE_WRITE_FAILED|{}|{}", path.display(), e);
+    fs::create_dir_all(parent).map_err(failed)?;
     let fname = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
@@ -143,7 +144,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })();
     if let Err(e) = write_result {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("{}: {}", path.display(), e));
+        return Err(failed(e));
     }
 
     // Antivirus or indexer handles can briefly block the replace on Windows; retry a few times.
@@ -158,11 +159,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         }
     }
     let _ = fs::remove_file(&tmp);
-    Err(format!(
-        "{}: {}",
-        path.display(),
-        last_err.map(|e| e.to_string()).unwrap_or_default()
-    ))
+    Err(last_err.map_or_else(|| format!("PATH_INVALID|{}", path.display()), failed))
 }
 
 /// Keeps an unreadable settings file aside instead of silently overwriting it.

@@ -267,7 +267,7 @@ pub fn create_save_backup(
         return Err(e.to_string());
     }
 
-    parse_backup_info(&zip_path).ok_or_else(|| "Échec de lecture du backup créé.".into())
+    parse_backup_info(&zip_path).ok_or_else(|| "BACKUP_UNREADABLE".into())
 }
 
 fn ensure_inside_game_backups(game: &GameEntry, backup_path: &Path) -> Result<PathBuf, String> {
@@ -276,9 +276,9 @@ fn ensure_inside_game_backups(game: &GameEntry, backup_path: &Path) -> Result<Pa
         .map_err(|e| e.to_string())?;
     let target = backup_path
         .canonicalize()
-        .map_err(|_| "Fichier de sauvegarde introuvable.".to_string())?;
+        .map_err(|_| "BACKUP_NOT_FOUND".to_string())?;
     if !target.starts_with(&root) || !target.is_file() {
-        return Err("Chemin de sauvegarde non autorisé.".into());
+        return Err("BACKUP_PATH_REFUSED".into());
     }
     Ok(target)
 }
@@ -299,23 +299,17 @@ fn remove_dir_clean(dir: &Path) {
 fn extract_backup_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), String> {
     fs::create_dir_all(staging_dir).map_err(|e| e.to_string())?;
     let mut file = fs::File::open(zip_path).map_err(|e| e.to_string())?;
-    let too_many = |count: u64| {
-        format!(
-            "Archive de sauvegarde refusée : trop d'entrées ({} > {}).",
-            count, MAX_BACKUP_ZIP_FILES
-        )
-    };
     // Counted from its end before the zip crate builds a record for each entry it declares, as
     // for releases (NET-11)
     let declared = crate::updater::declared_zip_entries(&mut file)?;
     if declared > MAX_BACKUP_ZIP_FILES as u64 {
-        return Err(too_many(declared));
+        return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_BACKUP_ZIP_FILES));
     }
     let mut archive =
-        zip::ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide : {}", e))?;
+        zip::ZipArchive::new(file).map_err(|e| format!("ZIP_UNREADABLE|{}", e))?;
     // The zip crate goes on to an earlier end record when the last ones cannot be read
     if archive.len() > MAX_BACKUP_ZIP_FILES {
-        return Err(too_many(archive.len() as u64));
+        return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_BACKUP_ZIP_FILES));
     }
 
     let mut total_written: u64 = 0;
@@ -325,7 +319,7 @@ fn extract_backup_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), 
             continue;
         }
         let Some(rel) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
-            return Err("Archive de sauvegarde refusée : chemin relatif non sécurisé.".into());
+            return Err("ZIP_UNSAFE_PATH".into());
         };
         let out_path = staging_dir.join(rel);
         if entry.is_dir() {
@@ -340,9 +334,7 @@ fn extract_backup_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), 
             let n = std::io::copy(&mut limited, &mut out).map_err(|e| e.to_string())?;
             total_written = total_written.saturating_add(n);
             if total_written > MAX_BACKUP_ZIP_BYTES {
-                return Err(
-                    "Archive de sauvegarde refusée : taille décompressée maximale dépassée.".into(),
-                );
+                return Err("ZIP_TOO_LARGE".into());
             }
         }
     }
@@ -368,11 +360,11 @@ pub fn restore_save_backup(
     let saves_parent = saves_dir
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or("Dossier de sauvegardes invalide (racine de lecteur refusée).")?;
+        .ok_or("SAVES_DIR_INVALID")?;
     let saves_name = saves_dir
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
-        .ok_or("Nom de dossier de sauvegardes invalide.")?;
+        .ok_or("SAVES_DIR_INVALID")?;
 
     fs::create_dir_all(saves_parent).map_err(|e| e.to_string())?;
 
@@ -388,10 +380,7 @@ pub fn restore_save_backup(
     if has_any_files(saves_dir) {
         if let Err(e) = create_save_backup(game, Some("pre-restore"), true) {
             remove_dir_clean(&staging_dir);
-            return Err(format!(
-                "Restauration annulée : impossible de créer le backup de sécurité pre-restore ({})",
-                e
-            ));
+            return Err(format!("RESTORE_SAFETY_BACKUP_FAILED|{}", e));
         }
     }
 
@@ -400,20 +389,17 @@ pub fn restore_save_backup(
         let old_dir = saves_parent.join(format!(".{}.restore-old-{}", saves_name, nonce));
         if let Err(e) = fs::rename(saves_dir, &old_dir) {
             remove_dir_clean(&staging_dir);
-            return Err(format!(
-                "Impossible de remplacer le dossier de sauvegardes (ferme le jeu s'il est ouvert) : {}",
-                e
-            ));
+            return Err(format!("SAVES_IN_USE|{}", e));
         }
         if let Err(e) = fs::rename(&staging_dir, saves_dir) {
             let _ = fs::rename(&old_dir, saves_dir);
             remove_dir_clean(&staging_dir);
-            return Err(format!("Échec de la permutation des sauvegardes : {}", e));
+            return Err(format!("SAVES_RESTORE_FAILED|{}", e));
         }
         remove_dir_clean(&old_dir);
     } else if let Err(e) = fs::rename(&staging_dir, saves_dir) {
         remove_dir_clean(&staging_dir);
-        return Err(format!("Échec de l'installation des sauvegardes : {}", e));
+        return Err(format!("SAVES_RESTORE_FAILED|{}", e));
     }
 
     Ok(list_save_backups(game))
@@ -443,20 +429,15 @@ fn restore_rom_saves(
     if !current.is_empty() {
         if let Err(e) = create_save_backup(game, Some("pre-restore"), true) {
             remove_dir_clean(&staging);
-            return Err(format!(
-                "Restauration annulée : impossible de créer le backup de sécurité pre-restore ({})",
-                e
-            ));
+            return Err(format!("RESTORE_SAFETY_BACKUP_FAILED|{}", e));
         }
     }
     let result = (|| -> Result<(), String> {
         for path in &current {
-            fs::remove_file(path).map_err(|e| {
-                format!("Impossible de remplacer les sauvegardes (fermer le jeu s'il est ouvert) : {e}")
-            })?;
+            fs::remove_file(path).map_err(|e| format!("SAVES_IN_USE|{e}"))?;
         }
         for path in &restored {
-            let name = path.file_name().ok_or("Nom de sauvegarde invalide.")?;
+            let name = path.file_name().ok_or("BACKUP_UNREADABLE")?;
             fs::copy(path, saves_dir.join(name)).map_err(|e| e.to_string())?;
         }
         Ok(())
@@ -471,7 +452,7 @@ pub fn delete_save_backup(
     backup_path: &Path,
 ) -> Result<Vec<SaveBackupInfo>, String> {
     let target_zip = ensure_inside_game_backups(game, backup_path)?;
-    fs::remove_file(&target_zip).map_err(|e| format!("Suppression échouée : {}", e))?;
+    fs::remove_file(&target_zip).map_err(|e| format!("DELETE_FAILED|{}|{}", target_zip.display(), e))?;
     Ok(list_save_backups(game))
 }
 
@@ -541,7 +522,7 @@ mod tests {
         let archive = dir.join("backup.zip");
         fs::write(&archive, &zip).unwrap();
         let refused = extract_backup_to_staging(&archive, &dir.join("staging")).unwrap_err();
-        assert!(refused.contains("(25001 > 25000)"), "{refused}");
+        assert_eq!(refused, "ZIP_TOO_MANY_FILES|25000");
         let _ = fs::remove_dir_all(&dir);
     }
 

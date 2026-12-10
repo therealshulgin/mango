@@ -161,14 +161,13 @@ export function useSettingsActions({
   const handleSaveCatalogUrl = useCallback(
     async (url: string) => {
       if (!configLoadedRef.current) return;
-      const prev = configRef.current;
-      const next = { ...prev, catalog_url: url };
-      setConfig(next);
+      const next = { ...configRef.current, catalog_url: url };
       setRefreshingCatalog(true);
       try {
         await api.saveConfig(next);
+        // Only once saved: a refused address stays in its field, to be corrected
+        setConfig(next);
       } catch (e) {
-        setConfig(prev);
         setRefreshingCatalog(false);
         showToast(formatBackendError(lang, e));
         return;

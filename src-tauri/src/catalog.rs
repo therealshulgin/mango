@@ -28,7 +28,7 @@ struct RemoteCatalogEnvelope<T = CatalogItem> {
     items: Vec<T>,
 }
 
-const INVALID_CATALOG: &str = "Invalid catalog JSON schema (expected { items: [...] } or [...])";
+const INVALID_CATALOG: &str = "CATALOG_INVALID";
 
 fn is_valid_catalog_id(id: &str) -> bool {
     !id.is_empty()

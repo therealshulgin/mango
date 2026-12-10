@@ -303,12 +303,12 @@ async fn spawn_elevated_windows(
 
     let mut child = ps
         .spawn()
-        .map_err(|e| format!("Elevation launcher failed: {}", e))?;
+        .map_err(|e| format!("ELEVATION_FAILED|{}", e))?;
 
     let stdout = child
         .stdout
         .take()
-        .ok_or_else(|| "Unable to capture elevation output".to_string())?;
+        .ok_or_else(|| "ELEVATION_FAILED|stdout".to_string())?;
     let mut stderr = child.stderr.take();
 
     let mut reader = BufReader::new(stdout).lines();
@@ -331,7 +331,7 @@ async fn spawn_elevated_windows(
         Err(_) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
-            Err("Délai d'attente UAC dépassé.".into())
+            Err("UAC_TIMEOUT".into())
         }
         _ => {
             let mut err_buf = String::new();
@@ -351,7 +351,8 @@ async fn spawn_elevated_windows(
             {
                 Err("UAC_CANCELLED".into())
             } else {
-                Err(trimmed.to_string())
+                // What PowerShell said, on one line: a coded error ends with its line
+                Err(format!("ELEVATION_FAILED|{}", trimmed.replace(['\r', '\n'], " ")))
             }
         }
     }
@@ -379,7 +380,7 @@ pub async fn launch_game_process(
 ) -> Result<(), String> {
     let exe_path = Path::new(&game.exe_path);
     if !exe_path.is_file() {
-        return Err(format!("Executable not found: {}", game.exe_path));
+        return Err(format!("EXE_NOT_FOUND|{}", game.exe_path));
     }
 
     let state = app.state::<AppState>();
@@ -552,7 +553,7 @@ pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), Str
         return Err("NOT_RUNNING".into());
     };
     if pid == 0 {
-        return Err("Le jeu est encore en cours d'initialisation (réessaie dans un instant).".into());
+        return Err("GAME_STARTING".into());
     }
 
     // 1. Try graceful close (`WM_CLOSE` without `/F`) so the game can flush saves & INI cleanly
@@ -599,27 +600,27 @@ pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), Str
         let out = ps
             .output()
             .await
-            .map_err(|e| format!("Échec de l'arrêt élevé : {}", e))?;
+            .map_err(|e| format!("STOP_FAILED|{}", e))?;
         if out.status.success() || !lock_recover(&state.running).contains_key(game_id) {
             return Ok(());
         }
         if out.status.code() == Some(1223) {
             return Err("UAC_CANCELLED".into());
         }
-        let err_msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err_msg.is_empty() {
-            "Impossible d'arrêter le processus élevé.".into()
-        } else {
-            err_msg
-        });
+        return Err(stop_failure(&out.stderr));
     }
 
-    let detail = forced
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("taskkill a échoué pour le PID {}", pid));
-    Err(detail)
+    Err(forced.map_or_else(|_| "STOP_REFUSED".to_string(), |o| stop_failure(&o.stderr)))
+}
+
+/// Why a game could not be stopped: what the system said, on one line, or nothing to add.
+fn stop_failure(stderr: &[u8]) -> String {
+    let said = String::from_utf8_lossy(stderr).trim().replace(['\r', '\n'], " ");
+    if said.is_empty() {
+        "STOP_REFUSED".into()
+    } else {
+        format!("STOP_FAILED|{}", said)
+    }
 }
 
 #[cfg(all(test, windows))]

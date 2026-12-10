@@ -15,13 +15,10 @@ fn image_limits() -> image::Limits {
 
 fn check_dimensions(w: u32, h: u32) -> Result<(), String> {
     if w == 0 || h == 0 {
-        return Err("Invalid image: empty".into());
+        return Err("IMAGE_EMPTY".into());
     }
     if w > MAX_IMAGE_SIDE || h > MAX_IMAGE_SIDE {
-        return Err(format!(
-            "Image too large ({}x{}, max {}x{})",
-            w, h, MAX_IMAGE_SIDE, MAX_IMAGE_SIDE
-        ));
+        return Err(format!("IMAGE_TOO_LARGE|{}", MAX_IMAGE_SIDE));
     }
     Ok(())
 }
@@ -31,29 +28,29 @@ fn check_dimensions(w: u32, h: u32) -> Result<(), String> {
 pub(super) fn decode_image_bytes(bytes: &[u8]) -> Result<DynamicImage, String> {
     let probe = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|e| format!("Image decode failed: {}", e))?;
+        .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
     let (w, h) = probe
         .into_dimensions()
-        .map_err(|e| format!("Image decode failed: {}", e))?;
+        .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
     check_dimensions(w, h)?;
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|e| format!("Image decode failed: {}", e))?;
+        .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
     reader.limits(image_limits());
     reader
         .decode()
-        .map_err(|e| format!("Image decode failed: {}", e))
+        .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))
 }
 
 pub(super) fn read_image_file(path: &Path) -> Result<Vec<u8>, String> {
-    let meta = fs::metadata(path).map_err(|e| format!("Invalid image: {}", e))?;
+    let meta = fs::metadata(path).map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
     if !meta.is_file() {
-        return Err("File not found".into());
+        return Err("FILE_NOT_FOUND".into());
     }
     if meta.len() > MAX_IMAGE_BYTES {
-        return Err("Image file too large (max 20 MB)".into());
+        return Err("IMAGE_FILE_TOO_LARGE".into());
     }
-    fs::read(path).map_err(|e| format!("Invalid image: {}", e))
+    fs::read(path).map_err(|e| format!("IMAGE_UNREADABLE|{}", e))
 }
 
 /// Extracts the highest-resolution embedded PNG frame from a Windows `.ico` file.
@@ -120,7 +117,7 @@ pub(super) fn open_image_with_bytes(path: &Path) -> Result<(Vec<u8>, DynamicImag
             }
         }
     }
-    let img = decode_image_bytes(&raw).map_err(|e| format!("Invalid image: {}", e))?;
+    let img = decode_image_bytes(&raw)?;
     Ok((raw, img))
 }
 
@@ -159,17 +156,17 @@ pub fn read_image_as_data_url(path: &Path) -> Result<String, String> {
     if ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" {
         let probe = image::ImageReader::new(Cursor::new(&raw))
             .with_guessed_format()
-            .map_err(|e| format!("Invalid image: {}", e))?;
+            .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
         let fmt = probe.format();
         let (w, h) = probe
             .into_dimensions()
-            .map_err(|e| format!("Invalid image: {}", e))?;
+            .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
         check_dimensions(w, h)?;
         let mime = match fmt {
             Some(ImageFormat::Png) => "image/png",
             Some(ImageFormat::WebP) => "image/webp",
             Some(ImageFormat::Jpeg) => "image/jpeg",
-            _ => return Err("Unsupported or mismatched image header".into()),
+            _ => return Err("IMAGE_FORMAT".into()),
         };
         let b64 = base64::engine::general_purpose::STANDARD.encode(raw);
         return Ok(format!("data:{};base64,{}", mime, b64));
@@ -197,7 +194,7 @@ pub fn read_image_as_data_url(path: &Path) -> Result<String, String> {
             let b64 = base64::engine::general_purpose::STANDARD.encode(raw);
             return Ok(format!("data:image/x-icon;base64,{}", b64));
         }
-        return Err("Invalid .ico file".into());
+        return Err("ICO_INVALID".into());
     }
     let img = decode_image_bytes(&raw)?;
     let mut buf = Cursor::new(Vec::new());

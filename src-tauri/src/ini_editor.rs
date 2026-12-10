@@ -78,10 +78,7 @@ pub fn read_ini_map(path: &Path) -> Result<HashMap<String, String>, String> {
 fn write_atomic(path: &Path, output: &str) -> Result<(), String> {
     if let Ok(meta) = fs::metadata(path) {
         if meta.permissions().readonly() {
-            return Err(format!(
-                "Le fichier {} est en lecture seule.",
-                path.display()
-            ));
+            return Err(format!("FILE_READ_ONLY|{}", path.display()));
         }
     }
     let parent = path
@@ -99,7 +96,7 @@ fn write_atomic(path: &Path, output: &str) -> Result<(), String> {
     ));
     if let Err(e) = fs::write(&tmp, output) {
         let _ = fs::remove_file(&tmp);
-        return Err(e.to_string());
+        return Err(format!("FILE_WRITE_FAILED|{}|{}", path.display(), e));
     }
 
     // Antivirus scanners or the game itself may briefly hold the target open on Windows.
@@ -119,13 +116,11 @@ fn write_atomic(path: &Path, output: &str) -> Result<(), String> {
     }
     let _ = fs::remove_file(&tmp);
     Err(match last_err {
-        Some(e) if matches!(e.raw_os_error(), Some(32) | Some(33)) => format!(
-            "Le fichier {} est utilisé par un autre programme (le jeu est-il lancé ?) : {}",
-            path.display(),
-            e
-        ),
-        Some(e) => e.to_string(),
-        None => "Écriture INI échouée".into(),
+        Some(e) if matches!(e.raw_os_error(), Some(32) | Some(33)) => {
+            format!("FILE_IN_USE|{}|{}", path.display(), e)
+        }
+        Some(e) => format!("FILE_WRITE_FAILED|{}|{}", path.display(), e),
+        None => format!("PATH_INVALID|{}", path.display()),
     })
 }
 
@@ -148,18 +143,15 @@ fn is_ini_name(s: &str) -> bool {
 /// Non-destructively updates INI keys while preserving all comments, blank lines, and ordering.
 pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Result<(), String> {
     if !is_ini_like(path) {
-        return Err(format!(
-            "Fichier de réglages refusé (ni .ini, ni .cfg, ni .conf) : {}",
-            path.display()
-        ));
+        return Err(format!("INI_REFUSED|{}", path.display()));
     }
     for (k, v) in updates {
         if k.contains(['\r', '\n']) || v.contains(['\r', '\n']) {
-            return Err("Clé ou valeur INI invalide (retour à la ligne interdit).".into());
+            return Err("INI_LINE_BREAK".into());
         }
         let (section, key) = split_key(k);
         if !is_ini_name(key) || section.is_some_and(|s| !is_ini_name(s)) {
-            return Err(format!("Clé INI invalide : {}", k));
+            return Err(format!("INI_KEY_INVALID|{}", k));
         }
     }
 

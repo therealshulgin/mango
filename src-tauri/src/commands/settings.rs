@@ -71,7 +71,7 @@ pub async fn deploy_runtimes_to_game(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Game not found")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || {
         runtimes::deploy_to_game(&game, include_dlss, include_dlssg, include_fsr)

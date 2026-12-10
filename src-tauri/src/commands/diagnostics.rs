@@ -25,7 +25,7 @@ pub async fn read_game_logs(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Game not found")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     let limit = max_lines.unwrap_or(400);
     tokio::task::spawn_blocking(move || {
@@ -46,7 +46,7 @@ pub async fn build_diagnostic_report(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Game not found")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || diagnostics::build_diagnostic_report(&game, &global_gfx))
         .await

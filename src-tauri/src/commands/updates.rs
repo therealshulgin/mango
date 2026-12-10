@@ -19,7 +19,7 @@ pub async fn check_game_update(
         let g = lib
             .iter()
             .find(|g| g.id == game_id)
-            .ok_or("Jeu introuvable")?;
+            .ok_or("GAME_NOT_FOUND")?;
         (
             g.repo
                 .clone()
@@ -88,7 +88,7 @@ pub async fn run_update_pipeline(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     let updated = updater::run_game_update(app.clone(), game).await?;
     sync_asset_scope(&app, std::slice::from_ref(&updated));
@@ -136,7 +136,7 @@ pub async fn reinstall_game(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     let reinstalled = updater::reinstall_game(app.clone(), game).await?;
     sync_asset_scope(&app, std::slice::from_ref(&reinstalled));
@@ -156,7 +156,7 @@ pub async fn find_dump_candidates(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || {
         dumps::find_candidates(
@@ -184,7 +184,7 @@ pub async fn run_prepare_wizard(
         lib.iter()
             .find(|g| g.id == game_id)
             .cloned()
-            .ok_or("Jeu introuvable")?
+            .ok_or("GAME_NOT_FOUND")?
     };
     let updated = updater::run_prepare_wizard(app.clone(), game, inputs, option_ids).await?;
     sync_asset_scope(&app, std::slice::from_ref(&updated));

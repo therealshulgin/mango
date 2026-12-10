@@ -82,7 +82,7 @@ fn cover_contents<'a>(
         _ => {
             let mut buf = Cursor::new(Vec::new());
             img.write_to(&mut buf, ImageFormat::Png)
-                .map_err(|e| format!("Failed to save cover: {}", e))?;
+                .map_err(|e| format!("IMAGE_ENCODE_FAILED|{}", e))?;
             Ok(("png", Cow::Owned(buf.into_inner())))
         }
     }
@@ -96,8 +96,7 @@ fn save_cover_file(game_id: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf, St
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let cover_path = dir.join(format!("{}-{}.{}", game_id, stamp, ext));
-    crate::config::write_atomic(&cover_path, bytes)
-        .map_err(|e| format!("Failed to save cover: {}", e))?;
+    crate::config::write_atomic(&cover_path, bytes)?;
     Ok(cover_path)
 }
 
@@ -174,9 +173,9 @@ pub async fn download_artwork(game_id: &str, url: &str) -> Result<(String, Strin
         .get(parsed)
         .send()
         .await
-        .map_err(|e| format!("Download failed: {}", e))?
+        .map_err(|e| format!("DOWNLOAD_FAILED|{}", e))?
         .error_for_status()
-        .map_err(|e| format!("HTTP error: {}", e))?;
+        .map_err(|e| format!("DOWNLOAD_FAILED|{}", e))?;
     let bytes = crate::net::read_body_limited(resp, MAX_IMAGE_BYTES as usize).await?;
 
     let gid = game_id.to_string();

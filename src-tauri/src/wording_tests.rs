@@ -101,10 +101,86 @@ fn every_error_code_is_worded_by_the_interface() {
     );
 }
 
+/// A source without its inline test module (`#[cfg(test)]` before `mod tests {`, at its end).
+fn without_tests(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let cut = lines.windows(2).position(|w| {
+        let (attr, item) = (w[0].trim(), w[1].trim());
+        (attr.starts_with("#[cfg(test)]") || attr.starts_with("#[cfg(all(test"))
+            && (item.starts_with("mod ") || item.starts_with("pub mod "))
+            && item.ends_with('{')
+    });
+    lines[..cut.unwrap_or(lines.len())].join("\n")
+}
+
+/// Errors written as a sentence, `Err("Jeu introuvable")`: worded in one language only.
+fn sentence_errors(text: &str) -> Vec<String> {
+    // `Err(format!(` with its text on the next line reads as `Err(format!("`
+    let mut flat = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        flat.push(c);
+        if c == '(' {
+            while chars.peek().is_some_and(|n| n.is_whitespace()) {
+                chars.next();
+            }
+        }
+    }
+    let starts = [
+        "Err(\"",
+        "Err(format!(\"",
+        "ok_or(\"",
+        "ok_or_else(|| \"",
+        "ok_or_else(|| format!(\"",
+        "map_err(|_| \"",
+        "map_err(|_| format!(\"",
+        "map_err(|e| format!(\"",
+    ];
+    let mut found = Vec::new();
+    for start in starts {
+        for (at, _) in flat.match_indices(start) {
+            let rest = &flat[at + start.len()..];
+            let mut letters = rest.chars();
+            let sentence = matches!(
+                (letters.next(), letters.next()),
+                (Some(a), Some(b)) if a.is_uppercase() && b.is_lowercase()
+            );
+            if sentence {
+                found.push(rest.split('"').next().unwrap_or_default().to_string());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn no_error_of_the_backend_is_a_sentence() {
+    let mut sentences = Vec::new();
+    for (path, text) in backend_sources() {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if name.ends_with("tests.rs") {
+            continue;
+        }
+        for found in sentence_errors(&without_tests(&text)) {
+            sentences.push(format!("{} : {found}", path.display()));
+        }
+    }
+    assert!(
+        sentences.is_empty(),
+        "errors written as a sentence, to turn into a code of CODED_ERRORS: {sentences:#?}"
+    );
+}
+
 #[test]
 fn keys_and_codes_are_read_from_string_literals() {
     let text = r#"emit(ProgressText::key("progress.searchRelease")); Err("GAME_RUNNING".into());
         format!("COPY_FAILED|{}|{}", a, b); "progress.not-a-key"; "Not_A_CODE"; "TRAILING_"|"#;
     assert_eq!(progress_keys(text), vec!["progress.searchRelease"]);
     assert_eq!(codes(text), vec!["GAME_RUNNING", "COPY_FAILED"]);
+
+    let errors = "return Err(format!(\n    \"Échec : {}\",\n e));\n .ok_or(\"GAME_NOT_FOUND\")?;\n \
+        Err(\"Jeu introuvable\".into())\n.map_err(|e| format!(\"{}: {}\", p, e))\n";
+    assert_eq!(sentence_errors(errors), vec!["Jeu introuvable", "Échec : {}"]);
+    let module = "fn a() {}\n#[cfg(test)]\nmod tests {\n    Err(\"Not shipped\")\n}\n";
+    assert_eq!(without_tests(module), "fn a() {}");
 }

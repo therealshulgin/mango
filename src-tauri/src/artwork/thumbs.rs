@@ -133,7 +133,7 @@ fn encode_compact(img: &DynamicImage) -> Result<Thumbnail, String> {
             PngEncoder::new_with_quality(&mut out, CompressionType::Best, PngFilter::Adaptive);
         (DynamicImage::ImageRgba8(img.to_rgba8()).write_with_encoder(encoder), "image/png")
     };
-    written.map_err(|e| format!("Thumbnail encoding failed: {}", e))?;
+    written.map_err(|e| format!("IMAGE_ENCODE_FAILED|{}", e))?;
     Ok(Thumbnail { bytes: out, mime })
 }
 
@@ -213,9 +213,9 @@ async fn remote_thumbnail_in(dir: PathBuf, url: &str, side: u32) -> Result<Thumb
             .get(parsed)
             .send()
             .await
-            .map_err(|e| format!("Download failed: {}", e))?
+            .map_err(|e| format!("DOWNLOAD_FAILED|{}", e))?
             .error_for_status()
-            .map_err(|e| format!("HTTP error: {}", e))?;
+            .map_err(|e| format!("DOWNLOAD_FAILED|{}", e))?;
         crate::net::read_body_limited(resp, MAX_IMAGE_BYTES as usize).await?
     };
     let _permit = IMAGE_WORK.acquire().await.map_err(|e| e.to_string())?;
@@ -237,7 +237,7 @@ pub async fn local_thumbnail(path: PathBuf, side: u32) -> Result<Thumbnail, Stri
 async fn local_thumbnail_in(dir: PathBuf, path: PathBuf, side: u32) -> Result<Thumbnail, String> {
     let meta = tokio::fs::metadata(&path)
         .await
-        .map_err(|e| format!("Invalid image: {}", e))?;
+        .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
     let modified = meta
         .modified()
         .ok()

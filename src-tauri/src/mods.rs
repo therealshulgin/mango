@@ -86,12 +86,12 @@ fn validate_mod_name(name: &str) -> Result<(), String> {
         })
         || is_windows_reserved_device(trimmed)
     {
-        return Err("Nom de mod invalide.".into());
+        return Err("MOD_NAME_INVALID".into());
     }
     let mut comps = Path::new(trimmed).components();
     match (comps.next(), comps.next()) {
         (Some(Component::Normal(_)), None) => Ok(()),
-        _ => Err("Nom de mod invalide.".into()),
+        _ => Err("MOD_NAME_INVALID".into()),
     }
 }
 
@@ -124,7 +124,7 @@ fn remove_dir_clean(dir: &Path) -> Result<(), String> {
             }
         }
     }
-    fs::remove_dir_all(dir).map_err(|e| format!("Impossible de nettoyer {} : {}", dir.display(), e))
+    fs::remove_dir_all(dir).map_err(|e| format!("DELETE_FAILED|{}|{}", dir.display(), e))
 }
 
 fn dir_stats(dir: &Path) -> (u64, usize) {
@@ -190,13 +190,10 @@ fn ensure_ini_safe_mod_folder(
     let new_path = mods_dir.join(&safe);
     if old_path.is_dir() {
         if new_path.exists() {
-            return Err(format!(
-                "Renomme le dossier de mod « {} » (les virgules ne sont pas supportées dans dkb.ini et « {} » existe déjà).",
-                mod_name, safe
-            ));
+            return Err(format!("MOD_COMMA_CLASH|{}|{}", safe, mod_name));
         }
         fs::rename(&old_path, &new_path)
-            .map_err(|e| format!("Impossible de renommer le mod sans virgule : {}", e))?;
+            .map_err(|e| format!("MOD_RENAME_FAILED|{}", e))?;
     }
     Ok(safe)
 }
@@ -331,11 +328,11 @@ pub fn set_mod_enabled(
     enabled: bool,
 ) -> Result<ModListResponse, String> {
     validate_mod_name(mod_name)?;
-    let mods_dir = resolve_mods_dir(game).ok_or("Aucun dossier de mods configuré pour ce jeu.")?;
+    let mods_dir = resolve_mods_dir(game).ok_or("NO_MODS_DIR")?;
 
     if let Some((_, disabled_key, sep)) = ini_mod_spec(game) {
         let effective_name = ensure_ini_safe_mod_folder(&mods_dir, &game.adapter, mod_name)?;
-        let ini_path = Path::new(game.ini_path.as_deref().ok_or("Fichier .ini introuvable.")?);
+        let ini_path = Path::new(game.ini_path.as_deref().ok_or("INI_NOT_FOUND")?);
         let ini_map = ini_editor::read_ini_map(ini_path).unwrap_or_default();
         let mut disabled = ini_map
             .get(&disabled_key.to_lowercase())
@@ -359,10 +356,10 @@ pub fn set_mod_enabled(
         if enabled {
             if disabled_path.is_dir() {
                 if active_path.exists() {
-                    return Err("Un mod actif porte déjà ce nom.".into());
+                    return Err("MOD_NAME_TAKEN".into());
                 }
                 fs::rename(&disabled_path, &active_path)
-                    .map_err(|e| format!("Impossible d'activer le mod : {}", e))?;
+                    .map_err(|e| format!("MOD_ENABLE_FAILED|{}", e))?;
             }
         } else if active_path.is_dir() {
             fs::create_dir_all(&disabled_dir).map_err(|e| e.to_string())?;
@@ -370,7 +367,7 @@ pub fn set_mod_enabled(
                 remove_dir_clean(&disabled_path)?;
             }
             fs::rename(&active_path, &disabled_path)
-                .map_err(|e| format!("Impossible de désactiver le mod : {}", e))?;
+                .map_err(|e| format!("MOD_DISABLE_FAILED|{}", e))?;
         }
     }
 
@@ -381,7 +378,7 @@ pub fn reorder_game_mods(
     game: &GameEntry,
     ordered_names: Vec<String>,
 ) -> Result<ModListResponse, String> {
-    let mods_dir = resolve_mods_dir(game).ok_or("Aucun dossier de mods configuré pour ce jeu.")?;
+    let mods_dir = resolve_mods_dir(game).ok_or("NO_MODS_DIR")?;
     let mut sanitized_names = Vec::with_capacity(ordered_names.len());
     for n in &ordered_names {
         validate_mod_name(n)?;
@@ -390,7 +387,7 @@ pub fn reorder_game_mods(
     let Some((order_key, _, sep)) = ini_mod_spec(game) else {
         return list_game_mods(game);
     };
-    let ini_path = Path::new(game.ini_path.as_deref().ok_or("Fichier .ini introuvable.")?);
+    let ini_path = Path::new(game.ini_path.as_deref().ok_or("INI_NOT_FOUND")?);
     let mut updates = HashMap::new();
     updates.insert(order_key.to_string(), sanitized_names.join(sep));
     ini_editor::write_ini_updates(ini_path, &updates)?;
@@ -429,14 +426,14 @@ fn purge_disabled_duplicate(mods_dir: &Path, mod_name: &str) -> Result<(), Strin
 }
 
 pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListResponse, String> {
-    let mods_dir = resolve_mods_dir(game).ok_or("Aucun dossier de mods configuré pour ce jeu.")?;
+    let mods_dir = resolve_mods_dir(game).ok_or("NO_MODS_DIR")?;
     fs::create_dir_all(&mods_dir).map_err(|e| e.to_string())?;
 
     if source.is_dir() {
         let raw_folder_name = source
             .file_name()
             .and_then(|n| n.to_str())
-            .ok_or("Nom de dossier invalide.")?;
+            .ok_or("MOD_NAME_INVALID")?;
         let folder_name = normalize_install_mod_name(raw_folder_name, &game.adapter)?;
         let target = mods_dir.join(&folder_name);
 
@@ -444,7 +441,7 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
         if target.exists() {
             if let Ok(dst_canon) = target.canonicalize() {
                 if src_canon == dst_canon {
-                    return Err("Ce dossier de mod est déjà installé à cet emplacement.".into());
+                    return Err("MOD_ALREADY_THERE".into());
                 }
             }
         }
@@ -452,11 +449,11 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
         // was deleted below before being copied, and the mod emptied (DATA-06)
         if let Ok(mods_canon) = mods_dir.canonicalize() {
             if crate::guards::path_starts_with_ci(&src_canon, &mods_canon) {
-                return Err("Ce dossier fait déjà partie des mods du jeu.".into());
+                return Err("MOD_ALREADY_IN_GAME".into());
             }
         }
         if path_within(&target, source) || path_within(source, &target) {
-            return Err("Impossible de copier un dossier de mod dans lui-même.".into());
+            return Err("MOD_INTO_ITSELF".into());
         }
 
         if target.exists() {
@@ -474,7 +471,7 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
             .map(|e| e.eq_ignore_ascii_case("zip"))
             .unwrap_or(false);
         if !is_zip {
-            return Err("Format non supporté : sélectionne un fichier .zip ou un dossier de mod.".into());
+            return Err("MOD_FORMAT".into());
         }
 
         let raw_stem = source
@@ -488,23 +485,17 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
 
         let extract_result = (|| -> Result<PathBuf, String> {
             let mut file = fs::File::open(source).map_err(|e| e.to_string())?;
-            let too_many = |count: u64| {
-                format!(
-                    "Archive ZIP refusée : trop d'entrées ({} > {}).",
-                    count, MAX_MOD_ZIP_FILES
-                )
-            };
             // Counted from its end before the zip crate builds a record for each entry it
             // declares, as for releases (NET-11)
             let declared = crate::updater::declared_zip_entries(&mut file)?;
             if declared > MAX_MOD_ZIP_FILES as u64 {
-                return Err(too_many(declared));
+                return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_MOD_ZIP_FILES));
             }
             let mut archive =
-                zip::ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide : {}", e))?;
+                zip::ZipArchive::new(file).map_err(|e| format!("ZIP_UNREADABLE|{}", e))?;
             // The zip crate goes on to an earlier end record when the last ones cannot be read
             if archive.len() > MAX_MOD_ZIP_FILES {
-                return Err(too_many(archive.len() as u64));
+                return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_MOD_ZIP_FILES));
             }
 
             let mut total_written: u64 = 0;
@@ -536,14 +527,14 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
                     let n = std::io::copy(&mut limited, &mut out).map_err(|e| e.to_string())?;
                     total_written = total_written.saturating_add(n);
                     if total_written > MAX_MOD_ZIP_BYTES {
-                        return Err("Archive ZIP refusée : taille décompressée maximale dépassée.".into());
+                        return Err("ZIP_TOO_LARGE".into());
                     }
                     extracted_files += 1;
                 }
             }
 
             if extracted_files == 0 {
-                return Err("L'archive ZIP ne contient aucun fichier de mod valide.".into());
+                return Err("MOD_ZIP_EMPTY".into());
             }
 
             let top_entries: Vec<PathBuf> = fs::read_dir(&tmp_dir)
@@ -591,22 +582,20 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
         return list_game_mods(game);
     }
 
-    Err("Chemin de mod introuvable.".into())
+    Err("MOD_SOURCE_NOT_FOUND".into())
 }
 
 pub fn delete_game_mod(game: &GameEntry, mod_name: &str) -> Result<ModListResponse, String> {
     validate_mod_name(mod_name)?;
-    let mods_dir = resolve_mods_dir(game).ok_or("Aucun dossier de mods configuré pour ce jeu.")?;
+    let mods_dir = resolve_mods_dir(game).ok_or("NO_MODS_DIR")?;
 
     let active_path = mods_dir.join(mod_name);
     let disabled_path = mods_dir.join(".disabled").join(mod_name);
     if active_path.is_dir() {
-        remove_dir_clean(&active_path)
-            .map_err(|e| format!("Impossible de supprimer le mod : {}", e))?;
+        remove_dir_clean(&active_path)?;
     }
     if disabled_path.is_dir() {
-        remove_dir_clean(&disabled_path)
-            .map_err(|e| format!("Impossible de supprimer le mod : {}", e))?;
+        remove_dir_clean(&disabled_path)?;
     }
 
     // Prune deleted mod from INI lists if applicable
@@ -700,7 +689,7 @@ mod tests {
         let archive = root.join("Big mod.zip");
         fs::write(&archive, &zip).unwrap();
         let refused = install_mod_from_path(&game, &archive).unwrap_err();
-        assert!(refused.contains("(25001 > 25000)"), "{refused}");
+        assert_eq!(refused, "ZIP_TOO_MANY_FILES|25000");
         assert_eq!(fs::read_dir(&mods_dir).unwrap().count(), 0);
         let _ = fs::remove_dir_all(&root);
     }
