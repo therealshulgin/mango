@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import {
   Gamepad2,
   Grid2x2,
@@ -72,6 +73,11 @@ export const TopBar: React.FC<TopBarProps> = ({
     });
 
   const [clock, setClock] = useState(() => formatClock(lang));
+  // The version comes from the build (tauri.conf.json), never typed here
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    getVersion().then(setVersion).catch(() => {});
+  }, []);
 
   useEffect(() => {
     setClock(formatClock(lang));
@@ -101,7 +107,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="text-[11px] font-medium tabular-nums"
               style={{ color: "var(--text-muted)" }}
             >
-              Recomp OS · v0.4.1
+              Recomp OS{version && ` · v${version}`}
             </div>
           </div>
         </div>

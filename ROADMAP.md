@@ -62,8 +62,8 @@ GPL-3.0), essayé avec succès.
    Les boîtes libretro, des PNG de 370 Ko en moyenne, pèsent 5 fois moins sur un écran 4K et
    8 à 15 fois moins sur un écran ordinaire. Le catalogue s'affiche hors ligne après une première
    visite.
-6. **Émulation N64**, en trois livraisons. Elle ajoute des jeux sans rien retirer : les recomp'
-   restent prioritaires et le catalogue garde tous ses projets N64.
+6. **Émulation N64 (fait)**, en trois livraisons. Elle ajoute des jeux sans rien retirer : les
+   recomp' restent prioritaires et le catalogue garde tous ses projets N64.
    1. **Moteur.** Une version épinglée de gopher64, installée par Mango et vérifiée par empreinte
       et par signature. Les manettes sont assignées à chaque lancement, et Mango écrit lui-même
       les réglages.
@@ -72,16 +72,18 @@ GPL-3.0), essayé avec succès.
         d'origine.
       - Une recomp' installée garde la place du jeu. Sinon, la page du jeu émulé propose la
         recomp' quand elle existe.
-      - Le catalogue gagne les codes cartouche, pour un rapprochement exact.
+      - Le catalogue gagne les codes cartouche, pour un rapprochement exact : 121 projets N64
+        sur 157.
       - L'onglet N64 se filtre en Recomp' / Émulation.
    3. **Finitions.** Sauvegardes jeu par jeu, réglages graphiques globaux, jusqu'à quatre
-      manettes.
+      manettes. Les jaquettes téléchargées sont gardées telles quelles, sans réencodage en PNG.
 
 ### Release 0.5.0
 
-7. **README et version.** Le README présente l'émulation N64, les vignettes allégées, les `.nup`
-   Switch 2 Edition et les nouveaux textes. La version passe de 0.4.1 à 0.5.0 dans
-   `package.json`, `tauri.conf.json`, `Cargo.toml` et le badge du README.
+7. **README et version (fait).** Le README présente l'émulation N64, les vignettes allégées, les
+   `.nup` Switch 2 Edition et les nouveaux textes. La version passe de 0.4.1 à 0.5.0 dans
+   `package.json`, `tauri.conf.json`, `Cargo.toml` et le badge du README, et la barre du haut
+   la lit désormais dans le build. Reste à publier la release.
 
 ### Qualité : solder la dette
 
