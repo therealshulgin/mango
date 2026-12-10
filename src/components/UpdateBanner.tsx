@@ -7,7 +7,7 @@ import {
   Loader2,
   X,
 } from "lucide-react";
-import { t, type Lang } from "../lib/i18n";
+import { progressText, t, type Lang } from "../lib/i18n";
 import type { ProgressEvent } from "../types/mango";
 
 interface UpdateBannerProps {
@@ -26,6 +26,8 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   const [expanded, setExpanded] = useState(false);
   const pct = Math.round(event.progress * 100);
   const toggleLabel = t(lang, expanded ? "banner.hideLogs" : "banner.showLogs");
+  // Worded on each render: a language change shows at once, even on a finished operation
+  const text = event.error || progressText(lang, event);
 
   return (
     <div
@@ -58,9 +60,9 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
                 style={{
                   color: event.error ? "var(--danger)" : "var(--text-secondary)",
                 }}
-                title={event.error || event.message}
+                title={text}
               >
-                {event.error || event.message}
+                {text}
               </div>
             </div>
           </div>

@@ -10,35 +10,22 @@ pub async fn run_game_update(app: AppHandle, game: GameEntry) -> Result<GameEntr
 
     let res = run_game_update_inner(&app, game).await;
     if let Err(ref e) = res {
-        emit_progress(&app, &gid, &gname, "error", 1.0, e, None, true, Some(e.clone()));
+        emit_failure(&app, &gid, &gname, e);
     }
     res
 }
 
 pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> Result<GameEntry, String> {
     let safe_id = validate_safe_id(&game.id, "game_id")?;
-    let repo = game
-        .repo
-        .as_deref()
-        .ok_or("Aucun dépôt Git configuré pour ce jeu.")?;
+    let repo = game.repo.as_deref().ok_or("NO_REPO")?;
 
-    emit_progress(
-        app,
-        &game.id,
-        &game.name,
-        "check",
-        0.02,
-        "Vérification de la dernière release...",
-        None,
-        false,
-        None,
-    );
+    emit_progress(app, &game.id, &game.name, "check", 0.02, ProgressText::key("progress.checkRelease"), None, false);
 
     let info = fetch_latest_release(repo, game.installed_version.as_deref()).await?;
     let download_url = info
         .download_url
         .clone()
-        .ok_or("Aucune archive Windows trouvée dans la dernière release.")?;
+        .ok_or_else(|| format!("RELEASE_NO_WINDOWS|{}", repo))?;
     let raw_asset = info
         .asset_name
         .clone()
@@ -48,7 +35,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     let staging_base = app_data_dir().join("staging");
     let staging_root = staging_base.join(&safe_id);
     if !path_within(&staging_root, &staging_base) {
-        return Err("Dossier de staging invalide.".into());
+        return Err("STAGING_INVALID".into());
     }
     fs::create_dir_all(&staging_root).map_err(|e| e.to_string())?;
     let _staging_guard = StagingGuard(staging_root.clone());
@@ -68,7 +55,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     let install_dir = PathBuf::from(&game.install_dir);
 
     // Automatic pre-update save backup so player progress is always protected
-    backup_saves_before(app, &game, "pre-update", "la mise à jour", 0.31).await?;
+    backup_saves_before(app, &game, "pre-update", 0.31).await?;
 
     // Re-check right before writing into install_dir in case the game was launched during download
     ensure_game_not_running(app, &game.id)?;
@@ -91,10 +78,9 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
             &game.name,
             "extract",
             0.33,
-            "Extraction de la nouvelle version...",
-            Some(format!("Extraction de {}", asset_name)),
+            ProgressText::key("progress.extractUpdate"),
+            Some(asset_name.clone()),
             false,
-            None,
         );
         let extract_dir = staging_root.join("unpacked");
         let ap = archive_path.clone();
@@ -103,17 +89,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
             .await
             .map_err(|e| e.to_string())??;
 
-        emit_progress(
-            app,
-            &game.id,
-            &game.name,
-            "overlay",
-            0.38,
-            "Application des nouveaux fichiers (sauvegardes, .ini et dumps conservés)...",
-            None,
-            false,
-            None,
-        );
+        emit_progress(app, &game.id, &game.name, "overlay", 0.38, ProgressText::key("progress.applyFiles"), None, false);
         let ur = unpacked_root.clone();
         let idir = install_dir.clone();
         let (laid, written) = tokio::task::spawn_blocking(move || {
@@ -167,10 +143,9 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         &game.name,
         "done",
         1.0,
-        &format!("Mis à jour vers {}", info.latest_version),
+        ProgressText::with("progress.updated", json!({ "version": info.latest_version })),
         None,
         true,
-        None,
     );
 
     Ok(updated)
@@ -204,6 +179,7 @@ async fn rebuild_after_update(
                     install_dir,
                     0.40,
                     0.96,
+                    ProgressText::key("progress.preparing"),
                 )
                 .await?;
             }
@@ -240,6 +216,7 @@ async fn rebuild_after_update(
                     install_dir,
                     0.40,
                     0.96,
+                    ProgressText::key("progress.preparing"),
                 )
                 .await?;
             }
@@ -282,29 +259,22 @@ pub(super) fn entry_after_update(
 }
 
 /// Backs up the game's saves before new files are written into its folder, so player progress
-/// is always protected. `label` names the backup (`pre-update`...) and `what` the operation in
-/// the messages ("la mise à jour"). No saves at all is fine; a backup that fails stops everything.
+/// is always protected. `label` names the backup and the operation in the banner: `pre-update`
+/// or `pre-reinstall`. No saves at all is fine; a backup that fails stops everything.
 pub(super) async fn backup_saves_before(
     app: &AppHandle,
     game: &GameEntry,
     label: &'static str,
-    what: &str,
     progress: f64,
 ) -> Result<(), String> {
     if game.saves_dir.is_none() {
         return Ok(());
     }
-    emit_progress(
-        app,
-        &game.id,
-        &game.name,
-        "backup",
-        progress,
-        &format!("Sauvegarde automatique du profil avant {}...", what),
-        None,
-        false,
-        None,
-    );
+    let before = match label {
+        "pre-reinstall" => "progress.backupBeforeReinstall",
+        _ => "progress.backupBeforeUpdate",
+    };
+    emit_progress(app, &game.id, &game.name, "backup", progress, ProgressText::key(before), None, false);
     let g_clone = game.clone();
     let backup_res =
         tokio::task::spawn_blocking(move || backups::create_save_backup(&g_clone, Some(label), true))
@@ -319,17 +289,13 @@ pub(super) async fn backup_saves_before(
                 &game.name,
                 "backup",
                 progress + 0.01,
-                "Backup automatique créé",
-                Some(format!("Backup sauvegardes : {}", b_info.filename)),
+                ProgressText::key("progress.backupDone"),
+                Some(b_info.filename),
                 false,
-                None,
             );
             Ok(())
         }
         Err(e) if e == "NO_SAVE_FILES" || e == "NO_SAVES_DIR" => Ok(()),
-        Err(e) => Err(format!(
-            "Impossible de sauvegarder le profil avant {} : rien n'a été modifié ({})",
-            what, e
-        )),
+        Err(e) => Err(format!("BACKUP_BEFORE_FAILED|{}", e)),
     }
 }

@@ -5,7 +5,8 @@
 
 use crate::config::{app_data_dir, engines_dir};
 use crate::runtimes;
-use crate::updater::{download_file, emit_progress};
+use crate::updater::{download_file, emit_failure, emit_progress, ProgressText};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -124,7 +125,7 @@ pub async fn ensure_installed(
     let result = install_from(app, game_id, title, pin, &staging).await;
     let _ = fs::remove_dir_all(&staging);
     if let Err(e) = &result {
-        emit_progress(app, game_id, title, "error", 1.0, e, None, true, Some(e.clone()));
+        emit_failure(app, game_id, title, e);
     }
     result
 }
@@ -136,12 +137,13 @@ async fn install_from(
     pin: &EnginePin,
     staging: &Path,
 ) -> Result<PathBuf, String> {
-    let message = format!("{} {}", pin.name, pin.version);
-    emit_progress(app, game_id, title, "download", 0.02, &message, None, false, None);
+    let engine = json!({ "engine": pin.name, "version": pin.version });
+    let downloading = ProgressText::with("progress.engineDownload", engine.clone());
+    emit_progress(app, game_id, title, "download", 0.02, downloading, None, false);
     let part = staging.join(pin.file_name);
     download_file(app, game_id, title, pin.url, &part, 0.02, 0.9).await?;
 
-    emit_progress(app, game_id, title, "verify", 0.92, &message, None, false, None);
+    emit_progress(app, game_id, title, "verify", 0.92, ProgressText::key("progress.verifying"), None, false);
     let (checked, owned) = (part.clone(), *pin);
     tokio::task::spawn_blocking(move || check_download(&checked, &owned))
         .await
@@ -169,13 +171,16 @@ async fn install_from(
     }
     write_portable_marker(pin)?;
     let imported = import_previous_saves(dirs::config_dir().map(|d| d.join(pin.id)), &data_dir(pin));
-    // Progress messages are in French for now, like the others (roadmap step 9)
-    let done = if imported > 0 {
-        format!("{message} · {imported} sauvegardes importées")
-    } else {
-        message
+    let done = match imported {
+        0 => ProgressText::with("progress.engineInstalled", engine),
+        1 => ProgressText::with("progress.engineInstalledOneSave", engine),
+        n => {
+            let mut values = engine;
+            values["count"] = json!(n);
+            ProgressText::with("progress.engineInstalledSaves", values)
+        }
     };
-    emit_progress(app, game_id, title, "done", 1.0, &done, None, true, None);
+    emit_progress(app, game_id, title, "done", 1.0, done, None, true);
     Ok(exe)
 }
 

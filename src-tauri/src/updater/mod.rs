@@ -7,7 +7,7 @@ use crate::scanner::{
     refresh_presence, scan_single_folder,
 };
 use futures_util::StreamExt;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
@@ -74,17 +74,45 @@ impl Drop for StagingGuard {
     }
 }
 
+/// What the progress banner says.
+#[derive(Debug, Clone)]
+pub(crate) enum ProgressText {
+    /// Mango's own words: a `progress.*` key of the interface's dictionary and the values it
+    /// names, worded by the interface in the player's language.
+    Key(&'static str, serde_json::Map<String, Value>),
+    /// Shown as it is: what a game's own tool prints, a label from its manifest.
+    Raw(String),
+}
+
+impl ProgressText {
+    pub(crate) fn key(key: &'static str) -> Self {
+        Self::Key(key, serde_json::Map::new())
+    }
+
+    /// `values`: a JSON object, `json!({ "dir": ... })`. Numbers are written the way the
+    /// player's language writes them.
+    pub(crate) fn with(key: &'static str, values: Value) -> Self {
+        match values {
+            Value::Object(map) => Self::Key(key, map),
+            _ => Self::key(key),
+        }
+    }
+}
+
 pub(crate) fn emit_progress(
     app: &AppHandle,
     game_id: &str,
     title: &str,
     stage: &str,
     progress: f64,
-    message: &str,
+    text: ProgressText,
     log_line: Option<String>,
     done: bool,
-    error: Option<String>,
 ) {
+    let (message, key, values) = match text {
+        ProgressText::Key(key, values) => (String::new(), Some(key.to_string()), values),
+        ProgressText::Raw(text) => (text, None, serde_json::Map::new()),
+    };
     let _ = app.emit(
         "update-progress",
         ProgressEvent {
@@ -92,10 +120,31 @@ pub(crate) fn emit_progress(
             title: title.to_string(),
             stage: stage.to_string(),
             progress: progress.clamp(0.0, 1.0),
-            message: message.to_string(),
+            message,
+            key,
+            values,
             log_line,
             done,
-            error,
+            error: None,
+        },
+    );
+}
+
+/// The end of an operation that failed. A coded error (`CODE|value`) is worded by the interface.
+pub(crate) fn emit_failure(app: &AppHandle, game_id: &str, title: &str, error: &str) {
+    let _ = app.emit(
+        "update-progress",
+        ProgressEvent {
+            game_id: game_id.to_string(),
+            title: title.to_string(),
+            stage: "error".to_string(),
+            progress: 1.0,
+            message: error.to_string(),
+            key: None,
+            values: serde_json::Map::new(),
+            log_line: None,
+            done: true,
+            error: Some(error.to_string()),
         },
     );
 }

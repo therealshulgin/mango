@@ -17,6 +17,8 @@ mod nup;
 mod runtimes;
 mod scanner;
 mod updater;
+#[cfg(test)]
+mod wording_tests;
 
 use crate::guards::sync_asset_scope;
 use crate::launcher::AppState;

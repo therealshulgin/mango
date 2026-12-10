@@ -317,7 +317,15 @@ pub struct ProgressEvent {
     pub title: String,
     pub stage: String,
     pub progress: f64,
+    /// Shown as it is: what a game's own tool prints, a label from its manifest, an error.
+    /// Empty when `key` is set.
     pub message: String,
+    /// Mango's own words, worded by the interface in the player's language: a `progress.*` key
+    /// of its dictionary, and the `values` it names (`{dir}`, `{version}`...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub values: serde_json::Map<String, serde_json::Value>,
     pub log_line: Option<String>,
     pub done: bool,
     pub error: Option<String>,

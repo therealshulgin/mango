@@ -202,7 +202,11 @@ export interface ProgressEvent {
   title: string;
   stage: string;
   progress: number;
+  /** Shown as it is: a game's own tool, a manifest label, an error. Empty with `key`. */
   message: string;
+  /** Mango's own words: a `progress.*` key and the values it names (numbers in the player's format). */
+  key?: string | null;
+  values?: Record<string, string | number>;
   log_line?: string | null;
   done: boolean;
   error?: string | null;

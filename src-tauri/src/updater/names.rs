@@ -11,7 +11,7 @@ pub(super) fn validate_safe_id(raw: &str, field: &str) -> Result<String, String>
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err(format!("Identifiant {} invalide.", field));
+        return Err(format!("NAME_REFUSED|{}", field));
     }
     Ok(trimmed.to_string())
 }
@@ -68,12 +68,12 @@ pub(super) fn validate_single_filename(raw: &str, field: &str) -> Result<String,
         })
         || is_windows_reserved_device(trimmed)
     {
-        return Err(format!("Nom de fichier/dossier {} non autorisé.", field));
+        return Err(format!("NAME_REFUSED|{}", field));
     }
     let mut comps = Path::new(trimmed).components();
     match (comps.next(), comps.next()) {
         (Some(Component::Normal(_)), None) => Ok(trimmed.to_string()),
-        _ => Err(format!("Chemin {} invalide.", field)),
+        _ => Err(format!("NAME_REFUSED|{}", field)),
     }
 }
 

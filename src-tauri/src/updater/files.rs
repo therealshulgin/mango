@@ -25,13 +25,13 @@ pub(crate) async fn download_file(
         .get(validated_url)
         .send()
         .await
-        .map_err(|e| format!("Échec téléchargement: {}", e))?
+        .map_err(|e| format!("DOWNLOAD_FAILED|{}", e))?
         .error_for_status()
-        .map_err(|e| format!("Erreur HTTP téléchargement: {}", e))?;
+        .map_err(|e| format!("DOWNLOAD_FAILED|{}", e))?;
 
     let total = resp.content_length().unwrap_or(0);
     if total > MAX_DOWNLOAD_BYTES {
-        return Err("Fichier distant refusé : taille supérieure à la limite autorisée.".into());
+        return Err("DOWNLOAD_TOO_LARGE".into());
     }
     if let Some(parent) = dest.parent() {
         tokio::fs::create_dir_all(parent)
@@ -45,7 +45,7 @@ pub(crate) async fn download_file(
     let mut downloaded: u64 = 0;
     let mut last_emit = std::time::Instant::now();
 
-    const STALLED: &str = "Téléchargement interrompu : délai d'attente réseau dépassé.";
+    const STALLED: &str = "DOWNLOAD_STALLED";
     loop {
         let next_chunk = tokio::time::timeout(Duration::from_secs(60), stream.next())
             .await
@@ -57,12 +57,12 @@ pub(crate) async fn download_file(
             if e.is_timeout() {
                 STALLED.to_string()
             } else {
-                format!("Flux interrompu: {}", e)
+                format!("DOWNLOAD_INTERRUPTED|{}", e)
             }
         })?;
         downloaded = downloaded.saturating_add(bytes.len() as u64);
         if downloaded > MAX_DOWNLOAD_BYTES {
-            return Err("Téléchargement interrompu : taille maximale dépassée.".into());
+            return Err("DOWNLOAD_TOO_LARGE".into());
         }
         file.write_all(&bytes).await.map_err(|e| e.to_string())?;
 
@@ -74,17 +74,14 @@ pub(crate) async fn download_file(
                 0.5
             };
             let p = start_p + (end_p - start_p) * ratio;
-            let mb = downloaded as f64 / (1024.0 * 1024.0);
-            let msg = if total > 0 {
-                format!(
-                    "Téléchargement : {:.1} / {:.1} Mo",
-                    mb,
-                    total as f64 / (1024.0 * 1024.0)
-                )
+            // In megabytes, one decimal: the interface writes them the player's way (45,2 / 45.2)
+            let mb = |bytes: u64| (bytes as f64 / (1024.0 * 1024.0) * 10.0).round() / 10.0;
+            let text = if total > 0 {
+                ProgressText::with("progress.downloadOf", json!({ "done": mb(downloaded), "total": mb(total) }))
             } else {
-                format!("Téléchargement : {:.1} Mo", mb)
+                ProgressText::with("progress.download", json!({ "done": mb(downloaded) }))
             };
-            emit_progress(app, game_id, title, "download", p, &msg, None, false, None);
+            emit_progress(app, game_id, title, "download", p, text, None, false);
         }
     }
     file.flush().await.map_err(|e| e.to_string())?;
@@ -109,7 +106,7 @@ pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
     let read_at = |file: &mut fs::File, at: u64, buf: &mut [u8]| {
         file.seek(SeekFrom::Start(at)).is_ok() && file.read_exact(buf).is_ok()
     };
-    let unreadable = |e: std::io::Error| format!("Archive ZIP invalide : {}", e);
+    let unreadable = |e: std::io::Error| format!("ZIP_UNREADABLE|{}", e);
 
     let len = file.seek(SeekFrom::End(0)).map_err(unreadable)?;
     let start = len.saturating_sub(22 + 65_535);
@@ -139,14 +136,14 @@ pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
                 && &record[..4] == ZIP64_END
                 && le(&record[4..12]) == 44;
             if !standard {
-                return Err("Archive ZIP invalide : fin d'archive ZIP64 illisible.".into());
+                return Err("ZIP_INVALID".into());
             }
             count = le(&record[24..32]).max(le(&record[32..40]));
         }
         most = Some(most.map_or(count, |m| m.max(count)));
     }
     file.seek(SeekFrom::Start(0)).map_err(unreadable)?;
-    most.ok_or_else(|| "Archive ZIP invalide : fin d'archive introuvable.".to_string())
+    most.ok_or_else(|| "ZIP_INVALID".to_string())
 }
 
 /// Unpacks a `.zip` archive into `extract_dir` and returns the effective release root
@@ -160,20 +157,12 @@ pub(super) fn extract_zip_clean(zip_path: &Path, extract_dir: &Path) -> Result<P
     let mut file = fs::File::open(zip_path).map_err(|e| e.to_string())?;
     let declared = declared_zip_entries(&mut file)?;
     if declared > MAX_RELEASE_ZIP_FILES as u64 {
-        return Err(format!(
-            "Archive ZIP refusée : trop de fichiers ({} > {}).",
-            declared, MAX_RELEASE_ZIP_FILES
-        ));
+        return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_RELEASE_ZIP_FILES));
     }
-    let mut archive =
-        zip::ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide: {}", e))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("ZIP_UNREADABLE|{}", e))?;
     // The zip crate goes on to an earlier end record when the last ones cannot be read
     if archive.len() > MAX_RELEASE_ZIP_FILES {
-        return Err(format!(
-            "Archive ZIP refusée : trop de fichiers ({} > {}).",
-            archive.len(),
-            MAX_RELEASE_ZIP_FILES
-        ));
+        return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_RELEASE_ZIP_FILES));
     }
 
     let mut total_written: u64 = 0;
@@ -198,7 +187,7 @@ pub(super) fn extract_zip_clean(zip_path: &Path, extract_dir: &Path) -> Result<P
             let n = std::io::copy(&mut limited, &mut out).map_err(|e| e.to_string())?;
             total_written = total_written.saturating_add(n);
             if total_written > MAX_RELEASE_ZIP_BYTES {
-                return Err("Archive ZIP refusée : taille décompressée maximale dépassée.".into());
+                return Err("ZIP_TOO_LARGE".into());
             }
         }
     }
@@ -270,7 +259,7 @@ impl OverlayJournal {
 
     /// Copies `src` to `target`, the file there moved aside first.
     pub(super) fn copy_file(&mut self, src: &Path, target: &Path) -> Result<(), String> {
-        let failed = |e: std::io::Error| format!("Copie échouée ({}) : {}", target.display(), e);
+        let failed = |e: std::io::Error| format!("COPY_FAILED|{}|{}", target.display(), e);
         let previous = if target.is_file() {
             if let Ok(meta) = fs::metadata(target) {
                 let mut perms = meta.permissions();

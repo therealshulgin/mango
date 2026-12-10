@@ -51,18 +51,17 @@ pub fn is_disallowed_resolved_ip(ip: IpAddr) -> bool {
 }
 
 /// Synchronous URL syntax, HTTPS scheme, and literal host/IP check (also used on redirects).
+/// Its errors are coded (`URL_NOT_HTTPS`...), worded by the interface.
 pub fn check_https_url(raw: &str) -> Result<reqwest::Url, String> {
-    let parsed =
-        reqwest::Url::parse(raw.trim()).map_err(|e| format!("Invalid URL: {}", e))?;
+    let invalid = || format!("URL_INVALID|{}", raw.trim());
+    let parsed = reqwest::Url::parse(raw.trim()).map_err(|_| invalid())?;
     if parsed.scheme() != "https" {
-        return Err("Only https:// URLs are allowed.".into());
+        return Err("URL_NOT_HTTPS".into());
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("Credentials in URLs are not allowed.".into());
+        return Err("URL_CREDENTIALS".into());
     }
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| "URL is missing a host.".to_string())?;
+    let host = parsed.host_str().ok_or_else(invalid)?;
     // `localhost.` is `localhost`: a name may end with the dot of the DNS root
     let host_lc = host
         .trim_matches(['[', ']'])
@@ -74,14 +73,14 @@ pub fn check_https_url(raw: &str) -> Result<reqwest::Url, String> {
         || host_lc.ends_with(".local")
         || host_lc.ends_with(".internal")
     {
-        return Err("Local or internal hostnames are not allowed.".into());
+        return Err(format!("URL_NOT_PUBLIC|{}", host));
     }
     if let Ok(ip) = host_lc.parse::<IpAddr>() {
         if is_disallowed_ip(ip) {
-            return Err("Private or loopback IP addresses are not allowed.".into());
+            return Err(format!("URL_NOT_PUBLIC|{}", host));
         }
     } else if !host_lc.contains('.') {
-        return Err("Single-label internal hostnames are not allowed.".into());
+        return Err(format!("URL_NOT_PUBLIC|{}", host));
     }
     Ok(parsed)
 }
@@ -91,12 +90,12 @@ pub async fn validate_public_https_url(raw: &str) -> Result<reqwest::Url, String
     let parsed = check_https_url(raw)?;
     let host = parsed
         .host_str()
-        .ok_or_else(|| "URL is missing a host.".to_string())?
+        .ok_or_else(|| format!("URL_INVALID|{}", raw.trim()))?
         .trim_matches(['[', ']'])
         .to_string();
     if let Ok(ip) = host.parse::<IpAddr>() {
         if is_disallowed_ip(ip) {
-            return Err("Private or loopback IP addresses are not allowed.".into());
+            return Err(format!("URL_NOT_PUBLIC|{}", host));
         }
         return Ok(parsed);
     }
@@ -106,21 +105,18 @@ pub async fn validate_public_https_url(raw: &str) -> Result<reqwest::Url, String
         tokio::net::lookup_host((host.as_str(), port)),
     )
     .await
-    .map_err(|_| format!("DNS lookup timed out for {}", host))?
-    .map_err(|e| format!("DNS lookup failed for {}: {}", host, e))?;
+    .map_err(|_| format!("DNS_FAILED|{}", host))?
+    .map_err(|_| format!("DNS_FAILED|{}", host))?;
 
     let mut count = 0usize;
     for sock in addrs {
         count += 1;
         if is_disallowed_resolved_ip(sock.ip()) {
-            return Err(format!(
-                "Host {} resolves to a non-public IP address.",
-                host
-            ));
+            return Err(format!("URL_NOT_PUBLIC|{}", host));
         }
     }
     if count == 0 {
-        return Err(format!("Host {} did not resolve to any address.", host));
+        return Err(format!("DNS_FAILED|{}", host));
     }
     Ok(parsed)
 }
@@ -219,10 +215,7 @@ pub async fn read_body_limited(
 ) -> Result<Vec<u8>, String> {
     if let Some(len) = resp.content_length() {
         if len > max_bytes as u64 {
-            return Err(format!(
-                "Remote response too large ({} bytes, limit {} bytes)",
-                len, max_bytes
-            ));
+            return Err("RESPONSE_TOO_LARGE".into());
         }
     }
     let mut buf = Vec::new();
@@ -230,10 +223,7 @@ pub async fn read_body_limited(
     while let Some(chunk) = stream.next().await {
         let bytes = chunk.map_err(|e| e.to_string())?;
         if buf.len().saturating_add(bytes.len()) > max_bytes {
-            return Err(format!(
-                "Remote response exceeded maximum size of {} bytes",
-                max_bytes
-            ));
+            return Err("RESPONSE_TOO_LARGE".into());
         }
         buf.extend_from_slice(&bytes);
     }

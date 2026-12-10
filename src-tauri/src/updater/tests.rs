@@ -445,7 +445,7 @@ fn a_zip_s_entry_count_is_read_before_its_directory() {
     assert_eq!(declared(&at_limit), Ok(40_000));
     let over = file("over.zip", &[&junk, &zip_end(40_001, 0, b"")]);
     let refused = extract_zip_clean(&over, &dir.join("over")).unwrap_err();
-    assert!(refused.contains("trop de fichiers (40001 > 40000)"), "{refused}");
+    assert_eq!(refused, "ZIP_TOO_MANY_FILES|40000");
     // ZIP64: the count of its own record, whatever the 16-bit fields say
     let big64 = file("big64.zip", &[&junk, &zip64_end(5_000_000, 100), &zip_end(0xFFFF, u32::MAX, b"")]);
     assert_eq!(declared(&big64), Ok(5_000_000));
@@ -502,19 +502,20 @@ fn a_failed_preparation_says_why() {
     let out = lines(&["Wonder.nup: 6.50 GB, 3 titles", "title 0: 040015100b514001 v0", "done: 6 files written"]);
     assert_eq!(
         prepare_failure(Some("This RomFS is missing the Switch 2 heap definition.".into()), &[], &out, Some(1)),
-        "La préparation a échoué : This RomFS is missing the Switch 2 heap definition."
+        "PREPARE_FAILED|This RomFS is missing the Switch 2 heap definition."
     );
     // Without @@error: the last lines, those of the error output first
     let err = lines(&["Traceback (most recent call last):", "  File \"make.py\", line 3", "    run()", "ValueError: no romfs"]);
     assert_eq!(
         prepare_failure(None, &err, &out, Some(1)),
-        "La préparation a échoué :   File \"make.py\", line 3 |     run() | ValueError: no romfs"
+        "PREPARE_FAILED|  File \"make.py\", line 3 |     run() | ValueError: no romfs"
     );
     assert_eq!(
         prepare_failure(None, &[], &out, Some(1)),
-        "La préparation a échoué : Wonder.nup: 6.50 GB, 3 titles | title 0: 040015100b514001 v0 | done: 6 files written"
+        "PREPARE_FAILED|Wonder.nup: 6.50 GB, 3 titles | title 0: 040015100b514001 v0 | done: 6 files written"
     );
-    assert_eq!(prepare_failure(None, &[], &[], Some(3)), "La préparation a échoué : code de sortie 3");
+    assert_eq!(prepare_failure(None, &[], &[], Some(3)), "PREPARE_EXIT_CODE|3");
+    assert_eq!(prepare_failure(None, &[], &[], None), "PREPARE_STOPPED");
 }
 
 fn nup_title(index: usize, id: u64, version: u32, has_code: bool, romfs_files: usize) -> crate::nup::NupTitle {

@@ -82,17 +82,17 @@ pub(super) enum Step {
     Addon,
 }
 
-/// The steps that make the folder, in order: `(title index, title argument, step, message)`.
+/// The steps that make the folder, in order: `(title index, title argument, step, message key)`.
 pub(super) fn extraction_steps(
     titles: &[NupTitle],
     plan: &SplitPackage,
 ) -> Option<Vec<(usize, String, Step, &'static str)>> {
-    let mut steps = vec![(plan.base, title_arg(titles, plan.base)?, Step::Game, "Extraction du jeu")];
+    let mut steps = vec![(plan.base, title_arg(titles, plan.base)?, Step::Game, "progress.nupGame")];
     for &u in &plan.updates {
-        steps.push((u, title_arg(titles, u)?, Step::Update, "Extraction de la mise à jour"));
+        steps.push((u, title_arg(titles, u)?, Step::Update, "progress.nupUpdate"));
     }
     for &a in &plan.addons {
-        steps.push((a, title_arg(titles, a)?, Step::Addon, "Extraction du contenu additionnel"));
+        steps.push((a, title_arg(titles, a)?, Step::Addon, "progress.nupAddon"));
     }
     Some(steps)
 }
@@ -174,7 +174,7 @@ pub(super) async fn whole_game_folder(
         return Ok(None);
     };
     if done {
-        emit_progress(app, &game.id, &game.name, "build", 0.05, "Dossier du jeu déjà extrait", None, false, None);
+        emit_progress(app, &game.id, &game.name, "build", 0.05, ProgressText::key("progress.nupAlreadyExtracted"), None, false);
         return Ok(Some(folder));
     }
 
@@ -208,7 +208,7 @@ pub(super) async fn whole_game_folder(
             args.push("romfs".into());
         }
         let start = 0.05 + 0.10 * i as f64 / step_count;
-        emit_progress(app, &game.id, &game.name, "build", start, message, None, false, None);
+        emit_progress(app, &game.id, &game.name, "build", start, ProgressText::key(message), None, false);
         let ran = run_prepare_stream(
             app,
             &game.id,
@@ -219,6 +219,7 @@ pub(super) async fn whole_game_folder(
             &install_dir,
             start,
             start + 0.10 / step_count,
+            ProgressText::key(message),
         )
         .await;
         // Exactly the title's romfs, or the tool took another title; then put over the game
@@ -229,10 +230,7 @@ pub(super) async fn whole_game_folder(
                 tokio::task::spawn_blocking(move || {
                     let found = count_files(&from.join("romfs"));
                     if found != want || (step != Step::Addon && !from.join("exefs").is_dir()) {
-                        return Err(format!(
-                            "Extraction incomplète : {} fichiers de romfs sur {}.",
-                            found, want
-                        ));
+                        return Err(format!("NUP_INCOMPLETE|{}|{}", found, want));
                     }
                     if step == Step::Game {
                         return Ok(());
@@ -253,6 +251,6 @@ pub(super) async fn whole_game_folder(
 
     fs::write(partial.join(STAMP), &stamp).map_err(|e| e.to_string())?;
     fs::rename(&partial, &folder).map_err(|e| format!("{} : {}", folder.display(), e))?;
-    emit_progress(app, &game.id, &game.name, "build", 0.15, "Dossier du jeu extrait", None, false, None);
+    emit_progress(app, &game.id, &game.name, "build", 0.15, ProgressText::key("progress.nupExtracted"), None, false);
     Ok(Some(folder))
 }

@@ -13,7 +13,7 @@ pub async fn install_catalog_project(
     let cname = item.name.clone();
     let res = install_catalog_project_inner(&app, item, install_parent_dir).await;
     if let Err(ref e) = res {
-        emit_progress(&app, &cid, &cname, "error", 1.0, e, None, true, Some(e.clone()));
+        emit_failure(&app, &cid, &cname, e);
     }
     res
 }
@@ -82,11 +82,11 @@ pub(super) async fn install_catalog_project_inner(
     let safe_folder = validate_single_filename(&item.default_folder_name, "default_folder_name")?;
     let parent_path = PathBuf::from(install_parent_dir.trim());
     if parent_path.as_os_str().is_empty() {
-        return Err("Dossier parent d'installation non configuré.".into());
+        return Err("INSTALL_NO_PARENT".into());
     }
     let target_dir = parent_path.join(&safe_folder);
     if !path_within(&target_dir, &parent_path) {
-        return Err("Chemin cible d'installation non autorisé.".into());
+        return Err("INSTALL_PATH_REFUSED".into());
     }
     // Before anything is downloaded: a folder of the same name may belong to something else
     let (allowed, holder) = {
@@ -186,13 +186,9 @@ pub(super) async fn install_catalog_project_inner(
         &item.name,
         "done",
         1.0,
-        &format!(
-            "Installé dans {} (lance le Setup si c'est une première installation)",
-            target_dir.display()
-        ),
+        ProgressText::with("progress.installed", json!({ "dir": target_dir.display().to_string() })),
         None,
         true,
-        None,
     );
 
     Ok(entry)
@@ -216,48 +212,34 @@ pub(super) async fn download_release(
     repo: &str,
     staging_id: &str,
 ) -> Result<DownloadedRelease, String> {
-    emit_progress(
-        app,
-        op_id,
-        title,
-        "check",
-        0.04,
-        "Recherche de la dernière release officielle...",
-        None,
-        false,
-        None,
-    );
+    emit_progress(app, op_id, title, "check", 0.04, ProgressText::key("progress.searchRelease"), None, false);
 
     let info = fetch_latest_release(repo, None).await?;
-    let download_url = info.download_url.clone().ok_or(
-        "Aucune archive Windows précompilée trouvée sur la dernière release (consulte le dépôt GitHub).",
-    )?;
+    let download_url = info
+        .download_url
+        .clone()
+        .ok_or_else(|| format!("RELEASE_NO_WINDOWS|{}", repo))?;
     let raw_asset = info
         .asset_name
         .clone()
         .unwrap_or_else(|| "release.zip".into());
     let asset_name = validate_single_filename(&raw_asset, "asset_name")?;
+    let found = if info.prerelease { "progress.prereleaseFound" } else { "progress.releaseFound" };
     emit_progress(
         app,
         op_id,
         title,
         "check",
         0.06,
-        "Release trouvée, téléchargement...",
-        Some(format!(
-            "{} {} : {}",
-            if info.prerelease { "Préversion" } else { "Release" },
-            info.latest_version,
-            asset_name
-        )),
+        ProgressText::with(found, json!({ "version": info.latest_version })),
+        Some(format!("{} · {}", info.latest_version, asset_name)),
         false,
-        None,
     );
 
     let staging_base = app_data_dir().join("staging");
     let staging_root = staging_base.join(staging_id);
     if !path_within(&staging_root, &staging_base) {
-        return Err("Dossier de staging invalide.".into());
+        return Err("STAGING_INVALID".into());
     }
     fs::create_dir_all(&staging_root).map_err(|e| e.to_string())?;
     let staging_guard = StagingGuard(staging_root.clone());
@@ -294,17 +276,7 @@ pub(super) async fn unpack_release(
             .map_err(|e| e.to_string())?;
         return Ok(release.staging_root.clone());
     }
-    emit_progress(
-        app,
-        op_id,
-        title,
-        "extract",
-        0.78,
-        "Extraction dans le dossier d'installation...",
-        None,
-        false,
-        None,
-    );
+    emit_progress(app, op_id, title, "extract", 0.78, ProgressText::key("progress.extractInstall"), None, false);
     let ap = release.archive_path.clone();
     let ed = release.staging_root.join("unpacked");
     let unpacked_root = tokio::task::spawn_blocking(move || extract_zip_clean(&ap, &ed))

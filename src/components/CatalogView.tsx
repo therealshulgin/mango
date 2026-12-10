@@ -364,10 +364,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           {catalogMeta?.warning && (
             <div
               className="text-[11px] text-[var(--warning)] flex items-start gap-1.5 select-text"
-              title={catalogMeta.warning}
+              title={formatBackendError(lang, catalogMeta.warning)}
             >
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span className="break-words">{catalogMeta.warning}</span>
+              <span className="break-words">{formatBackendError(lang, catalogMeta.warning)}</span>
             </div>
           )}
         </div>

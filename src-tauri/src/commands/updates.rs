@@ -23,7 +23,7 @@ pub async fn check_game_update(
         (
             g.repo
                 .clone()
-                .ok_or("Aucun dépôt configuré pour ce jeu")?,
+                .ok_or("NO_REPO")?,
             g.installed_version.clone(),
         )
     };
@@ -112,7 +112,7 @@ pub async fn install_from_catalog(
         .items
         .into_iter()
         .find(|c| c.id == catalog_id)
-        .ok_or("Project not found in catalog")?;
+        .ok_or("CATALOG_ITEM_NOT_FOUND")?;
     let parent_dir = match custom_install_dir.filter(|s| !s.trim().is_empty()) {
         Some(d) => d,
         None => default_install_dir,

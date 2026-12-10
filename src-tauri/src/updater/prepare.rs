@@ -69,14 +69,13 @@ pub(super) fn prepare_failure(
     let last = |lines: &[String]| {
         (!lines.is_empty()).then(|| lines[lines.len().saturating_sub(3)..].join(" | "))
     };
-    let detail = reported
-        .or_else(|| last(err_lines))
-        .or_else(|| last(out_lines))
-        .unwrap_or_else(|| match exit_code {
-            Some(code) => format!("code de sortie {}", code),
-            None => "le programme a été arrêté".to_string(),
-        });
-    format!("La préparation a échoué : {}", detail)
+    match reported.or_else(|| last(err_lines)).or_else(|| last(out_lines)) {
+        Some(detail) => format!("PREPARE_FAILED|{}", detail),
+        None => match exit_code {
+            Some(code) => format!("PREPARE_EXIT_CODE|{}", code),
+            None => "PREPARE_STOPPED".to_string(),
+        },
+    }
 }
 
 fn keep_last(lines: &mut Vec<String>, line: String) {
@@ -96,12 +95,10 @@ pub(super) async fn run_prepare_stream(
     cwd: &Path,
     start_p: f64,
     end_p: f64,
+    initial: ProgressText,
 ) -> Result<(), String> {
     if !is_allowed_game_path(program, cwd) {
-        return Err(format!(
-            "Programme de préparation hors du dossier d'installation refusé : {}",
-            program.display()
-        ));
+        return Err(format!("PREPARE_PROGRAM_REFUSED|{}", program.display()));
     }
 
     // Invoke `Command::new(program)` directly even for `.cmd`/`.bat` so Rust's native Windows
@@ -124,20 +121,23 @@ pub(super) async fn run_prepare_stream(
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Impossible de lancer {} : {}", program.display(), e))?;
+        .map_err(|e| format!("PROGRAM_START_FAILED|{}|{}", program.display(), e))?;
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
 
+    // What the banner shows, for both streams: a line on stderr (Python's logging, a warning)
+    // goes to the log without taking the bar back to its start
+    let shown = std::sync::Arc::new(std::sync::Mutex::new((start_p, initial)));
+
     let app_out = app.clone();
     let gid_out = game_id.to_string();
     let title_out = title.to_string();
+    let shown_out = shown.clone();
 
     let stdout_task = tokio::spawn(async move {
         let mut last_lines = Vec::new();
         let mut reported = None;
-        let mut p = start_p;
-        let mut message = String::from("Préparation en cours...");
         let mut step: Option<String> = None;
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out);
@@ -152,35 +152,29 @@ pub(super) async fn run_prepare_stream(
                             continue;
                         }
                         // Every line goes to the log; the message shows what is being done
-                        match parse_prepare_line(&line) {
-                            PrepareLine::Progress(frac, text) => {
-                                p = start_p + (end_p - start_p) * frac.clamp(0.0, 1.0);
-                                if let Some(text) = text.or_else(|| step.clone()) {
-                                    message = text;
+                        let (p, text) = {
+                            let mut shown = shown_out.lock().unwrap_or_else(|e| e.into_inner());
+                            match parse_prepare_line(&line) {
+                                PrepareLine::Progress(frac, text) => {
+                                    shown.0 = start_p + (end_p - start_p) * frac.clamp(0.0, 1.0);
+                                    if let Some(text) = text.or_else(|| step.clone()) {
+                                        shown.1 = ProgressText::Raw(text);
+                                    }
+                                }
+                                PrepareLine::Stage(text) => {
+                                    step = Some(text.clone());
+                                    shown.1 = ProgressText::Raw(text);
+                                }
+                                PrepareLine::Error(text) => reported = Some(text),
+                                PrepareLine::Machine => {}
+                                PrepareLine::Text(text) => {
+                                    keep_last(&mut last_lines, text.clone());
+                                    shown.1 = ProgressText::Raw(text);
                                 }
                             }
-                            PrepareLine::Stage(text) => {
-                                step = Some(text.clone());
-                                message = text;
-                            }
-                            PrepareLine::Error(text) => reported = Some(text),
-                            PrepareLine::Machine => {}
-                            PrepareLine::Text(text) => {
-                                keep_last(&mut last_lines, text.clone());
-                                message = text;
-                            }
-                        }
-                        emit_progress(
-                            &app_out,
-                            &gid_out,
-                            &title_out,
-                            "build",
-                            p,
-                            &message,
-                            Some(line),
-                            false,
-                            None,
-                        );
+                            shown.clone()
+                        };
+                        emit_progress(&app_out, &gid_out, &title_out, "build", p, text, Some(line), false);
                     }
                 }
             }
@@ -211,17 +205,8 @@ pub(super) async fn run_prepare_stream(
                             PrepareLine::Text(text) => keep_last(&mut errs, text),
                             _ => {}
                         }
-                        emit_progress(
-                            &app_err,
-                            &gid_err,
-                            &title_err,
-                            "build",
-                            start_p,
-                            "Préparation en cours...",
-                            Some(line),
-                            false,
-                            None,
-                        );
+                        let (p, text) = shown.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        emit_progress(&app_err, &gid_err, &title_err, "build", p, text, Some(line), false);
                     }
                 }
             }
@@ -326,7 +311,7 @@ pub async fn run_prepare_wizard(
     let gname = game.name.clone();
     let res = run_prepare_wizard_inner(&app, game, inputs, option_ids).await;
     if let Err(ref e) = res {
-        emit_progress(&app, &gid, &gname, "error", 1.0, e, None, true, Some(e.clone()));
+        emit_failure(&app, &gid, &gname, e);
     }
     res
 }
@@ -337,10 +322,7 @@ pub(super) async fn run_prepare_wizard_inner(
     inputs: HashMap<String, String>,
     option_ids: Vec<String>,
 ) -> Result<GameEntry, String> {
-    let prog_rel = game
-        .prepare_program
-        .as_deref()
-        .ok_or("Aucun programme de préparation défini pour ce jeu.")?;
+    let prog_rel = game.prepare_program.as_deref().ok_or("PREPARE_NONE")?;
     let install_dir = PathBuf::from(&game.install_dir);
     let data_dir = PathBuf::from(&game.data_dir);
     let prog_path = if Path::new(prog_rel).is_absolute() {
@@ -349,41 +331,35 @@ pub(super) async fn run_prepare_wizard_inner(
         install_dir.join(prog_rel)
     };
     if !is_allowed_game_path(&prog_path, &install_dir) {
-        return Err(format!(
-            "Programme de préparation hors du dossier du jeu refusé : {}",
-            prog_path.display()
-        ));
+        return Err(format!("PREPARE_PROGRAM_REFUSED|{}", prog_path.display()));
     }
     if !prog_path.is_file() {
-        return Err(format!(
-            "Outil de préparation introuvable : {}",
-            prog_path.display()
-        ));
+        return Err(format!("PREPARE_PROGRAM_MISSING|{}", prog_path.display()));
     }
 
-    // Validate required inputs and verify file/folder existence according to `PrepareInputSpec`
+    // Validate required inputs and verify file/folder existence according to `PrepareInputSpec`.
+    // The label comes last in a coded error: the manifest's words may hold anything.
     for spec in &game.prepare_inputs {
         let val = inputs.get(&spec.id).map(|s| s.trim()).unwrap_or("");
         if val.is_empty() {
             if !spec.optional {
-                return Err(format!("Entrée obligatoire manquante : {}", spec.label));
+                return Err(format!("PREPARE_INPUT_MISSING|{}", spec.label));
             }
             continue;
         }
         if val.contains(['\r', '\n', '\0']) {
-            return Err(format!("Chemin invalide pour « {} ».", spec.label));
+            return Err(format!("PREPARE_INPUT_INVALID|{}", spec.label));
         }
         let p = Path::new(val);
-        if spec.accepts_file && spec.accepts_folder {
-            if !p.is_file() && !p.is_dir() {
-                return Err(format!("Chemin introuvable pour « {} » : {}", spec.label, val));
-            }
+        let missing = if spec.accepts_file && spec.accepts_folder {
+            (!p.is_file() && !p.is_dir()).then_some("PREPARE_PATH_NOT_FOUND")
         } else if spec.accepts_folder {
-            if !p.is_dir() {
-                return Err(format!("Dossier introuvable pour « {} » : {}", spec.label, val));
-            }
-        } else if !p.is_file() {
-            return Err(format!("Fichier introuvable pour « {} » : {}", spec.label, val));
+            (!p.is_dir()).then_some("PREPARE_FOLDER_NOT_FOUND")
+        } else {
+            (!p.is_file()).then_some("PREPARE_FILE_NOT_FOUND")
+        };
+        if let Some(code) = missing {
+            return Err(format!("{}|{}|{}", code, val, spec.label));
         }
     }
 
@@ -411,18 +387,20 @@ pub(super) async fn run_prepare_wizard_inner(
         }
     }
 
+    // The manifest's own label when it has one, in its author's words
+    let preparing = match game.prepare_label.as_deref().map(str::trim) {
+        Some(label) if !label.is_empty() => ProgressText::Raw(label.to_string()),
+        _ => ProgressText::key("progress.preparing"),
+    };
     emit_progress(
         app,
         &game.id,
         &game.name,
         "build",
         0.04,
-        game.prepare_label
-            .as_deref()
-            .unwrap_or("Préparation du jeu en cours..."),
+        preparing.clone(),
         Some(format!("{} {}", prog_rel, final_args.join(" "))),
         false,
-        None,
     );
 
     run_prepare_stream(
@@ -435,6 +413,7 @@ pub(super) async fn run_prepare_wizard_inner(
         &install_dir,
         0.05,
         0.96,
+        preparing,
     )
     .await?;
 
@@ -453,17 +432,7 @@ pub(super) async fn run_prepare_wizard_inner(
         save_library(&lib)?;
     }
 
-    emit_progress(
-        app,
-        &game.id,
-        &game.name,
-        "done",
-        1.0,
-        "Préparation terminée",
-        None,
-        true,
-        None,
-    );
+    emit_progress(app, &game.id, &game.name, "done", 1.0, ProgressText::key("progress.prepared"), None, true);
 
     Ok(updated)
 }

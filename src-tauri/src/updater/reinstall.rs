@@ -10,7 +10,7 @@ pub async fn reinstall_game(app: AppHandle, game: GameEntry) -> Result<GameEntry
     let gname = game.name.clone();
     let res = reinstall_game_inner(&app, game).await;
     if let Err(ref e) = res {
-        emit_progress(&app, &gid, &gname, "error", 1.0, e, None, true, Some(e.clone()));
+        emit_failure(&app, &gid, &gname, e);
     }
     res
 }
@@ -47,7 +47,7 @@ pub(super) async fn reinstall_game_inner(
         .as_deref()
         .map(str::trim)
         .filter(|r| !r.is_empty())
-        .ok_or("Aucun dépôt Git configuré pour ce jeu.")?
+        .ok_or("NO_REPO")?
         .to_string();
     // Never over a game that works, nor one whose drive is unplugged: checked on the disk now,
     // not as the interface last saw it
@@ -66,7 +66,7 @@ pub(super) async fn reinstall_game_inner(
     }
 
     let release = download_release(app, &game.id, &game.name, &repo, &safe_id).await?;
-    backup_saves_before(app, &game, "pre-reinstall", "la réinstallation", 0.72).await?;
+    backup_saves_before(app, &game, "pre-reinstall", 0.72).await?;
     // The game may have been started from its folder during the download
     ensure_game_not_running(app, &game.id)?;
     let release_files = unpack_release(app, &game.id, &game.name, &release, &install_dir, &repo).await?;
@@ -102,10 +102,9 @@ pub(super) async fn reinstall_game_inner(
         &game.name,
         "done",
         1.0,
-        &format!("Réinstallé dans {}", install_dir.display()),
+        ProgressText::with("progress.reinstalled", json!({ "dir": install_dir.display().to_string() })),
         None,
         true,
-        None,
     );
     Ok(reinstalled)
 }

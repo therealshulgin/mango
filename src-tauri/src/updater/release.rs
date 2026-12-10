@@ -20,7 +20,7 @@ pub(super) fn parse_and_validate_repo(repo: &str) -> Result<ReleaseEndpoints, St
     if let Some(rest) = trimmed.strip_prefix("forgejo:") {
         let parts: Vec<&str> = rest.split('/').collect();
         if parts.len() != 3 {
-            return Err("Format de dépôt Forgejo invalide (attendu forgejo:hôte/owner/repo).".into());
+            return Err(format!("REPO_INVALID|{}", trimmed));
         }
         let host = parts[0].trim();
         let owner = parts[1].trim();
@@ -33,7 +33,7 @@ pub(super) fn parse_and_validate_repo(repo: &str) -> Result<ReleaseEndpoints, St
             || !valid_repo_segment(owner)
             || !valid_repo_segment(name)
         {
-            return Err("Identifiant de dépôt Forgejo non autorisé.".into());
+            return Err(format!("REPO_INVALID|{}", trimmed));
         }
         let api = format!("https://{}/api/v1/repos/{}/{}", host, owner, name);
         Ok(ReleaseEndpoints {
@@ -44,7 +44,7 @@ pub(super) fn parse_and_validate_repo(repo: &str) -> Result<ReleaseEndpoints, St
     } else {
         let parts: Vec<&str> = trimmed.split('/').collect();
         if parts.len() != 2 || !valid_repo_segment(parts[0]) || !valid_repo_segment(parts[1]) {
-            return Err("Identifiant de dépôt GitHub invalide (attendu owner/repo).".into());
+            return Err(format!("REPO_INVALID|{}", trimmed));
         }
         let api = format!("https://api.github.com/repos/{}/{}", parts[0], parts[1]);
         Ok(ReleaseEndpoints {
@@ -326,7 +326,7 @@ pub(super) fn release_http_failure(repo: &str, resp: &reqwest::Response) -> Stri
             .unwrap_or(60);
         return format!("GITHUB_RATE_LIMIT|{}", minutes);
     }
-    format!("API {} a retourné HTTP {}", repo, resp.status())
+    format!("RELEASE_HTTP|{}|{}", repo, resp.status())
 }
 
 /// GETs a release API document; `Ok(None)` when the server answers 404.
@@ -344,7 +344,7 @@ pub(super) async fn get_release_json(
         .get(validated)
         .send()
         .await
-        .map_err(|e| format!("Requête réseau échouée: {}", e))?;
+        .map_err(|e| format!("NETWORK_FAILED|{}", e))?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
