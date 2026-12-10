@@ -101,9 +101,10 @@ GPL-3.0), essayé avec succès.
    préparation, la bannière suit la langue choisie, nombres compris : le backend envoie une clé et
    ses valeurs, l'interface rédige le message. Les erreurs de ces opérations et du réseau sont des
    codes, traduits par un seul tableau. Un test vérifie que chaque clé et chaque code a son texte.
-10. **Messages d'erreur traduits, partout.** Une centaine d'erreurs restent écrites en dur, en
-    français ou en anglais : mods, sauvegardes, jaquettes, lancement, éditeur .ini, réglages. Elles
-    passeront par le même tableau de codes que celles de l'étape 9.
+10. **Messages d'erreur traduits, partout (fait).** Les erreurs que Mango écrit lui-même sont
+    toutes des codes, traduits par le tableau de l'interface : sauvegardes, mods, jaquettes,
+    raccourcis, lancement, DLL d'upscaling, éditeur .ini, écriture des fichiers. Un test refuse
+    toute nouvelle erreur écrite comme une phrase.
 11. **Découpage des derniers gros fichiers** : `SettingsModal.tsx`, `GameDetailDrawer.tsx` et
     `catalog.rs`, sans rien changer au comportement.
 12. **Remonter à l'auteur de Wondershot le cas des `.nup` en plusieurs titres**, que Mango
