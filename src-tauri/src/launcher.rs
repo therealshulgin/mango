@@ -105,11 +105,14 @@ struct ElevatedLaunchSpec<'a> {
 
 /// Static PowerShell script for direct UAC elevation when `launch_env` is empty.
 /// Reads every input from `$env:MANGO_*` — zero string interpolation.
+/// `Start-Process` reads its working directory as a wildcard pattern: a folder named
+/// `[0100…] Game` matched nothing and the launch failed (EXEC-04), hence the escape. The
+/// program's path needs none: Start-Process falls back to it as it is.
 const PS_ELEVATE_DIRECT: &str = r#"$ErrorActionPreference = 'Stop'
 try {
   $splat = @{
     FilePath = $env:MANGO_EXE
-    WorkingDirectory = $env:MANGO_WORKDIR
+    WorkingDirectory = [Management.Automation.WildcardPattern]::Escape($env:MANGO_WORKDIR)
     Verb = 'RunAs'
     PassThru = $true
   }
@@ -136,6 +139,7 @@ try {
 
 /// Static runner executed INSIDE the elevated PowerShell session when `launch_env` is non-empty,
 /// because `ShellExecuteEx("runas")` does not inherit environment variables from an unelevated caller.
+/// Its working directory is escaped like `PS_ELEVATE_DIRECT`'s.
 const PS_ELEVATED_ENV_RUNNER: &str = r#"param([string]$SpecPath)
 $ErrorActionPreference = 'Stop'
 $raw = [System.IO.File]::ReadAllText($SpecPath, [System.Text.Encoding]::UTF8)
@@ -148,7 +152,7 @@ if ($spec.env) {
 }
 $splat = @{
   FilePath = [string]$spec.exe
-  WorkingDirectory = [string]$spec.cwd
+  WorkingDirectory = [Management.Automation.WildcardPattern]::Escape([string]$spec.cwd)
   PassThru = $true
 }
 if ($spec.args -and ([string]$spec.args).Length -gt 0) {
@@ -616,4 +620,82 @@ pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), Str
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("taskkill a échoué pour le PID {}", pid));
     Err(detail)
+}
+
+#[cfg(all(test, windows))]
+mod elevation_tests {
+    use super::*;
+    use std::os::windows::process::CommandExt;
+
+    /// Both elevation scripts, run without `RunAs` (no UAC prompt), with rundll32, which
+    /// exits at once and opens no window, as the game.
+    fn game_folder_with_brackets() -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("mango-elevate-{}", uuid::Uuid::new_v4()));
+        // Title ID folders are named so by convention (EXEC-04)
+        let game = root.join("[0100F2C0115B6000] Game");
+        fs::create_dir_all(&game).unwrap();
+        (root, game)
+    }
+
+    fn program() -> PathBuf {
+        let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        PathBuf::from(windows).join("System32").join("rundll32.exe")
+    }
+
+    #[test]
+    fn an_elevated_launch_starts_in_a_folder_with_brackets() {
+        let (root, game) = game_folder_with_brackets();
+        let script: String = PS_ELEVATE_DIRECT
+            .lines()
+            .filter(|l| !l.contains("Verb = 'RunAs'"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .env("MANGO_EXE", program())
+            .env("MANGO_WORKDIR", &game)
+            .env("MANGO_ARGS", "")
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let _ = fs::remove_dir_all(&root);
+        assert!(
+            out.status.success() && stdout.trim().starts_with("STARTED:"),
+            "{stdout} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn an_elevated_launch_with_its_environment_starts_in_a_folder_with_brackets() {
+        let (root, game) = game_folder_with_brackets();
+        let spec_path = root.join("spec.json");
+        let runner_path = root.join("runner.ps1");
+        let pid_path = root.join("pid.txt");
+        let (exe, cwd) = (program(), game.to_string_lossy().to_string());
+        let spec = ElevatedLaunchSpec {
+            exe: &exe.to_string_lossy(),
+            cwd: &cwd,
+            args: String::new(),
+            env: HashMap::from([("MANGO_TEST".to_string(), "1".to_string())]),
+            pid_file: pid_path.to_string_lossy().to_string(),
+        };
+        fs::write(&spec_path, serde_json::to_string(&spec).unwrap()).unwrap();
+        fs::write(&runner_path, PS_ELEVATED_ENV_RUNNER).unwrap();
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&runner_path)
+            .arg(&spec_path)
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        let pid = fs::read_to_string(&pid_path).unwrap_or_default();
+        let _ = fs::remove_dir_all(&root);
+        assert!(
+            out.status.success() && pid.trim().parse::<u32>().is_ok_and(|p| p > 0),
+            "pid {pid:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }
