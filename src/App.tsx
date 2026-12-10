@@ -665,6 +665,7 @@ export default function App() {
       {/* Authentic Switch 2 Bottom Hint Strip */}
       <HintBar
         lang={lang}
+        activeTab={activeTab}
         shownGames={shownGames}
         config={config}
         unpreparedCount={unpreparedCount}

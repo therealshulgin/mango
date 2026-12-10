@@ -93,7 +93,9 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
                   {group.platform}
                 </span>
                 <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                  {t(lang, "cat.sheetSubtitle", { count: group.items.length })}
+                  {group.items.length > 1
+                    ? t(lang, "cat.sheetSubtitle", { count: group.items.length })
+                    : t(lang, "cat.sheetSubtitleOne")}
                 </span>
               </div>
             </div>
@@ -116,7 +118,8 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
             const unavailable = isUnavailableStatus(st);
             const notFound = st?.state === "not_found";
             const installed = installedRepos.has(item.repo.toLowerCase());
-            const recommended = idx === 0 && !unavailable;
+            // Nothing to recommend when the game has a single project
+            const recommended = idx === 0 && !unavailable && group.items.length > 1;
             const installing = installingId === item.id;
             const loc = localizeCatalogItem(lang, item);
             const date = st?.published_at ? formatReleaseDate(st.published_at, lang) : null;

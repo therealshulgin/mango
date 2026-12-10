@@ -47,6 +47,10 @@ export const fr = {
   "footer.options": "Options & .ini",
   "footer.catalog": "Catalogue",
   "footer.navigate": "Naviguer",
+  "footer.choose": "Choisir",
+  "footer.keyDetails": "X",
+  "footer.details": "Détails",
+  "footer.library": "Bibliothèque",
 
   // Tile
   "tile.updatePill": "MAJ",
@@ -670,6 +674,8 @@ export const fr = {
   "cat.installedSeveral": "{count} versions installées",
   "cat.sheetSubtitle":
     "{count} projets proposent ce jeu, chacun avec son dossier, ses sauvegardes et ses mods.",
+  "cat.sheetSubtitleOne":
+    "Un projet propose ce jeu, avec son dossier, ses sauvegardes et ses mods.",
   "lib.platformEmptyTitle": "Aucun jeu {platform} dans la bibliothèque",
   "lib.platformEmptyDesc":
     "Le catalogue en propose.",

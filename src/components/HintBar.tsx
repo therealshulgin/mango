@@ -2,9 +2,12 @@ import React from "react";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, MangoConfig } from "../types/mango";
+import type { MainTab } from "./TopBar";
 
 interface HintBarProps {
   lang: Lang;
+  /** The keys do not do the same thing in the library and in the catalog. */
+  activeTab: MainTab;
   shownGames: GameEntry[];
   config: MangoConfig;
   unpreparedCount: number;
@@ -13,12 +16,14 @@ interface HintBarProps {
 
 export const HintBar: React.FC<HintBarProps> = ({
   lang,
+  activeTab,
   shownGames,
   config,
   unpreparedCount,
   persistConfig,
 }) => {
   const emulatedCount = shownGames.filter((g) => g.adapter === "emulated").length;
+  const inCatalog = activeTab === "catalog";
   return (
   <footer
     className="px-7 py-2.5 flex items-center justify-between text-xs shrink-0 z-20"
@@ -75,16 +80,16 @@ export const HintBar: React.FC<HintBarProps> = ({
         >
           {t(lang, "footer.keyEnter")}
         </kbd>
-        {t(lang, "footer.launch")}
+        {t(lang, inCatalog ? "footer.choose" : "footer.launch")}
       </span>
       <span className="flex items-center gap-1.5">
         <kbd
           className="px-1.5 py-0.5 rounded-full font-bold"
           style={{ background: "var(--kbd-bg)" }}
         >
-          {t(lang, "footer.keyOptions")}
+          {t(lang, inCatalog ? "footer.keyDetails" : "footer.keyOptions")}
         </kbd>
-        {t(lang, "footer.options")}
+        {t(lang, inCatalog ? "footer.details" : "footer.options")}
       </span>
       <span className="flex items-center gap-1.5">
         <kbd
@@ -93,14 +98,14 @@ export const HintBar: React.FC<HintBarProps> = ({
         >
           L / R
         </kbd>
-        {t(lang, "footer.catalog")}
+        {t(lang, inCatalog ? "footer.library" : "footer.catalog")}
       </span>
       <span className="flex items-center gap-1.5">
         <kbd
           className="px-1.5 py-0.5 rounded-full font-bold"
           style={{ background: "var(--kbd-bg)" }}
         >
-          {config.view_mode === "grid" ? "← → ↑ ↓" : "← →"}
+          {inCatalog || config.view_mode === "grid" ? "← → ↑ ↓" : "← →"}
         </kbd>
         {t(lang, "footer.navigate")}
       </span>

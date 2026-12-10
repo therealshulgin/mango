@@ -29,6 +29,8 @@ export function formatReleaseDate(iso: string, lang: Lang): string | null {
 
 interface CatalogTileProps {
   lang: Lang;
+  /** The game whose sheet X opens, from the controller or the keyboard. */
+  navKey: string;
   item: CatalogItem;
   status?: CatalogItemStatus;
   installed: boolean;
@@ -49,6 +51,7 @@ interface CatalogTileProps {
 /** One catalog project as a square eShop-style tile, matching the library tiles. */
 export const CatalogTile: React.FC<CatalogTileProps> = ({
   lang,
+  navKey,
   item,
   status,
   installed,
@@ -121,11 +124,16 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
 
   return (
     <div
+      // One stop for the controller, on the main button (lib/gridNav.ts)
+      data-nav-tile=""
+      data-nav-key={navKey}
+      tabIndex={-1}
       className="flex flex-col gap-2.5 min-w-0"
       style={{ opacity: unavailable ? 0.55 : 1 }}
     >
       {/* Square cover, like the library tiles */}
       <div
+        data-nav-cover=""
         className="relative w-full aspect-square rounded-[22px] overflow-hidden select-none tile-idle"
         style={{
           background: `linear-gradient(145deg, ${item.accent_color}33 0%, var(--bg-surface) 100%)`,
@@ -219,6 +227,7 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
         <div className="flex items-center mt-auto">
           <button
             type="button"
+            data-nav-main=""
             onClick={variants.onChoose}
             className="flex-1 min-w-0 py-1.5 px-3 rounded-2xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all hover:brightness-110"
             style={{
@@ -234,6 +243,7 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
       <div className="flex items-center gap-1.5 mt-auto">
         <button
           type="button"
+          data-nav-main=""
           onClick={onInstall}
           disabled={blocked || unavailable}
           title={unavailableReason}

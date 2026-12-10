@@ -3,6 +3,7 @@ import type { MainTab } from "../components/TopBar";
 import type { CatalogGroup } from "../lib/catalogGroups";
 import { activateFocused, moveFocus, topDialog } from "../lib/dialog";
 import { useGamepad, type PadAction } from "../lib/gamepad";
+import { focusedTileKey, moveInGrid } from "../lib/gridNav";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, MangoConfig } from "../types/mango";
 
@@ -137,12 +138,16 @@ export function useAppNavigation({
       if (activeTab === "catalog") {
         const cat = catalogContainerRef.current;
         if (!cat) return;
-        if (action === "left" || action === "up") {
-          if (moveFocus(cat, -1)) sounds.tick();
-        } else if (action === "right" || action === "down") {
-          if (moveFocus(cat, 1)) sounds.tick();
+        if (action === "left" || action === "right" || action === "up" || action === "down") {
+          if (moveInGrid(cat, action)) sounds.tick();
         } else if (action === "confirm") {
           activateFocused(cat);
+        } else if (action === "details") {
+          const key = focusedTileKey(cat);
+          if (key) {
+            sounds.confirm();
+            setOpenGameKey(key);
+          }
         }
         return;
       }
@@ -242,26 +247,29 @@ export function useAppNavigation({
         target?.closest('button, a, [role="switch"]')
       );
 
-      if (activeTab === "library") {
+      // The catalog moves the same way; its buttons answer Enter and Space on their own
+      const inCatalog = activeTab === "catalog";
+      const lines = inCatalog || config.view_mode === "grid";
+      if (activeTab === "library" || inCatalog) {
         if (e.key === "ArrowLeft") {
           e.preventDefault();
           handleNavAction("left");
         } else if (e.key === "ArrowRight") {
           e.preventDefault();
           handleNavAction("right");
-        } else if (e.key === "ArrowUp" && config.view_mode === "grid") {
+        } else if (e.key === "ArrowUp" && lines) {
           e.preventDefault();
           handleNavAction("up");
-        } else if (e.key === "ArrowDown" && config.view_mode === "grid") {
+        } else if (e.key === "ArrowDown" && lines) {
           e.preventDefault();
           handleNavAction("down");
-        } else if (e.key === "Enter" && !e.repeat && !onNativeInteractive) {
+        } else if (!inCatalog && e.key === "Enter" && !e.repeat && !onNativeInteractive) {
           e.preventDefault();
           handleNavAction("confirm");
         } else if (
           !e.repeat &&
           (e.key.toLowerCase() === "x" ||
-            (e.key === " " && !onNativeInteractive))
+            (!inCatalog && e.key === " " && !onNativeInteractive))
         ) {
           e.preventDefault();
           handleNavAction("details");

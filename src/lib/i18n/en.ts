@@ -49,6 +49,10 @@ export const en: Record<keyof typeof fr, string> = {
   "footer.options": "Options & .ini",
   "footer.catalog": "Catalog",
   "footer.navigate": "Navigate",
+  "footer.choose": "Choose",
+  "footer.keyDetails": "X",
+  "footer.details": "Details",
+  "footer.library": "Library",
 
   // Tile
   "tile.updatePill": "UPD",
@@ -670,6 +674,8 @@ export const en: Record<keyof typeof fr, string> = {
   "cat.installedSeveral": "{count} versions installed",
   "cat.sheetSubtitle":
     "{count} projects offer this game, each with its own folder, saves and mods.",
+  "cat.sheetSubtitleOne":
+    "One project offers this game, with its own folder, saves and mods.",
   "lib.platformEmptyTitle": "No {platform} games in the library",
   "lib.platformEmptyDesc":
     "The catalog has some.",

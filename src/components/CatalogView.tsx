@@ -169,6 +169,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           return (
             <CatalogTile
               key={group.key}
+              navKey={group.key}
               lang={lang}
               item={item}
               status={catalogStatus[item.id]}
@@ -192,6 +193,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         return (
           <CatalogTile
             key={group.key}
+            navKey={group.key}
             lang={lang}
             item={{
               ...item,
@@ -224,6 +226,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   return (
     <div
       ref={containerRef}
+      data-nav-grid=""
       className="flex-1 overflow-y-auto mango-scroll px-8 py-6 space-y-5 relative z-10"
     >
       {/* Header strip + default install dir picker + remote source */}
@@ -413,6 +416,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   </h2>
                   <button
                     type="button"
+                    // The same filter as in the header: one stop less for the controller
+                    data-nav-skip=""
                     onClick={() => onPlatformFilterChange(pf)}
                     title={PLATFORM_TITLES[pf]}
                     className="px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums cursor-pointer hover:brightness-110"
