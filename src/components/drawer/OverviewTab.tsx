@@ -1,0 +1,206 @@
+import React from "react";
+import { Hammer } from "lucide-react";
+import { formatPlaytime } from "../../lib/api";
+import { t, type Lang } from "../../lib/i18n";
+import type { AdapterKind, GameEntry, UpdateInfo } from "../../types/mango";
+import { type DrawerTab } from "./DrawerTabs";
+import { MissingFilesCard } from "./MissingFilesCard";
+import { QuickActions } from "./QuickActions";
+import { UpdateCard } from "./UpdateCard";
+
+interface OverviewTabProps {
+  game: GameEntry;
+  lang: Lang;
+  updateInfo?: UpdateInfo;
+  updating: boolean;
+  /** For an emulated game: its recomp in the catalog, when there is one. */
+  recompName?: string;
+  onOpenRecomp?: () => void;
+  /** For an emulated game: how to quit it with the player's controller. */
+  quitHint?: string;
+  onReinstall: () => void;
+  onOpenPrepare: () => void;
+  onRunUpdate: () => void;
+  onOpenArtwork: () => void;
+  onCreateShortcut: () => void;
+  onToast: (msg: string) => void;
+  setTab: React.Dispatch<React.SetStateAction<DrawerTab>>;
+}
+
+function formatAdapterLabel(adapter: AdapterKind, lang: Lang): string {
+  switch (adapter) {
+    case "totk_recomp":
+      return "TotK Recomp";
+    case "dkb_recomp":
+      return "DKB Recomp";
+    case "longshot":
+      return "Longshot";
+    case "mkw_recomp":
+      return "MKW Recomp";
+    case "odyssey_recomp":
+      return "Odyssey Recomp";
+    case "las_recomp":
+      return "LAS Recomp";
+    case "recomp_manifest":
+      return "Recomp Manifest";
+    case "manual":
+      return t(lang, "drawer.adapterManual");
+    case "emulated":
+      return `${t(lang, "tile.emulation")} · gopher64`;
+    default:
+      return String(adapter).replace(/_/g, " ");
+  }
+}
+
+/**
+ * The game sheet's first tab: the recomp of an emulated game, the files to repair or the
+ * preparation to run, playtime and adapter, the update status and the quick actions.
+ */
+export const OverviewTab: React.FC<OverviewTabProps> = ({
+  game,
+  lang,
+  updateInfo,
+  updating,
+  recompName,
+  onOpenRecomp,
+  quitHint,
+  onReinstall,
+  onOpenPrepare,
+  onRunUpdate,
+  onOpenArtwork,
+  onCreateShortcut,
+  onToast,
+  setTab,
+}) => (
+  <>
+    {recompName && onOpenRecomp && (
+      <button
+        type="button"
+        onClick={onOpenRecomp}
+        className="w-full rounded-2xl p-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:brightness-110 transition-all"
+        style={{
+          background: "var(--bg-canvas)",
+          border: "1px solid var(--border-subtle)",
+        }}
+      >
+        <span className="min-w-0">
+          <span
+            className="block text-[11px] font-semibold"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {t(lang, "drawer.recompAvailable")}
+          </span>
+          <span className="block text-sm font-bold truncate">{recompName}</span>
+        </span>
+        <span className="text-xs font-bold shrink-0 text-[var(--accent-text)]">
+          {t(lang, "drawer.seeInCatalog")}
+        </span>
+      </button>
+    )}
+
+    {quitHint && (
+      <p className="text-xs font-semibold px-1" style={{ color: "var(--text-muted)" }}>
+        {quitHint}
+      </p>
+    )}
+
+    {game.missing_files && (
+      <MissingFilesCard
+        game={game}
+        lang={lang}
+        busy={updating}
+        onReinstall={onReinstall}
+      />
+    )}
+
+    {/* Prepare Wizard prompt when initial setup hasn't been completed yet */}
+    {game.needs_prepare && game.prepare_program && !game.missing_files && (
+      <div
+        className="rounded-2xl p-4 space-y-2.5"
+        style={{
+          background: "rgba(245, 158, 11, 0.12)",
+          border: "1px solid rgba(245, 158, 11, 0.35)",
+        }}
+      >
+        <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--warning)]">
+          <Hammer className="w-4 h-4 shrink-0" />
+          <span>{t(lang, "drawer.needsPrepareTitle")}</span>
+        </div>
+        <p
+          className="text-xs leading-relaxed"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          {game.prepare_label || t(lang, "drawer.needsPrepareDesc")}
+        </p>
+        <button
+          onClick={onOpenPrepare}
+          className="w-full py-2 rounded-xl text-xs font-bold text-white cursor-pointer hover:brightness-110"
+          style={{
+            background: "var(--warning-gradient)",
+          }}
+        >
+          {t(lang, "drawer.openPrepareWizard")}
+        </button>
+      </div>
+    )}
+
+    {/* Stats cards */}
+    <div className="grid grid-cols-2 gap-3">
+      <div
+        className="rounded-2xl p-3.5"
+        style={{
+          background: "var(--bg-canvas)",
+          border: "1px solid var(--border-subtle)",
+        }}
+      >
+        <div
+          className="text-[11px] font-semibold"
+          style={{ color: "var(--text-muted)" }}
+        >
+          {t(lang, "drawer.playtime")}
+        </div>
+        <div className="text-lg font-extrabold mt-0.5 tabular-nums">
+          {formatPlaytime(game.playtime_seconds, lang)}
+        </div>
+      </div>
+      <div
+        className="rounded-2xl p-3.5"
+        style={{
+          background: "var(--bg-canvas)",
+          border: "1px solid var(--border-subtle)",
+        }}
+      >
+        <div
+          className="text-[11px] font-semibold"
+          style={{ color: "var(--text-muted)" }}
+        >
+          {t(lang, "drawer.adapter")}
+        </div>
+        <div className="text-sm font-bold mt-1 truncate">
+          {formatAdapterLabel(game.adapter, lang)}
+        </div>
+      </div>
+    </div>
+
+    {/* Update status card */}
+    {updateInfo && (
+      <UpdateCard
+        lang={lang}
+        updateInfo={updateInfo}
+        updating={updating}
+        onRunUpdate={onRunUpdate}
+        onToast={onToast}
+      />
+    )}
+
+    {/* Quick Actions */}
+    <QuickActions
+      game={game}
+      lang={lang}
+      onOpenArtwork={onOpenArtwork}
+      onCreateShortcut={onCreateShortcut}
+      onToast={onToast}
+      setTab={setTab}
+    />
+  </>
+);
