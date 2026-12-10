@@ -20,11 +20,11 @@ Lichii. Chaque ajout doit servir le joueur sans alourdir l'application.
      - le plantage du scan sur certains noms de fichiers ;
      - le temps de jeu et la jaquette perdus ;
      - les mises à jour reproposées sans fin, ou suivies d'une préparation à l'aveugle.
-  3. **Le reste** (une trentaine de trouvailles basses), au fil de l'eau.
+  3. **Le reste** : une trentaine de trouvailles de gravité basse, traitées à l'étape 8.
 - **Découpage des fichiers trop gros (fait)** : `App.tsx`, `lib.rs`, `updater.rs`, `scanner.rs`,
   `dumps.rs`, `i18n.ts` et `GraphicsView.tsx` sont répartis en modules, sans rien changer au
-  comportement. Restent gros, à découper quand on y retouchera : `SettingsModal.tsx`,
-  `GameDetailDrawer.tsx`, `catalog.rs` et `artwork.rs`.
+  comportement. `artwork.rs` est en cours de découpage avec l'étape 5. Les derniers gros
+  fichiers sont découpés à l'étape 10.
 - **Textes de l'interface (fait)** : impersonnels, sobres et courts, sans tutoiement ni
   parenthèses explicatives.
 
@@ -76,23 +76,48 @@ GPL-3.0), essayé avec succès.
    3. **Finitions.** Sauvegardes jeu par jeu, réglages graphiques globaux, jusqu'à quatre
       manettes.
 
+### Release 0.5.0
+
+7. **README et version.** Le README présente l'émulation N64, les vignettes allégées, les `.nup`
+   Switch 2 Edition et les nouveaux textes. La version passe de 0.4.1 à 0.5.0 dans
+   `package.json`, `tauri.conf.json`, `Cargo.toml` et le badge du README.
+
+### Qualité : solder la dette
+
+8. **Les dernières trouvailles de la revue**, et les petits défauts relevés depuis :
+   - la trentaine de trouvailles de gravité basse de la revue adverse ;
+   - une recomp' installée depuis le catalogue sans manifeste peut apparaître en double quand sa
+     nouvelle release en apporte un ;
+   - les releases lues sur les pages publiques n'ont ni date ni nom ;
+   - la recherche automatique de jaquette peut donner une boîte sans rapport à un jeu au nom
+     inconnu ;
+   - l'assistant de préparation peut proposer comme dump un dossier qui contient le jeu lui-même.
+9. **Messages de progression traduits.** Les messages qu'envoie Mango pendant une installation,
+   une mise à jour ou une préparation sont encore en français seulement. Ils suivront la langue
+   choisie.
+10. **Découpage des derniers gros fichiers** : `SettingsModal.tsx`, `GameDetailDrawer.tsx` et
+    `catalog.rs`, sans rien changer au comportement.
+11. **Remonter à l'auteur de Wondershot le cas des `.nup` en plusieurs titres**, que Mango
+    contourne depuis l'étape 4.
+
 ### Expérience console
 
-7. **Manette dans le catalogue.** La navigation se fait aujourd'hui bouton par bouton. Elle
-   passerait en grille, par lignes et par colonnes.
-8. **Premier lancement guidé**, en trois écrans : dossier d'installation, dossiers de dumps (ROM
-   comprises), recomp' déjà installées. La détection automatique des disques existe déjà.
+12. **Manette dans le catalogue.** La navigation se fait aujourd'hui bouton par bouton. Elle
+    passerait en grille, par lignes et par colonnes.
+13. **Premier lancement guidé**, en trois écrans : dossier d'installation, dossiers de dumps (ROM
+    comprises), recomp' déjà installées. La détection automatique des disques existe déjà.
 
 ### Catalogue
 
-9. **Catalogue distant par défaut.**
-   - On publierait `catalog.json` dans le dépôt GitHub, et Mango pointerait dessus. Les nouveaux
-     projets arriveraient sans mettre à jour l'application. Le mécanisme existe déjà : le catalogue
-     distant est assaini et mis en cache.
-   - Il pourrait aussi porter la version épinglée du moteur d'émulation.
-   - Il faudrait aussi versionner les scripts de curation du catalogue, aujourd'hui gardés hors du
-     dépôt.
-10. **Un champ `recommended` dans le catalogue**, pour imposer la version recommandée d'un jeu
+14. **Catalogue distant par défaut.**
+    - On publierait `catalog.json` dans le dépôt GitHub, et Mango pointerait dessus. Les nouveaux
+      projets arriveraient sans mettre à jour l'application. Le mécanisme existe déjà : le
+      catalogue distant est assaini et mis en cache.
+    - Il pourrait aussi porter la version épinglée du moteur d'émulation et compléter les codes
+      cartouche.
+    - Il faudrait aussi versionner les scripts de curation du catalogue, aujourd'hui gardés hors
+      du dépôt.
+15. **Un champ `recommended` dans le catalogue**, pour imposer la version recommandée d'un jeu
     quand le choix automatique ne convient pas.
 
 ## Plus tard
@@ -104,6 +129,8 @@ GPL-3.0), essayé avec succès.
   - La mise à jour automatique passerait par le greffon updater de Tauri, avec des releases
     signées.
   - Les deux sont utiles dès que Mango est distribué, mais demandent de publier sur GitHub.
+- **D'autres consoles**, comme la SNES, seulement si leur émulateur se pilote sans jamais se
+  montrer.
 
 ## Ce que Mango ne fera pas
 
