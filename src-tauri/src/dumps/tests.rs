@@ -312,6 +312,25 @@ fn offers_the_keys_an_emulator_already_has() {
 }
 
 #[test]
+fn offers_the_keys_lichii_already_has() {
+    let install = TempDir::new();
+    let appdata = TempDir::new();
+    appdata.file("lichii/keys/prod.keys", b"keys");
+    let inputs = [spec("prod", "key", true, false, &["keys"])];
+    let found = find_candidates_in(
+        "Any game",
+        &install.0,
+        &inputs,
+        &[],
+        &emulator_key_folders_in(&appdata.0),
+    );
+    let best = &found["prod"][0];
+    assert_eq!(best.reason, "emulator");
+    assert_eq!(best.source.as_deref(), Some("Lichii"));
+    assert!(best.path.ends_with("prod.keys"));
+}
+
+#[test]
 fn verifies_a_known_n64_dump_in_any_byte_order() {
     let rom = n64_rom(b"NSME", N64Order::Big);
     let crc = !crc32_update(!0, &rom);

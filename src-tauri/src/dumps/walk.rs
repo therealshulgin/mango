@@ -125,12 +125,18 @@ pub(super) fn found(path: PathBuf, folder: bool, ext: String, size: u64) -> Foun
 
 /// Where Switch emulators keep the console's keys, which the player has often set up already.
 pub(super) fn emulator_key_folders() -> Vec<(String, PathBuf)> {
-    let Some(appdata) = dirs::config_dir() else {
-        return Vec::new();
-    };
+    dirs::config_dir()
+        .map(|appdata| emulator_key_folders_in(&appdata))
+        .unwrap_or_default()
+}
+
+/// The emulators' key folders that exist under `appdata` (`%APPDATA%` on Windows).
+pub(super) fn emulator_key_folders_in(appdata: &Path) -> Vec<(String, PathBuf)> {
     [
         ("Ryujinx", ["Ryujinx", "system"]),
         ("Eden", ["eden", "keys"]),
+        // Derived from Eden, with the same layout
+        ("Lichii", ["lichii", "keys"]),
         ("Citron", ["citron", "keys"]),
         ("Sudachi", ["sudachi", "keys"]),
         ("Suyu", ["suyu", "keys"]),
