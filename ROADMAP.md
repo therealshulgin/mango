@@ -113,8 +113,9 @@ GPL-3.0), essayé avec succès.
 
 ### Expérience console
 
-13. **Manette dans le catalogue.** La navigation se fait aujourd'hui bouton par bouton. Elle
-    passerait en grille, par lignes et par colonnes.
+13. **Manette dans le catalogue (fait).** La manette et les flèches du clavier passent d'une tuile
+    à l'autre, par lignes et par colonnes, au lieu de traverser chaque bouton. A active la tuile, X
+    ouvre la fiche du jeu, et la tuile choisie porte le halo de la bibliothèque.
 14. **Premier lancement guidé**, en trois écrans : dossier d'installation, dossiers de dumps (ROM
     comprises), recomp' déjà installées. La détection automatique des disques existe déjà.
 
