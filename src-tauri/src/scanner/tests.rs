@@ -383,3 +383,30 @@ fn the_prepare_program_gets_the_manifest_s_environment() {
     assert_eq!(PathBuf::from(home), Path::new(&entry.data_dir).join("cache").join("tools"));
     assert!(!entry.prepare_env.contains_key("NOT_TEXT"));
 }
+
+#[test]
+fn played_games_are_never_buried_under_the_rom_collection() {
+    let base = |name: &str, adapter: AdapterKind, played: Option<&str>| {
+        let mut g = entry_at(Path::new(r"C:\none"), Path::new(r"C:\none\game.exe"), false);
+        g.id = name.into();
+        g.name = name.into();
+        g.adapter = adapter;
+        g.offline = false;
+        g.last_played = played.map(String::from);
+        g
+    };
+    let mut lib = vec![
+        base("Zelda ROM", AdapterKind::Emulated, None),
+        base("Old recomp", AdapterKind::RecompManifest, Some("2026-12-01T10:00:00Z")),
+        base("Aero ROM", AdapterKind::Emulated, None),
+        base("Played ROM", AdapterKind::Emulated, Some("2026-12-09T10:00:00Z")),
+        base("New recomp", AdapterKind::RecompManifest, None),
+    ];
+    lib[0].offline = false;
+    sort_library(&mut lib);
+    let order: Vec<&str> = lib.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(
+        order,
+        ["New recomp", "Played ROM", "Old recomp", "Aero ROM", "Zelda ROM"]
+    );
+}

@@ -143,19 +143,26 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
     results
 }
 
-/// Library order: online before offline, most recently played first; among games never played,
-/// recomps before emulated games, then by name.
+/// Library order, online games before offline ones:
+/// 1. recomps never played yet (new installs, "Nouveau"), by name;
+/// 2. games played, most recent first, whatever their kind;
+/// 3. emulated games never played (the rest of the ROM collection), by name, so that hundreds
+///    of ROMs never bury the games actually played.
 pub fn sort_library(entries: &mut [GameEntry]) {
+    fn bucket(g: &GameEntry) -> u8 {
+        match (&g.last_played, g.adapter == AdapterKind::Emulated) {
+            (None, false) => 0,
+            (Some(_), _) => 1,
+            (None, true) => 2,
+        }
+    }
     entries.sort_by(|a, b| {
         a.offline
             .cmp(&b.offline)
-            .then_with(|| match (&b.last_played, &a.last_played) {
-                (Some(bl), Some(al)) => bl.cmp(al),
-                (Some(_), None) => std::cmp::Ordering::Less,
-                (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => (a.adapter == AdapterKind::Emulated)
-                    .cmp(&(b.adapter == AdapterKind::Emulated))
-                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+            .then_with(|| bucket(a).cmp(&bucket(b)))
+            .then_with(|| match (&a.last_played, &b.last_played) {
+                (Some(al), Some(bl)) => bl.cmp(al),
+                _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
             })
     });
 }
