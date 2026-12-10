@@ -193,7 +193,10 @@ pub fn upsert_manual_entry(lib: &mut Vec<GameEntry>, entry: GameEntry) {
             manual: false,
             ..existing.clone()
         };
+        // The dialog's repository too, which merge_one would replace by the catalog's
+        let repo = entry.repo.clone();
         let mut merged = scanner::merge_one(entry, Some(prev));
+        merged.repo = repo;
         merged.manual = true;
         merged.hidden = false;
         *existing = merged;
@@ -298,10 +301,11 @@ mod tests {
         tracked.hidden = true;
         let mut lib = vec![tracked.clone()];
 
-        // The same folder, added again with a name and arguments typed in the dialog
+        // The same folder, added again with a name, arguments and a repository typed in the dialog
         let mut typed = scanner::scan_single_folder(&game_dir).unwrap();
         typed.name = "DKB".into();
         typed.launch_args = vec!["--fullscreen".into()];
+        typed.repo = Some("someone/dkb-fork".into());
         typed.manual = true;
         upsert_manual_entry(&mut lib, typed);
 
@@ -309,6 +313,7 @@ mod tests {
         let g = &lib[0];
         assert_eq!(g.name, "DKB");
         assert_eq!(g.launch_args, vec!["--fullscreen".to_string()]);
+        assert_eq!(g.repo.as_deref(), Some("someone/dkb-fork"));
         assert_eq!(g.playtime_seconds, 36_000);
         assert_eq!(g.last_played, tracked.last_played);
         assert_eq!(g.cover_path, tracked.cover_path);

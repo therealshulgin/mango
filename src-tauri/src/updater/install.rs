@@ -123,9 +123,9 @@ pub(super) async fn install_catalog_project_inner(
     if entry.installed_version.is_none() {
         entry.installed_version = Some(info.latest_version.clone());
     }
-    if entry.repo.is_none() {
-        entry.repo = Some(item.repo.clone());
-    }
+    // Updates come from the catalog's repository, whatever the release's manifest names: that
+    // only says which project the files are for (NET-09)
+    entry.repo = Some(item.repo.clone());
     // The catalog knows the console; a manifest or a folder name may not (Nintendo 64 ports)
     entry.platform = item.platform.clone();
 

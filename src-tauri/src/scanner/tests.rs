@@ -332,6 +332,34 @@ fn a_new_release_has_to_be_prepared_again() {
 }
 
 #[test]
+fn a_release_never_moves_a_catalog_project_to_another_repository() {
+    // NET-09: the manifest of each new release decided where the next updates came from
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("Sacrappy/HeyListen", serde_json::json!({}));
+    let installed = scan_single_folder(&game).unwrap();
+    assert_eq!(installed.repo.as_deref(), Some("Sacrappy/HeyListen"));
+
+    // The next release names another repository: the catalog's stays, at every scan
+    tmp.manifest_game("someone-else/heylisten", serde_json::json!({}));
+    let updated = merge_one(scan_single_folder(&game).unwrap(), Some(installed));
+    assert_eq!(updated.repo.as_deref(), Some("Sacrappy/HeyListen"));
+    let mut rescanned = merge_one(scan_single_folder(&game).unwrap(), Some(updated));
+    assert_eq!(rescanned.repo.as_deref(), Some("Sacrappy/HeyListen"));
+    // Kept in the library in another form: back to the catalog's
+    rescanned.repo = Some("https://github.com/sacrappy/heylisten".into());
+    let merged = merge_one(scan_single_folder(&game).unwrap(), Some(rescanned));
+    assert_eq!(merged.repo.as_deref(), Some("Sacrappy/HeyListen"));
+
+    // A project the catalog does not know follows its manifest, as before
+    let other = TempDir::new();
+    let own = other.manifest_game("someone/game-recomp", serde_json::json!({}));
+    let first = scan_single_folder(&own).unwrap();
+    other.manifest_game("someone/game-recomp-ng", serde_json::json!({}));
+    let next = merge_one(scan_single_folder(&own).unwrap(), Some(first));
+    assert_eq!(next.repo.as_deref(), Some("someone/game-recomp-ng"));
+}
+
+#[test]
 fn an_odd_launcher_name_does_not_crash_the_scan() {
     // "İ" lowercases to two characters: a byte offset found in the lowercase name used to
     // cut the original name mid-character, and a panic aborts Mango (DATA-02)
