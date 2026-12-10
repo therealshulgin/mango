@@ -101,6 +101,12 @@ fn extract_largest_ico_png(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 pub(super) fn open_image_robust(path: &Path) -> Result<DynamicImage, String> {
+    open_image_with_bytes(path).map(|(_, img)| img)
+}
+
+/// An image file decoded, with the bytes it was decoded from: a `.ico`'s largest PNG frame, or
+/// the whole file.
+pub(super) fn open_image_with_bytes(path: &Path) -> Result<(Vec<u8>, DynamicImage), String> {
     let raw = read_image_file(path)?;
     if path
         .extension()
@@ -110,11 +116,12 @@ pub(super) fn open_image_robust(path: &Path) -> Result<DynamicImage, String> {
     {
         if let Some(png_bytes) = extract_largest_ico_png(&raw) {
             if let Ok(img) = decode_image_bytes(&png_bytes) {
-                return Ok(img);
+                return Ok((png_bytes, img));
             }
         }
     }
-    decode_image_bytes(&raw).map_err(|e| format!("Invalid image: {}", e))
+    let img = decode_image_bytes(&raw).map_err(|e| format!("Invalid image: {}", e))?;
+    Ok((raw, img))
 }
 
 /// Cheap validity check (header only) used to decide whether existing artwork is usable.

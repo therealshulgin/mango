@@ -218,12 +218,36 @@ fn pick_best_sgdb_game<'a>(query: &str, candidates: &'a [SteamGridGame]) -> Opti
     candidates.first()
 }
 
+/// True when an eShop title names the game called `name`: the same words, or the words of the
+/// one whole and in order within the other's (an edition, a subtitle), two words at least. A
+/// game whose name the eShop does not know got the first box it answered with (HANDOVER-15).
+fn same_game_title(title: &str, name: &str) -> bool {
+    let (title, name) = (normalize_title_for_match(title), normalize_title_for_match(name));
+    if title.is_empty() || name.is_empty() {
+        return false;
+    }
+    if title == name {
+        return true;
+    }
+    let (short, long) = if title.len() < name.len() { (&title, &name) } else { (&name, &title) };
+    short.contains(' ') && format!(" {long} ").contains(&format!(" {short} "))
+}
+
 /// Searches Nintendo of Europe's public eShop catalog for official 1:1 Switch & Switch 2 artwork.
 /// Requires ZERO API key.
 pub async fn nintendo_search_artwork(
     query: &str,
     preferred_platform: Option<&str>,
 ) -> Result<Vec<SteamGridAsset>, String> {
+    let found = nintendo_search(query, preferred_platform).await?;
+    Ok(found.into_iter().map(|(_, asset)| asset).collect())
+}
+
+/// The eShop's boxes for `query`, best first, each with the title of the game it shows.
+async fn nintendo_search(
+    query: &str,
+    preferred_platform: Option<&str>,
+) -> Result<Vec<(String, SteamGridAsset)>, String> {
     let cleaned = clean_sgdb_query(query);
     if cleaned.is_empty() {
         return Ok(Vec::new());
@@ -265,7 +289,7 @@ pub async fn nintendo_search_artwork(
         .map(|p| p.to_lowercase() == "switch")
         .unwrap_or(false);
 
-    let mut scored: Vec<(i32, SteamGridAsset)> = Vec::new();
+    let mut scored: Vec<(i32, String, SteamGridAsset)> = Vec::new();
 
     if let Some(docs) = resp
         .get("response")
@@ -336,11 +360,12 @@ pub async fn nintendo_search_artwork(
                 } else {
                     raw_u.to_string()
                 };
-                if scored.iter().any(|(_, a)| a.url == full_url) {
+                if scored.iter().any(|(_, _, a)| a.url == full_url) {
                     continue;
                 }
                 scored.push((
                     base_score + kind_bonus - (idx as i32),
+                    title.to_string(),
                     SteamGridAsset {
                         id: 900_000 + scored.len() as u64,
                         url: full_url.clone(),
@@ -356,7 +381,7 @@ pub async fn nintendo_search_artwork(
     }
 
     scored.sort_by(|a, b| b.0.cmp(&a.0));
-    Ok(scored.into_iter().map(|(_, a)| a).take(20).collect())
+    Ok(scored.into_iter().map(|(_, title, a)| (title, a)).take(20).collect())
 }
 
 /// Automatically searches for a game cover using Official Nintendo eShop (no API key required)
@@ -424,16 +449,20 @@ pub async fn auto_fetch_artwork_for_game(
         }
 
         for q in queries {
-            match nintendo_search_artwork(&q, Some(&game.platform)).await {
-                Ok(assets) if !assets.is_empty() => {
-                    for asset in assets.iter().take(3) {
+            match nintendo_search(&q, Some(&game.platform)).await {
+                Ok(found) => {
+                    // A box of this very game only, whatever else the eShop answers with
+                    let fitting = found
+                        .iter()
+                        .filter(|(title, _)| same_game_title(title, &primary))
+                        .take(3);
+                    for (_, asset) in fitting {
                         match download_artwork(&game.id, &asset.url).await {
                             Ok(paths) => return Ok(paths),
                             Err(e) => last_err = e,
                         }
                     }
                 }
-                Ok(_) => {}
                 Err(e) => last_err = e,
             }
         }
@@ -514,6 +543,33 @@ mod tests {
         assert_eq!(urls[2], format!("{LIBRETRO_N64_BOXARTS}Super%20Mario%2064%20%28Europe%29.png"));
         // A dump already named after the USA is not tried twice
         assert_eq!(libretro_boxart_urls(r"C:\Mario Kart 64 (USA).z64").len(), 2);
+    }
+
+    #[test]
+    fn an_eshop_box_is_taken_for_the_same_game_only() {
+        // HANDOVER-15: test entries ("Jeu sur disque externe", "Port maison") got unrelated boxes
+        let wonder = "Super Mario Bros.\u{2122} Wonder \u{2013} Nintendo Switch 2 Edition + Meetup";
+        let totk = "The Legend of Zelda: Tears of the Kingdom";
+        for (title, name) in [
+            (totk, totk),
+            (totk, "Tears of the Kingdom"),
+            (wonder, "Super Mario Bros. Wonder"),
+            ("Donkey Kong Bananza", "Donkey Kong Bananza PC"),
+            ("Pokémon Legends: Z-A", "Pokémon Legends Z-A"),
+            ("Celeste", "Celeste"),
+        ] {
+            assert!(same_game_title(title, name), "{title} / {name}");
+        }
+        for (title, name) in [
+            ("Donkey Kong Bananza", "Jeu sur disque externe"),
+            ("Mario Kart World", "Port maison"),
+            ("Super Mario Odyssey", "Mario"),
+            ("Splatoon 3", "Splatoon"),
+            ("Mario Kart 8 Deluxe", "Mario Kart World"),
+            ("Hyrule Warriors: Age of Calamity", "Hyrule Warriors: Age of Imprisonment"),
+        ] {
+            assert!(!same_game_title(title, name), "{title} / {name}");
+        }
     }
 
     #[test]

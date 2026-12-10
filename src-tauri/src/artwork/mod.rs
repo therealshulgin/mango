@@ -6,6 +6,7 @@ use crate::models::{GameEntry, SteamGridAsset, SteamGridGame};
 use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
 use serde_json::Value;
+use std::borrow::Cow;
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -62,20 +63,28 @@ fn is_cover_file_of(fname: &str, game_id: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn save_cover_png(game_id: &str, img: &DynamicImage) -> Result<PathBuf, String> {
-    let mut buf = Cursor::new(Vec::new());
-    img.write_to(&mut buf, ImageFormat::Png)
-        .map_err(|e| format!("Failed to save cover: {}", e))?;
-    save_cover_file(game_id, "png", buf.get_ref())
+fn save_cover_as_is(game_id: &str, bytes: &[u8], img: &DynamicImage) -> Result<PathBuf, String> {
+    let (ext, contents) = cover_contents(bytes, img)?;
+    save_cover_file(game_id, ext, &contents)
 }
 
-/// A downloaded PNG or JPEG is kept as it came: re-encoding it as PNG made it 2 to 5 times
-/// heavier (HANDOVER-20). Other formats are converted to PNG.
-fn save_downloaded_cover(game_id: &str, bytes: &[u8], img: &DynamicImage) -> Result<PathBuf, String> {
+/// What a cover's file holds, and its extension. A PNG or JPEG is kept as it came, downloaded or
+/// picked on the disk: re-encoding it as PNG made it 2 to 5 times heavier (HANDOVER-20), and a
+/// photo too heavy for its icon to be read back ("Image file too large"). Other formats become
+/// PNG.
+fn cover_contents<'a>(
+    bytes: &'a [u8],
+    img: &DynamicImage,
+) -> Result<(&'static str, Cow<'a, [u8]>), String> {
     match image::guess_format(bytes) {
-        Ok(ImageFormat::Png) => save_cover_file(game_id, "png", bytes),
-        Ok(ImageFormat::Jpeg) => save_cover_file(game_id, "jpg", bytes),
-        _ => save_cover_png(game_id, img),
+        Ok(ImageFormat::Png) => Ok(("png", Cow::Borrowed(bytes))),
+        Ok(ImageFormat::Jpeg) => Ok(("jpg", Cow::Borrowed(bytes))),
+        _ => {
+            let mut buf = Cursor::new(Vec::new());
+            img.write_to(&mut buf, ImageFormat::Png)
+                .map_err(|e| format!("Failed to save cover: {}", e))?;
+            Ok(("png", Cow::Owned(buf.into_inner())))
+        }
     }
 }
 
@@ -147,11 +156,12 @@ pub fn reuse_saved_cover(game_id: &str) -> Option<(String, String)> {
     ))
 }
 
-/// Imports a local image file as the game's cover (saved as PNG in Mango cache) and creates its HD .ico.
+/// Imports a local image file as the game's cover (into Mango's cache, a PNG or JPEG as it is)
+/// and creates its HD .ico.
 pub fn import_local_artwork(game_id: &str, source_path: &Path) -> Result<(String, String), String> {
     ensure_safe_game_id(game_id)?;
-    let img = open_image_robust(source_path)?;
-    let cover = save_cover_png(game_id, &img)?;
+    let (bytes, img) = open_image_with_bytes(source_path)?;
+    let cover = save_cover_as_is(game_id, &bytes, &img)?;
     adopt_cover(&artwork_dir(), game_id, cover, |c| generate_hd_ico(c, game_id, true))
 }
 
@@ -172,7 +182,7 @@ pub async fn download_artwork(game_id: &str, url: &str) -> Result<(String, Strin
     let gid = game_id.to_string();
     tokio::task::spawn_blocking(move || {
         let img = decode_image_bytes(&bytes)?;
-        let cover = save_downloaded_cover(&gid, &bytes, &img)?;
+        let cover = save_cover_as_is(&gid, &bytes, &img)?;
         adopt_cover(&artwork_dir(), &gid, cover, |c| generate_hd_ico(c, &gid, true))
     })
     .await
@@ -182,6 +192,35 @@ pub async fn download_artwork(game_id: &str, url: &str) -> Result<(String, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cover_picked_on_the_disk_is_kept_as_it_is() {
+        // Re-encoded as PNG, a photo could grow past the size its icon is read back from: the
+        // import failed with "Image file too large"
+        let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(64, 48, |x, y| {
+            image::Rgb([(x * 4) as u8, (y * 5) as u8, 128])
+        }));
+        let encoded = |format: ImageFormat| {
+            let mut buf = Cursor::new(Vec::new());
+            img.write_to(&mut buf, format).unwrap();
+            buf.into_inner()
+        };
+        let dir = std::env::temp_dir().join(format!("mango-cover-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let jpeg = encoded(ImageFormat::Jpeg);
+        let photo = dir.join("photo.jpg");
+        fs::write(&photo, &jpeg).unwrap();
+        let (bytes, decoded) = open_image_with_bytes(&photo).unwrap();
+        let (ext, contents) = cover_contents(&bytes, &decoded).unwrap();
+        assert_eq!((ext, contents.as_ref()), ("jpg", jpeg.as_slice()));
+        // A PNG as well; another format becomes a PNG
+        let png = encoded(ImageFormat::Png);
+        assert_eq!(cover_contents(&png, &img).unwrap(), ("png", Cow::Borrowed(png.as_slice())));
+        let bmp = encoded(ImageFormat::Bmp);
+        let (ext, contents) = cover_contents(&bmp, &img).unwrap();
+        assert_eq!((ext, image::guess_format(&contents).ok()), ("png", Some(ImageFormat::Png)));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_previous_cover_stays_until_the_new_one_has_its_icon() {
