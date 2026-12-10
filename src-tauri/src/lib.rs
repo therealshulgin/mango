@@ -12,6 +12,7 @@ mod launcher;
 mod models;
 mod mods;
 pub mod net;
+mod nup;
 mod runtimes;
 mod scanner;
 mod updater;

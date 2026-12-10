@@ -387,6 +387,20 @@ pub(super) async fn run_prepare_wizard_inner(
         }
     }
 
+    // A .nup whose newest title is not the whole game: the builder gets a whole folder instead
+    let mut inputs = inputs;
+    for spec in game.prepare_inputs.iter().filter(|s| s.accepts_folder) {
+        let Some(val) = inputs.get(&spec.id).map(|v| PathBuf::from(v.trim())) else {
+            continue;
+        };
+        let is_nup = val.extension().is_some_and(|e| e.eq_ignore_ascii_case("nup"));
+        if is_nup && val.is_file() {
+            if let Some(folder) = whole_game_folder(app, &game, &val).await? {
+                inputs.insert(spec.id.clone(), folder.to_string_lossy().to_string());
+            }
+        }
+    }
+
     let mut final_args = substitute_prepare_args(&game.prepare_args, &inputs, &install_dir, &data_dir);
 
     // Append checked build options (DLSS, FSR 4, etc.) with template expansion

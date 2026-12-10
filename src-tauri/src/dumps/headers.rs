@@ -104,30 +104,12 @@ pub(super) fn u64_at(b: &[u8], at: usize) -> Option<u64> {
 }
 
 /// The titles of a `.nup` package (game, update, DLC), each with whether it holds code, or
-/// `None` if the file isn't one. `NUP` and a version at 0; a table of contents at 0x80
-/// (`TOC\x01`, u32 title count...); 0x40-byte title rows from 0xB0: u64 title ID, u32 root,
-/// u32 exefs (0xFFFFFFFF when the title has no code, like an add-on), u32 romfs, u32 version,
-/// little-endian.
+/// `None` if the file isn't one (`crate::nup` reads the format). None at all when one of them
+/// doesn't look like a Switch title ID.
 pub(super) fn nup_titles(path: &Path) -> Option<Vec<(u64, bool)>> {
-    let mut file = File::open(path).ok()?;
-    let mut head = [0u8; 0xB0];
-    file.read_exact(&mut head).ok()?;
-    if &head[0..3] != b"NUP" {
-        return None;
-    }
-    let mut titles = Vec::new();
-    let count = u32_at(&head, 0x84).unwrap_or(0) as usize;
-    if &head[0x80..0x84] == b"TOC\x01" && (1..=256).contains(&count) {
-        let mut rows = vec![0u8; count * 0x40];
-        if file.read_exact(&mut rows).is_ok() {
-            titles = rows
-                .chunks_exact(0x40)
-                .filter_map(|row| Some((u64_at(row, 0)?, u32_at(row, 12)? != u32::MAX)))
-                .collect();
-            if !titles.iter().all(|(id, _)| plausible_title_id(*id)) {
-                titles.clear();
-            }
-        }
+    let mut titles = crate::nup::title_ids(path)?;
+    if !titles.iter().all(|(id, _)| plausible_title_id(*id)) {
+        titles.clear();
     }
     Some(titles)
 }

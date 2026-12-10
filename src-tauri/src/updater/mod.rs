@@ -25,6 +25,7 @@ mod prepare;
 mod install;
 mod update;
 mod reinstall;
+mod nup_folder;
 #[cfg(test)]
 mod tests;
 
@@ -44,6 +45,8 @@ use self::install::*;
 use self::update::*;
 #[allow(unused_imports)]
 use self::reinstall::*;
+#[allow(unused_imports)]
+use self::nup_folder::*;
 pub use self::install::install_catalog_project;
 pub use self::prepare::run_prepare_wizard;
 pub use self::reinstall::reinstall_game;

@@ -402,3 +402,55 @@ fn a_failed_preparation_says_why() {
     );
     assert_eq!(prepare_failure(None, &[], &[], Some(3)), "La préparation a échoué : code de sortie 3");
 }
+
+fn nup_title(index: usize, id: u64, version: u32, has_code: bool, romfs_files: usize) -> crate::nup::NupTitle {
+    crate::nup::NupTitle { index, id, version, has_code, romfs_files }
+}
+
+#[test]
+fn a_split_nup_is_extracted_title_by_title() {
+    // Super Mario Bros. Wonder - Nintendo Switch 2 Edition (v1.2.1 & DLC): the game and its update
+    // share their title ID, so the tool is told their index; the add-on alone has its own
+    let titles = [
+        nup_title(0, 0x0400_1510_0B51_4001, 0, true, 36_842),
+        nup_title(1, 0x0400_1510_0B51_4001, 327_680, true, 1),
+        nup_title(2, 0x0100_1510_0B51_5001, 0, false, 26_449),
+    ];
+    let plan = crate::nup::split_package(&titles).expect("split");
+    let steps: Vec<_> = extraction_steps(&titles, &plan)
+        .expect("steps")
+        .into_iter()
+        .map(|(title, dlc, romfs_only, _)| (title, dlc, romfs_only))
+        .collect();
+    assert_eq!(
+        steps,
+        vec![
+            ("0".to_string(), false, false),
+            ("1".to_string(), false, false),
+            ("010015100b515001".to_string(), true, true),
+        ]
+    );
+    // An earlier title whose version reads as the index: the tool would take that one
+    let clash = [nup_title(0, 7, 1, true, 10), nup_title(1, 7, 0, true, 10)];
+    assert_eq!(title_arg(&clash, 1), None);
+}
+
+#[test]
+fn a_whole_folder_goes_next_to_its_nup_and_is_reused() {
+    let dir = std::env::temp_dir().join(format!("mango-nupdir-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let package = dir.join("Game (v1.2.1 & DLC).nup");
+    fs::write(&package, b"NUP").unwrap();
+    let first = dir.join("Game (v1.2.1 & DLC)");
+    assert_eq!(folder_for(&package, "s1"), Some((first.clone(), false)));
+    // A folder of the player's with that name stays: the next name is taken
+    fs::create_dir_all(&first).unwrap();
+    let second = dir.join("Game (v1.2.1 & DLC) (2)");
+    assert_eq!(folder_for(&package, "s1"), Some((second.clone(), false)));
+    // Made by Mango from this package: reused; from another state of it: made again
+    fs::create_dir_all(&second).unwrap();
+    fs::write(second.join(".mango-nup"), "s1").unwrap();
+    assert_eq!(folder_for(&package, "s1"), Some((second.clone(), true)));
+    assert_eq!(folder_for(&package, "s2"), Some((second, false)));
+    let _ = fs::remove_dir_all(&dir);
+}
