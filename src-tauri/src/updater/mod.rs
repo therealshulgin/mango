@@ -19,6 +19,7 @@ use tokio::process::Command;
 
 mod names;
 mod release;
+mod pages;
 mod files;
 mod prepare;
 mod install;
@@ -31,6 +32,8 @@ mod tests;
 use self::names::*;
 #[allow(unused_imports)]
 use self::release::*;
+#[allow(unused_imports)]
+use self::pages::*;
 #[allow(unused_imports)]
 use self::files::*;
 #[allow(unused_imports)]
@@ -47,6 +50,8 @@ pub use self::reinstall::reinstall_game;
 pub use self::release::fetch_latest_release;
 pub use self::update::run_game_update;
 pub(crate) use self::release::is_newer;
+#[cfg(test)]
+pub(crate) use self::pages::release_from_pages;
 #[cfg(test)]
 pub(crate) use self::release::pick_windows_asset_for;
 pub(crate) use self::release::up_to_date_info;

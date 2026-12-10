@@ -274,3 +274,82 @@ fn a_broken_game_is_reinstalled_only_into_a_folder_still_its_own() {
     assert!(may_reinstall_into(&dir, "SOMEONE/proj"));
     let _ = fs::remove_dir_all(&root);
 }
+
+/// One file row of an `expanded_assets` page, as github.com serves it (December 2026).
+fn asset_row(href: &str, size: &str) -> String {
+    format!(
+        r#"<li data-view-component="true" class="Box-row d-flex flex-column flex-md-row">      <div data-view-component="true" class="d-flex flex-justify-start flex-items-center col-12 col-md-6">
+        <span class="d-flex flex-items-start">
+          <svg aria-hidden="true" height="16" viewBox="0 0 16 16" version="1.1" width="16" class="octicon octicon-package color-fg-muted mr-2 flex-shrink-0"><path d="m8.878.392 5.25 3.045Z"></path></svg>
+          <a href="{href}" rel="nofollow" data-turbo="false" class="wb-break-all">
+            <span class="text-bold">{name}</span>
+          </a>
+        </span>
+</div>      <div data-view-component="true" class="d-flex flex-auto flex-wrap flex-justify-end flex-items-center col-md-6">
+          <span class="Truncate text-mono text-small color-fg-muted"><span class="Truncate-text">sha256:997e2b5e5ff4988e30e0d3294c0e68a45dfea791ef58c129b783eb45bd200291</span></span>
+          <span style="white-space: nowrap;" class="color-fg-muted text-right flex-shrink-0">{size}</span>
+          <span style="white-space: nowrap;" class="color-fg-muted text-right flex-shrink-0"><relative-time datetime="2026-11-29T20:23:17Z" class="no-wrap" prefix="">2026-11-29T20:23:17Z</relative-time></span>
+</div></li>
+"#,
+        href = href,
+        name = href.rsplit('/').next().unwrap_or(""),
+        size = size,
+    )
+}
+
+#[test]
+fn the_files_of_a_release_are_read_on_its_public_page() {
+    // HeyListen v0.4.4, as github.com/Sacrappy/HeyListen/releases/expanded_assets/v0.4.4 lists it
+    let dir = "/Sacrappy/HeyListen/releases/download/v0.4.4";
+    let mut html = String::from(r#"<div class="Box Box--condensed mt-3"><ul data-view-component="true">"#);
+    for (file, size) in [
+        ("heylisten-linux.txt", "1.36 KB"),
+        ("HeyListen-v0.4.4-Linux-x64.AppImage", "228 MB"),
+        ("HeyListen-v0.4.4-Windows-x64.zip", "466 MB"),
+        ("HeyListenBuilder.exe", "160 KB"),
+        ("SHA256SUMS.txt", "1.64 KB"),
+    ] {
+        html.push_str(&asset_row(&format!("{}/{}", dir, file), size));
+    }
+    // The source code GitHub adds, and links that are not files of the release on github.com
+    html.push_str(&asset_row("/Sacrappy/HeyListen/archive/refs/tags/v0.4.4.zip", ""));
+    html.push_str(&asset_row("https://evil.example/o/r/releases/download/v1/Game-Windows-x64.zip", "999 MB"));
+    html.push_str(&asset_row("//evil.example/o/r/releases/download/v1/Game-Windows-x64.zip", "999 MB"));
+    html.push_str("</ul></div>");
+
+    let assets = parse_expanded_assets(&html);
+    assert_eq!(assets.len(), 5);
+    assert_eq!(assets[2]["name"], "HeyListen-v0.4.4-Windows-x64.zip");
+    assert_eq!(assets[2]["size"], 466 * 1_048_576);
+    assert_eq!(assets[3]["size"], 160 * 1024);
+    let picked = pick_windows_asset_for(&assets, true).expect("the Windows build");
+    assert_eq!(picked.name, "HeyListen-v0.4.4-Windows-x64.zip");
+    assert_eq!(
+        picked.url,
+        "https://github.com/Sacrappy/HeyListen/releases/download/v0.4.4/HeyListen-v0.4.4-Windows-x64.zip"
+    );
+
+    // Encoded names and escaped addresses
+    let odd = parse_expanded_assets(&format!(
+        "{}{}",
+        asset_row("/o/r/releases/download/v1.0%2Bb7/Game%2BDLC-win64.zip", "1 GB"),
+        asset_row("/o/r/releases/download/v1/Tom&amp;Jerry-win64.zip", "12.5 MB"),
+    ));
+    assert_eq!(odd[0]["name"], "Game+DLC-win64.zip");
+    assert_eq!(odd[0]["browser_download_url"], "https://github.com/o/r/releases/download/v1.0%2Bb7/Game%2BDLC-win64.zip");
+    assert_eq!(odd[0]["size"], 1_073_741_824);
+    assert_eq!(odd[1]["name"], "Tom&Jerry-win64.zip");
+    assert_eq!(odd[1]["browser_download_url"], "https://github.com/o/r/releases/download/v1/Tom&Jerry-win64.zip");
+
+    // A page GitHub changed or cut short gives nothing to install: the API decides then
+    assert!(parse_expanded_assets("<html><body>Not Found</body></html>").is_empty());
+    assert!(pick_windows_asset_for(&parse_expanded_assets(&html[..200]), true).is_none());
+}
+
+#[test]
+fn tags_are_encoded_like_github_addresses() {
+    assert_eq!(encode_tag("v0.4.4"), "v0.4.4");
+    assert_eq!(encode_tag("v1.0+build7"), "v1.0%2Bbuild7");
+    assert_eq!(encode_tag("release/2.0 beta"), "release/2.0%20beta");
+    assert_eq!(encode_tag("v1#2?x"), "v1%232%3Fx");
+}

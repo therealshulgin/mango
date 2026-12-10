@@ -321,7 +321,7 @@ fn is_fresh(status: &CatalogItemStatus) -> bool {
 
 /// What `HEAD https://github.com/<repo>/releases/latest` tells, without downloading anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum LatestRelease {
+pub(crate) enum LatestRelease {
     /// No such repository (deleted or made private).
     Missing,
     /// Tag of the newest stable release.
@@ -333,7 +333,7 @@ enum LatestRelease {
     Unknown,
 }
 
-fn interpret_latest_redirect(status: u16, location: Option<&str>) -> LatestRelease {
+pub(crate) fn interpret_latest_redirect(status: u16, location: Option<&str>) -> LatestRelease {
     if status == 404 {
         return LatestRelease::Missing;
     }
@@ -366,7 +366,7 @@ fn interpret_latest_redirect(status: u16, location: Option<&str>) -> LatestRelea
     LatestRelease::Unknown
 }
 
-fn percent_decode(raw: &str) -> String {
+pub(crate) fn percent_decode(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
     let mut out = Vec::with_capacity(bytes.len());
@@ -387,7 +387,7 @@ fn percent_decode(raw: &str) -> String {
 
 /// Reads `(tag, date)` for each release of a GitHub `releases.atom` feed, newest first.
 /// Entries cut off by a truncated download are skipped.
-fn parse_release_feed(xml: &str) -> Vec<(String, Option<String>)> {
+pub(crate) fn parse_release_feed(xml: &str) -> Vec<(String, Option<String>)> {
     xml.split("<entry>")
         .skip(1)
         .filter_map(|entry| {
@@ -427,7 +427,7 @@ fn status_from_releases(releases: &[PublishedRelease], checked_at: String) -> Ca
 }
 
 /// Reads at most `max` bytes of a response body, stopping the download there.
-async fn read_body_prefix(resp: reqwest::Response, max: usize) -> Option<Vec<u8>> {
+pub(crate) async fn read_body_prefix(resp: reqwest::Response, max: usize) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     let mut body = resp.bytes_stream();
     while let Some(chunk) = body.next().await {
@@ -815,99 +815,6 @@ mod tests {
 
     // ---- Live check (network), to run before a release ----
 
-    /// Turns the file list of `github.com/<repo>/releases/expanded_assets/<tag>` into the
-    /// shape of GitHub API release assets.
-    fn parse_expanded_assets(html: &str) -> Vec<serde_json::Value> {
-        html.split("<li")
-            .skip(1)
-            .filter_map(|block| {
-                let (_, after) = block.split_once("href=\"")?;
-                let (href, _) = after.split_once('"')?;
-                if !href.contains("/releases/download/") {
-                    return None;
-                }
-                let name = percent_decode(href.rsplit('/').next()?);
-                let size = block
-                    .split(['>', '<'])
-                    .find_map(|text| {
-                        let (num, unit) = text.trim().split_once(' ')?;
-                        let n: f64 = num.parse().ok()?;
-                        let mult = match unit {
-                            "Bytes" => 1.0,
-                            "KB" => 1024.0,
-                            "MB" => 1_048_576.0,
-                            "GB" => 1_073_741_824.0,
-                            _ => return None,
-                        };
-                        Some((n * mult) as u64)
-                    })
-                    .unwrap_or(0);
-                Some(serde_json::json!({
-                    "name": name,
-                    "size": size,
-                    "browser_download_url": format!("https://github.com{}", href),
-                }))
-            })
-            .collect()
-    }
-
-    async fn get_text(client: &reqwest::Client, url: &str) -> Result<String, String> {
-        let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
-        if !resp.status().is_success() {
-            return Err(format!("HTTP {} for {}", resp.status(), url));
-        }
-        resp.text().await.map_err(|e| e.to_string())
-    }
-
-    async fn windows_asset_at(
-        client: &reqwest::Client,
-        repo: &str,
-        tag: &str,
-    ) -> Result<Option<String>, String> {
-        let url = format!("https://github.com/{}/releases/expanded_assets/{}", repo, tag);
-        let html = get_text(client, &url).await?;
-        Ok(crate::updater::pick_windows_asset_for(&parse_expanded_assets(&html), true)
-            .map(|asset| asset.name))
-    }
-
-    /// Release and file Mango would install, read from public pages only (no API quota):
-    /// the latest stable release when it has a Windows build, else the newest release that has one.
-    async fn resolve_from_web(
-        client: &reqwest::Client,
-        repo: &str,
-    ) -> Result<(String, String), String> {
-        if repo.starts_with("forgejo:") {
-            let info = crate::updater::fetch_latest_release(repo, None).await?;
-            return Ok((info.latest_version, info.asset_name.unwrap_or_default()));
-        }
-        let resp = client
-            .head(format!("https://github.com/{}/releases/latest", repo))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        let location = resp
-            .headers()
-            .get(reqwest::header::LOCATION)
-            .and_then(|v| v.to_str().ok())
-            .map(String::from);
-        match interpret_latest_redirect(resp.status().as_u16(), location.as_deref()) {
-            LatestRelease::Stable(tag) => {
-                if let Some(asset) = windows_asset_at(client, repo, &tag).await? {
-                    return Ok((tag, asset));
-                }
-            }
-            LatestRelease::NoStable => {}
-            other => return Err(format!("{:?}", other)),
-        }
-        let feed = get_text(client, &format!("https://github.com/{}/releases.atom", repo)).await?;
-        for (tag, _) in parse_release_feed(&feed).into_iter().take(6) {
-            if let Some(asset) = windows_asset_at(client, repo, &tag).await? {
-                return Ok((tag, asset));
-            }
-        }
-        Err("no Windows build in recent releases".into())
-    }
-
     /// The availability probe on four real cases: stable release, alpha-only project, project
     /// without any release, deleted repository.
     #[tokio::test]
@@ -933,17 +840,24 @@ mod tests {
         println!("{:?}\n{:?}\n{:?}", totk, wonder, longshot);
     }
 
-    /// Every catalog project resolves to a Windows build with Mango's rules:
+    /// Every catalog project resolves to a Windows build with Mango's rules, a GitHub one from its
+    /// public release pages alone, as Mango installs it without the API quota:
     /// `cargo test --lib -- --ignored --nocapture live_catalog`
     #[tokio::test]
     #[ignore]
     async fn live_catalog_every_project_is_installable() {
-        let client = crate::net::http_client_no_redirect(30).unwrap();
         let items = builtin_catalog();
         let results: Vec<(String, Result<(String, String), String>)> = stream::iter(items.iter())
-            .map(|item| {
-                let client = client.clone();
-                async move { (item.id.clone(), resolve_from_web(&client, &item.repo).await) }
+            .map(|item| async move {
+                let found = if item.repo.starts_with("forgejo:") {
+                    crate::updater::fetch_latest_release(&item.repo, None).await
+                } else {
+                    crate::updater::release_from_pages(&item.repo, None)
+                        .await
+                        .ok_or_else(|| "nothing found on the release pages".to_string())
+                };
+                let found = found.map(|info| (info.latest_version, info.asset_name.unwrap_or_default()));
+                (item.id.clone(), found)
             })
             .buffer_unordered(6)
             .collect()

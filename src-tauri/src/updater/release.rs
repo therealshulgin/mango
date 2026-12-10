@@ -361,11 +361,18 @@ pub(super) async fn get_release_json(
 /// Finds the release to install: the project's latest stable release when it has a Windows
 /// build, otherwise its newest release of any kind that has one (some projects only publish
 /// alpha prereleases, for which GitHub has no "latest" release and answers 404).
+/// A GitHub project is looked up on its public release pages first: the API, limited to 60
+/// requests an hour without an account, is only asked when they do not tell.
 pub async fn fetch_latest_release(
     repo: &str,
     current_version: Option<&str>,
 ) -> Result<UpdateInfo, String> {
     let endpoints = parse_and_validate_repo(repo)?;
+    if !repo.trim().starts_with("forgejo:") {
+        if let Some(info) = release_from_pages(repo, current_version).await {
+            return Ok(info);
+        }
+    }
     let client = crate::net::http_client(25)?;
 
     let mut chosen = get_release_json(&client, &endpoints.latest, repo)
