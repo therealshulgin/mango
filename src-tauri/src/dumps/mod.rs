@@ -172,7 +172,14 @@ fn find_candidates_in(
         }
     }
     let want_folders = needs.iter().any(|n| n.accepts_folder && n.key_file.is_none());
-    let found = walk(&distinct_roots(dump_dirs), &extensions, &file_names, want_folders);
+    // A CRC reads a whole file: none is computed past the time the walk has (DATA-07)
+    let deadline = Instant::now() + TIME_BUDGET;
+    // The game's own folder, or one holding it, is never its dump: Wonder installed inside its
+    // extracted dump got that folder offered, and its builder refused it (HANDOVER-16)
+    let found: Vec<Found> = walk(&distinct_roots(dump_dirs), &extensions, &file_names, want_folders)
+        .into_iter()
+        .filter(|f| !(f.folder && holds_folder(&f.path, install_dir)))
+        .collect();
 
     let names = GameNames::new(game_name);
     let families: HashSet<u64> = needs
@@ -203,7 +210,7 @@ fn find_candidates_in(
             .zip(&facts)
             .filter(|(f, _)| !taken.contains(&f.path))
             .filter_map(|(f, facts)| {
-                let scored = score(need, f, facts, &names, &families)?;
+                let scored = score(need, f, facts, &names, &families, deadline)?;
                 Some((
                     scored.score,
                     DumpCandidate {
@@ -254,6 +261,17 @@ fn find_candidates_in(
         }
     }
     result
+}
+
+/// True when `folder` is `inner` or holds it, by its name or on the disk (a junction, another
+/// spelling of the same path).
+fn holds_folder(folder: &Path, inner: &Path) -> bool {
+    use crate::guards::path_starts_with_ci;
+    path_starts_with_ci(inner, folder)
+        || match (std::fs::canonicalize(folder), std::fs::canonicalize(inner)) {
+            (Ok(folder), Ok(inner)) => path_starts_with_ci(&inner, &folder),
+            _ => false,
+        }
 }
 
 /// The manifest's inputs by ID (or its older top-level `game`), as written.
@@ -368,13 +386,15 @@ fn build_needs(inputs: &[PrepareInputSpec], manifest: &HashMap<String, Value>) -
     needs
 }
 
-/// How well a found file fits a row, or `None` when it doesn't.
+/// How well a found file fits a row, or `None` when it doesn't. No file is read whole for its
+/// CRC past `deadline`.
 fn score(
     need: &Need,
     f: &Found,
     facts: &Facts,
     names: &GameNames,
     families: &HashSet<u64>,
+    deadline: Instant,
 ) -> Option<Scored> {
     // The format the row takes
     if f.folder {
@@ -482,12 +502,22 @@ fn score(
         score -= 30;
     }
 
+    // The game's name, in the file's or its folders' names
+    let (ratio, acronym) = names.matches(f);
+
     // Known good dumps: same size, then the same CRC32
     if !need.dumps.is_empty() && !f.folder {
         let size_known = need.dumps.iter().any(|(size, _)| *size == Some(f.size));
-        let any_unsized = need.dumps.iter().any(|(size, _)| size.is_none());
+        // A dump listed without its size is only checked on a file something else points to
+        // (an ID, the expected name, the game's name): every file of the format used to be read
+        // whole (DATA-07)
+        let unsized_fits = need.dumps.iter().any(|(size, _)| size.is_none())
+            && (reason.is_some()
+                || need.file_name.as_deref() == Some(f.name.as_str())
+                || ratio >= 0.75
+                || acronym);
         let mut verified = false;
-        if (size_known || any_unsized) && f.size <= CRC_MAX_SIZE {
+        if (size_known || unsized_fits) && f.size <= CRC_MAX_SIZE && Instant::now() < deadline {
             let order = facts.n64.as_ref().map(|(_, o)| *o);
             if let Some(crc) = crc32_file(&f.path, order) {
                 verified = need.dumps.iter().any(|(_, c)| *c == crc);
@@ -507,8 +537,7 @@ fn score(
         reason.get_or_insert("file");
     }
 
-    // The game's name, in the file's or its folders' names
-    let (ratio, acronym) = names.matches(f);
+    // The game's name decides when nothing else did
     if reason.is_none() && ratio < 0.75 && !acronym {
         return None;
     }

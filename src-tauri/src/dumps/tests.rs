@@ -418,6 +418,72 @@ fn verifies_a_known_n64_dump_in_any_byte_order() {
 }
 
 #[test]
+fn a_dump_listed_without_its_size_is_checked_on_files_that_fit_only() {
+    // DATA-07: every file of the format was read whole for its CRC, outside the time budget
+    let rom: Vec<u8> = (0..(256u32 << 10)).map(|i| i.wrapping_mul(7) as u8).collect();
+    let crc = !crc32_update(!0, &rom);
+    let install = TempDir::new();
+    install.file(
+        "recomplauncher.json",
+        format!(
+            r#"{{"format": 1, "inputs": [{{"id": "game",
+                "formats": [{{"type": "file", "extensions": ["z64"]}}],
+                "dumps": [{{"crc32": "{:08x}"}}]}}]}}"#,
+            crc
+        )
+        .as_bytes(),
+    );
+    let dumps = TempDir::new();
+    dumps.file("zz.z64", &rom); // the right content, under a name that says nothing
+    let named = dumps.file("Test Game (USA).z64", &rom);
+
+    let inputs = [spec("game", "game", true, false, &["z64"])];
+    let offered = find_candidates_in("Test Game", &install.0, &inputs, &[dumps.path()], &[]);
+    assert_eq!(offered["game"].len(), 1, "{offered:?}");
+    assert_eq!(
+        best(&offered, "game"),
+        Some(("Test Game (USA).z64".into(), "verified".into(), true))
+    );
+
+    // Past the time budget, nothing more is read whole: the name alone speaks
+    let needs = build_needs(&inputs, &manifest_inputs(&install.0));
+    let file = found(named, false, "z64".into(), rom.len() as u64);
+    let facts = facts_of(&file, true);
+    let names = GameNames::new("Test Game");
+    let families = HashSet::new();
+    let in_time = score(&needs[0], &file, &facts, &names, &families, Instant::now() + TIME_BUDGET);
+    assert_eq!(in_time.map(|s| s.reason), Some("verified"));
+    let late = score(&needs[0], &file, &facts, &names, &families, Instant::now());
+    assert_eq!(late.map(|s| s.reason), Some("name"));
+}
+
+#[test]
+fn the_game_s_own_folder_is_never_its_dump() {
+    // HANDOVER-16: Wonder installed inside its extracted dump got that folder offered, and its
+    // builder refused it ("Keep the dump, output and build cache in separate folders")
+    let manifest: &[u8] =
+        br#"{"format": 1, "game": {"kind": "folder", "check": {"file": "exefs/main"}}}"#;
+    let dumps = TempDir::new();
+    dumps.file("Super Mario Bros. Wonder/exefs/main", b"nso");
+    dumps.dir("Super Mario Bros. Wonder/romfs");
+    let inside = dumps.file("Super Mario Bros. Wonder/Wondershot/recomplauncher.json", manifest);
+    let inputs = [spec("game", "game", false, true, &[])];
+    let game = "Super Mario Bros. Wonder";
+    let offered = find_candidates_in(game, inside.parent().unwrap(), &inputs, &[dumps.path()], &[]);
+    assert!(!offered.contains_key("game"), "{offered:?}");
+    // The game's own folder holding exefs and romfs is not its dump either
+    let own = dumps.0.join("Super Mario Bros. Wonder");
+    std::fs::copy(&inside, own.join("recomplauncher.json")).unwrap();
+    assert!(!find_candidates_in(game, &own, &inputs, &[dumps.path()], &[]).contains_key("game"));
+
+    // Installed elsewhere, the same dump is offered
+    let elsewhere = TempDir::new();
+    elsewhere.file("recomplauncher.json", manifest);
+    let offered = find_candidates_in(game, &elsewhere.0, &inputs, &[dumps.path()], &[]);
+    assert_eq!(best(&offered, "game"), Some((game.into(), "name".into(), true)));
+}
+
+#[test]
 fn leaves_out_files_whose_name_does_not_fit() {
     let install = TempDir::new();
     let dumps = TempDir::new();
