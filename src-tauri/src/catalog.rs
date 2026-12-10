@@ -16,12 +16,19 @@ const STATUS_CONCURRENCY: usize = 6;
 /// Enough of a GitHub releases feed to read its newest entry; the rest is release notes.
 const FEED_PREFIX_BYTES: usize = 64 * 1024;
 
+/// A catalog as it is served, or as Mango caches it. Read with `T = serde_json::Value`, so that
+/// its entries are checked one by one.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct RemoteCatalogEnvelope {
+struct RemoteCatalogEnvelope<T = CatalogItem> {
     #[serde(default)]
     updated_at: Option<String>,
-    items: Vec<CatalogItem>,
+    /// The address a cached copy was downloaded from: never served for another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_url: Option<String>,
+    items: Vec<T>,
 }
+
+const INVALID_CATALOG: &str = "Invalid catalog JSON schema (expected { items: [...] } or [...])";
 
 fn is_valid_catalog_id(id: &str) -> bool {
     !id.is_empty()
@@ -71,7 +78,9 @@ pub fn is_valid_repo(repo: &str) -> bool {
             return false;
         }
         let host = parts[0];
-        host.contains('.')
+        // The updater refuses longer hosts (parse_and_validate_repo)
+        host.len() <= 120
+            && host.contains('.')
             && host
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
@@ -91,7 +100,15 @@ fn truncate_chars(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
-/// Drops remote entries that could escape the install folder or point at a non-public source.
+fn bounded_tags(tags: Vec<String>) -> Vec<String> {
+    tags.into_iter()
+        .take(12)
+        .map(|t| truncate_chars(&t, 40))
+        .collect()
+}
+
+/// Drops remote entries that could escape the install folder or point at a non-public source,
+/// and bounds every text: half a million tags froze the catalog for 20 seconds (NET-16, UI-10).
 fn sanitize_remote_item(mut item: CatalogItem) -> Option<CatalogItem> {
     if !is_valid_catalog_id(&item.id)
         || !is_safe_folder_name(&item.default_folder_name)
@@ -102,7 +119,7 @@ fn sanitize_remote_item(mut item: CatalogItem) -> Option<CatalogItem> {
     }
     item.website = item
         .website
-        .filter(|w| crate::net::check_https_url(w).is_ok());
+        .filter(|w| w.len() <= 600 && crate::net::check_https_url(w).is_ok());
     item.cover_url = item
         .cover_url
         .filter(|u| u.len() <= 600 && crate::net::check_https_url(u).is_ok());
@@ -113,12 +130,9 @@ fn sanitize_remote_item(mut item: CatalogItem) -> Option<CatalogItem> {
     item.project_name = truncate_chars(&item.project_name, 160);
     item.platform = truncate_chars(&item.platform, 40);
     item.description = truncate_chars(&item.description, 2000);
-    item.tags = item
-        .tags
-        .into_iter()
-        .take(12)
-        .map(|t| truncate_chars(&t, 40))
-        .collect();
+    item.description_en = item.description_en.map(|d| truncate_chars(&d, 2000));
+    item.tags = bounded_tags(item.tags);
+    item.tags_en = bounded_tags(item.tags_en);
     item.n64_ids = item
         .n64_ids
         .into_iter()
@@ -173,20 +187,54 @@ fn merge_catalog(builtin: Vec<CatalogItem>, remote: Vec<CatalogItem>) -> Vec<Cat
     merged
 }
 
+/// Reads a catalog's entries one by one: one this build cannot read (an adapter added later, a
+/// missing field) is skipped instead of the whole catalog (NET-06). A list of which no entry can
+/// be read is refused, so that the last good copy stays in use.
+fn read_items(values: Vec<serde_json::Value>) -> Result<Vec<CatalogItem>, String> {
+    let listed = values.len();
+    let items: Vec<CatalogItem> = values
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect();
+    if items.len() < listed {
+        eprintln!("[mango] catalog: {} unreadable entries skipped", listed - items.len());
+    }
+    if listed > 0 && items.is_empty() {
+        return Err(INVALID_CATALOG.into());
+    }
+    Ok(sanitize_remote_items(items))
+}
+
 fn parse_catalog_json(raw: &str) -> Result<(Vec<CatalogItem>, Option<String>), String> {
     let raw = raw.trim_start_matches('\u{feff}');
-    if let Ok(env) = serde_json::from_str::<RemoteCatalogEnvelope>(raw) {
-        return Ok((sanitize_remote_items(env.items), env.updated_at));
+    if let Ok(env) = serde_json::from_str::<RemoteCatalogEnvelope<serde_json::Value>>(raw) {
+        return Ok((read_items(env.items)?, env.updated_at));
     }
-    if let Ok(list) = serde_json::from_str::<Vec<CatalogItem>>(raw) {
-        return Ok((sanitize_remote_items(list), None));
+    if let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(raw) {
+        return Ok((read_items(list)?, None));
     }
-    Err("Invalid catalog JSON schema (expected { items: [...] } or [...])".into())
+    Err(INVALID_CATALOG.into())
+}
+
+/// The cached copy of the catalog at `url`, never the one of a catalog configured before: the
+/// old catalog used to stay installable under the new address while it failed (NET-07).
+fn read_cache_for(
+    cache_path: &std::path::Path,
+    url: &str,
+) -> Option<(Vec<CatalogItem>, Option<String>)> {
+    let raw = fs::read_to_string(cache_path).ok()?;
+    let cached: RemoteCatalogEnvelope<serde_json::Value> =
+        serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
+    if cached.source_url.as_deref() != Some(url) {
+        return None;
+    }
+    Some((read_items(cached.items).ok()?, cached.updated_at))
 }
 
 pub fn export_builtin_catalog_json() -> String {
     let env = RemoteCatalogEnvelope {
         updated_at: Some(Utc::now().to_rfc3339()),
+        source_url: None,
         items: builtin_catalog(),
     };
     serde_json::to_string_pretty(&env).unwrap_or_else(|_| "{}".into())
@@ -210,25 +258,20 @@ pub async fn fetch_catalog(remote_url: &str, force_refresh: bool) -> CatalogResp
     let cache_path = catalog_cache_path();
 
     // Use recent local cache (< 6 hours) when not forcing a manual refresh
-    if !force_refresh && cache_path.is_file() {
-        if let Ok(meta) = fs::metadata(&cache_path) {
-            if let Ok(modified) = meta.modified() {
-                if let Ok(age) = modified.elapsed() {
-                    if age < Duration::from_secs(6 * 3600) {
-                        if let Ok(raw) = fs::read_to_string(&cache_path) {
-                            if let Ok((items, updated_at)) = parse_catalog_json(&raw) {
-                                return CatalogResponse {
-                                    items: merge_catalog(builtin, items),
-                                    source: "cache".into(),
-                                    source_url: Some(url.to_string()),
-                                    updated_at,
-                                    warning: None,
-                                };
-                            }
-                        }
-                    }
-                }
-            }
+    let recent = fs::metadata(&cache_path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age < Duration::from_secs(6 * 3600));
+    if !force_refresh && recent {
+        if let Some((items, updated_at)) = read_cache_for(&cache_path, url) {
+            return CatalogResponse {
+                items: merge_catalog(builtin, items),
+                source: "cache".into(),
+                source_url: Some(url.to_string()),
+                updated_at,
+                warning: None,
+            };
         }
     }
 
@@ -257,6 +300,7 @@ pub async fn fetch_catalog(remote_url: &str, force_refresh: bool) -> CatalogResp
                         let stamp = updated_at.unwrap_or_else(|| Utc::now().to_rfc3339());
                         let cached = RemoteCatalogEnvelope {
                             updated_at: Some(stamp.clone()),
+                            source_url: Some(url.to_string()),
                             items: items.clone(),
                         };
                         if let Ok(json) = serde_json::to_string_pretty(&cached) {
@@ -293,16 +337,14 @@ fn fallback_catalog(
     cache_path: &std::path::Path,
     err: String,
 ) -> CatalogResponse {
-    if let Ok(raw) = fs::read_to_string(cache_path) {
-        if let Ok((items, updated_at)) = parse_catalog_json(&raw) {
-            return CatalogResponse {
-                items: merge_catalog(builtin, items),
-                source: "cache".into(),
-                source_url: Some(url.to_string()),
-                updated_at,
-                warning: Some(err),
-            };
-        }
+    if let Some((items, updated_at)) = read_cache_for(cache_path, url) {
+        return CatalogResponse {
+            items: merge_catalog(builtin, items),
+            source: "cache".into(),
+            source_url: Some(url.to_string()),
+            updated_at,
+            warning: Some(err),
+        };
     }
     CatalogResponse {
         items: builtin,
@@ -325,9 +367,11 @@ fn repo_key(repo: &str) -> String {
     repo.trim().to_ascii_lowercase()
 }
 
+/// A check made less than 12 hours ago. One dated in the future (a clock set back since) is
+/// stale: it used to keep its status until that date (NET-17).
 fn is_fresh(status: &CatalogItemStatus) -> bool {
     chrono::DateTime::parse_from_rfc3339(&status.checked_at)
-        .map(|t| (Utc::now() - t.with_timezone(&Utc)).num_seconds() < STATUS_TTL_SECS)
+        .map(|t| (0..STATUS_TTL_SECS).contains(&(Utc::now() - t.with_timezone(&Utc)).num_seconds()))
         .unwrap_or(false)
 }
 
@@ -929,5 +973,104 @@ mod tests {
         assert_eq!(in_folder.len(), 1);
         assert_eq!(in_folder[0].id, "totk-recomp");
         assert_eq!(in_folder[0].repo, totk.repo);
+    }
+
+    #[test]
+    fn one_unreadable_remote_item_is_skipped_not_the_whole_catalog() {
+        // NET-06: an adapter added by a later Mango, or a missing field, emptied the catalog
+        let mut served: serde_json::Value = serde_json::from_str(BUILTIN_CATALOG_JSON).unwrap();
+        let count = served["items"].as_array().unwrap().len();
+        let list = served["items"].as_array_mut().unwrap();
+        list.push(serde_json::json!({ "id": "future-project", "name": "Future",
+            "project_name": "Future", "platform": "N64", "repo": "someone/future",
+            "adapter": "a_later_adapter", "default_folder_name": "Future", "accent_color": "#123456" }));
+        list.push(serde_json::json!({ "id": "no-accent", "name": "X", "project_name": "X",
+            "platform": "Switch", "repo": "someone/x", "adapter": "recomp_manifest",
+            "default_folder_name": "X" }));
+        list.push(serde_json::json!(42));
+        let (items, updated_at) = parse_catalog_json(&served.to_string()).expect("still a catalog");
+        assert_eq!(items.len(), count);
+        assert!(updated_at.is_some());
+        let (items, _) = parse_catalog_json(&served["items"].to_string()).expect("a bare list");
+        assert_eq!(items.len(), count);
+        // Nothing readable at all: refused, so that the last good copy stays in use
+        assert!(parse_catalog_json(r#"{"items": [1, {"id": "x"}]}"#).is_err());
+        assert!(parse_catalog_json(r#"{"items": []}"#).unwrap().0.is_empty());
+        assert!(parse_catalog_json("<html></html>").is_err());
+    }
+
+    #[test]
+    fn a_cached_catalog_is_only_served_for_its_own_address() {
+        // NET-07: the catalog of the previous address stayed installable under the new one
+        let dir = std::env::temp_dir().join(format!("mango-catalog-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let cache = dir.join("catalog-cache.json");
+        let item = builtin_catalog().remove(0);
+        let a = "https://catalog-a.example.org/catalog.json";
+        let write = |source_url: Option<&str>| {
+            let cached = RemoteCatalogEnvelope {
+                updated_at: Some("2026-12-01T00:00:00Z".into()),
+                source_url: source_url.map(String::from),
+                items: vec![item.clone()],
+            };
+            fs::write(&cache, serde_json::to_string(&cached).unwrap()).unwrap();
+        };
+        write(Some(a));
+        let (items, updated_at) = read_cache_for(&cache, a).expect("its own address");
+        assert_eq!((items.len(), updated_at.as_deref()), (1, Some("2026-12-01T00:00:00Z")));
+        assert!(read_cache_for(&cache, "https://catalog-b.example.org/catalog.json").is_none());
+        // A copy cached before the address was kept with it is downloaded again
+        write(None);
+        assert!(read_cache_for(&cache, a).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_text_of_a_remote_item_is_bounded() {
+        // NET-16, UI-10: half a million one-letter tags froze the catalog sheet for 20 seconds
+        let item = serde_json::json!({
+            "id": "big", "name": "n".repeat(1000), "project_name": "p".repeat(1000),
+            "platform": "s".repeat(1000), "description": "d".repeat(400_000),
+            "description_en": "e".repeat(400_000), "repo": "owner/big",
+            "website": format!("https://example.org/{}", "w".repeat(5000)),
+            "adapter": "recomp_manifest", "default_folder_name": "Big", "accent_color": "#123456",
+            "cover_url": format!("https://example.org/{}.png", "c".repeat(5000)),
+            "tags": vec!["t".repeat(100); 5000], "tags_en": vec!["u"; 200_000],
+        });
+        let raw = serde_json::json!({ "items": [item] }).to_string();
+        let (items, _) = parse_catalog_json(&raw).expect("parsed");
+        let big = &items[0];
+        let chars = |s: &str| s.chars().count();
+        assert_eq!((chars(&big.name), chars(&big.project_name), chars(&big.platform)), (160, 160, 40));
+        assert_eq!(chars(&big.description), 2000);
+        assert_eq!(big.description_en.as_deref().map(chars), Some(2000));
+        assert_eq!((big.tags.len(), big.tags_en.len()), (12, 12));
+        assert!(big.tags.iter().chain(&big.tags_en).all(|t| chars(t) <= 40));
+        assert_eq!((big.website.as_deref(), big.cover_url.as_deref()), (None, None));
+        assert!(!is_valid_repo(&format!("forgejo:{}.org/team/game", "h".repeat(200))));
+        assert!(is_valid_repo("forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher"));
+
+        // The built-in catalog, which goes through the same sanitizer, keeps all of its texts
+        let strict: RemoteCatalogEnvelope = serde_json::from_str(BUILTIN_CATALOG_JSON).unwrap();
+        for (kept, listed) in builtin_catalog().iter().zip(&strict.items) {
+            assert_eq!(kept.website, listed.website, "{}", listed.id);
+            assert_eq!(kept.description_en, listed.description_en, "{}", listed.id);
+            assert_eq!(kept.tags_en, listed.tags_en, "{}", listed.id);
+        }
+    }
+
+    #[test]
+    fn a_status_checked_in_the_future_is_checked_again() {
+        // NET-17: a date in the future (a clock set back since) kept the status until that date
+        let status = |checked_at: chrono::DateTime<Utc>| CatalogItemStatus {
+            state: "not_found".into(),
+            latest_tag: None,
+            published_at: None,
+            prerelease: false,
+            checked_at: checked_at.to_rfc3339(),
+        };
+        assert!(is_fresh(&status(Utc::now() - chrono::Duration::hours(1))));
+        assert!(!is_fresh(&status(Utc::now() - chrono::Duration::hours(13))));
+        assert!(!is_fresh(&status(Utc::now() + chrono::Duration::days(30))));
     }
 }
