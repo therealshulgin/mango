@@ -36,6 +36,20 @@ pub fn is_disallowed_ip(ip: IpAddr) -> bool {
     }
 }
 
+/// An address a host *name* resolved to: like `is_disallowed_ip`, except for 198.18.0.0/15.
+/// "Fake-IP" proxies (Clash, sing-box, Surge in TUN mode) answer every DNS query from that range
+/// and forward the connection to the real host by name: refusing it cut every request of the
+/// players who use one. A literal 198.18.x.x in a URL is still refused.
+pub fn is_disallowed_resolved_ip(ip: IpAddr) -> bool {
+    let fake_ip = match ip {
+        IpAddr::V4(v4) => v4.octets()[0] == 198 && (v4.octets()[1] & 0xFE) == 18,
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .is_some_and(|v4| v4.octets()[0] == 198 && (v4.octets()[1] & 0xFE) == 18),
+    };
+    !fake_ip && is_disallowed_ip(ip)
+}
+
 /// Synchronous URL syntax, HTTPS scheme, and literal host/IP check (also used on redirects).
 pub fn check_https_url(raw: &str) -> Result<reqwest::Url, String> {
     let parsed =
@@ -98,7 +112,7 @@ pub async fn validate_public_https_url(raw: &str) -> Result<reqwest::Url, String
     let mut count = 0usize;
     for sock in addrs {
         count += 1;
-        if is_disallowed_ip(sock.ip()) {
+        if is_disallowed_resolved_ip(sock.ip()) {
             return Err(format!(
                 "Host {} resolves to a non-public IP address.",
                 host
@@ -126,7 +140,7 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
             let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
                 .await?
                 .collect();
-            if addrs.is_empty() || addrs.iter().any(|a| is_disallowed_ip(a.ip())) {
+            if addrs.is_empty() || addrs.iter().any(|a| is_disallowed_resolved_ip(a.ip())) {
                 return Err(format!("Host {} resolves to a non-public IP address.", host).into());
             }
             Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
@@ -260,6 +274,20 @@ mod tests {
         for host in ["127.0.0.1", "192.168.1.10", "localhost"] {
             let err = resolve(host).await.err().expect(host);
             assert!(err.to_string().contains("non-public"), "{host}: {err}");
+        }
+    }
+
+    #[test]
+    fn fake_ip_proxy_answers_are_accepted_for_names_only() {
+        // Clash / sing-box in fake-IP mode answer every name from 198.18.0.0/15
+        let fake: IpAddr = "198.18.0.42".parse().unwrap();
+        assert!(!is_disallowed_resolved_ip(fake));
+        assert!(!is_disallowed_resolved_ip("::ffff:198.19.1.1".parse().unwrap()));
+        // ...but a literal one in a URL stays refused, like every other non-public address
+        assert!(is_disallowed_ip(fake));
+        assert!(check_https_url("https://198.18.0.42/").is_err());
+        for ip in ["127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.1.1", "100.64.0.1", "::1"] {
+            assert!(is_disallowed_resolved_ip(ip.parse().unwrap()), "{ip}");
         }
     }
 
