@@ -196,61 +196,7 @@ export function useLibraryActions({
     [lang, showToast]
   );
 
-  const handleRunUpdate = useCallback(
-    async (game: GameEntry): Promise<boolean> => {
-      if (opLockRef.current) {
-        showToast(t(lang, "toast.opBusy"));
-        return false;
-      }
-      opLockRef.current = game.id;
-      progressTargetRef.current = game.id;
-      sounds.confirm();
-      setUpdatingGameId(game.id);
-      setProgressLogs([]);
-      setProgressEv({
-        game_id: game.id,
-        title: game.name,
-        stage: "check",
-        progress: 0.02,
-        message: t(lang, "toast.updateStart"),
-        done: false,
-      });
-      try {
-        const updated = await api.runUpdatePipeline(game.id);
-        setLibrary((prev) =>
-          prev.map((g) => (g.id === updated.id ? updated : g))
-        );
-        setLibraryVersion((v) => v + 1);
-        setUpdates((prev) => {
-          const copy = { ...prev };
-          if (copy[game.id]) {
-            copy[game.id] = { ...copy[game.id], has_update: false };
-          }
-          return copy;
-        });
-        showToast(t(lang, "toast.updated", { name: game.name }));
-        return true;
-      } catch (e) {
-        setProgressEv({
-          game_id: game.id,
-          title: game.name,
-          stage: "error",
-          progress: 1,
-          message: t(lang, "toast.updateFailed"),
-          done: true,
-          error: formatBackendError(lang, e),
-        });
-        return false;
-      } finally {
-        opLockRef.current = null;
-        progressTargetRef.current = null;
-        setUpdatingGameId(null);
-      }
-    },
-    [lang, showToast]
-  );
-
-  // A recomp just put in place (installed or reinstalled): into the library, then straight on to
+  // A recomp just put in place (installed, reinstalled, updated): into the library, then on to
   // the prepare wizard when it needs one, which looks for the player's dumps itself. The banner's
   // "done" would sit over the wizard's buttons, and a wizard the player is already filling in for
   // another game stays open.
@@ -273,6 +219,72 @@ export function useLibraryActions({
       }
     },
     [showToast]
+  );
+
+  // One update, its progress in the banner: the updated game, or null when it did not go through
+  const runUpdate = useCallback(
+    async (game: GameEntry): Promise<GameEntry | null> => {
+      if (opLockRef.current) {
+        showToast(t(lang, "toast.opBusy"));
+        return null;
+      }
+      opLockRef.current = game.id;
+      progressTargetRef.current = game.id;
+      sounds.confirm();
+      setUpdatingGameId(game.id);
+      setProgressLogs([]);
+      setProgressEv({
+        game_id: game.id,
+        title: game.name,
+        stage: "check",
+        progress: 0.02,
+        message: t(lang, "toast.updateStart"),
+        done: false,
+      });
+      try {
+        const updated = await api.runUpdatePipeline(game.id);
+        setUpdates((prev) => {
+          const copy = { ...prev };
+          if (copy[game.id]) {
+            copy[game.id] = { ...copy[game.id], has_update: false };
+          }
+          return copy;
+        });
+        return updated;
+      } catch (e) {
+        setProgressEv({
+          game_id: game.id,
+          title: game.name,
+          stage: "error",
+          progress: 1,
+          message: t(lang, "toast.updateFailed"),
+          done: true,
+          error: formatBackendError(lang, e),
+        });
+        return null;
+      } finally {
+        opLockRef.current = null;
+        progressTargetRef.current = null;
+        setUpdatingGameId(null);
+      }
+    },
+    [lang, showToast]
+  );
+
+  // A new release of a recomp the player prepares is never prepared by the update itself: the
+  // prepare wizard opens, as after an install
+  const handleRunUpdate = useCallback(
+    async (game: GameEntry): Promise<boolean> => {
+      const updated = await runUpdate(game);
+      if (!updated) return false;
+      welcomeInstalled(
+        updated,
+        t(lang, "toast.updated", { name: game.name }),
+        t(lang, "toast.updatedPrepare", { name: game.name })
+      );
+      return true;
+    },
+    [lang, runUpdate, welcomeInstalled]
   );
 
   const handleInstallCatalog = useCallback(
@@ -411,16 +423,38 @@ export function useLibraryActions({
       }
       let ok = 0;
       let failed = 0;
+      let lastFailed = false;
+      // The prepare wizard waits for the last update: the banner of the next ones would cover it
+      let toPrepare: GameEntry | null = null;
       for (const g of gamesToUpdate) {
-        const success = await handleRunUpdate(g);
-        if (success) ok += 1;
-        else failed += 1;
+        const updated = await runUpdate(g);
+        lastFailed = !updated;
+        if (!updated) {
+          failed += 1;
+          continue;
+        }
+        ok += 1;
+        if (!toPrepare && updated.needs_prepare && updated.prepare_program) {
+          toPrepare = updated;
+        }
+        setLibrary((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+        setLibraryVersion((v) => v + 1);
+        showToast(t(lang, "toast.updated", { name: g.name }));
+      }
+      if (toPrepare) {
+        const id = toPrepare.id;
+        sounds.confirm();
+        // A last error stays in its banner
+        if (!lastFailed) setProgressEv(null);
+        setPrepareGameId((current) => current ?? id);
       }
       if (gamesToUpdate.length > 1 && failed > 0) {
         showToast(t(lang, "toast.updateAllSummary", { ok, failed }));
+      } else if (toPrepare) {
+        showToast(t(lang, "toast.updatedPrepare", { name: toPrepare.name }));
       }
     },
-    [handleRunUpdate, lang, showToast]
+    [runUpdate, lang, showToast]
   );
 
   // Adds a dump folder from the prepare wizard, which then looks through it

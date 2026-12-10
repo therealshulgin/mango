@@ -35,6 +35,17 @@ pub use self::paths::is_allowed_game_path;
 pub use self::paths::path_within;
 pub use self::presence::{files_missing, refresh_presence};
 
+/// A recomp whose preparation builds it from the player's files (dump, keys, options) for one
+/// release: a new release is prepared again, by the player in the prepare wizard. TotK and DKB
+/// rebuild themselves after an update, with the setup they keep.
+pub fn prepared_by_the_player(game: &GameEntry) -> bool {
+    game.prepare_program.is_some()
+        && matches!(
+            game.adapter,
+            AdapterKind::MkwRecomp | AdapterKind::OdysseyRecomp | AdapterKind::RecompManifest
+        )
+}
+
 /// Carries user-owned fields (playtime, artwork, visibility, manual edits) from `prev` onto a fresh scan.
 pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
     if let Some(old) = prev {
@@ -45,13 +56,7 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
                 .then(|| old.installed_version.clone())
                 .flatten()
         });
-        // TotK and DKB rebuild themselves after an update (their own setup keeps the inputs)
-        let generic = matches!(
-            fresh.adapter,
-            AdapterKind::MkwRecomp | AdapterKind::OdysseyRecomp | AdapterKind::RecompManifest
-        );
-        if generic
-            && fresh.prepare_program.is_some()
+        if prepared_by_the_player(&fresh)
             && prepared.is_some()
             && fresh.installed_version.is_some()
             && fresh.installed_version != prepared

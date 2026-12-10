@@ -131,7 +131,8 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         }
     }
 
-    // Run adapter-specific headless rebuild step
+    // TotK and DKB rebuild themselves, with the setup they keep. The other recomps the player
+    // prepares are left to prepare (entry_after_update)
     match game.adapter {
         AdapterKind::TotkRecomp => {
             let cmd_path = install_dir.join("recomplauncher.cmd");
@@ -187,57 +188,15 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
                 .await?;
             }
         }
-        AdapterKind::MkwRecomp | AdapterKind::OdysseyRecomp | AdapterKind::RecompManifest => {
-            if let Some(updated_scan) = scan_single_folder(&install_dir)
-                // A preparation that needs the player's files (dump, keys) cannot run blind: the
-                // game is marked "to prepare" instead (merge_one, prepared_version), and the
-                // prepare wizard opens on the next Play, filled in from the dump folders
-                .filter(|scan| scan.prepare_inputs.iter().all(|i| i.optional))
-            {
-                if let Some(prog) = updated_scan.prepare_program {
-                    let prog_path = if Path::new(&prog).is_absolute() {
-                        PathBuf::from(&prog)
-                    } else {
-                        install_dir.join(&prog)
-                    };
-                    let data_dir = PathBuf::from(&updated_scan.data_dir);
-                    let filtered_args = substitute_prepare_args(
-                        &updated_scan.prepare_args,
-                        &HashMap::new(),
-                        &install_dir,
-                        &data_dir,
-                    );
-                    if prog_path.is_file() {
-                        run_prepare_stream(
-                            app,
-                            &game.id,
-                            &game.name,
-                            &prog_path,
-                            &filtered_args,
-                            &updated_scan.prepare_env,
-                            &install_dir,
-                            0.40,
-                            0.96,
-                        )
-                        .await?;
-                    }
-                }
-            }
-        }
         _ => {}
     }
 
-    let scanned = scan_single_folder(&install_dir);
-    let bare_release = scanned.is_none();
-    let mut fresh = scanned.unwrap_or_else(|| game.clone());
-    if bare_release {
-        // Without a manifest only the release knows its version (and its program, if renamed):
-        // keeping the old one made the same update come back forever
-        fresh.installed_version = Some(info.latest_version.clone());
-        if let Some(exe) = renamed_program.filter(|p| p.is_file()) {
-            fresh.exe_path = exe.to_string_lossy().to_string();
-        }
-    }
+    let fresh = entry_after_update(
+        &game,
+        scan_single_folder(&install_dir),
+        &info.latest_version,
+        renamed_program,
+    );
     let updated = persist_merged_game(app, fresh, &game, Some(&info.latest_version))?;
 
     emit_progress(
@@ -253,6 +212,38 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     );
 
     Ok(updated)
+}
+
+/// The game as an update leaves it, from what a scan finds in its folder now (`scanned`: none for
+/// a release without a manifest).
+/// - The release's tag stands for its version when its files do not tell it: keeping the old one
+///   made the same update come back forever (NET-04), and the preparation below needs to see
+///   that a new release came.
+/// - A recomp the player prepares is left to prepare: the prepare wizard opens once the update is
+///   done, with the dump folders searched and the options chosen there. The update used to run
+///   the new release's preparation itself, blind, without the player's dump, keys or options
+///   (NET-05, NET-14).
+pub(super) fn entry_after_update(
+    game: &GameEntry,
+    scanned: Option<GameEntry>,
+    version: &str,
+    renamed_program: Option<PathBuf>,
+) -> GameEntry {
+    let bare_release = scanned.is_none();
+    let mut fresh = scanned.unwrap_or_else(|| game.clone());
+    if bare_release || fresh.installed_version.is_none() {
+        fresh.installed_version = Some(version.to_string());
+    }
+    // Without a manifest, only the release knows its program when it renamed it
+    if bare_release {
+        if let Some(exe) = renamed_program.filter(|p| p.is_file()) {
+            fresh.exe_path = exe.to_string_lossy().to_string();
+        }
+    }
+    if prepared_by_the_player(&fresh) {
+        fresh.needs_prepare = true;
+    }
+    fresh
 }
 
 /// Backs up the game's saves before new files are written into its folder, so player progress

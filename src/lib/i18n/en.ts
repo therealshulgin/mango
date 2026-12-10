@@ -269,6 +269,7 @@ export const en: Record<keyof typeof fr, string> = {
   "toast.allUpToDate": "All recomps are up to date.",
   "toast.updateStart": "Starting update pipeline...",
   "toast.updated": "{name} updated",
+  "toast.updatedPrepare": "{name} updated, preparation required",
   "toast.updateFailed": "Update failed",
   "toast.installPrep": "Preparing download...",
   "toast.installed": "{name} added to the library",

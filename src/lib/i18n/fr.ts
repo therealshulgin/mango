@@ -269,6 +269,7 @@ export const fr = {
   "toast.allUpToDate": "Tous les recomp' sont à jour.",
   "toast.updateStart": "Démarrage du pipeline de mise à jour...",
   "toast.updated": "{name} mis à jour",
+  "toast.updatedPrepare": "{name} mis à jour, préparation requise",
   "toast.updateFailed": "Échec de la mise à jour",
   "toast.installPrep": "Préparation du téléchargement...",
   "toast.installed": "{name} ajouté à la bibliothèque",

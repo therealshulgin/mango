@@ -555,3 +555,51 @@ fn an_update_goes_over_the_game_even_where_sizes_match() {
     assert!(!game.join(".mango-step-1").exists() && !game.join(".mango-step-2").exists());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_update_leaves_a_recomp_the_player_prepares_to_prepare() {
+    // NET-05, NET-14: an update ran the new release's preparation itself, blind, without the
+    // player's dump, keys or options. It now opens the prepare wizard
+    let root = std::env::temp_dir().join(format!("mango-update-{}", uuid::Uuid::new_v4()));
+    let dir = root.join("Game");
+    fs::create_dir_all(&dir).unwrap();
+    for file in ["game.exe", "setup.exe", "built.txt"] {
+        fs::write(dir.join(file), b"MZ").unwrap();
+    }
+    // No version in the release's files: only its tag tells it
+    fs::write(
+        dir.join("recomplauncher.json"),
+        r#"{"name":"Game","repo":"someone/game-recomp","start":{"program":["game.exe"]},
+            "prepare":{"program":["setup.exe"],"done":["{install}/built.txt"]}}"#,
+    )
+    .unwrap();
+    let mut game = scan_single_folder(&dir).unwrap();
+    assert!(game.installed_version.is_none() && !game.needs_prepare);
+    // As installed and prepared from the catalog
+    game.installed_version = Some("v1".into());
+    game.prepared_version = Some("v1".into());
+
+    // v2 over it: the old build's marker is still there, but v2 is built again by the player
+    let fresh = entry_after_update(&game, scan_single_folder(&dir), "v2", None);
+    assert_eq!(fresh.installed_version.as_deref(), Some("v2"));
+    assert!(fresh.needs_prepare);
+    let kept = merge_one(fresh, Some(game.clone()));
+    assert!(kept.needs_prepare);
+    assert_eq!(kept.prepared_version.as_deref(), Some("v1"));
+
+    // TotK and DKB rebuild themselves with the setup they keep
+    let mut totk = game.clone();
+    totk.adapter = AdapterKind::TotkRecomp;
+    assert!(!entry_after_update(&totk, Some(totk.clone()), "v2", None).needs_prepare);
+
+    // A release without a manifest: its tag, and its program when it renamed it
+    let mut bare = game.clone();
+    bare.prepare_program = None;
+    bare.exe_path = dir.join("old.exe").to_string_lossy().to_string();
+    let renamed = dir.join("game.exe");
+    let fresh = entry_after_update(&bare, None, "v3", Some(renamed.clone()));
+    assert_eq!(fresh.installed_version.as_deref(), Some("v3"));
+    assert_eq!(fresh.exe_path, renamed.to_string_lossy());
+    assert!(!fresh.needs_prepare);
+    let _ = fs::remove_dir_all(&root);
+}
