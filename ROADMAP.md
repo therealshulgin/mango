@@ -29,18 +29,18 @@ servir le joueur sans alourdir l'application.
 
 ### Fiabilité : petits chantiers, gros effet
 
-1. **Mises à jour sans l'API GitHub.**
-   - Fait en grande partie : au démarrage, chaque jeu est d'abord vérifié sur sa page publique de
-     releases, sans quota. L'API, limitée à 60 requêtes par heure, n'est appelée que pour une vraie
-     mise à jour.
-   - Reste : trouver le fichier à télécharger passe encore par l'API. La page publique
-     `expanded_assets` de GitHub permettrait de s'en passer aussi.
+1. **Mises à jour sans l'API GitHub (fait).** Au démarrage, chaque jeu est vérifié sur sa page
+   publique de releases, sans quota. Le fichier à télécharger est choisi de même, sur la page
+   publique `expanded_assets` de la release, pour une installation, une mise à jour ou une
+   réinstallation. L'API, limitée à 60 requêtes par heure, ne sert plus qu'en secours, quand ces
+   pages ne disent rien.
 2. **Enchaîner installation et préparation (fait).** Une recomp' installée depuis le catalogue qui
    doit être préparée ouvre directement l'assistant, avec les dumps pré-remplis. On va du
    catalogue au jeu en un seul parcours.
-3. **Réparer un jeu cassé.** Un bouton « Réinstaller » apparaîtrait pour une entrée dont l'exe a
-   disparu. Il faudrait aussi un badge juste, au lieu de « disque débranché » quand le disque est
-   bien branché.
+3. **Réparer un jeu cassé (fait).** Un jeu dont les fichiers ont disparu alors que son disque est
+   branché affiche « Fichiers manquants » au lieu de « Disque débranché ». Un bouton « Réinstaller »
+   remet la même recomp' dans son dossier, avec son temps de jeu, sa jaquette et ses sauvegardes,
+   puis ouvre l'assistant de préparation si le jeu doit être préparé.
 
 ### Expérience console
 

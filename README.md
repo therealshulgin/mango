@@ -34,7 +34,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ### Console-Inspired Library & Multi-Drive Discovery
 - **Switch 2 Carousel & Grid View** — Dark & Light themes, optional Switch UI sound effects, keyboard and controller navigation, and instant **English / French** switching.
 - **Universal Recursive Scanner** — Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
-- **Unplugged Drive Handling** — Games stored on external SSDs stay in your library with an **Offline** badge until the drive is reconnected.
+- **Unplugged Drives & Broken Games** — Games stored on external SSDs stay in your library with a **Drive unplugged** badge until the drive is reconnected. A game whose files went missing while its drive is plugged in (deleted, or quarantined by an antivirus) shows **Files missing** instead, and a **Reinstall** button puts the same recomp back into its folder, keeping its play time, cover and saves.
 - **Seamless Windows Launching** — Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and clean stop controls.
 - **Portable Mode** — Place an empty `portable.txt` file next to `Mango.exe` to store all configuration, artwork, runtimes, and save backups in a local `data/` folder.
 
@@ -49,7 +49,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ### Prepare Wizard, Updates Center & Catalog
 - **Visual Prepare Wizard** — Recomps that are downloaded but not yet compiled show an **Setup / À préparer** badge with a guided wizard to select your local game files, updates, DLC, keys, and build options (DLSS, FSR 4, etc.) while streaming build progress live. Tell Mango where you keep your dumps (several folders, subfolders included) and it finds and fills in the right files itself: `.nup`, XCI/NSP, extracted games, N64 ROMs (checked by their cartridge ID and known-good CRC) and `prod.keys`, also picked up from Ryujinx, Lichii or yuzu-like emulators. A recomp installed from the catalog that still needs preparing opens the wizard straight away, its files already found.
-- **Updates Center** — Tracks GitHub & Forgejo releases across your library and runs headless update pipelines individually or all at once while preserving saves, mods, and dumps.
+- **Updates Center** — Tracks GitHub & Forgejo releases across your library and runs headless update pipelines individually or all at once while preserving saves, mods, and dumps. GitHub releases are read on their public pages, so checks, installs and updates don't use up GitHub's API quota (60 requests an hour without an account).
 - **Built-in & Remote Catalog** — Browse **289 open-source Switch, Switch 2 & Nintendo 64 recomps and ports**, grouped by console, with their official covers or original boxes and install them in one click. A game offered by several projects (Ocarina of Time, Super Mario 64...) gets a single tile and a sheet to choose its version, the recommended one first. Mango checks that each project is still online (deleted repositories and projects without a release are flagged) and picks the right Windows build of every release. You can also point Mango to a custom remote `catalog.json` URL (with 6-hour offline caching).
 
 ### Official Artwork & Diagnostics
