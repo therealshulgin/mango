@@ -35,8 +35,8 @@ servir le joueur sans alourdir l'application.
      mise à jour.
    - Reste : trouver le fichier à télécharger passe encore par l'API. La page publique
      `expanded_assets` de GitHub permettrait de s'en passer aussi.
-2. **Enchaîner installation et préparation.** Une recomp' installée depuis le catalogue qui doit
-   être préparée ouvrirait directement l'assistant, avec les dumps pré-remplis. On irait du
+2. **Enchaîner installation et préparation (fait).** Une recomp' installée depuis le catalogue qui
+   doit être préparée ouvre directement l'assistant, avec les dumps pré-remplis. On va du
    catalogue au jeu en un seul parcours.
 3. **Réparer un jeu cassé.** Un bouton « Réinstaller » apparaîtrait pour une entrée dont l'exe a
    disparu. Il faudrait aussi un badge juste, au lieu de « disque débranché » quand le disque est
@@ -65,10 +65,8 @@ servir le joueur sans alourdir l'application.
 
 ## Plus tard
 
-- **Les clés de Lichii dans la détection automatique.**
-  - Lichii, dérivé d'Eden, range ses données dans `%APPDATA%\lichii` et ses clés dans
-    `%APPDATA%\lichii\keys`. C'est la disposition de yuzu et d'Eden, déjà détectés.
-  - L'ajout tient en une ligne dans la liste des dossiers d'émulateurs.
+- **Les clés de Lichii dans la détection automatique (fait).** Lichii, dérivé d'Eden, range ses
+  clés dans `%APPDATA%\lichii\keys`, comme yuzu et Eden. L'assistant les y trouve désormais.
 - **Intégration continue et mise à jour automatique de Mango.**
   - L'intégration continue lancerait `tsc` et les tests Rust à chaque push.
   - La mise à jour automatique passerait par le greffon updater de Tauri, avec des releases
