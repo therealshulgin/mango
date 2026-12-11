@@ -265,8 +265,43 @@ pub fn remove_game(state: State<AppState>, game_id: String) -> Result<Vec<GameEn
     if is_game_busy(&game_id) {
         return Err("GAME_BUSY".into());
     }
+    let scan_dirs = lock_recover(&state.config).scan_dirs.clone();
     let mut lib = lock_recover(&state.library);
-    lib.retain(|g| g.id != game_id);
+    take_out(&mut lib, &game_id, &scan_dirs);
+    config::save_library(&lib)?;
+    Ok(lib.clone())
+}
+
+/// Takes a game out of the library. One that the next scan would find again is hidden instead, with
+/// its play time: it used to come back, as a new game.
+fn take_out(lib: &mut Vec<GameEntry>, game_id: &str, scan_dirs: &[String]) {
+    lib.retain_mut(|g| {
+        if g.id != game_id {
+            return true;
+        }
+        g.hidden = match &g.rom {
+            Some(rom) => {
+                let rom = Path::new(&rom.path);
+                rom.is_file() || !rom.parent().is_some_and(Path::is_dir)
+            }
+            None => {
+                let dir = Path::new(&g.install_dir);
+                let scanned = |d: &String| {
+                    let d = Path::new(d);
+                    scanner::path_within(dir, d) || scanner::path_key(dir) == scanner::path_key(d)
+                };
+                scan_dirs.iter().any(scanned) && !scanner::files_missing(g)
+            }
+        };
+        g.hidden
+    });
+}
+
+/// Puts the games taken out of the library back into it.
+#[tauri::command]
+pub fn restore_removed_games(state: State<AppState>) -> Result<Vec<GameEntry>, String> {
+    let mut lib = lock_recover(&state.library);
+    lib.iter_mut().for_each(|g| g.hidden = false);
     config::save_library(&lib)?;
     Ok(lib.clone())
 }
@@ -284,6 +319,55 @@ pub async fn discover_recomp_folders(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_taken_out_of_the_library_stays_out() {
+        // The scan of the next launch found it again, its play time at zero
+        let dir = std::env::temp_dir().join(format!("mango-remove-{}", uuid::Uuid::new_v4()));
+        let game_dir = dir.join("Donkey Kong Bananza");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+        let scan_dirs = vec![dir.to_string_lossy().to_string()];
+        let state = |lib: &[GameEntry]| -> Vec<(bool, u64)> {
+            lib.iter().map(|g| (g.hidden, g.playtime_seconds)).collect()
+        };
+        let mut lib = scanner::scan_and_merge(&scan_dirs, &[]);
+        lib[0].playtime_seconds = 36_000;
+        let shown = lib[0].clone();
+
+        take_out(&mut lib, &shown.id, &scan_dirs);
+        assert_eq!(state(&scanner::scan_and_merge(&scan_dirs, &lib)), [(true, 36_000)]);
+        // Added again by hand, it comes back with its play time
+        upsert_manual_entry(&mut lib, scanner::scan_single_folder(&game_dir).unwrap());
+        assert_eq!(state(&lib), [(false, 36_000)]);
+
+        // Nothing finds it again: outside the scanned folders, or its files deleted
+        let mut lib = vec![shown.clone()];
+        take_out(&mut lib, &shown.id, &[]);
+        assert!(lib.is_empty());
+        std::fs::remove_file(game_dir.join("dkb.exe")).unwrap();
+        let mut lib = vec![shown.clone()];
+        take_out(&mut lib, &shown.id, &scan_dirs);
+        assert!(lib.is_empty());
+
+        // A ROM: found again in the dump folders as long as its file is there
+        let rom = dir.join("Game (Europe).z64");
+        std::fs::write(&rom, b"rom").unwrap();
+        let mut game = shown;
+        game.adapter = AdapterKind::Emulated;
+        game.rom = Some(crate::models::RomRef {
+            path: rom.to_string_lossy().to_string(),
+            game_code: "NGMP".into(),
+            sha256: None,
+        });
+        let mut lib = vec![game.clone()];
+        take_out(&mut lib, &game.id, &[]);
+        assert_eq!(state(&lib), [(true, 36_000)]);
+        std::fs::remove_file(&rom).unwrap();
+        take_out(&mut lib, &game.id, &[]);
+        assert!(lib.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn re_adding_a_tracked_folder_keeps_the_player_s_data() {

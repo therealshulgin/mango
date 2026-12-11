@@ -1,7 +1,7 @@
 import React from "react";
 import { FolderPlus, Loader2, Radar, Trash2 } from "lucide-react";
 import { isWithin } from "../../lib/api";
-import { t, type Lang } from "../../lib/i18n";
+import { t, tCount, type Lang } from "../../lib/i18n";
 import type { DiscoveredFolder, GameEntry, MangoConfig } from "../../types/mango";
 
 interface ScanDirsSectionProps {
@@ -14,11 +14,12 @@ interface ScanDirsSectionProps {
   onAddScanDir: () => void;
   onAddDiscovered: (folderPath: string) => void;
   onRemoveScanDir: (dir: string) => void;
+  onRestoreRemoved: () => void;
 }
 
 /**
- * The scanned folders, with the number of games in each, and the search for recomp folders
- * across every drive.
+ * The scanned folders, with the number of games in each, the search for recomp folders across
+ * every drive, and the games taken out of the library, to put back.
  */
 export const ScanDirsSection: React.FC<ScanDirsSectionProps> = ({
   lang,
@@ -30,7 +31,9 @@ export const ScanDirsSection: React.FC<ScanDirsSectionProps> = ({
   onAddScanDir: handleAddScanDir,
   onAddDiscovered: handleAddDiscovered,
   onRemoveScanDir: handleRemoveScanDir,
+  onRestoreRemoved,
 }) => {
+  const removedCount = library.filter((g) => g.hidden).length;
   const countGamesInDir = (dir: string) =>
     library.filter((g) => !g.hidden && isWithin(g.install_dir, dir)).length;
 
@@ -190,6 +193,30 @@ export const ScanDirsSection: React.FC<ScanDirsSectionProps> = ({
             </div>
           );
         })}
+        {removedCount > 0 && (
+          <div
+            className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-xs"
+            style={{
+              background: "var(--bg-canvas)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <span style={{ color: "var(--text-muted)" }}>
+              {tCount(lang, "set.removedGames", removedCount)}
+            </span>
+            <button
+              type="button"
+              onClick={onRestoreRemoved}
+              className="px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer shrink-0 hover:brightness-110"
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border-strong)",
+              }}
+            >
+              {t(lang, "set.restoreRemoved")}
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

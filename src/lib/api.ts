@@ -63,6 +63,7 @@ export const api = {
   updateGameMetadata: (game: GameEntry) =>
     invoke<GameEntry[]>("update_game_metadata", { game }),
   removeGame: (gameId: string) => invoke<GameEntry[]>("remove_game", { gameId }),
+  restoreRemovedGames: () => invoke<GameEntry[]>("restore_removed_games"),
 
   getRunningGames: () => invoke<string[]>("get_running_games"),
   launchGame: (gameId: string) => invoke<void>("launch_game", { gameId }),

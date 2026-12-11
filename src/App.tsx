@@ -261,6 +261,7 @@ export default function App() {
     () =>
       new Set(
         library
+          .filter((g) => !g.hidden)
           .map((g) => g.repo?.toLowerCase())
           .filter((r): r is string => Boolean(r))
       ),
@@ -866,6 +867,14 @@ export default function App() {
           onChangeGlobalGraphics={handleGlobalGraphicsChange}
           onApplyGlobalGraphicsAll={handleApplyGlobalGraphicsAll}
           onToggleGameGlobalGraphics={handleToggleGameGlobalGraphics}
+          onRestoreRemoved={async () => {
+            try {
+              updateLib(await api.restoreRemovedGames());
+              sounds.confirm();
+            } catch (e) {
+              showToast(formatBackendError(lang, e));
+            }
+          }}
           onToast={showToast}
         />
       )}

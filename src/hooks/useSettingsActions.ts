@@ -97,7 +97,7 @@ export function useSettingsActions({
         const refreshed = await api.scanLibrary();
         updateLib(refreshed);
         const shown = refreshed.filter(
-          (g) => config.n64_emulation || g.adapter !== "emulated"
+          (g) => !g.hidden && (config.n64_emulation || g.adapter !== "emulated")
         );
         showToast(t(activeLang, "toast.detectedGames", { count: shown.length }));
       } catch (e) {

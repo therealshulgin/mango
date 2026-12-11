@@ -71,7 +71,7 @@ export function useLibraryActions({
     try {
       const lib = await api.scanLibrary();
       updateLib(lib);
-      showToast(t(lang, "toast.scanDone", { count: lib.length }));
+      showToast(t(lang, "toast.scanDone", { count: lib.filter((g) => !g.hidden).length }));
       runAutoFetchArtwork(false, lang, true, "auto");
     } catch (e) {
       showToast(formatBackendError(lang, e));

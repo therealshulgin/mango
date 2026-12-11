@@ -236,6 +236,9 @@ export const fr = {
   "set.standardMode": "Mode standard",
   "set.pickScanDir": "Ajouter un dossier de recompilations",
   "set.noDirs": "Aucun dossier configuré. Exemple :",
+  "set.removedGames": "{count} jeux retirés de la bibliothèque",
+  "set.removedGamesOne": "{count} jeu retiré de la bibliothèque",
+  "set.restoreRemoved": "Remettre",
   "set.defaultInstallTitle": "Dossier d'installation par défaut",
   "set.defaultInstallDesc":
     "Emplacement des nouveaux recomp' installés depuis le catalogue.",

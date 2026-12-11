@@ -40,6 +40,7 @@ interface SettingsModalProps {
   onChangeGlobalGraphics: (next: GlobalGraphicsConfig) => void;
   onApplyGlobalGraphicsAll: (cfg: GlobalGraphicsConfig) => Promise<void>;
   onToggleGameGlobalGraphics: (gameId: string, enabled: boolean) => Promise<void>;
+  onRestoreRemoved: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -55,6 +56,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeGlobalGraphics,
   onApplyGlobalGraphicsAll,
   onToggleGameGlobalGraphics,
+  onRestoreRemoved,
   onToast,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -223,6 +225,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onAddScanDir={handleAddScanDir}
                 onAddDiscovered={handleAddDiscovered}
                 onRemoveScanDir={handleRemoveScanDir}
+                onRestoreRemoved={onRestoreRemoved}
               />
 
               {/* Dump folders, searched (subfolders included) by the prepare wizard */}

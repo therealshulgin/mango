@@ -23,6 +23,7 @@ pub fn scan_with_roms(config: &MangoConfig, existing: &[GameEntry]) -> Vec<GameE
         let found = find_roms(&config.dump_dirs);
         let engine_exe = engine::exe_path(&GOPHER64).to_string_lossy().into_owned();
         refresh(&mut library, found, &engine_exe);
+        leave_with_their_folder(&mut library, &config.dump_dirs);
         crate::scanner::sort_library(&mut library);
     }
     library
@@ -161,6 +162,18 @@ pub fn refresh(library: &mut Vec<GameEntry>, found: Vec<(PathBuf, RomHeader)>, e
     });
 }
 
+/// A dump folder taken out of the settings takes its ROMs with it: they stayed in the library, to
+/// be taken out one by one. A game that was played or changed stays, for the player to decide.
+fn leave_with_their_folder(library: &mut Vec<GameEntry>, dump_dirs: &[String]) {
+    library.retain(|game| {
+        let Some(rom) = game.rom.as_ref().filter(|_| is_emulated(game)) else {
+            return true;
+        };
+        let within = |dir: &String| crate::scanner::path_within(Path::new(&rom.path), Path::new(dir));
+        game.playtime_seconds > 0 || game.manual || dump_dirs.iter().any(within)
+    });
+}
+
 fn drive_present(path: &Path) -> bool {
     path.ancestors().last().is_some_and(|root| root.exists())
 }
@@ -296,6 +309,20 @@ mod tests {
         refresh(&mut library, Vec::new(), "");
         assert!(!library[0].offline);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_dump_folder_taken_out_takes_its_roms_with_it() {
+        let rom = |dir: &str, n: u32| entry_for(&Path::new(dir).join(format!("{n}.z64")), &header(n, "NGMP"), "");
+        let mut recomp = rom(r"D:\Out", 5);
+        recomp.adapter = AdapterKind::RecompManifest;
+        recomp.rom = None;
+        let mut library = vec![rom(r"D:\Out", 1), rom(r"D:\Out\sub", 2), rom(r"D:\In", 3), rom(r"D:\Out", 4), recomp];
+        library[1].playtime_seconds = 60;
+        library[3].hidden = true;
+        leave_with_their_folder(&mut library, &[r"d:\in\".to_string()]);
+        let names: Vec<&str> = library.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["2", "3", "5"]);
     }
 
     #[test]

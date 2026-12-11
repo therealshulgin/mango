@@ -237,6 +237,9 @@ export const en: Record<keyof typeof fr, string> = {
   "set.standardMode": "Standard Mode",
   "set.pickScanDir": "Add recompilations folder",
   "set.noDirs": "No folders configured. Example:",
+  "set.removedGames": "{count} games taken out of the library",
+  "set.removedGamesOne": "{count} game taken out of the library",
+  "set.restoreRemoved": "Put back",
   "set.defaultInstallTitle": "Default install folder",
   "set.defaultInstallDesc":
     "Where new recomps from the catalog are installed.",
