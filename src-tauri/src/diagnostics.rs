@@ -206,6 +206,17 @@ fn read_log_tail_bytes(path: &Path) -> Vec<u8> {
     buf
 }
 
+/// A log's text. C and C++ programs often write their paths in the Windows code page, whose Western
+/// letters are Latin-1's: read as UTF-8, they lost the accents that tell the player's folder.
+fn decode_log(raw: &[u8]) -> String {
+    raw.split_inclusive(|&b| b == b'\n')
+        .map(|line| match std::str::from_utf8(line) {
+            Ok(line) => line.to_string(),
+            Err(_) => line.iter().map(|&b| b as char).collect(),
+        })
+        .collect()
+}
+
 pub fn read_game_logs(
     game: &GameEntry,
     selected_path: Option<&str>,
@@ -239,8 +250,7 @@ pub fn read_game_logs(
         };
     };
 
-    let raw = read_log_tail_bytes(Path::new(&path_str));
-    let text = String::from_utf8_lossy(&raw);
+    let text = decode_log(&read_log_tail_bytes(Path::new(&path_str)));
     let all_lines: Vec<&str> = text.lines().collect();
     let total_lines = all_lines.len();
 
@@ -372,11 +382,17 @@ fn anonymize_as(input: &str, me: &Identity) -> String {
     // E-mail addresses first: an account name replaced inside one would leave the rest of it
     let mut out = redact_emails(input);
 
-    // 1. Full profile folders, as paths and as file:/// URLs (a space written %20)
+    // 1. Full profile folders, as paths and as file:/// URLs (a space written %20, an é %C3%A9)
     for prof in &me.profiles {
         let win_form = prof.replace('/', "\\");
         let slash_form = prof.replace('\\', "/");
-        let url_form = slash_form.replace(' ', "%20");
+        let url_form: String = slash_form
+            .bytes()
+            .map(|b| match b {
+                b if b.is_ascii_alphanumeric() || b"/:._-~".contains(&b) => (b as char).to_string(),
+                b => format!("%{b:02X}"),
+            })
+            .collect();
         for form in [&win_form, &slash_form, &url_form] {
             out = replace_case_insensitive(&out, form, "<USER_HOME>");
         }
@@ -398,35 +414,37 @@ fn anonymize_as(input: &str, me: &Identity) -> String {
         }
     }
 
-    // 3. What still names the player (DATA-05): a profile folder's 8.3 short form, which spells
-    //    most of the account's name (C:\Users\JEAN-B~1), and the computer's name
-    out = redact_short_profiles(&out);
+    // 3. What still names someone (DATA-05): a profile folder's 8.3 short form, which spells most
+    //    of the account's name (C:\Users\JEAN-B~1), the folder of a renamed account or of another
+    //    one, and the computer's name
+    out = redact_profile_folders(&out);
     if let Some(host) = me.host.as_deref().map(str::trim).filter(|h| h.len() >= 3) {
         out = replace_case_insensitive(&out, host, "<HOST>");
     }
     out
 }
 
-/// `C:\Users\JEAN-B~1\...` -> `<USER_HOME>\...`: a profile folder in its 8.3 short form.
-fn redact_short_profiles(input: &str) -> String {
+/// `C:\Users\JEAN-B~1\...` -> `<USER_HOME>\...`, whoever's folder it is.
+fn redact_profile_folders(input: &str) -> String {
     // ASCII lowercase keeps every byte offset of `input`
     let lower = input.to_ascii_lowercase();
     let bytes = lower.as_bytes();
     let mut out = String::with_capacity(input.len());
     let (mut copied, mut from) = (0, 0);
-    while let Some((at, len)) = ["\\users\\", "/users/"]
+    // JSON and Rust double the backslashes
+    while let Some((at, len)) = ["\\\\users\\\\", "\\users\\", "/users/"]
         .iter()
         .filter_map(|n| lower[from..].find(n).map(|i| (from + i, n.len())))
         .min()
     {
         let segment = at + len;
+        // A name may hold spaces and apostrophes, up to what no file name can hold
         let end = lower[segment..]
-            .find(|c: char| matches!(c, '\\' | '/' | '"' | '\'') || c.is_whitespace())
+            .find(['\\', '/', '"', '<', '>', '|', ':'])
+            .filter(|&i| i <= 64)
+            .or_else(|| lower[segment..].find(char::is_whitespace))
             .map_or(lower.len(), |i| segment + i);
-        let short = lower[segment..end]
-            .rsplit_once('~')
-            .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-        if short {
+        if end > segment && !matches!(&lower[segment..end], "public" | "default" | "all users") {
             // With its drive letter
             let drive = at >= 2 && bytes[at - 1] == b':' && bytes[at - 2].is_ascii_alphabetic();
             let start = if drive { at - 2 } else { at };
@@ -592,6 +610,29 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_names_no_account_of_the_computer() {
+        let me = Identity {
+            profiles: vec![r"C:\Users\Jérôme".into()],
+            user: Some("Jérôme".into()),
+            host: None,
+        };
+        for (line, clean) in [
+            ("missing file:///C:/Users/J%C3%A9r%C3%B4me/a.toml", "missing file:///<USER_HOME>/a.toml"),
+            (r"open C:\Users\Sophie Dupont\Documents\x.sav", r"open <USER_HOME>\Documents\x.sav"),
+            (r"open C:\Users\O'Brien\x.sav", r"open <USER_HOME>\x.sav"),
+            // An account renamed since keeps its folder, here as JSON writes it
+            (r#"open "C:\\Users\\kevin.dupont\\x.sav""#, r#"open "<USER_HOME>\\x.sav""#),
+            (r"home: C:\Users\kevin.dupont", "home: <USER_HOME>"),
+            (r"C:\Users\Public\Documents\x.ini", r"C:\Users\Public\Documents\x.ini"),
+        ] {
+            assert_eq!(anonymize_as(line, &me), clean);
+        }
+        // A path in the Windows code page, on a line of its own
+        let log = decode_log(b"C:\\Users\\J\xe9r\xf4me\\x.sav\nUTF-8: \xc3\xa9");
+        assert_eq!(anonymize_as(&log, &me), "<USER_HOME>\\x.sav\nUTF-8: \u{e9}");
+    }
 
     #[test]
     fn a_report_names_neither_the_player_nor_the_computer() {
