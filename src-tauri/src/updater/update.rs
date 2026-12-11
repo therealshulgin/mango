@@ -254,6 +254,10 @@ pub(super) fn entry_after_update(
     }
     if prepared_by_the_player(&fresh) {
         fresh.needs_prepare = true;
+        // Prepared for a version nobody knows: not for this one, which the next scans compare
+        if !game.needs_prepare && game.installed_version.is_none() && game.prepared_version.is_none() {
+            fresh.prepared_version = Some("unknown".into());
+        }
     }
     fresh
 }

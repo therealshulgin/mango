@@ -136,10 +136,15 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         // catalog project installed without a manifest (`cat-…`) whose next release brought
         // one, a folder added by hand, used to come back as a second game
         let prev = existing_by_id.remove(&found.id).or_else(|| {
-            ids_by_folder
+            let same: Vec<&GameEntry> = ids_by_folder
                 .get(&path_key(Path::new(&found.install_dir)))?
                 .iter()
-                .find_map(|id| existing_by_id.remove(id))
+                .filter_map(|id| existing_by_id.get(id))
+                .filter(|g| is_same_game(g, &found))
+                .collect();
+            let best = same.iter().find(|g| same_program(g, &found)).or(same.first())?;
+            let id = best.id.clone();
+            existing_by_id.remove(&id)
         });
         let kept_id = prev.as_ref().map(|p| p.id.clone());
         let mut merged = merge_one(found, prev);
@@ -178,25 +183,48 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
     results
 }
 
-/// One entry per folder. A library could hold a game twice, under two ids: a catalog project
+fn same_program(a: &GameEntry, b: &GameEntry) -> bool {
+    path_key(Path::new(&a.exe_path)) == path_key(Path::new(&b.exe_path))
+}
+
+/// True when `entry`, known under an id of its own, is the game a scan finds in its folder. One
+/// added by hand is another game when it starts another program of the folder: an editor, a second
+/// port. With its program gone, a release renamed it.
+fn is_same_game(entry: &GameEntry, scanned: &GameEntry) -> bool {
+    !entry.id.starts_with("manual-")
+        || same_program(entry, scanned)
+        || !Path::new(&entry.exe_path).is_file()
+}
+
+/// One entry per game. A library could hold a game twice, under two ids: a catalog project
 /// installed without a manifest (`cat-…`) that a scan found again as `game-…` once a release
 /// brought one, or a catalog install into a folder a scan had found, before scans and installs
 /// matched folders. The copies become one, with the older id: one given before a scan named the
-/// folder after its path (`cat-…`, a game added by hand), else the first. Its settings stay; play
-/// times add up, the latest session counts, a cover and an icon are kept, and the game stays
-/// hidden only when every copy was (a copy hidden to tidy the library must not hide the game).
+/// folder after its path (`cat-…`, a game added by hand). Its settings stay; play times add up, the
+/// latest session counts, a cover and an icon are kept, and the game stays hidden only when every
+/// copy was (a copy hidden to tidy the library must not hide the game). Games added by hand from
+/// one folder, each with its own program, are no copies of each other.
 pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
+    let named_by_scan = |g: &GameEntry| g.id == stable_id(Path::new(&g.install_dir));
     let mut out: Vec<GameEntry> = Vec::with_capacity(entries.len());
-    let mut slot_by_folder: HashMap<String, usize> = HashMap::new();
+    let mut slots_by_folder: HashMap<String, Vec<usize>> = HashMap::new();
     for entry in entries {
         let key = path_key(Path::new(&entry.install_dir));
-        let Some(&slot) = slot_by_folder.get(&key).filter(|_| !key.is_empty()) else {
-            slot_by_folder.insert(key, out.len());
+        let slots = slots_by_folder.entry(key.clone()).or_default();
+        let copy_at = slots.iter().copied().filter(|_| !key.is_empty()).find(|&slot| {
+            match (named_by_scan(&out[slot]), named_by_scan(&entry)) {
+                (true, true) => true,
+                (true, false) => is_same_game(&entry, &out[slot]),
+                (false, true) => is_same_game(&out[slot], &entry),
+                (false, false) => false,
+            }
+        });
+        let Some(slot) = copy_at else {
+            slots.push(out.len());
             out.push(entry);
             continue;
         };
-        let scan_id = stable_id(Path::new(&out[slot].install_dir));
-        let (mut kept, copy) = if out[slot].id == scan_id && entry.id != scan_id {
+        let (mut kept, copy) = if named_by_scan(&out[slot]) && !named_by_scan(&entry) {
             (entry, out[slot].clone())
         } else {
             (out[slot].clone(), entry)

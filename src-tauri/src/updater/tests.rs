@@ -628,6 +628,16 @@ fn an_update_leaves_a_recomp_the_player_prepares_to_prepare() {
     let kept = merge_one(fresh, Some(game.clone()));
     assert!(kept.needs_prepare);
     assert_eq!(kept.prepared_version.as_deref(), Some("v1"));
+    // Still at the next scan, which finds the old build's marker and no version
+    let scanned = merge_one(scan_single_folder(&dir).unwrap(), Some(kept));
+    assert_eq!(scanned.installed_version.as_deref(), Some("v2"));
+    assert!(scanned.needs_prepare);
+
+    // Prepared for a version nobody knows (lost by an older Mango): the new one is prepared too
+    let unknown = GameEntry { installed_version: None, prepared_version: None, ..game.clone() };
+    let fresh = entry_after_update(&unknown, scan_single_folder(&dir), "v2", None);
+    let kept = merge_one(fresh, Some(unknown));
+    assert!(merge_one(scan_single_folder(&dir).unwrap(), Some(kept)).needs_prepare);
 
     // TotK and DKB rebuild themselves with the setup they keep
     let mut totk = game.clone();
@@ -702,8 +712,10 @@ fn an_update_cut_short_leaves_the_game_as_it_was() {
     left.sort();
     assert_eq!(left, ["a_engine.dll", "game.exe", "settings.ini", "z_data.pak"]);
 
-    // Once free, the same update goes through, a copy left by an older one included
+    // Once free, the same update goes through, and the copies left by one Mango was closed in the
+    // middle of go, those of files no longer shipped too
     fs::write(game.join("game.exe.mango-old"), "v0").unwrap();
+    fs::write(game.join("gone.dll.mango-old"), "v0").unwrap();
     let mut journal = OverlayJournal::default();
     overlay_release(&release, &game, &mut journal).unwrap();
     journal.commit();
@@ -711,7 +723,9 @@ fn an_update_cut_short_leaves_the_game_as_it_was() {
         assert_eq!(read(rel), "v2", "{rel}");
     }
     assert_eq!(read("settings.ini"), "mine");
-    assert!(!game.join("game.exe.mango-old").exists() && !game.join("a_engine.dll.mango-old").exists());
+    for rel in ["game.exe.mango-old", "a_engine.dll.mango-old", "gone.dll.mango-old"] {
+        assert!(!game.join(rel).exists(), "{rel}");
+    }
     let _ = fs::remove_dir_all(&root);
 }
 

@@ -51,6 +51,11 @@ pub fn prepared_by_the_player(game: &GameEntry) -> bool {
 /// Carries user-owned fields (playtime, artwork, visibility, manual edits) from `prev` onto a fresh scan.
 pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
     if let Some(old) = prev {
+        // Known from its release's tag when its files do not tell it: without it, the update to
+        // the version already there came back at every launch
+        if fresh.installed_version.is_none() {
+            fresh.installed_version = old.installed_version.clone();
+        }
         // A preparation builds the game for one release: a new release has to be prepared again
         // before it plays. Entries from before this field count as prepared for their version.
         let prepared = old.prepared_version.clone().or_else(|| {
@@ -65,7 +70,8 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
         {
             fresh.needs_prepare = true;
         }
-        fresh.prepared_version = prepared;
+        // What an update knows when the library does not (entry_after_update)
+        fresh.prepared_version = prepared.or(fresh.prepared_version);
 
         fresh.playtime_seconds = old.playtime_seconds;
         fresh.last_played = old.last_played;

@@ -542,6 +542,58 @@ fn two_entries_of_one_folder_become_one() {
 }
 
 #[test]
+fn games_added_by_hand_from_one_folder_stay_apart() {
+    // Two ports kept in one folder, two builds of one project: each has its own program. They
+    // were taken for copies of one game, and the second one was lost at the next scan
+    let tmp = TempDir::new();
+    let by_hand = |folder: &Path, program: &str, playtime: u64| {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join(program), b"MZ").unwrap();
+        let mut g = entry_at(folder, &folder.join(program), true);
+        g.id = format!("manual-{program}");
+        g.playtime_seconds = playtime;
+        g
+    };
+    let ports = tmp.0.join("Ports");
+    let library = [by_hand(&ports, "pd.exe", 60), by_hand(&ports, "pd.jpn.exe", 120)];
+    let dirs = vec![tmp.0.to_string_lossy().to_string()];
+    let mut lib = scan_and_merge(&dirs, &library);
+    lib.sort_by_key(|g| g.playtime_seconds);
+    let kept: Vec<(&str, u64)> = lib.iter().map(|g| (g.id.as_str(), g.playtime_seconds)).collect();
+    assert_eq!(kept, [("manual-pd.exe", 60), ("manual-pd.jpn.exe", 120)]);
+
+    // A folder Mango now recognises: the entry that starts the same program is that game, whatever
+    // its place in the library, and another program of the folder stays a game of its own
+    let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
+    let editor = by_hand(&game, "editor.exe", 30);
+    let same = by_hand(&game, "game.exe", 7_200);
+    let copy = entry_at(&game, &game.join("game.exe"), false);
+    for library in [vec![editor.clone(), same.clone()], vec![editor, copy, same]] {
+        let lib = scan_and_merge(&[game.to_string_lossy().to_string()], &library);
+        let mut ids: Vec<&str> = lib.iter().map(|g| g.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["manual-editor.exe", "manual-game.exe"]);
+    }
+}
+
+#[test]
+fn a_version_the_files_do_not_tell_is_kept_at_a_scan() {
+    // Known from the release's tag alone, it was lost at the next launch: the update to the
+    // version already there came back each time
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
+    let found = scan_single_folder(&game).unwrap();
+    assert_eq!(found.installed_version, None);
+    let installed = GameEntry { installed_version: Some("v2.0.10".into()), ..found };
+    let dirs = vec![game.to_string_lossy().to_string()];
+    let lib = scan_and_merge(&dirs, &[installed]);
+    assert_eq!(lib[0].installed_version.as_deref(), Some("v2.0.10"));
+    // What the files tell comes first
+    fs::write(game.join("VERSION"), "v2.1").unwrap();
+    assert_eq!(scan_and_merge(&dirs, &lib)[0].installed_version.as_deref(), Some("v2.1"));
+}
+
+#[test]
 fn a_scan_keeps_what_changed_in_the_library_while_it_ran() {
     // The scan's result used to replace the library: a game installed meanwhile was lost, one
     // removed came back, a game hidden showed again (DATA-B02, UI-04)

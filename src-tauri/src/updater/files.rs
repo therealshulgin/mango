@@ -237,11 +237,46 @@ pub(super) struct OverlayJournal {
     dirs: Vec<PathBuf>,
 }
 
+const ASIDE: &str = ".mango-old";
+
 /// Where a replaced file waits until the overlay is kept or undone.
 fn aside_path(target: &Path) -> PathBuf {
     let mut name = target.file_name().unwrap_or_default().to_os_string();
-    name.push(".mango-old");
+    name.push(ASIDE);
     target.with_file_name(name)
+}
+
+/// Removes the files still waiting in a game's folder: Mango was closed in the middle of an
+/// update, or a program was running during the last one. The player's own folders never hold any.
+fn remove_leftovers(dir: &Path) {
+    let left = walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() != 1 || !is_player_folder(&e.file_name().to_string_lossy().to_lowercase())
+        })
+        .flatten()
+        .filter(|e| e.file_type().is_file() && e.file_name().to_string_lossy().ends_with(ASIDE));
+    for entry in left {
+        let _ = fs::remove_file(entry.path());
+    }
+}
+
+/// A folder of the game's own (its dump, its build, its saves...) that a release never writes over.
+fn is_player_folder(lowercase_name: &str) -> bool {
+    const FOLDERS: &[&str] = &[
+        "game",
+        "exefs",
+        "romfs",
+        "extracted",
+        "profile",
+        "save",
+        "saves",
+        "mods",
+        "logs",
+        "shader-cache",
+    ];
+    FOLDERS.contains(&lowercase_name)
 }
 
 impl OverlayJournal {
@@ -313,18 +348,7 @@ pub(super) fn overlay_release(
     journal: &mut OverlayJournal,
 ) -> Result<(), String> {
     journal.create_dir(dst_root)?;
-    let preserved_dirs = [
-        "game",
-        "exefs",
-        "romfs",
-        "extracted",
-        "profile",
-        "save",
-        "saves",
-        "mods",
-        "logs",
-        "shader-cache",
-    ];
+    remove_leftovers(dst_root);
 
     for entry in walkdir::WalkDir::new(src_root)
         .follow_links(false)
@@ -340,7 +364,7 @@ pub(super) fn overlay_release(
         };
         if let Some(first) = rel.components().next() {
             let first_lc = first.as_os_str().to_string_lossy().to_lowercase();
-            if preserved_dirs.contains(&first_lc.as_str()) && dst_root.join(first).exists() {
+            if is_player_folder(&first_lc) && dst_root.join(first).exists() {
                 continue;
             }
         }
