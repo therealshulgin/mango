@@ -628,6 +628,7 @@ export const fr = {
   "err.backupUnreadable": "Sauvegarde illisible.",
   "err.backupNotFound": "Sauvegarde introuvable.",
   "err.backupPathRefused": "Sauvegarde refusée : elle n'appartient pas à ce jeu.",
+  "err.backupOtherRom": "Sauvegarde faite avec une autre version de la ROM : rien n'a été modifié.",
   "err.zipUnsafePath": "Archive ZIP refusée : un chemin sort de son dossier.",
   "err.savesDirInvalid": "Dossier de sauvegardes invalide.",
   "err.restoreSafetyBackupFailed": "Restauration annulée, la sauvegarde de sécurité a échoué : {detail}",

@@ -414,6 +414,41 @@ fn a_new_release_has_to_be_prepared_again() {
 }
 
 #[test]
+fn a_game_updated_outside_mango_goes_by_its_manifest() {
+    // Updated and prepared by RecompLauncher, whose folder Mango scans too, or by the project's own
+    // tool: it stayed "to prepare" here, and could not be started any more
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game(
+        "someone/game-recomp",
+        serde_json::json!({ "prepare": { "program": ["setup.exe"], "done": ["{install}/built.txt"] } }),
+    );
+    let put = |file: &str, text: &str| fs::write(game.join(file), text).unwrap();
+    put("setup.exe", "MZ");
+    put("built.txt", "v1");
+    put("VERSION", "v1");
+    let dirs = vec![tmp.0.to_string_lossy().to_string()];
+    let state = |g: &GameEntry| (g.needs_prepare, g.prepared_version.clone().unwrap_or_default());
+    let lib = scan_and_merge(&dirs, &scan_and_merge(&dirs, &[]));
+    assert_eq!(state(&lib[0]), (false, "v1".into()));
+
+    put("VERSION", "v2");
+    let lib = scan_and_merge(&dirs, &lib);
+    assert_eq!(state(&lib[0]), (false, "v2".into()));
+    assert_eq!(state(&scan_and_merge(&dirs, &lib)[0]), (false, "v2".into()));
+
+    // Updated there, not prepared
+    put("VERSION", "v3");
+    fs::remove_file(game.join("built.txt")).unwrap();
+    assert_eq!(state(&scan_and_merge(&dirs, &lib)[0]), (true, "v2".into()));
+
+    // A release Mango installed is prepared again, whatever the previous build left
+    put("built.txt", "v2");
+    let installed = merge_one(scan_single_folder(&game).unwrap(), Some(lib[0].clone()));
+    assert_eq!(state(&installed), (true, "v2".into()));
+    assert_eq!(state(&scan_and_merge(&dirs, &[installed])[0]), (true, "v2".into()));
+}
+
+#[test]
 fn a_release_never_moves_a_catalog_project_to_another_repository() {
     // NET-09: the manifest of each new release decided where the next updates came from
     let tmp = TempDir::new();
@@ -629,6 +664,53 @@ fn a_folder_found_under_a_new_id_keeps_its_entry() {
 }
 
 #[test]
+fn a_game_whose_folder_moved_keeps_its_entry() {
+    // Found under the id of its new folder, it started again from zero
+    let tmp = TempDir::new();
+    let first = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
+    let disks = ["F", "C"].map(|d| tmp.0.join(d));
+    disks.iter().for_each(|d| fs::create_dir_all(d).unwrap());
+    let dirs = vec![tmp.0.to_string_lossy().to_string()];
+    let mut lib = scan_and_merge(&dirs, &[]);
+    lib[0].playtime_seconds = 3_600;
+    // Set by hand in its sheet
+    fs::write(first.join("other.exe"), b"MZ").unwrap();
+    lib[0].manual = true;
+    lib[0].name = "My title".into();
+    lib[0].exe_path = first.join("other.exe").to_string_lossy().to_string();
+    lib[0].launch_args = vec![format!("--root={}", first.display())];
+
+    // To another disk, then renamed there
+    let (moved, renamed) = (disks[0].join("Game"), disks[0].join("My game"));
+    for (from, to) in [(&first, &moved), (&moved, &renamed)] {
+        fs::rename(from, to).unwrap();
+        lib = scan_and_merge(&dirs, &lib);
+        assert_eq!(lib.len(), 1);
+        let g = &lib[0];
+        assert_eq!((g.id.as_str(), g.playtime_seconds), (stable_id(to).as_str(), 3_600));
+        assert_eq!((g.name.as_str(), g.offline), ("My title", false));
+        assert_eq!(g.exe_path, to.join("other.exe").to_string_lossy());
+        assert_eq!(g.launch_args, [format!("--root={}", to.display())]);
+    }
+
+    // Another one put where it was is a game of its own
+    tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
+    let lib = scan_and_merge(&dirs, &lib);
+    assert_eq!(lib.len(), 2);
+    assert_ne!(lib[0].id, lib[1].id);
+    assert_eq!(lib.iter().map(|g| g.playtime_seconds).sum::<u64>(), 3_600);
+
+    // Two installs of one project gone, and neither name: whose play time it was is not guessed
+    let gone = ["A", "B"].map(|d| {
+        let dir = disks[1].join(d);
+        entry_at(&dir, &dir.join("game.exe"), false)
+    });
+    let found = scan_single_folder(&first).unwrap();
+    assert_eq!(moved_from(&found, gone.iter()), None);
+    assert_eq!(moved_from(&found, gone[..1].iter()), Some(gone[0].id.clone()));
+}
+
+#[test]
 fn two_entries_of_one_folder_become_one() {
     // Before scans matched folders, a `cat-…` install whose next release brought a manifest was
     // found again as `game-…`: both stayed, each with part of the play time
@@ -665,6 +747,22 @@ fn two_entries_of_one_folder_become_one() {
     // Hidden on purpose
     scanned.hidden = true;
     assert!(scan_and_merge(&dirs, &[installed, scanned])[0].hidden);
+}
+
+#[test]
+fn a_copy_started_during_the_scan_loses_no_play_time() {
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
+    let mut installed = entry_at(&game, &game.join("game.exe"), true);
+    installed.id = "cat-game-recomp".into();
+    installed.playtime_seconds = 7_200;
+    let mut live = vec![installed, entry_at(&game, &game.join("game.exe"), false)];
+
+    let snapshot = before_scan(&mut live);
+    let scanned = scan_and_merge(&[tmp.0.to_string_lossy().to_string()], &snapshot);
+    live[0].last_played = Some("2026-12-11T20:00:00+00:00".into());
+    let lib = reconcile_scan(scanned, &snapshot, &live);
+    assert_eq!((lib.len(), lib[0].playtime_seconds), (1, 10_800));
 }
 
 #[test]

@@ -628,6 +628,7 @@ export const en: Record<keyof typeof fr, string> = {
   "err.backupUnreadable": "Unreadable backup.",
   "err.backupNotFound": "Backup not found.",
   "err.backupPathRefused": "Backup refused: it does not belong to this game.",
+  "err.backupOtherRom": "Backup made with another version of the ROM: nothing was changed.",
   "err.zipUnsafePath": "ZIP archive refused: a path leads out of its folder.",
   "err.savesDirInvalid": "Invalid save folder.",
   "err.restoreSafetyBackupFailed": "Restore cancelled, the safety backup failed: {detail}",

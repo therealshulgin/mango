@@ -36,7 +36,7 @@ pub async fn scan_library(
     state: State<'_, AppState>,
 ) -> Result<Vec<GameEntry>, String> {
     let config = lock_recover(&state.config).clone();
-    let snapshot = lock_recover(&state.library).clone();
+    let snapshot = scanner::before_scan(&mut lock_recover(&state.library));
 
     let (scanned, snapshot) = tokio::task::spawn_blocking(move || {
         let scanned = crate::emulation::library::scan_with_roms(&config, &snapshot);

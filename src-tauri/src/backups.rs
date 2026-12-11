@@ -30,6 +30,26 @@ pub fn game_backups_dir(game_id: &str) -> PathBuf {
     dir
 }
 
+/// Gives the backups made under the id `from` to the game that now has the id `to`.
+pub fn adopt(from: &str, to: &str) {
+    adopt_in(&backups_dir(), from, to);
+}
+
+fn adopt_in(root: &Path, from: &str, to: &str) {
+    let [old, new] = [from, to].map(|id| root.join(sanitize_game_id(id)));
+    let Ok(backups) = fs::read_dir(&old) else {
+        return;
+    };
+    let _ = fs::create_dir_all(&new);
+    for backup in backups.flatten() {
+        let target = new.join(backup.file_name());
+        if !target.exists() {
+            let _ = fs::rename(backup.path(), target);
+        }
+    }
+    let _ = fs::remove_dir(&old);
+}
+
 fn sanitize_label(raw: &str) -> String {
     let cleaned: String = raw
         .trim()
@@ -424,6 +444,11 @@ fn restore_rom_saves(
     }
     // Anything in the archive that is not this ROM's save is ignored
     let restored = rom_save_files(&staging, hash);
+    if restored.is_empty() {
+        // Made with another dump of the game, whose saves have other names
+        remove_dir_clean(&staging);
+        return Err("BACKUP_OTHER_ROM".into());
+    }
 
     let current = rom_save_files(saves_dir, hash);
     if !current.is_empty() {
@@ -502,6 +527,32 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_made_with_another_dump_of_the_rom_restores_nothing() {
+        // gopher64 names the saves after the whole ROM, Mango's game after its header: patched or
+        // dumped again, a ROM is the same game with other saves. They were deleted, and the
+        // restore announced as done
+        let dir = std::env::temp_dir().join(format!("mango-other-dump-{}", uuid::Uuid::new_v4()));
+        let saves = dir.join("saves");
+        fs::create_dir_all(&saves).unwrap();
+        let other = "A".repeat(64);
+        let archive = dir.join("backup.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        let name = format!("SUPER MARIO 64-{other}.eep");
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zip, b"30 hours").unwrap();
+        zip.finish().unwrap();
+        let mine = saves.join(format!("SUPER MARIO 64-{SHA}.eep"));
+        fs::write(&mine, b"now").unwrap();
+
+        let game = emulated(&saves, Some(SHA));
+        let refused = restore_rom_saves(&game, &archive, &saves, SHA).unwrap_err();
+        assert_eq!(refused, "BACKUP_OTHER_ROM");
+        assert_eq!(fs::read(&mine).unwrap(), b"now");
+        assert_eq!(fs::read_dir(&saves).unwrap().count(), 1, "nothing left behind");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_recomp_keeps_its_whole_saves_folder() {
         let mut game = emulated(Path::new(r"C:\saves"), None);
         game.adapter = AdapterKind::RecompManifest;
@@ -524,6 +575,24 @@ mod tests {
         let refused = extract_backup_to_staging(&archive, &dir.join("staging")).unwrap_err();
         assert_eq!(refused, "ZIP_TOO_MANY_FILES|25000");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backups_follow_a_game_to_its_new_id() {
+        let root = std::env::temp_dir().join(format!("mango-adopt-{}", uuid::Uuid::new_v4()));
+        for (id, name) in [("game-old", "1.zip"), ("game-old", "2.zip"), ("game-new", "2.zip")] {
+            fs::create_dir_all(root.join(id)).unwrap();
+            fs::write(root.join(id).join(name), id).unwrap();
+        }
+        adopt_in(&root, "game-old", "game-new");
+        let read = |name: &str| fs::read_to_string(root.join(name)).ok();
+        assert_eq!(read("game-new/1.zip").as_deref(), Some("game-old"));
+        // Never over another one, which keeps its name
+        assert_eq!(read("game-new/2.zip").as_deref(), Some("game-new"));
+        assert_eq!(read("game-old/2.zip").as_deref(), Some("game-old"));
+        adopt_in(&root, "game-none", "game-empty");
+        assert!(!root.join("game-empty").exists());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

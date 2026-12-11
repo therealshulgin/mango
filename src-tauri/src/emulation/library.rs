@@ -109,11 +109,19 @@ pub fn entry_for(path: &Path, header: &RomHeader, engine_exe: &str) -> GameEntry
 
 /// Brings the library's emulated games in line with the ROMs found now. A ROM still there keeps
 /// its play time, cover and choices, even moved or renamed (its id comes from its header). A
-/// ROM no longer found stays, offline, while its drive is unplugged, and leaves otherwise.
+/// ROM no longer found leaves, unless its drive is unplugged or the player made something of the
+/// game (played, renamed, hidden): it then waits, offline, as a recomp without its files does.
 pub fn refresh(library: &mut Vec<GameEntry>, found: Vec<(PathBuf, RomHeader)>, engine_exe: &str) {
     let found_ids: HashSet<String> = found.iter().map(|(_, h)| h.game_id()).collect();
     for (path, header) in &found {
-        let fresh = entry_for(path, header, engine_exe);
+        // Another file with the same header does not take the place of the one that was played
+        let played = library
+            .iter()
+            .find(|g| g.id == header.game_id() && g.last_played.is_some())
+            .and_then(|g| g.rom.as_ref())
+            .map(|r| PathBuf::from(&r.path))
+            .filter(|p| p != path && rom::read_header(p).is_some_and(|h| h == *header));
+        let fresh = entry_for(played.as_ref().unwrap_or(path), header, engine_exe);
         let fresh_path = fresh.rom.as_ref().map(|r| r.path.clone()).unwrap_or_default();
         match library.iter_mut().find(|g| g.id == fresh.id) {
             Some(prev) => {
@@ -141,17 +149,15 @@ pub fn refresh(library: &mut Vec<GameEntry>, found: Vec<(PathBuf, RomHeader)>, e
         if !is_emulated(game) || found_ids.contains(&game.id) {
             return true;
         }
-        let rom_path = game.rom.as_ref().map(|r| PathBuf::from(&r.path));
-        match rom_path {
-            // Found again later, or out of the walk's reach this time: left as it is
-            Some(p) if p.is_file() => true,
-            // Its drive is unplugged: kept aside with its play time
-            Some(p) if !drive_present(&p) => {
-                game.offline = true;
-                true
-            }
-            _ => false,
-        }
+        let Some(path) = game.rom.as_ref().map(|r| PathBuf::from(&r.path)) else {
+            return false;
+        };
+        // Its file may be there, out of the walk's reach this time
+        game.offline = !path.is_file();
+        // Moved, or its folder renamed: the scan at launch comes before the new folder can be given,
+        // and the play time went with the game. An untouched one comes back as it was
+        let touched = game.playtime_seconds > 0 || game.manual || game.hidden;
+        !game.offline || touched || !drive_present(&path)
     });
 }
 
@@ -206,6 +212,36 @@ mod tests {
     }
 
     #[test]
+    fn a_game_keeps_the_file_it_was_played_from() {
+        // A translation put next to its original often keeps its header: first in path order, it took
+        // the original's place, and the game started without its saves
+        let dir = std::env::temp_dir().join(format!("mango-two-dumps-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut rom = vec![0u8; 0x1000];
+        rom[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+        rom[0x13] = 7;
+        let [original, translation] =
+            ["Zelda (Europe).z64", "Zelda (Europe) [T+Fre].z64"].map(|name| dir.join(name));
+        for path in [&original, &translation] {
+            std::fs::write(path, &rom).unwrap();
+        }
+        let found = |path: &Path| vec![(path.to_path_buf(), rom::read_header(path).unwrap())];
+        let played_from = |library: &[GameEntry]| library[0].launch_args.last().cloned().unwrap();
+        let mut library = Vec::new();
+        refresh(&mut library, found(&original), "");
+        library[0].last_played = Some("2026-12-01T20:00:00+00:00".into());
+
+        refresh(&mut library, found(&translation), "");
+        assert_eq!(played_from(&library), original.to_string_lossy());
+        // Once the original is gone, the other file is the game
+        std::fs::remove_file(&original).unwrap();
+        refresh(&mut library, found(&translation), "");
+        assert_eq!(played_from(&library), translation.to_string_lossy());
+        assert_eq!(library.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_rom_gone_leaves_unless_its_drive_is_unplugged() {
         let engine = r"C:\engine\gopher64.exe";
         let gone = std::env::temp_dir().join("mango-no-such-rom (Europe).z64");
@@ -221,6 +257,45 @@ mod tests {
         assert_eq!(library.len(), 1, "the deleted ROM leaves the library");
         assert_eq!(library[0].id, entry_for(&unplugged, &header(2, "NBBP"), engine).id);
         assert!(library[0].offline);
+    }
+
+    #[test]
+    fn a_played_rom_waits_for_its_folder() {
+        // Its folder renamed, or its drive letter given to another disk: the scan at launch comes
+        // before the new folder can be given, and it deleted the game with its play time
+        let dir = std::env::temp_dir().join(format!("mango-roms-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("kept")).unwrap();
+        let rom = |folder: &str, n: u32| dir.join(folder).join(format!("Game {n} (Europe).z64"));
+        let mut library: Vec<GameEntry> =
+            (1..=4).map(|n| entry_for(&rom("old", n), &header(n, "NGMP"), "")).collect();
+        library[0].playtime_seconds = 3600;
+        library[1].name = "My title".into();
+        library[1].manual = true;
+        // The third one was never touched. The fourth left a folder that is still there
+        library[3].playtime_seconds = 7200;
+        library[3].rom.as_mut().unwrap().path = rom("kept", 4).to_string_lossy().into_owned();
+
+        refresh(&mut library, Vec::new(), "");
+        let kept: Vec<(&str, bool)> = library.iter().map(|g| (g.name.as_str(), g.offline)).collect();
+        assert_eq!(kept, [("Game 1", true), ("My title", true), ("Game 4", true)]);
+
+        // The new folder given
+        let found = (1..=4).map(|n| (rom("new", n), header(n, "NGMP"))).collect();
+        refresh(&mut library, found, "");
+        let back: Vec<(&str, u64, bool)> =
+            library.iter().map(|g| (g.name.as_str(), g.playtime_seconds, g.offline)).collect();
+        assert_eq!(
+            back,
+            [("Game 1", 3600, false), ("My title", 0, false), ("Game 4", 7200, false), ("Game 3", 0, false)]
+        );
+
+        // There again, but out of the walk's reach: no longer offline
+        library[0].offline = true;
+        library[0].rom.as_mut().unwrap().path = rom("kept", 1).to_string_lossy().into_owned();
+        std::fs::write(rom("kept", 1), b"rom").unwrap();
+        refresh(&mut library, Vec::new(), "");
+        assert!(!library[0].offline);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -30,7 +30,7 @@ use self::discovery::*;
 use self::presence::*;
 pub use self::discovery::{discover_recomp_folders, recomps_in};
 pub(crate) use self::discovery::{fold_nested, likely_folders};
-pub use self::discovery::{reconcile_scan, scan_and_merge, sort_library};
+pub use self::discovery::{before_scan, reconcile_scan, scan_and_merge, sort_library};
 pub use self::naming::infer_accent_and_platform_from_names;
 pub use self::paths::is_allowed_game_path;
 pub(crate) use self::paths::{fill_templates, game_folder, is_own_folder, path_key};

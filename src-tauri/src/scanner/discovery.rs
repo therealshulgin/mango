@@ -146,8 +146,13 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
             let id = best.id.clone();
             existing_by_id.remove(&id)
         });
+        // Its folder moved or renamed: it came back as a new game, its play time at zero
+        let prev = prev.or_else(|| {
+            let id = moved_from(&found, existing_by_id.values())?;
+            existing_by_id.remove(&id).map(|entry| in_new_folder(entry, &found))
+        });
         let kept_id = prev.as_ref().map(|p| p.id.clone());
-        let mut merged = merge_one(found, prev);
+        let mut merged = merge_found(found, prev);
         if let Some(id) = kept_id {
             merged.id = id;
         }
@@ -183,6 +188,23 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
     results
 }
 
+/// `merge_one` for a game found on the disk. Every release Mango installs is in the library, so a
+/// version it does not know was put there by something else (RecompLauncher, the project's own tool),
+/// which may have prepared it: its manifest tells. It used to stay "to prepare", unable to start.
+fn merge_found(found: GameEntry, prev: Option<GameEntry>) -> GameEntry {
+    let ready = !found.needs_prepare;
+    let known = prev.as_ref().and_then(|p| p.installed_version.clone());
+    let updated_elsewhere = known.is_some()
+        && found.installed_version.is_some()
+        && found.installed_version != known;
+    let mut merged = merge_one(found, prev);
+    if merged.needs_prepare && ready && updated_elsewhere {
+        merged.needs_prepare = false;
+        merged.prepared_version = merged.installed_version.clone();
+    }
+    merged
+}
+
 fn same_program(a: &GameEntry, b: &GameEntry) -> bool {
     path_key(Path::new(&a.exe_path)) == path_key(Path::new(&b.exe_path))
 }
@@ -194,6 +216,39 @@ fn is_same_game(entry: &GameEntry, scanned: &GameEntry) -> bool {
     !entry.id.starts_with("manual-")
         || same_program(entry, scanned)
         || !Path::new(&entry.exe_path).is_file()
+}
+
+/// The entry of a game whose folder was moved or renamed, if there is one: the same project, its
+/// own folder gone. Of several, the one whose folder had the same name.
+pub(super) fn moved_from<'a>(
+    found: &GameEntry,
+    left: impl Iterator<Item = &'a GameEntry>,
+) -> Option<String> {
+    let repo = found.repo.as_deref()?;
+    let gone: Vec<&GameEntry> = left
+        .filter(|g| g.repo.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(repo)))
+        .filter(|g| !Path::new(&g.install_dir).is_dir())
+        .collect();
+    let folder = |g: &GameEntry| {
+        Path::new(&g.install_dir).file_name().map(|n| n.to_string_lossy().to_lowercase())
+    };
+    let same_name = gone.iter().find(|g| folder(g) == folder(found));
+    let entry = same_name.or_else(|| gone.first().filter(|_| gone.len() == 1))?;
+    Some(entry.id.clone())
+}
+
+/// `entry` in the folder where a scan found it. An id made from the old path becomes the new one's,
+/// and the backups follow; what the player set by hand pointed into the old folder.
+fn in_new_folder(mut entry: GameEntry, found: &GameEntry) -> GameEntry {
+    if entry.id == stable_id(Path::new(&entry.install_dir)) {
+        crate::backups::adopt(&entry.id, &found.id);
+        entry.id = found.id.clone();
+    }
+    let moved = |text: &str| text.replace(&entry.install_dir, &found.install_dir);
+    let exe_path = moved(&entry.exe_path);
+    let ini_path = entry.ini_path.as_deref().map(moved);
+    let launch_args = entry.launch_args.iter().map(|a| moved(a)).collect();
+    GameEntry { exe_path, ini_path, launch_args, install_dir: found.install_dir.clone(), ..entry }
 }
 
 /// One entry per game. A library could hold a game twice, under two ids: a catalog project
@@ -229,6 +284,7 @@ pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
         } else {
             (out[slot].clone(), entry)
         };
+        crate::backups::adopt(&copy.id, &kept.id);
         kept.playtime_seconds = kept.playtime_seconds.saturating_add(copy.playtime_seconds);
         // RFC 3339 times in UTC: their text sorts as they do
         if copy.last_played > kept.last_played {
@@ -248,6 +304,13 @@ pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
         out[slot] = kept;
     }
     out
+}
+
+/// The library a scan starts from. The copies of a game become one before the disks are read: what
+/// the player did to one of them meanwhile made `reconcile_scan` drop the play time of the other.
+pub fn before_scan(library: &mut Vec<GameEntry>) -> Vec<GameEntry> {
+    *library = merge_same_folder(std::mem::take(library));
+    library.clone()
 }
 
 /// The library once a scan of `snapshot` is done, `live` being the library now: a game that
