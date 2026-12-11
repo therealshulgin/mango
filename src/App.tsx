@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { AddGameModal } from "./components/AddGameModal";
 import { ArtworkPickerModal } from "./components/ArtworkPickerModal";
 import { CatalogGameSheet } from "./components/CatalogGameSheet";
@@ -162,12 +162,12 @@ export default function App() {
     };
   }, []);
 
-  // The game the player is on, kept when the library is read again around it: a scan may end while
-  // they choose one, and A would start another
+  // The game the player is on, kept when the library changes around it: a scan or an install may
+  // end while they choose one, and A would start another
   const focusedIdRef = useRef<string | null>(null);
   const keepFocusRef = useRef<string | null>(null);
 
-  const updateLib = useCallback((next: GameEntry[]) => {
+  const updateLib = useCallback((next: SetStateAction<GameEntry[]>) => {
     keepFocusRef.current = focusedIdRef.current;
     setLibrary(next);
     setLibraryVersion((v) => v + 1);
@@ -419,8 +419,6 @@ export default function App() {
     setUpdatingGameId,
     setProgressLogs,
     setProgressEv,
-    setLibrary,
-    setLibraryVersion,
     setInstallingCatalogId,
     configRef,
     persistConfig,

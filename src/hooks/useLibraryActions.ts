@@ -14,7 +14,8 @@ import type { PersistConfig } from "./useSettingsActions";
 
 interface UseLibraryActionsParams {
   setScanning: React.Dispatch<React.SetStateAction<boolean>>;
-  updateLib: (next: GameEntry[]) => void;
+  /** Every change of the library goes through it: the game the player is on stays chosen. */
+  updateLib: React.Dispatch<React.SetStateAction<GameEntry[]>>;
   showToast: (msg: string) => void;
   lang: Lang;
   runAutoFetchArtwork: (force: boolean, activeLang: Lang, silentIfZero?: boolean, provider?: "auto" | "nintendo" | "steamgriddb") => Promise<void>;
@@ -30,8 +31,6 @@ interface UseLibraryActionsParams {
   setUpdatingGameId: React.Dispatch<React.SetStateAction<string | null>>;
   setProgressLogs: React.Dispatch<React.SetStateAction<string[]>>;
   setProgressEv: React.Dispatch<React.SetStateAction<ProgressEvent | null>>;
-  setLibrary: React.Dispatch<React.SetStateAction<GameEntry[]>>;
-  setLibraryVersion: React.Dispatch<React.SetStateAction<number>>;
   setInstallingCatalogId: React.Dispatch<React.SetStateAction<string | null>>;
   configRef: React.RefObject<MangoConfig>;
   persistConfig: PersistConfig;
@@ -59,8 +58,6 @@ export function useLibraryActions({
   setUpdatingGameId,
   setProgressLogs,
   setProgressEv,
-  setLibrary,
-  setLibraryVersion,
   setInstallingCatalogId,
   configRef,
   persistConfig,
@@ -71,7 +68,10 @@ export function useLibraryActions({
     try {
       const lib = await api.scanLibrary();
       updateLib(lib);
-      showToast(t(lang, "toast.scanDone", { count: lib.filter((g) => !g.hidden).length }));
+      const shown = lib.filter(
+        (g) => !g.hidden && (configRef.current.n64_emulation || g.adapter !== "emulated")
+      );
+      showToast(t(lang, "toast.scanDone", { count: shown.length }));
       runAutoFetchArtwork(false, lang, true, "auto");
     } catch (e) {
       showToast(formatBackendError(lang, e));
@@ -160,10 +160,7 @@ export function useLibraryActions({
       });
       try {
         const updated = await api.runPrepareWizard(game.id, inputs, optionIds);
-        setLibrary((prev) =>
-          prev.map((g) => (g.id === updated.id ? updated : g))
-        );
-        setLibraryVersion((v) => v + 1);
+        updateLib((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
         sounds.confirm();
         showToast(t(lang, "prep.finished", { name: game.name }));
         return true;
@@ -213,13 +210,12 @@ export function useLibraryActions({
   // another game stays open.
   const welcomeInstalled = useCallback(
     (entry: GameEntry, doneMessage: string, prepareMessage: string) => {
-      setLibrary((prev) => {
+      updateLib((prev) => {
         const exists = prev.some((g) => g.id === entry.id);
         return exists
           ? prev.map((g) => (g.id === entry.id ? entry : g))
           : [entry, ...prev];
       });
-      setLibraryVersion((v) => v + 1);
       if (entry.needs_prepare && entry.prepare_program) {
         sounds.confirm();
         setProgressEv(null);
@@ -229,7 +225,7 @@ export function useLibraryActions({
         showToast(doneMessage);
       }
     },
-    [showToast]
+    [showToast, updateLib]
   );
 
   // One update, its progress in the banner: the updated game, or null when it did not go through
@@ -450,8 +446,7 @@ export function useLibraryActions({
         if (!toPrepare && updated.needs_prepare && updated.prepare_program) {
           toPrepare = updated;
         }
-        setLibrary((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-        setLibraryVersion((v) => v + 1);
+        updateLib((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
         showToast(t(lang, "toast.updated", { name: g.name }));
       }
       if (toPrepare) {

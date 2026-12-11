@@ -286,6 +286,10 @@ export function useAppNavigation({
       // The catalog moves the same way; its buttons answer Enter and Space on their own
       const inCatalog = activeTab === "catalog";
       const lines = inCatalog || config.view_mode === "grid";
+      // The game chosen with the arrows is the one Enter starts, not the button clicked before,
+      // which still has the focus
+      const chooses = e.key === "ArrowLeft" || e.key === "ArrowRight" || (lines && ARROWS.has(e.key));
+      if (chooses && !inCatalog && onNativeInteractive) target?.blur();
       if (activeTab === "library" || inCatalog) {
         if (e.key === "ArrowLeft") {
           e.preventDefault();

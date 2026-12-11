@@ -279,7 +279,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               color: "var(--text-secondary)",
             }}
           >
-            {t(lang, "set.cancel")}
+            {/* A graphics choice is saved as it is made: nothing to cancel there */}
+            {t(lang, activeTab === "graphics" ? "common.close" : "set.cancel")}
           </button>
           {activeTab === "general" && (
             <button

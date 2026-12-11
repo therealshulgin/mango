@@ -21,7 +21,8 @@ export function t(
   let str: string = DICT[lang][key] ?? DICT.fr[key];
   if (params) {
     for (const [k, v] of Object.entries(params)) {
-      str = str.replaceAll(`{${k}}`, String(v));
+      // As it is: "$$" or "$&" in a game's name is no replacement pattern
+      str = str.replaceAll(`{${k}}`, () => String(v));
     }
   }
   return str;
