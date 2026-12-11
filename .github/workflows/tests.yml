@@ -1,0 +1,60 @@
+# The types and the Rust tests, on Windows, at every push: no version goes out with a test that
+# fails. The tests that need the network (`live_`) are run by hand before a release.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Nothing here writes to the repository, and there is no secret to read
+permissions:
+  contents: read
+
+# On a branch, the last push is the one that counts
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Nobody debugs these builds: a smaller cache, quicker to bring back
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  windows:
+    name: Types and Rust tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Types first (tsc), then the build: Tauri embeds it, and does not compile without it
+      - name: Interface
+        run: |
+          npm ci
+          npm run build
+
+      - name: Rust version
+        id: rust
+        run: echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      # The dependencies compiled once; another Rust or another Cargo.lock starts afresh
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test --locked --lib
