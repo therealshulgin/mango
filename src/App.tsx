@@ -33,6 +33,7 @@ import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import { cartridgeId, countByPlatform, type PlatformFilterValue } from "./lib/platforms";
 import { sounds } from "./lib/sounds";
+import { sortByUpdate } from "./lib/updates";
 import type {
   CatalogItemStatus,
   CatalogResponse,
@@ -464,9 +465,10 @@ export default function App() {
     handleLaunch,
   });
 
+  // As the updates window counts them: a game taken out of the library is no longer one
   const updateCount = useMemo(
-    () => Object.values(updates).filter((u) => u.has_update).length,
-    [updates]
+    () => sortByUpdate(library, updates).pending.length,
+    [library, updates]
   );
 
   const activeGraphicsCount = useMemo(
