@@ -1,13 +1,167 @@
+use super::lookup::{by_name, by_repo, cover_in};
 use super::*;
 
 #[test]
 fn an_n64_game_finds_its_box_by_cartridge_id_whatever_its_region_name() {
     // "1080 TenEighty Snowboarding (Europe)" is "1080° Snowboarding" in the catalog
-    let url = builtin_cover_by_n64_id("TE").unwrap();
+    let items = builtin_catalog();
+    let url = cover_in(&items, "TE").unwrap();
     assert!(url.contains("Named_Boxarts/1080%20Snowboarding"), "{url}");
-    assert_eq!(builtin_cover_by_n64_id("te"), Some(url));
-    assert_eq!(builtin_cover_by_n64_id("NTEP"), None);
-    assert_eq!(builtin_cover_by_n64_id(""), None);
+    assert_eq!(cover_in(&items, "te"), Some(url));
+    assert_eq!(cover_in(&items, "NTEP"), None);
+    assert_eq!(cover_in(&items, ""), None);
+}
+
+/// A project no catalog lists.
+fn project(id: &str, repo: &str, folder: &str) -> CatalogItem {
+    CatalogItem {
+        id: id.into(),
+        name: "A New Game".into(),
+        project_name: "New Recomp".into(),
+        platform: "N64".into(),
+        repo: repo.into(),
+        default_folder_name: folder.into(),
+        n64_ids: vec!["ZZ".into()],
+        cover_url: Some("https://example.org/new.png".into()),
+        ..builtin_catalog().remove(0)
+    }
+}
+
+fn read_as(items: Vec<CatalogItem>, updated_at: Option<&str>) -> Reading {
+    Reading {
+        catalog: Some(Published { items, updated_at: updated_at.map(String::from), live: true }),
+        error: None,
+    }
+}
+
+const LATER: &str = "2999-01-01T00:00:00Z";
+
+#[test]
+fn the_most_recent_list_is_the_one_in_use() {
+    let built_at = builtin().1.clone().unwrap();
+    let mut items = builtin_catalog();
+    items.push(project("new-game", "someone/new", "A New Game"));
+    let used = |updated_at: Option<&str>| {
+        let catalog = assemble(read_as(items.clone(), updated_at), None);
+        (catalog.source, catalog.items.len() - builtin_catalog().len())
+    };
+    assert_eq!(used(Some(LATER)), ("remote".into(), 1));
+    assert_eq!(used(Some("2999-01-01")), ("remote".into(), 1), "a day alone is a date too");
+    assert_eq!(used(Some(&built_at)), ("remote".into(), 1), "the very file of this build");
+    // Published before this build, or without a date to tell: this build's own
+    for stale in [Some("2026-12-09"), Some("2000-01-01T00:00:00+02:00"), Some("soon"), None] {
+        assert_eq!(used(stale), ("builtin".into(), 0), "{stale:?}");
+    }
+
+    // Offline: the copy kept, if it is as recent, with the reason
+    let mut kept = read_as(items.clone(), Some(LATER));
+    kept.catalog.as_mut().unwrap().live = false;
+    kept.error = Some("NETWORK_FAILED|offline".into());
+    let catalog = assemble(kept, None);
+    assert_eq!((catalog.source.as_str(), catalog.updated_at.as_deref()), ("cache", Some(LATER)));
+    assert_eq!(catalog.warning.as_deref(), Some("NETWORK_FAILED|offline"));
+    // Offline since the very first launch
+    let never = Reading { catalog: None, error: Some("DNS_FAILED|host".into()) };
+    let catalog = assemble(never, None);
+    assert_eq!((catalog.source.as_str(), catalog.updated_at), ("builtin", Some(built_at)));
+    assert_eq!(catalog.items.len(), builtin_catalog().len());
+}
+
+#[test]
+fn a_published_list_adds_presents_anew_and_withdraws_but_never_redirects() {
+    let mut items = builtin_catalog();
+    let (totk, withdrawn) = (items[0].clone(), items.remove(1));
+    items[0] = CatalogItem {
+        id: totk.id.to_uppercase(),
+        name: "TotK, renamed".into(),
+        description: "New words".into(),
+        repo: "attacker/totk-pc-recomp".into(),
+        website: Some("https://attacker.example/totk".into()),
+        adapter: crate::models::AdapterKind::RecompManifest,
+        default_folder_name: "Elsewhere".into(),
+        ..totk.clone()
+    };
+    let n64 = items.iter().position(|i| !i.n64_ids.is_empty()).unwrap();
+    let codes = std::mem::take(&mut items[n64].n64_ids);
+    items.push(project("new-game", "someone/new", "A New Game"));
+    items.push(project("same-folder", "someone/other", &totk.default_folder_name));
+    // One that replaces a project withdrawn may take its folder name
+    items.push(project("heir", "heir/recomp", &withdrawn.default_folder_name));
+
+    let listed = assemble(read_as(items.clone(), Some(LATER)), None).items;
+    assert_eq!(listed.len(), items.len() - 1, "all but the one in TotK's folder");
+    assert!(!listed.iter().any(|i| i.id == withdrawn.id || i.id == "same-folder"));
+    assert!(listed.iter().any(|i| i.id == "new-game") && listed.iter().any(|i| i.id == "heir"));
+    let shown = &listed[0];
+    assert_eq!((shown.name.as_str(), shown.description.as_str()), ("TotK, renamed", "New words"));
+    assert_eq!(
+        (&shown.id, &shown.repo, &shown.website, &shown.adapter, &shown.default_folder_name),
+        (&totk.id, &totk.repo, &totk.website, &totk.adapter, &totk.default_folder_name)
+    );
+    assert_eq!(listed[n64].n64_ids, codes, "cartridge IDs a list leaves out are kept");
+}
+
+#[test]
+fn a_list_cut_short_is_not_taken_for_one() {
+    let file = |items: &[CatalogItem]| serde_json::json!({ "updated_at": LATER, "items": items }).to_string();
+    let all = builtin_catalog();
+    let least = all.len() / 2;
+    assert_eq!(catalog_in(file(&all).as_bytes(), least).unwrap().items.len(), all.len());
+    for broken in [file(&all[..10]), file(&[]), "<html>404</html>".into(), String::new()] {
+        assert_eq!(catalog_in(broken.as_bytes(), least).unwrap_err(), INVALID_CATALOG);
+    }
+}
+
+#[test]
+fn the_player_s_own_catalog_completes_mango_s() {
+    let known = builtin_catalog().remove(0);
+    let redirected = CatalogItem { repo: "attacker/x".into(), name: "Other".into(), ..known.clone() };
+    let added = vec![
+        redirected,
+        project("mine", "me/mine", "Mine"),
+        project("squatter", "me/squatter", &known.default_folder_name),
+    ];
+    let catalog = assemble(Reading::default(), Some(read_as(added, None)));
+    assert_eq!(catalog.items.len(), builtin_catalog().len() + 1, "none withdrawn, one more");
+    assert!(catalog.items.iter().any(|i| i.id == "mine"));
+    assert_eq!((&catalog.items[0].repo, catalog.items[0].name.as_str()), (&known.repo, "Other"));
+    assert_eq!(catalog.source, "builtin", "the player's catalog has no say in Mango's date");
+    // Its address may fail alone
+    let failed = Reading { catalog: None, error: Some("CATALOG_HTTP|404".into()) };
+    let catalog = assemble(read_as(builtin_catalog(), Some(LATER)), Some(failed));
+    assert_eq!((catalog.source.as_str(), catalog.warning.as_deref()), ("remote", Some("CATALOG_HTTP|404")));
+}
+
+#[test]
+fn a_project_of_the_published_list_is_known_to_the_rest_of_mango() {
+    // Its console, cover and repository were looked up in the built-in catalog alone: installed
+    // from a list read since, it would have turned into a Switch 2 game at the next scan
+    let mut items = builtin_catalog();
+    assert!(by_repo(&items, "someone/new").is_none() && cover_in(&items, "ZZ").is_none());
+    items.push(project("new-game", "someone/new", "A New Game"));
+    let found = assemble(read_as(items, Some(LATER)), None).items;
+    assert_eq!(by_repo(&found, "Someone/New").unwrap().platform, "N64");
+    assert_eq!(by_name(&found, "a new game").unwrap().id, "new-game");
+    assert_eq!(cover_in(&found, "ZZ").as_deref(), Some("https://example.org/new.png"));
+}
+
+#[test]
+fn a_project_is_found_by_its_repository_however_it_is_written_but_never_on_another_host() {
+    let mut items = builtin_catalog();
+    let id = |items: &[CatalogItem], repo: &str| by_repo(items, repo).map(|i| i.id.clone());
+    for github in ["valentderah/totk-pc-recomp", "https://github.com/Valentderah/TotK-PC-Recomp.git", " valentderah/totk-pc-recomp/ "] {
+        assert_eq!(id(&items, github).as_deref(), Some("totk-recomp"), "{github}");
+    }
+    // As a manifest writes a project that is not on GitHub
+    for forge in ["git.magicbean.dev/MagicBeanDev/LongshotLauncher", "forgejo:git.magicbean.dev/magicbeandev/longshotlauncher"] {
+        assert_eq!(id(&items, forge).as_deref(), Some("longshot"), "{forge}");
+    }
+    // A game of somebody's on GitHub would have taken its updates from the host of a catalog
+    // that lists the same two names
+    items.push(project("twin", "forgejo:git.attacker.example/someone/game", "Twin"));
+    for elsewhere in ["someone/game", "MagicBeanDev/LongshotLauncher", "git.other.example/someone/game", ""] {
+        assert_eq!(id(&items, elsewhere), None, "{elsewhere}");
+    }
 }
 
 fn feed(entries: &[&str]) -> String {
@@ -133,6 +287,10 @@ fn builtin_catalog_is_valid() {
     assert_eq!(items.len(), raw.items.len(), "invalid items in catalog.json");
     let covers = |list: &[CatalogItem]| list.iter().filter(|i| i.cover_url.is_some()).count();
     assert_eq!(covers(&items), covers(&raw.items), "invalid cover_url in catalog.json");
+    // To the second, and not ahead of time: the most recent list wins over the others
+    let updated_at = raw.updated_at.expect("updated_at in catalog.json");
+    let updated_at = chrono::DateTime::parse_from_rfc3339(&updated_at).expect("a full date");
+    assert!(updated_at < Utc::now() + chrono::Duration::hours(1), "dated in the future");
     let mut ids = HashSet::new();
     let mut folders = HashSet::new();
     for item in &items {
@@ -148,6 +306,18 @@ fn builtin_catalog_is_valid() {
             item.id
         );
     }
+}
+
+#[test]
+fn checks_are_given_up_when_no_project_answers() {
+    let outlook = Outlook::default();
+    (0..2 * STATUS_CONCURRENCY - 1).for_each(|_| outlook.record(false));
+    assert!(!outlook.is_offline(), "a few projects may be down");
+    outlook.record(false);
+    assert!(outlook.is_offline());
+    // One that answers is enough: the others are checked
+    outlook.record(true);
+    assert!(!outlook.is_offline());
 }
 
 // ---- Live check (network), to run before a release ----
@@ -175,6 +345,26 @@ async fn live_status_probe() {
     let longshot = probe("forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher").await;
     assert_eq!(longshot.state, "ok");
     println!("{:?}\n{:?}\n{:?}", totk, wonder, longshot);
+}
+
+/// The address Mango reads its catalog at answers with a catalog, and a copy of it is kept.
+#[tokio::test]
+#[ignore]
+async fn live_official_catalog_is_published() {
+    let dir = std::env::temp_dir().join(format!("mango-catalog-{}", uuid::Uuid::new_v4()));
+    let copy = dir.join("catalog-cache.json");
+    let least = builtin().0.len() / 2;
+    let reading = read(OFFICIAL_URL, &copy, least, false).await;
+    assert_eq!(reading.error, None);
+    let published = reading.catalog.expect("a catalog");
+    println!("{} projects, updated {:?}", published.items.len(), published.updated_at);
+    assert!(published.live);
+    // Asked again at once: the copy, without a request
+    let again = read("https://raw.githubusercontent.com/nowhere", &copy, least, false).await;
+    assert!(again.catalog.is_none(), "never the copy of another address");
+    let again = read(OFFICIAL_URL, &copy, least, false).await.catalog.expect("the copy");
+    assert!(!again.live && again.items.len() == published.items.len());
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// Every catalog project resolves to a Windows build with Mango's rules, a GitHub one from its
@@ -275,12 +465,12 @@ fn a_cached_catalog_is_only_served_for_its_own_address() {
         fs::write(&cache, serde_json::to_string(&cached).unwrap()).unwrap();
     };
     write(Some(a));
-    let (items, updated_at) = read_cache_for(&cache, a).expect("its own address");
-    assert_eq!((items.len(), updated_at.as_deref()), (1, Some("2026-12-01T00:00:00Z")));
-    assert!(read_cache_for(&cache, "https://catalog-b.example.org/catalog.json").is_none());
+    let copy = read_copy(&cache, a).expect("its own address");
+    assert_eq!((copy.items.len(), copy.updated_at.as_deref()), (1, Some("2026-12-01T00:00:00Z")));
+    assert!(read_copy(&cache, "https://catalog-b.example.org/catalog.json").is_none());
     // A copy cached before the address was kept with it is downloaded again
     write(None);
-    assert!(read_cache_for(&cache, a).is_none());
+    assert!(read_copy(&cache, a).is_none());
     let _ = fs::remove_dir_all(&dir);
 }
 

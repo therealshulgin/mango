@@ -1,4 +1,5 @@
 import React from "react";
+import type { PersistConfig } from "../hooks/useSettingsActions";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, MangoConfig } from "../types/mango";
@@ -11,7 +12,7 @@ interface HintBarProps {
   shownGames: GameEntry[];
   config: MangoConfig;
   unpreparedCount: number;
-  persistConfig: (next: MangoConfig, rescan?: boolean, fetchArtwork?: boolean) => Promise<void>;
+  persistConfig: PersistConfig;
 }
 
 export const HintBar: React.FC<HintBarProps> = ({

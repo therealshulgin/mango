@@ -242,11 +242,14 @@ export interface CatalogItem {
   n64_ids?: string[];
 }
 
+/** The catalog in use: Mango's own list, completed by the player's if they added one. */
 export interface CatalogResponse {
   items: CatalogItem[];
+  /** Where Mango's list comes from: its repository just now, the copy kept of it, this build. */
   source: "remote" | "cache" | "builtin" | string;
-  source_url?: string | null;
+  /** When that list last changed. */
   updated_at?: string | null;
+  /** Why the last refresh failed. */
   warning?: string | null;
 }
 

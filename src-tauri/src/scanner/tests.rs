@@ -40,7 +40,7 @@ fn a_port_known_by_its_names_alone_gets_its_console() {
     let forked = infer_accent_and_platform(Some("someone64/odyssey-fork"), "Super Mario Odyssey");
     assert_eq!(forked.1, "Switch");
     // Ocarina of Time has an N64 port and a Switch 2 one: its name alone tells nothing
-    assert!(crate::catalog::find_builtin_by_name("The Legend of Zelda: Ocarina of Time").is_none());
+    assert!(crate::catalog::find_by_name("The Legend of Zelda: Ocarina of Time").is_none());
 }
 
 #[test]

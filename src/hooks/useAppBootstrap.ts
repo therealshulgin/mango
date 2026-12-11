@@ -4,7 +4,6 @@ import { DEFAULT_CONFIG } from "../lib/config";
 import { DEFAULT_GLOBAL_GRAPHICS } from "../lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
 import type {
-  CatalogItem,
   CatalogResponse,
   GameEntry,
   MangoConfig,
@@ -14,7 +13,6 @@ import type {
 
 interface UseAppBootstrapParams {
   catalogSeqRef: React.RefObject<number>;
-  setCatalog: React.Dispatch<React.SetStateAction<CatalogItem[]>>;
   setCatalogMeta: React.Dispatch<React.SetStateAction<CatalogResponse | null>>;
   configRef: React.RefObject<MangoConfig>;
   configLoadedRef: React.RefObject<boolean>;
@@ -35,13 +33,12 @@ interface UseAppBootstrapParams {
 }
 
 /**
- * Startup: reads the config, the library as it was left and the running games, loads the catalog
- * without waiting for it, scans the disks, checks updates and missing covers in the background,
- * then follows the backend progress and running-game events until Mango closes.
+ * Startup: reads the config, the library and the catalog as they were left, and the running games,
+ * then scans the disks, reads the catalog published since, checks updates and missing covers in the
+ * background, and follows the backend progress and running-game events until Mango closes.
  */
 export function useAppBootstrap({
   catalogSeqRef,
-  setCatalog,
   setCatalogMeta,
   configRef,
   configLoadedRef,
@@ -69,15 +66,17 @@ export function useAppBootstrap({
 
     (async () => {
       try {
-        // The catalog may wait on the network (remote URL): never hold the config back for it
+        // The catalog as it was left, at once, then what was published since: the network may
+        // keep it waiting, and nothing else with it
         const catalogSeq = ++catalogSeqRef.current;
+        const showCatalog = (catalog: CatalogResponse) => {
+          if (!disposed && catalogSeq === catalogSeqRef.current) setCatalogMeta(catalog);
+        };
         api
-          .fetchCatalog(false)
-          .then((catResp) => {
-            if (disposed || catalogSeq !== catalogSeqRef.current) return;
-            setCatalog(catResp.items);
-            setCatalogMeta(catResp);
-          })
+          .getCatalog()
+          .then(showCatalog)
+          .then(() => api.fetchCatalog(false))
+          .then(showCatalog)
           .catch(() => {});
         const [cfg, lib, running] = await Promise.all([
           api.getConfig(),

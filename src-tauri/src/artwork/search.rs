@@ -404,8 +404,8 @@ pub async fn auto_fetch_artwork_for_game(
         let catalog_cover = game
             .repo
             .as_deref()
-            .and_then(crate::catalog::find_builtin_by_repo)
-            .and_then(|item| item.cover_url.clone());
+            .and_then(crate::catalog::find_by_repo)
+            .and_then(|item| item.cover_url);
         if let Some(url) = catalog_cover {
             match download_artwork(&game.id, &url).await {
                 Ok(paths) => return Ok(paths),
@@ -426,7 +426,7 @@ pub async fn auto_fetch_artwork_for_game(
             // cartridge ID: "1080 TenEighty" in Europe is "1080° Snowboarding" in the catalog)
             let mut urls = libretro_boxart_urls(&rom.path);
             let cartridge = rom.game_code.get(1..3).unwrap_or("");
-            if let Some(url) = crate::catalog::builtin_cover_by_n64_id(cartridge) {
+            if let Some(url) = crate::catalog::cover_by_n64_id(cartridge) {
                 if !urls.contains(&url) {
                     urls.insert(1.min(urls.len()), url);
                 }

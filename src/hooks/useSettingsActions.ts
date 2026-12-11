@@ -4,13 +4,19 @@ import { api } from "../lib/api";
 import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type {
-  CatalogItem,
   CatalogItemStatus,
   CatalogResponse,
   GameEntry,
   GlobalGraphicsConfig,
   MangoConfig,
 } from "../types/mango";
+
+/** Saves the settings and applies what they change; false when they were refused. */
+export type PersistConfig = (
+  next: MangoConfig,
+  rescan?: boolean,
+  fetchArtwork?: boolean
+) => Promise<boolean>;
 
 interface UseSettingsActionsParams {
   configLoadedRef: React.RefObject<boolean>;
@@ -19,7 +25,6 @@ interface UseSettingsActionsParams {
   showToast: (msg: string) => void;
   setRefreshingCatalog: React.Dispatch<React.SetStateAction<boolean>>;
   catalogSeqRef: React.RefObject<number>;
-  setCatalog: React.Dispatch<React.SetStateAction<CatalogItem[]>>;
   setCatalogMeta: React.Dispatch<React.SetStateAction<CatalogResponse | null>>;
   setScanning: React.Dispatch<React.SetStateAction<boolean>>;
   updateLib: (next: GameEntry[]) => void;
@@ -42,7 +47,6 @@ export function useSettingsActions({
   showToast,
   setRefreshingCatalog,
   catalogSeqRef,
-  setCatalog,
   setCatalogMeta,
   setScanning,
   updateLib,
@@ -53,9 +57,63 @@ export function useSettingsActions({
   catalogStatusRequestedRef,
   lang,
 }: UseSettingsActionsParams) {
-  const persistConfig = useCallback(
-    async (next: MangoConfig, rescan = false, fetchArtwork = false) => {
-      if (!configLoadedRef.current) return;
+  /** Flags catalog projects whose repository vanished or that have no release (cached 12 h). */
+  const refreshCatalogStatus = useCallback(async (force: boolean) => {
+    setCheckingCatalogStatus(true);
+    try {
+      setCatalogStatus(await api.checkCatalogStatus(force));
+    } catch {
+      // Offline or rate limited: items simply show no availability badge
+    } finally {
+      setCheckingCatalogStatus(false);
+    }
+  }, []);
+
+  /** Reads the catalog again where it is published, and says so, or why it could not. */
+  const refreshCatalog = useCallback(
+    async (activeLang: Lang) => {
+      const seq = ++catalogSeqRef.current;
+      setRefreshingCatalog(true);
+      try {
+        const catalog = await api.fetchCatalog(true);
+        if (seq === catalogSeqRef.current) setCatalogMeta(catalog);
+        showToast(
+          catalog.warning
+            ? formatBackendError(activeLang, catalog.warning)
+            : t(activeLang, "cat.refreshed", { count: catalog.items.length })
+        );
+      } catch (e) {
+        showToast(formatBackendError(activeLang, e));
+      } finally {
+        setRefreshingCatalog(false);
+      }
+    },
+    [showToast]
+  );
+
+  const scanAgain = useCallback(
+    async (config: MangoConfig, activeLang: Lang) => {
+      try {
+        const refreshed = await api.scanLibrary();
+        updateLib(refreshed);
+        const shown = refreshed.filter(
+          (g) => config.n64_emulation || g.adapter !== "emulated"
+        );
+        showToast(t(activeLang, "toast.detectedGames", { count: shown.length }));
+      } catch (e) {
+        showToast(formatBackendError(activeLang, e));
+        return;
+      } finally {
+        setScanning(false);
+      }
+      await runAutoFetchArtwork(false, activeLang, true, "auto");
+    },
+    [showToast, runAutoFetchArtwork, updateLib]
+  );
+
+  const persistConfig = useCallback<PersistConfig>(
+    async (next, rescan = false, fetchArtwork = false) => {
+      if (!configLoadedRef.current) return false;
       const prev = configRef.current;
       const nextLang = resolveLang(next.language);
       const catalogUrlChanged =
@@ -75,66 +133,28 @@ export function useSettingsActions({
         setConfig(prev);
         if (scans) setScanning(false);
         showToast(formatBackendError(nextLang, e));
-        return;
+        return false;
       }
 
+      // Saved: what follows goes on behind, each on its own
       if (catalogUrlChanged) {
-        setRefreshingCatalog(true);
-        try {
-          ++catalogSeqRef.current;
-          const catResp = await api.fetchCatalog(true);
-          setCatalog(catResp.items);
-          setCatalogMeta(catResp);
-        } catch (e) {
-          showToast(formatBackendError(nextLang, e));
-        } finally {
-          setRefreshingCatalog(false);
-        }
+        refreshCatalog(nextLang).then(() => {
+          if (catalogStatusRequestedRef.current) refreshCatalogStatus(false);
+        });
       }
-
-      // Installed now, so the first game starts at once; its progress panel shows the download,
-      // and the library does not wait for it
+      // Installed now, so the first game starts at once; its progress panel shows the download
       if (emulationTurnedOn) {
         api
           .installEmulationEngine()
           .catch((e) => showToast(formatBackendError(nextLang, e)));
       }
 
-      if (scans) {
-        try {
-          const refreshed = await api.scanLibrary();
-          updateLib(refreshed);
-          const shown = refreshed.filter(
-            (g) => next.n64_emulation || g.adapter !== "emulated"
-          );
-          showToast(
-            t(nextLang, "toast.detectedGames", { count: shown.length })
-          );
-        } catch (e) {
-          showToast(formatBackendError(nextLang, e));
-          return;
-        } finally {
-          setScanning(false);
-        }
-        await runAutoFetchArtwork(false, nextLang, true, "auto");
-      } else if (fetchArtwork) {
-        await runAutoFetchArtwork(false, nextLang, false, "auto");
-      }
+      if (scans) scanAgain(next, nextLang);
+      else if (fetchArtwork) runAutoFetchArtwork(false, nextLang, false, "auto");
+      return true;
     },
-    [showToast, runAutoFetchArtwork, updateLib]
+    [showToast, runAutoFetchArtwork, refreshCatalog, refreshCatalogStatus, scanAgain]
   );
-
-  /** Flags catalog projects whose repository vanished or that have no release (cached 12 h). */
-  const refreshCatalogStatus = useCallback(async (force: boolean) => {
-    setCheckingCatalogStatus(true);
-    try {
-      setCatalogStatus(await api.checkCatalogStatus(force));
-    } catch {
-      // Offline or rate limited: items simply show no availability badge
-    } finally {
-      setCheckingCatalogStatus(false);
-    }
-  }, []);
 
   useEffect(() => {
     if (activeTab === "catalog" && !catalogStatusRequestedRef.current) {
@@ -145,50 +165,9 @@ export function useSettingsActions({
 
   const handleRefreshCatalog = useCallback(async () => {
     sounds.tick();
-    setRefreshingCatalog(true);
-    try {
-      ++catalogSeqRef.current;
-      const catResp = await api.fetchCatalog(true);
-      setCatalog(catResp.items);
-      setCatalogMeta(catResp);
-      showToast(t(lang, "cat.refreshed", { count: catResp.items.length }));
-      refreshCatalogStatus(true);
-    } catch (e) {
-      showToast(formatBackendError(lang, e));
-    } finally {
-      setRefreshingCatalog(false);
-    }
-  }, [lang, showToast, refreshCatalogStatus]);
-
-  const handleSaveCatalogUrl = useCallback(
-    async (url: string) => {
-      if (!configLoadedRef.current) return;
-      const next = { ...configRef.current, catalog_url: url };
-      setRefreshingCatalog(true);
-      try {
-        await api.saveConfig(next);
-        // Only once saved: a refused address stays in its field, to be corrected
-        setConfig(next);
-      } catch (e) {
-        setRefreshingCatalog(false);
-        showToast(formatBackendError(lang, e));
-        return;
-      }
-      try {
-        ++catalogSeqRef.current;
-        const catResp = await api.fetchCatalog(true);
-        setCatalog(catResp.items);
-        setCatalogMeta(catResp);
-        showToast(t(lang, "cat.refreshed", { count: catResp.items.length }));
-        refreshCatalogStatus(false);
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      } finally {
-        setRefreshingCatalog(false);
-      }
-    },
-    [lang, showToast, refreshCatalogStatus]
-  );
+    await refreshCatalog(lang);
+    refreshCatalogStatus(true);
+  }, [lang, refreshCatalog, refreshCatalogStatus]);
 
   const handleFetchArtworkFromSettings = useCallback(
     async (
@@ -268,7 +247,6 @@ export function useSettingsActions({
   return {
     persistConfig,
     handleRefreshCatalog,
-    handleSaveCatalogUrl,
     handleToggleGameGlobalGraphics,
     handleFetchArtworkFromSettings,
     handleGlobalGraphicsChange,

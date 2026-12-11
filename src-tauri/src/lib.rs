@@ -33,6 +33,7 @@ pub fn run() {
     // behind it. Disks asleep used to hold the window back for seconds
     let mut library = config::load_library();
     scanner::sort_library(&mut library);
+    catalog::open(&cfg.catalog_url);
 
     let scope_seed = library.clone();
     let app_state = AppState {
@@ -74,7 +75,6 @@ pub fn run() {
             commands::updates::run_update_pipeline,
             commands::catalog::get_catalog,
             commands::catalog::fetch_catalog,
-            commands::catalog::export_catalog_json,
             commands::catalog::check_catalog_status,
             commands::library::discover_recomp_folders,
             commands::setup::list_install_drives,

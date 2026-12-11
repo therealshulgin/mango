@@ -81,10 +81,10 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
                 fresh.icon_path = Some(ic);
             }
         }
-        // A project of the built-in catalog keeps the catalog's repository: the manifest of a
-        // release it installed must not choose where the next updates come from (NET-09)
-        if let Some(item) = old.repo.as_deref().and_then(crate::catalog::find_builtin_by_repo) {
-            fresh.repo = Some(item.repo.clone());
+        // A project of the catalog keeps the catalog's repository: the manifest of a release it
+        // installed must not choose where the next updates come from (NET-09)
+        if let Some(item) = old.repo.as_deref().and_then(crate::catalog::find_by_repo) {
+            fresh.repo = Some(item.repo);
         }
         if old.manual {
             fresh.manual = true;

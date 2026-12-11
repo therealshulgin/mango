@@ -160,6 +160,7 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   INI_LINE_BREAK: ["err.iniLineBreak"],
   INI_KEY_INVALID: ["err.iniKeyInvalid", "key"],
   CATALOG_INVALID: ["err.catalogInvalid"],
+  CATALOG_HTTP: ["err.catalogHttp", "status"],
 };
 
 /** A code anywhere in the text (an error may come wrapped), and the values after it. */

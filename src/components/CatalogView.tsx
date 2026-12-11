@@ -1,16 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  ClipboardCopy,
-  Cloud,
-  FolderCog,
-  HardDrive,
-  RefreshCw,
-} from "lucide-react";
+import React, { useMemo } from "react";
+import { CloudOff, FolderCog, RefreshCw } from "lucide-react";
 import { api, isWebUrl } from "../lib/api";
 import { formatBackendError, localizeCatalogItem, t, type Lang } from "../lib/i18n";
-import { sounds } from "../lib/sounds";
-import { CatalogTile, isUnavailable } from "./CatalogTile";
+import { CatalogTile, formatReleaseDate, isUnavailable } from "./CatalogTile";
 import { groupCatalog } from "../lib/catalogGroups";
 import { PlatformFilter } from "./PlatformFilter";
 import {
@@ -32,7 +24,6 @@ interface CatalogViewProps {
   catalogMeta: CatalogResponse | null;
   /** Online availability per catalog item id (missing = not checked yet). */
   catalogStatus: Record<string, CatalogItemStatus>;
-  catalogUrl: string;
   platformFilter: PlatformFilterValue;
   onPlatformFilterChange: (value: PlatformFilterValue) => void;
   refreshingCatalog: boolean;
@@ -47,7 +38,6 @@ interface CatalogViewProps {
   onOpenGame: (gameKey: string) => void;
   onChangeDefaultInstallDir: () => void;
   onRefreshCatalog: () => void;
-  onSaveCatalogUrl: (url: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -56,7 +46,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   catalog,
   catalogMeta,
   catalogStatus,
-  catalogUrl,
   platformFilter,
   onPlatformFilterChange,
   refreshingCatalog,
@@ -70,16 +59,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   onOpenGame,
   onChangeDefaultInstallDir,
   onRefreshCatalog,
-  onSaveCatalogUrl,
   onToast,
 }) => {
-  const [remotePanelOpen, setRemotePanelOpen] = useState(false);
-  const [draftUrl, setDraftUrl] = useState(catalogUrl);
   const opBlocked = Boolean(installingId) || busy;
-
-  useEffect(() => {
-    setDraftUrl(catalogUrl);
-  }, [catalogUrl]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -116,23 +98,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   const platformCounts = useMemo(() => countByPlatform(catalog), [catalog]);
 
-  const sourceLabel =
-    catalogMeta?.source === "remote"
-      ? t(lang, "cat.sourceRemote")
-      : catalogMeta?.source === "cache"
-        ? t(lang, "cat.sourceCache")
-        : t(lang, "cat.sourceBuiltin");
-
-  const handleCopyTemplate = async () => {
-    try {
-      const json = await api.exportCatalogJson();
-      await navigator.clipboard.writeText(json);
-      sounds.confirm();
-      onToast(t(lang, "cat.templateCopied"));
-    } catch (e) {
-      onToast(formatBackendError(lang, e));
-    }
-  };
+  // When the list last changed, and why it could not be read again if so
+  const listDate = catalogMeta?.updated_at
+    ? formatReleaseDate(catalogMeta.updated_at, lang)
+    : null;
+  const notRefreshed = catalogMeta?.warning
+    ? formatBackendError(lang, catalogMeta.warning)
+    : null;
 
   const handlePrimaryInstall = async (
     item: CatalogItem,
@@ -229,39 +201,29 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       data-nav-grid=""
       className="flex-1 overflow-y-auto mango-scroll px-8 py-6 space-y-5 relative z-10"
     >
-      {/* Header strip + default install dir picker + remote source */}
+      {/* Header strip, default install dir picker and console filter */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-extrabold tracking-tight">
               {t(lang, "cat.title")}
             </h1>
-            <button
-              onClick={() => {
-                sounds.tick();
-                setDraftUrl(catalogUrl);
-                setRemotePanelOpen((v) => !v);
-              }}
-              className="px-2.5 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer hover:brightness-110"
-              style={{
-                background:
-                  catalogMeta?.source === "remote"
-                    ? "rgba(56, 189, 248, 0.16)"
-                    : "var(--bg-surface)",
-                border: "1px solid var(--border-subtle)",
-                color:
-                  catalogMeta?.source === "remote"
-                    ? "var(--info)"
-                    : "var(--text-secondary)",
-              }}
-            >
-              {catalogMeta?.source === "remote" ? (
-                <Cloud className="w-3 h-3" />
-              ) : (
-                <HardDrive className="w-3 h-3" />
-              )}
-              <span>{sourceLabel}</span>
-            </button>
+            {listDate && (
+              <span
+                title={notRefreshed ?? undefined}
+                className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                  color: notRefreshed ? "var(--warning)" : "var(--text-secondary)",
+                }}
+              >
+                {notRefreshed && <CloudOff className="w-3 h-3" />}
+                {t(lang, notRefreshed ? "cat.notRefreshed" : "cat.updatedOn", {
+                  date: listDate,
+                })}
+              </span>
+            )}
 
             <button
               onClick={onRefreshCatalog}
@@ -308,73 +270,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           />
         </div>
       </div>
-
-      {/* Collapsible Remote catalog.json configuration bar */}
-      {remotePanelOpen && (
-        <div
-          className="rounded-3xl p-4 space-y-3 animate-fade-up"
-          style={{
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border-strong)",
-          }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-bold flex items-center gap-2">
-              <Cloud className="w-4 h-4 text-[var(--info)]" />
-              <span>{t(lang, "cat.remoteConfig")}</span>
-            </div>
-            <button
-              onClick={handleCopyTemplate}
-              className="px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer hover:brightness-110"
-              style={{
-                background: "var(--bg-canvas)",
-                border: "1px solid var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              <ClipboardCopy className="w-3 h-3" />
-              <span>{t(lang, "cat.copyTemplate")}</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={draftUrl}
-              onChange={(e) => setDraftUrl(e.target.value)}
-              placeholder={t(lang, "cat.remoteUrlPlaceholder")}
-              className="flex-1 min-w-[260px] px-3.5 py-2 rounded-2xl text-xs font-mono outline-none"
-              style={{
-                background: "var(--bg-canvas)",
-                border: "1px solid var(--border-subtle)",
-                color: "var(--text-primary)",
-              }}
-            />
-            <button
-              onClick={() => {
-                sounds.confirm();
-                onSaveCatalogUrl(draftUrl.trim());
-              }}
-              className="px-4 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer hover:brightness-110"
-              style={{
-                background:
-                  "var(--accent-gradient)",
-              }}
-            >
-              {t(lang, "cat.saveRemoteUrl")}
-            </button>
-          </div>
-
-          {catalogMeta?.warning && (
-            <div
-              className="text-[11px] text-[var(--warning)] flex items-start gap-1.5 select-text"
-              title={formatBackendError(lang, catalogMeta.warning)}
-            >
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span className="break-words">{formatBackendError(lang, catalogMeta.warning)}</span>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Catalog Grid */}
       {filtered.length === 0 ? (

@@ -194,15 +194,9 @@ export const en: Record<keyof typeof fr, string> = {
   "cat.pickFolderFor": "Install folder for {name}",
   "cat.installOtherFolder": "Install in another folder",
   "cat.openWebsite": "Open official page",
-  "cat.sourceBuiltin": "Built-in catalog",
-  "cat.sourceRemote": "Remote catalog",
-  "cat.sourceCache": "Offline cache",
+  "cat.updatedOn": "Updated {date}",
+  "cat.notRefreshed": "Could not refresh · list of {date}",
   "cat.refreshCatalog": "Refresh catalog",
-  "cat.remoteConfig": "Remote JSON source",
-  "cat.remoteUrlPlaceholder": "https://raw.githubusercontent.com/.../catalog.json",
-  "cat.saveRemoteUrl": "Apply source",
-  "cat.copyTemplate": "Copy JSON template",
-  "cat.templateCopied": "catalog.json template copied to clipboard",
   "cat.refreshed": "Catalog refreshed ({count} projects)",
 
   // Settings Modal
@@ -234,9 +228,9 @@ export const en: Record<keyof typeof fr, string> = {
   "set.alreadyAdded": "Added",
   "set.add": "Add",
   "set.gamesInDir": "{count} game(s)",
-  "set.catalogUrlTitle": "Remote catalog",
+  "set.catalogUrlTitle": "Another catalog",
   "set.catalogUrlDesc":
-    "A public catalog.json URL, to receive new projects without updating Mango.",
+    "Address of a public catalog.json, whose projects join Mango's own.",
   "set.systemStrip": "Mango Environment",
   "set.portableMode": "Portable Mode",
   "set.standardMode": "Standard Mode",
@@ -674,6 +668,7 @@ export const en: Record<keyof typeof fr, string> = {
   "err.iniLineBreak": "Line break refused in a setting.",
   "err.iniKeyInvalid": "Invalid setting: {key}",
   "err.catalogInvalid": "Unreadable catalog: a list of projects is expected.",
+  "err.catalogHttp": "Catalog unavailable: the server answered {status}.",
 
   // Shared
   "common.close": "Close",

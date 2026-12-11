@@ -381,13 +381,16 @@ pub struct CatalogItem {
     pub n64_ids: Vec<String>,
 }
 
+/// The catalog in use (`catalog::current`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CatalogResponse {
     pub items: Vec<CatalogItem>,
-    /// "remote" | "cache" | "builtin"
+    /// Where Mango's own list comes from: "remote" (its repository, just now), "cache" (the copy
+    /// kept of it) or "builtin" (this build's, when it is the most recent).
     pub source: String,
-    pub source_url: Option<String>,
+    /// When that list last changed.
     pub updated_at: Option<String>,
+    /// Why the last refresh failed, as a coded error.
     pub warning: Option<String>,
 }
 

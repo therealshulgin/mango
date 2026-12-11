@@ -80,8 +80,9 @@ pub(super) async fn reinstall_game_inner(
             let mut kept = game.clone();
             kept.installed_version = Some(version.clone());
             if !Path::new(&kept.exe_path).is_file() {
+                let project = crate::catalog::find_by_repo(&repo);
                 let mut hints = vec![game.name.as_str()];
-                if let Some(item) = crate::catalog::find_builtin_by_repo(&repo) {
+                if let Some(item) = &project {
                     hints.extend([item.project_name.as_str(), item.name.as_str()]);
                 }
                 if let Some(exe) = find_fallback_exe(&release_files, &hints)

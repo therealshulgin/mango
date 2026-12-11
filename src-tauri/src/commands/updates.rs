@@ -103,15 +103,13 @@ pub async fn install_from_catalog(
     custom_install_dir: Option<String>,
 ) -> Result<GameEntry, String> {
     let _op_guard = acquire_game_op(&format!("catalog:{}", catalog_id))?;
-    let (catalog_url, default_install_dir) = {
-        let cfg = lock_recover(&state.config);
-        (cfg.catalog_url.clone(), cfg.default_install_dir.clone())
-    };
-    let cat_resp = catalog::fetch_catalog(&catalog_url, false).await;
-    let item = cat_resp
+    let default_install_dir = lock_recover(&state.config).default_install_dir.clone();
+    // As the player sees it: read again here, the list could name another repository by now
+    let item = catalog::current()
         .items
-        .into_iter()
+        .iter()
         .find(|c| c.id == catalog_id)
+        .cloned()
         .ok_or("CATALOG_ITEM_NOT_FOUND")?;
     let parent_dir = match custom_install_dir.filter(|s| !s.trim().is_empty()) {
         Some(d) => d,

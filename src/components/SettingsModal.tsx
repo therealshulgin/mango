@@ -10,6 +10,7 @@ import type {
   MangoConfig,
   SystemDiagnostics,
 } from "../types/mango";
+import type { PersistConfig } from "../hooks/useSettingsActions";
 import { countActiveGraphicsOverrides } from "../lib/graphics";
 import { GraphicsView } from "./GraphicsView";
 import { ArtworkSection } from "./settings/ArtworkSection";
@@ -30,7 +31,7 @@ interface SettingsModalProps {
   libraryVersion: number;
   fetchingArtwork: boolean;
   onClose: () => void;
-  onSave: (cfg: MangoConfig, rescan?: boolean, fetchArtwork?: boolean) => void;
+  onSave: PersistConfig;
   onFetchArtworkNow: (
     cfg: MangoConfig,
     force: boolean,
@@ -154,7 +155,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     sounds.confirm();
     const dirsChanged =
       JSON.stringify(draft.scan_dirs) !== JSON.stringify(config.scan_dirs);
@@ -165,8 +166,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ...draft,
       global_graphics: config.global_graphics,
     };
-    onSave(mergedDraft, dirsChanged, keyChanged);
-    onClose();
+    // Refused (the address of a catalog that is not https): the window stays, to correct it
+    if (await onSave(mergedDraft, dirsChanged, keyChanged)) onClose();
   };
 
   return (

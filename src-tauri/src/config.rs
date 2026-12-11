@@ -66,8 +66,14 @@ pub fn backups_dir() -> PathBuf {
     dir
 }
 
+/// The copy kept of Mango's published catalog.
 pub fn catalog_cache_path() -> PathBuf {
     app_data_dir().join("catalog-cache.json")
+}
+
+/// The copy kept of the catalog the player added to it.
+pub fn added_catalog_cache_path() -> PathBuf {
+    app_data_dir().join("catalog-added-cache.json")
 }
 
 pub fn catalog_status_path() -> PathBuf {

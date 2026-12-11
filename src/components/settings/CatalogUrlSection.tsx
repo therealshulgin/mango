@@ -9,7 +9,7 @@ interface CatalogUrlSectionProps {
   setDraft: React.Dispatch<React.SetStateAction<MangoConfig>>;
 }
 
-/** The URL of a public catalog.json, to receive new projects without updating Mango. */
+/** The address of another public catalog.json, whose projects join those of Mango's own. */
 export const CatalogUrlSection: React.FC<CatalogUrlSectionProps> = ({
   lang,
   draft,
@@ -28,7 +28,7 @@ export const CatalogUrlSection: React.FC<CatalogUrlSectionProps> = ({
       onChange={(e) =>
         setDraft({ ...draft, catalog_url: e.target.value })
       }
-      placeholder={t(lang, "cat.remoteUrlPlaceholder")}
+      placeholder="https://.../catalog.json"
       className="w-full px-3.5 py-2 rounded-2xl text-xs font-mono outline-none"
       style={{
         background: "var(--bg-canvas)",

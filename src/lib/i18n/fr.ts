@@ -192,15 +192,9 @@ export const fr = {
   "cat.pickFolderFor": "Dossier d'installation pour {name}",
   "cat.installOtherFolder": "Installer dans un autre dossier",
   "cat.openWebsite": "Ouvrir la page officielle",
-  "cat.sourceBuiltin": "Catalogue intégré",
-  "cat.sourceRemote": "Catalogue distant",
-  "cat.sourceCache": "Cache hors ligne",
+  "cat.updatedOn": "Mis à jour le {date}",
+  "cat.notRefreshed": "Actualisation impossible · liste du {date}",
   "cat.refreshCatalog": "Actualiser le catalogue",
-  "cat.remoteConfig": "Source JSON distante",
-  "cat.remoteUrlPlaceholder": "https://raw.githubusercontent.com/.../catalog.json",
-  "cat.saveRemoteUrl": "Appliquer la source",
-  "cat.copyTemplate": "Copier le modèle JSON",
-  "cat.templateCopied": "Modèle catalog.json copié dans le presse-papiers",
   "cat.refreshed": "Catalogue actualisé ({count} projets)",
 
   // Settings Modal
@@ -233,9 +227,9 @@ export const fr = {
   "set.alreadyAdded": "Déjà ajouté",
   "set.add": "Ajouter",
   "set.gamesInDir": "{count} jeu(x)",
-  "set.catalogUrlTitle": "Catalogue distant",
+  "set.catalogUrlTitle": "Autre catalogue",
   "set.catalogUrlDesc":
-    "Adresse d'un catalog.json public, pour recevoir les nouveaux projets sans mettre à jour Mango.",
+    "Adresse d'un catalog.json public, dont les projets s'ajoutent à ceux de Mango.",
   "set.systemStrip": "Environnement Mango",
   "set.portableMode": "Mode portable",
   "set.standardMode": "Mode standard",
@@ -674,6 +668,7 @@ export const fr = {
   "err.iniLineBreak": "Retour à la ligne refusé dans un réglage.",
   "err.iniKeyInvalid": "Réglage invalide : {key}",
   "err.catalogInvalid": "Catalogue illisible : une liste de projets est attendue.",
+  "err.catalogHttp": "Catalogue indisponible : le serveur a répondu {status}.",
 
   // Shared
   "common.close": "Fermer",

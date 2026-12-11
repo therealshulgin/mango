@@ -344,6 +344,27 @@ pub(super) async fn probe_repo(
     Some(status_from_releases(&releases, checked_at))
 }
 
+/// How the checks under way go, to give them up offline: hundreds of projects would each wait
+/// for the network in turn, and the refresh button with them.
+#[derive(Default)]
+pub(super) struct Outlook {
+    answered: AtomicUsize,
+    silent: AtomicUsize,
+}
+
+impl Outlook {
+    pub(super) fn record(&self, answered: bool) {
+        let count = if answered { &self.answered } else { &self.silent };
+        count.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// None of the first projects could be reached.
+    pub(super) fn is_offline(&self) -> bool {
+        self.answered.load(Ordering::Relaxed) == 0
+            && self.silent.load(Ordering::Relaxed) >= 2 * STATUS_CONCURRENCY
+    }
+}
+
 /// Tells, for each catalog item id, whether its project still exists and has published a
 /// release, so dead entries can be flagged before anyone tries to install them. Results are
 /// cached for 12 hours; `force` checks every project again. A project that cannot be checked
@@ -371,12 +392,16 @@ pub async fn check_catalog_status(
             crate::net::http_client(15),
             crate::net::http_client_no_redirect(15),
         ) {
+            let outlook = Outlook::default();
             let results: Vec<(String, Option<CatalogItemStatus>)> = stream::iter(to_check)
                 .map(|repo| {
-                    let client = client.clone();
-                    let no_redirect = no_redirect.clone();
+                    let (client, no_redirect, outlook) = (client.clone(), no_redirect.clone(), &outlook);
                     async move {
+                        if outlook.is_offline() {
+                            return (repo_key(&repo), None);
+                        }
                         let status = probe_repo(&client, &no_redirect, &repo).await;
+                        outlook.record(status.is_some());
                         (repo_key(&repo), status)
                     }
                 })

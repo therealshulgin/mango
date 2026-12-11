@@ -3,13 +3,14 @@ import type { SetupChoices } from "../components/setup/SetupGuide";
 import type { MainTab } from "../components/TopBar";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, MangoConfig } from "../types/mango";
+import type { PersistConfig } from "./useSettingsActions";
 
 interface UseSetupParams {
   config: MangoConfig;
   configLoaded: boolean;
   configRef: React.RefObject<MangoConfig>;
   library: GameEntry[];
-  persistConfig: (next: MangoConfig, rescan?: boolean, fetchArtwork?: boolean) => Promise<void>;
+  persistConfig: PersistConfig;
   setActiveTab: React.Dispatch<React.SetStateAction<MainTab>>;
 }
 

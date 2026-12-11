@@ -10,6 +10,7 @@ import type {
   ProgressEvent,
   UpdateInfo,
 } from "../types/mango";
+import type { PersistConfig } from "./useSettingsActions";
 
 interface UseLibraryActionsParams {
   setScanning: React.Dispatch<React.SetStateAction<boolean>>;
@@ -33,7 +34,7 @@ interface UseLibraryActionsParams {
   setLibraryVersion: React.Dispatch<React.SetStateAction<number>>;
   setInstallingCatalogId: React.Dispatch<React.SetStateAction<string | null>>;
   configRef: React.RefObject<MangoConfig>;
-  persistConfig: (next: MangoConfig, rescan?: boolean, fetchArtwork?: boolean) => Promise<void>;
+  persistConfig: PersistConfig;
 }
 
 /**

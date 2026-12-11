@@ -7,7 +7,6 @@ import type {
   ApplyGraphicsResult,
   ArtworkUpdatedEvent,
   AutoFetchResult,
-  CatalogItem,
   CatalogItemStatus,
   CatalogResponse,
   DiscoveredFolder,
@@ -92,10 +91,11 @@ export const api = {
   reinstallGame: (gameId: string) =>
     invoke<GameEntry>("reinstall_game", { gameId }),
 
-  getCatalog: () => invoke<CatalogItem[]>("get_catalog"),
+  /** The catalog as it stands, at once. */
+  getCatalog: () => invoke<CatalogResponse>("get_catalog"),
+  /** Read again where it is published, at most every few hours unless forced. */
   fetchCatalog: (forceRefresh = false) =>
     invoke<CatalogResponse>("fetch_catalog", { forceRefresh }),
-  exportCatalogJson: () => invoke<string>("export_catalog_json"),
   checkCatalogStatus: (force = false) =>
     invoke<Record<string, CatalogItemStatus>>("check_catalog_status", { force }),
   installFromCatalog: (catalogId: string, customInstallDir?: string) =>

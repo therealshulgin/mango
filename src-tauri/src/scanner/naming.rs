@@ -66,13 +66,13 @@ pub fn infer_accent_and_platform_from_names(
 
 /// What a project's repository or name tells of its accent and console, if anything.
 fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Option<(String, String)> {
-    // A project of the built-in catalog knows its own console, found by its repository or, for
-    // a folder found without one, by its game's name
+    // A project of the catalog knows its own console, found by its repository or, for a folder
+    // found without one, by its game's name
     let item = repo
-        .and_then(crate::catalog::find_builtin_by_repo)
-        .or_else(|| crate::catalog::find_builtin_by_name(name));
+        .and_then(crate::catalog::find_by_repo)
+        .or_else(|| crate::catalog::find_by_name(name));
     if let Some(item) = item {
-        return Some((item.accent_color.clone(), item.platform.clone()));
+        return Some((item.accent_color, item.platform));
     }
     let key = format!("{} {}", repo.unwrap_or(""), name).to_lowercase();
     // An account's name says nothing of the console ("someone64/odyssey-fork")

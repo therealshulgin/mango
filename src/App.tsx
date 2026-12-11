@@ -32,7 +32,6 @@ import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import { cartridgeId, countByPlatform, type PlatformFilterValue } from "./lib/platforms";
 import { sounds } from "./lib/sounds";
 import type {
-  CatalogItem,
   CatalogItemStatus,
   CatalogResponse,
   GameEntry,
@@ -59,8 +58,8 @@ export default function App() {
 
   const [library, setLibrary] = useState<GameEntry[]>([]);
   const [libraryVersion, setLibraryVersion] = useState(0);
-  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogMeta, setCatalogMeta] = useState<CatalogResponse | null>(null);
+  const catalog = useMemo(() => catalogMeta?.items ?? [], [catalogMeta]);
   const [refreshingCatalog, setRefreshingCatalog] = useState(false);
   const [catalogStatus, setCatalogStatus] = useState<
     Record<string, CatalogItemStatus>
@@ -234,7 +233,6 @@ export default function App() {
 
   useAppBootstrap({
     catalogSeqRef,
-    setCatalog,
     setCatalogMeta,
     configRef,
     configLoadedRef,
@@ -366,7 +364,6 @@ export default function App() {
   const {
     persistConfig,
     handleRefreshCatalog,
-    handleSaveCatalogUrl,
     handleToggleGameGlobalGraphics,
     handleFetchArtworkFromSettings,
     handleGlobalGraphicsChange,
@@ -378,7 +375,6 @@ export default function App() {
     showToast,
     setRefreshingCatalog,
     catalogSeqRef,
-    setCatalog,
     setCatalogMeta,
     setScanning,
     updateLib,
@@ -596,7 +592,6 @@ export default function App() {
           catalog={catalog}
           catalogMeta={catalogMeta}
           catalogStatus={catalogStatus}
-          catalogUrl={config.catalog_url}
           platformFilter={catalogPlatform}
           onPlatformFilterChange={setCatalogPlatform}
           refreshingCatalog={refreshingCatalog || checkingCatalogStatus}
@@ -612,7 +607,6 @@ export default function App() {
             setOpenGameKey(key);
           }}
           onRefreshCatalog={handleRefreshCatalog}
-          onSaveCatalogUrl={handleSaveCatalogUrl}
           onToast={showToast}
           onChangeDefaultInstallDir={async () => {
             const dir = await api.pickFolder(t(lang, "set.pickDefaultInstall"));
