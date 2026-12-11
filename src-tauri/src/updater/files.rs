@@ -356,6 +356,17 @@ pub(super) fn overlay_release(
 ) -> Result<(), String> {
     journal.create_dir(dst_root)?;
     remove_leftovers(dst_root);
+    // The player's folders, as they are before the release: one it brings comes whole, though
+    // the copy creates it before its files
+    let players: Vec<String> = fs::read_dir(dst_root)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().to_lowercase())
+                .filter(|name| is_player_folder(name))
+                .collect()
+        })
+        .unwrap_or_default();
 
     let mut last = Vec::new();
     for entry in walkdir::WalkDir::new(src_root)
@@ -372,7 +383,7 @@ pub(super) fn overlay_release(
         };
         if let Some(first) = rel.components().next() {
             let first_lc = first.as_os_str().to_string_lossy().to_lowercase();
-            if is_player_folder(&first_lc) && dst_root.join(first).exists() {
+            if players.contains(&first_lc) {
                 continue;
             }
         }

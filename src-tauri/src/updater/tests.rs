@@ -868,6 +868,32 @@ fn an_update_cut_short_leaves_the_game_as_it_was() {
 }
 
 #[test]
+fn a_release_s_own_folders_come_whole_into_the_game_folder() {
+    // A folder of the player's (game, mods, saves...) already there is kept as it is; one the
+    // release brings into a folder without it was created, and its files left out of it
+    let (root, game, release) = game_and_release(
+        &[("saves/slot1.sav", "mine")],
+        &[
+            ("Program.exe", "v1"),
+            ("assets/file.bin", "v1"),
+            ("game/file.bin", "v1"),
+            ("mods/example.txt", "v1"),
+            ("saves/slot1.sav", "default"),
+            ("version.txt", "v1"),
+        ],
+    );
+    let mut journal = OverlayJournal::default();
+    overlay_release(&release, &game, &mut journal).unwrap();
+    journal.commit();
+    let read = |rel: &str| fs::read_to_string(game.join(rel)).unwrap_or_default();
+    for rel in ["Program.exe", "assets/file.bin", "game/file.bin", "mods/example.txt", "version.txt"] {
+        assert_eq!(read(rel), "v1", "{rel}");
+    }
+    assert_eq!(read("saves/slot1.sav"), "mine");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_game_whose_update_was_cut_short_is_offered_it_again() {
     // Mango closed while the files were laid: the one that tells the version could be there
     // already, and half of each release passed for an up to date game
