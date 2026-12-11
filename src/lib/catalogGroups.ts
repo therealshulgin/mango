@@ -55,8 +55,9 @@ export function isUnavailableStatus(status?: CatalogItemStatus): boolean {
 /**
  * Groups catalog items by game. Groups keep the order of their first item in `items`
  * (already sorted by availability and popularity); inside a group the recommended project
- * comes first: installable, then the one the catalog puts forward, then dedicated Mango
- * support, then a stable release, then popularity (catalog order).
+ * comes first: installable, then the one the catalog puts forward, then Mango's own catalog
+ * before the player's, then dedicated Mango support, then a stable release, then popularity
+ * (catalog order).
  */
 export function groupCatalog(
   items: CatalogItem[],
@@ -66,6 +67,7 @@ export function groupCatalog(
   const rank = (item: CatalogItem): number[] => [
     isUnavailableStatus(status[item.id]) ? 1 : 0,
     item.recommended ? 0 : 1,
+    item.added ? 1 : 0,
     DEDICATED_ADAPTERS.has(item.adapter) ? 0 : 1,
     status[item.id]?.prerelease ? 1 : 0,
     order.get(item.id) ?? 0,

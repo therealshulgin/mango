@@ -348,7 +348,9 @@ fn the_published_list_changes_what_is_recommended_and_the_player_s_own_does_not(
     added.push(new);
     let merged = merge_catalog(built, added);
     assert_eq!(picked(&merged), [first], "nor removed, nor given to others");
-    assert!(merged.iter().any(|i| i.id == "new-game"));
+    // Told apart from Mango's own, which the interface ranks first, whatever the list claims
+    let added: Vec<&str> = merged.iter().filter(|i| i.added).map(|i| i.id.as_str()).collect();
+    assert_eq!(added, ["new-game"]);
 }
 
 #[test]

@@ -242,6 +242,8 @@ export interface CatalogItem {
   n64_ids?: string[];
   /** The version of its game Mango puts forward, instead of the one `groupCatalog` would choose. */
   recommended?: boolean;
+  /** Brought by the catalog the player added, not by Mango's own. */
+  added?: boolean;
 }
 
 /** The catalog in use: Mango's own list, completed by the player's if they added one. */

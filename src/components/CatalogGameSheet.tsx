@@ -118,8 +118,10 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
             const unavailable = isUnavailableStatus(st);
             const notFound = st?.state === "not_found";
             const installed = installedRepos.has(item.repo.toLowerCase());
-            // Nothing to recommend when the game has a single project
-            const recommended = idx === 0 && !unavailable && group.items.length > 1;
+            // Nothing to recommend when the game has a single project, and nothing Mango vouches
+            // for in a catalog the player added
+            const recommended =
+              idx === 0 && !unavailable && !item.added && group.items.length > 1;
             const installing = installingId === item.id;
             const loc = localizeCatalogItem(lang, item);
             const date = st?.published_at ? formatReleaseDate(st.published_at, lang) : null;

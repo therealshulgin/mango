@@ -113,7 +113,7 @@ pub(super) fn merge_catalog(mango: Vec<CatalogItem>, added: Vec<CatalogItem>) ->
     for item in added {
         let at = merged.iter().position(|x| x.id.eq_ignore_ascii_case(&item.id));
         let recommended = at.is_some_and(|at| merged[at].recommended);
-        let item = CatalogItem { recommended, ..item };
+        let item = CatalogItem { recommended, added: at.is_none(), ..item };
         match at {
             Some(at) => merged[at] = presented_anew(&merged[at], item),
             None if folder_taken(&merged, &item) => {}

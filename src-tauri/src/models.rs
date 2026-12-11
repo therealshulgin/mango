@@ -383,6 +383,9 @@ pub struct CatalogItem {
     /// not suit: a mod rather than the game, a project given up. One per game at most.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recommended: bool,
+    /// Brought by the catalog the player added, not by Mango's own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub added: bool,
 }
 
 /// The catalog in use (`catalog::current`).
