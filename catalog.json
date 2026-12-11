@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-11T12:36:06Z",
+  "updated_at": "2026-12-11T21:19:52Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -307,6 +307,9 @@
       "tags_en": [
         "Adventure",
         "Widescreen"
+      ],
+      "play_args": [
+        "--play"
       ]
     },
     {
@@ -3174,6 +3177,10 @@
       ],
       "n64_ids": [
         "DO"
+      ],
+      "play_args": [
+        "--game",
+        "dk64"
       ]
     },
     {
@@ -3958,6 +3965,10 @@
       ],
       "n64_ids": [
         "WR"
+      ],
+      "play_args": [
+        "--game",
+        "wr64"
       ]
     },
     {
@@ -4053,6 +4064,10 @@
         "High FPS",
         "Widescreen",
         "Fan translation"
+      ],
+      "play_args": [
+        "--game",
+        "snp"
       ]
     },
     {
@@ -4253,6 +4268,10 @@
       ],
       "n64_ids": [
         "YS"
+      ],
+      "play_args": [
+        "--game",
+        "yoshisstory"
       ]
     },
     {
@@ -4297,6 +4316,10 @@
       "tags_en": [],
       "n64_ids": [
         "B7"
+      ],
+      "play_args": [
+        "--game",
+        "bt"
       ]
     },
     {
@@ -4467,6 +4490,10 @@
       ],
       "n64_ids": [
         "PW"
+      ],
+      "play_args": [
+        "--game",
+        "pilotwings64"
       ]
     },
     {
@@ -4628,6 +4655,10 @@
       ],
       "n64_ids": [
         "WR"
+      ],
+      "play_args": [
+        "--game",
+        "wr64"
       ]
     },
     {
@@ -4823,6 +4854,10 @@
       ],
       "n64_ids": [
         "RW"
+      ],
+      "play_args": [
+        "--game",
+        "trw"
       ]
     },
     {
@@ -5012,6 +5047,10 @@
       "tags_en": [],
       "n64_ids": [
         "BQ"
+      ],
+      "play_args": [
+        "--game",
+        "btga"
       ]
     },
     {
@@ -5338,6 +5377,10 @@
         "Action",
         "High FPS",
         "Widescreen"
+      ],
+      "play_args": [
+        "--game",
+        "btx"
       ]
     },
     {
@@ -5546,6 +5589,10 @@
       ],
       "n64_ids": [
         "BH"
+      ],
+      "play_args": [
+        "--game",
+        "bh"
       ]
     },
     {
@@ -5628,7 +5675,11 @@
       "accent_color": "#E4000F",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Bomberman%2064%20-%20The%20Second%20Attack!%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "play_args": [
+        "--game",
+        "bm64u2"
+      ]
     },
     {
       "id": "thps1-64recomp",
@@ -5733,6 +5784,10 @@
         "Platformer",
         "High FPS",
         "Widescreen"
+      ],
+      "play_args": [
+        "--game",
+        "40winks"
       ]
     },
     {
@@ -5756,6 +5811,10 @@
         "Action",
         "High FPS",
         "Widescreen"
+      ],
+      "play_args": [
+        "--game",
+        "bz"
       ]
     },
     {
@@ -6098,6 +6157,10 @@
       "tags_en": [],
       "n64_ids": [
         "BK"
+      ],
+      "play_args": [
+        "--game",
+        "bk"
       ]
     },
     {
@@ -6126,6 +6189,10 @@
       ],
       "n64_ids": [
         "FU"
+      ],
+      "play_args": [
+        "--game",
+        "conker"
       ]
     },
     {
@@ -6154,6 +6221,10 @@
       ],
       "n64_ids": [
         "RX"
+      ],
+      "play_args": [
+        "--game",
+        "robotron64"
       ]
     },
     {
@@ -6176,6 +6247,10 @@
       ],
       "n64_ids": [
         "HV"
+      ],
+      "play_args": [
+        "--game",
+        "hh"
       ]
     },
     {
@@ -6194,6 +6269,10 @@
       "tags_en": [],
       "n64_ids": [
         "WR"
+      ],
+      "play_args": [
+        "--game",
+        "wr64"
       ]
     },
     {
@@ -6222,6 +6301,10 @@
       ],
       "n64_ids": [
         "G5"
+      ],
+      "play_args": [
+        "--game",
+        "mnsg"
       ]
     },
     {
@@ -6399,6 +6482,10 @@
       "tags_en": [],
       "n64_ids": [
         "DO"
+      ],
+      "play_args": [
+        "--game",
+        "dk64"
       ]
     },
     {

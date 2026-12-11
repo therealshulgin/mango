@@ -157,6 +157,7 @@ pub fn default_config() -> MangoConfig {
         n64_emulation: false,
         catalog_url: String::new(),
         show_unprepared: true,
+        direct_play: true,
         setup_done: false,
     }
 }

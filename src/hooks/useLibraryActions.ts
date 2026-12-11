@@ -103,7 +103,7 @@ export function useLibraryActions({
   }, [lang, showToast]);
 
   const handleLaunch = useCallback(
-    async (game: GameEntry) => {
+    async (game: GameEntry, projectScreen = false) => {
       if (game.missing_files) {
         // Its program is gone: its sheet says why and offers the reinstall
         sounds.confirm();
@@ -121,7 +121,7 @@ export function useLibraryActions({
       launchingRef.current.add(game.id);
       sounds.launch();
       try {
-        await api.launchGame(game.id);
+        await api.launchGame(game.id, projectScreen);
       } catch (e) {
         showToast(formatBackendError(lang, e));
       } finally {

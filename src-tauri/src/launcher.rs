@@ -1,5 +1,5 @@
 use crate::config::{app_data_dir, save_library};
-use crate::models::{GameEntry, GameStatusEvent};
+use crate::models::{AdapterKind, GameEntry, GameStatusEvent};
 use chrono::Utc;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -375,6 +375,22 @@ fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a
     Path::new(".")
 }
 
+/// What starts `game` past its project's own screen: LASRecomp's `--play`, or the command the
+/// catalog checked for its project (`--game dk64` skips an N64 recomp's menu). Nothing for an
+/// emulated game, which gopher64 opens straight away.
+pub fn direct_args(game: &GameEntry) -> Vec<String> {
+    match game.adapter {
+        AdapterKind::Emulated => Vec::new(),
+        AdapterKind::LasRecomp => vec!["--play".into()],
+        _ => game
+            .repo
+            .as_deref()
+            .and_then(crate::catalog::find_by_repo)
+            .map(|item| item.play_args)
+            .unwrap_or_default(),
+    }
+}
+
 pub async fn launch_game_process(
     app: AppHandle,
     game: GameEntry,
@@ -712,5 +728,25 @@ mod elevation_tests {
             "pid {pid:?}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    #[test]
+    fn a_game_starts_past_its_project_s_screen_where_mango_knows_how() {
+        let game = |adapter: &str, repo: Option<&str>| -> GameEntry {
+            serde_json::from_value(serde_json::json!({
+                "id": "game-1", "name": "Game", "platform": "N64", "adapter": adapter,
+                "install_dir": "", "data_dir": "", "exe_path": "", "launch_args": [], "repo": repo,
+                "launch_env": {}, "accent_color": "#E4000F", "playtime_seconds": 0,
+                "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+            }))
+            .unwrap()
+        };
+        // Checked in the project's code: its menu is skipped once its ROM was chosen there
+        assert_eq!(direct_args(&game("recomp_manifest", Some("Vidanox/BanjoTooieRecompiled"))), ["--game", "bt"]);
+        assert_eq!(direct_args(&game("las_recomp", None)), ["--play"]);
+        // Not known how, or nothing to skip
+        assert!(direct_args(&game("recomp_manifest", Some("Zelda64Recomp/Zelda64Recomp"))).is_empty());
+        assert!(direct_args(&game("recomp_manifest", Some("someone/unknown"))).is_empty());
+        assert!(direct_args(&game("emulated", None)).is_empty());
     }
 }

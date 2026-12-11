@@ -15,6 +15,7 @@ export const DEFAULT_CONFIG: MangoConfig = {
   global_graphics: { ...DEFAULT_GLOBAL_GRAPHICS },
   catalog_url: "",
   show_unprepared: true,
+  direct_play: true,
   dump_dirs: [],
   n64_emulation: false,
   // Only config.json can tell a first launch

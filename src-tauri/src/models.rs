@@ -125,6 +125,9 @@ pub struct MangoConfig {
     pub catalog_url: String,
     #[serde(default = "default_true")]
     pub show_unprepared: bool,
+    /// A game starts past its project's own screen, where Mango knows how (`launcher::direct_args`).
+    #[serde(default = "default_true")]
+    pub direct_play: bool,
     /// Where the player keeps their dumps (ROMs, ISOs, .nup, XCI/NSP...), searched with their
     /// subfolders to fill in the prepare wizard.
     #[serde(default)]
@@ -379,6 +382,10 @@ pub struct CatalogItem {
     /// Super Mario 64), the same in every region. Links a ROM to its recomp.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub n64_ids: Vec<String>,
+    /// What its program takes to start the game past the project's own screen, while the player
+    /// keeps "start the game directly" on: `--game dk64` skips an N64 recomp's menu.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub play_args: Vec<String>,
     /// The version of its game Mango puts forward, where the one it would choose by itself does
     /// not suit: a mod rather than the game, a project given up. One per game at most.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

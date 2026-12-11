@@ -81,7 +81,9 @@ export const api = {
   restoreRemovedGames: () => invoke<GameEntry[]>("restore_removed_games"),
 
   getRunningGames: () => invoke<string[]>("get_running_games"),
-  launchGame: (gameId: string) => invoke<void>("launch_game", { gameId }),
+  /** With `projectScreen`, past none of the project's own screen: its menu, its settings. */
+  launchGame: (gameId: string, projectScreen = false) =>
+    invoke<void>("launch_game", { gameId, projectScreen }),
 
   emulationStatus: () => invoke<EmulationStatus>("emulation_status"),
   installEmulationEngine: () =>

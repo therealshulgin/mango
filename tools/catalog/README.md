@@ -64,6 +64,7 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `tags`, `tags_en` | The genre, then at most three things the project adds. |
 | `recommended` | `true` on the version of a game to put forward, one at most. |
 | `n64_ids` | The two letters in the header of the cartridge, such as `["ZL"]`: what tells Mango that a ROM is this game. |
+| `play_args` | What starts the game past the project's own screen, such as `["--game", "dk64"]` for an N64 recomp's menu. Only checked commands: Mango adds them while « Lancer directement le jeu » is on. Plain words only, four at most. |
 
 `updated_at` is a full UTC date that the tool sets. Change it too when editing the file by hand:
 Mango ignores a list older than its own.

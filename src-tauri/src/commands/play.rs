@@ -16,13 +16,14 @@ pub async fn launch_game(
     app: AppHandle,
     state: State<'_, AppState>,
     game_id: String,
+    project_screen: Option<bool>,
 ) -> Result<(), String> {
     if is_game_busy(&game_id) {
         return Err("GAME_BUSY".into());
     }
     let config = lock_recover(&state.config).clone();
     let (minimize, global_graphics) = (config.minimize_on_launch, config.global_graphics.clone());
-    let game = {
+    let mut game = {
         let lib = lock_recover(&state.library);
         lib.iter()
             .find(|g| g.id == game_id)
@@ -47,6 +48,15 @@ pub async fn launch_game(
             "[mango] failed to apply global graphics overrides for {}: {}",
             game.name, e
         );
+    }
+
+    // Past the project's own screen, unless the player asks for it from the game's sheet
+    let direct = launcher::direct_args(&game);
+    if config.direct_play
+        && !project_screen.unwrap_or(false)
+        && direct.first().is_some_and(|first| !game.launch_args.contains(first))
+    {
+        game.launch_args.extend(direct);
     }
 
     launcher::launch_game_process(app, game, minimize).await

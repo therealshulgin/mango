@@ -80,6 +80,21 @@ fn bounded_tags(tags: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+/// What a catalog may add to a game's command line: four plain words at most, never a path, a space
+/// nor a quote that the game or Windows could read as more ("--game", "dk64").
+fn plain_args(args: Vec<String>) -> Vec<String> {
+    let plain = |arg: &String| {
+        (1..=40).contains(&arg.len())
+            && arg.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:=".contains(&b))
+            && !arg.starts_with(['.', ':', '='])
+    };
+    if args.len() <= 4 && args.iter().all(plain) {
+        args
+    } else {
+        Vec::new()
+    }
+}
+
 /// Drops remote entries that could escape the install folder or point at a non-public source,
 /// and bounds every text: half a million tags froze the catalog for 20 seconds (NET-16, UI-10).
 fn sanitize_remote_item(mut item: CatalogItem) -> Option<CatalogItem> {
@@ -113,6 +128,7 @@ fn sanitize_remote_item(mut item: CatalogItem) -> Option<CatalogItem> {
         .map(|id| id.to_ascii_uppercase())
         .take(8)
         .collect();
+    item.play_args = plain_args(item.play_args);
     Some(item)
 }
 

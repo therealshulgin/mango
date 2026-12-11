@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpCircle, Download, Hammer, Loader2, Play, Square } from "lucide-react";
+import { AppWindow, ArrowUpCircle, Download, Hammer, Loader2, Play, Square } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
 import type { GameEntry, UpdateInfo } from "../../types/mango";
 
@@ -15,6 +15,8 @@ interface DrawerActionsProps {
   onRunUpdate: () => void;
   onOpenPrepare: () => void;
   onReinstall: () => void;
+  /** Starts the game on its project's own screen, which Mango otherwise skips. */
+  onOpenProjectScreen?: () => void;
 }
 
 /**
@@ -33,6 +35,7 @@ export const DrawerActions: React.FC<DrawerActionsProps> = ({
   onRunUpdate,
   onOpenPrepare,
   onReinstall,
+  onOpenProjectScreen,
 }) => (
   <div className="flex items-center gap-2.5 mt-4">
     {running ? (
@@ -86,11 +89,26 @@ export const DrawerActions: React.FC<DrawerActionsProps> = ({
       </button>
     )}
 
+    {onOpenProjectScreen && !running && !game.missing_files && !(game.needs_prepare && game.prepare_program) && (
+      <button
+        onClick={onOpenProjectScreen}
+        className="shrink-0 whitespace-nowrap py-2.5 px-4 rounded-2xl text-sm font-bold flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-110"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid var(--border-subtle)",
+          color: "var(--text-primary)",
+        }}
+      >
+        <AppWindow className="w-4 h-4" />
+        <span>{t(lang, "drawer.projectScreen")}</span>
+      </button>
+    )}
+
     {game.repo && !game.missing_files && (
       <button
         onClick={updateInfo?.has_update ? onRunUpdate : onCheckUpdate}
         disabled={updating}
-        className="py-2.5 px-4 rounded-2xl text-sm font-bold flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50"
+        className="shrink-0 whitespace-nowrap py-2.5 px-4 rounded-2xl text-sm font-bold flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50"
         style={
           updateInfo?.has_update
             ? { background: "var(--danger-solid)", color: "#fff" }

@@ -27,6 +27,7 @@ import { api, baseName, isWebUrl } from "./lib/api";
 import { gameKey, groupCatalog, installedGame } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { follow } from "./lib/follow";
+import { skipsProjectScreen } from "./lib/direct";
 import { isNintendoPad } from "./lib/gamepad";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
@@ -730,6 +731,11 @@ export default function App() {
               setDetailGameId(null);
             }}
             onLaunch={() => handleLaunch(detailGame)}
+            onOpenProjectScreen={
+              config.direct_play && skipsProjectScreen(detailGame, catalog)
+                ? () => handleLaunch(detailGame, true)
+                : undefined
+            }
             onStop={() => handleStop(detailGame)}
             onCheckUpdate={async () => {
               try {

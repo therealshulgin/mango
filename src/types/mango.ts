@@ -73,6 +73,8 @@ export interface MangoConfig {
   global_graphics: GlobalGraphicsConfig;
   catalog_url: string;
   show_unprepared: boolean;
+  /** A game starts past its project's own screen, where Mango knows how. */
+  direct_play: boolean;
   /** Where the player keeps their dumps, searched (subfolders included) by the prepare wizard. */
   dump_dirs: string[];
   /** The N64 ROMs of the dump folders join the library, played through the emulator. */
@@ -240,6 +242,8 @@ export interface CatalogItem {
   tags_en?: string[];
   /** For N64 projects: the two-letter cartridge IDs of the game they recompile ("SM"). */
   n64_ids?: string[];
+  /** What starts the game past its project's own screen, for "start the game directly". */
+  play_args?: string[];
   /** The version of its game Mango puts forward, instead of the one `groupCatalog` would choose. */
   recommended?: boolean;
   /** Brought by the catalog the player added, not by Mango's own. */

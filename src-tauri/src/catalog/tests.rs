@@ -561,6 +561,28 @@ fn a_cached_catalog_is_only_served_for_its_own_address() {
 }
 
 #[test]
+fn only_plain_words_reach_a_game_s_command_line() {
+    let with = |args: &[&str]| {
+        let mut item = project("direct", "someone/direct", "Direct");
+        item.play_args = args.iter().map(|a| a.to_string()).collect();
+        sanitize_remote_items(vec![item]).remove(0).play_args
+    };
+    assert_eq!(with(&["--game", "dk64"]), ["--game", "dk64"]);
+    assert_eq!(with(&["--play"]), ["--play"]);
+    // A path, a space, a quote or a list too long: none of it
+    for refused in [
+        &["--game", "..\\evil"][..],
+        &["--game", "a b"],
+        &["--game", "\"x\""],
+        &["--config=C:/x"],
+        &["-a", "-b", "-c", "-d", "-e"],
+        &[""],
+    ] {
+        assert!(with(refused).is_empty(), "{refused:?}");
+    }
+}
+
+#[test]
 fn every_text_of_a_remote_item_is_bounded() {
     // NET-16, UI-10: half a million one-letter tags froze the catalog sheet for 20 seconds
     let item = serde_json::json!({
