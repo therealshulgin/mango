@@ -14,11 +14,11 @@ use windows_sys::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+    EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
 };
 
 /// Asks every window of the game, or of a program it started, to close. False when it has none:
-/// there is nobody to ask.
+/// there is nobody to ask. Its console is left alone: closing one ends the game on the spot.
 pub fn ask_to_close(pid: u32) -> bool {
     struct Search {
         game: HashSet<u32>,
@@ -31,7 +31,7 @@ pub fn ask_to_close(pid: u32) -> bool {
         // SAFETY: a window Windows just named; one closed meanwhile only makes the calls fail
         unsafe {
             GetWindowThreadProcessId(window, &mut owner);
-            if search.game.contains(&owner) && IsWindowVisible(window) != 0 {
+            if search.game.contains(&owner) && IsWindowVisible(window) != 0 && !is_console(window) {
                 search.asked |= PostMessageW(window, WM_CLOSE, 0, 0) != 0;
             }
         }
@@ -41,6 +41,14 @@ pub fn ask_to_close(pid: u32) -> bool {
     // SAFETY: `ask` gets back the pointer given here, and nothing keeps it
     unsafe { EnumWindows(Some(ask), &mut search as *mut Search as LPARAM) };
     search.asked
+}
+
+/// A recomp may log in a console beside its window.
+fn is_console(window: HWND) -> bool {
+    let mut name = [0u16; 32];
+    // SAFETY: a buffer given with its length; the name is cut to it
+    let len = unsafe { GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) };
+    String::from_utf16_lossy(&name[..len.max(0) as usize]) == "ConsoleWindowClass"
 }
 
 /// `root` and the programs it started, theirs included. Windows gives the number of a program that
