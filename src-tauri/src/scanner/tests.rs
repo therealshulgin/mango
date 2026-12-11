@@ -1070,3 +1070,33 @@ fn a_folder_without_repository_gets_its_game_s_box_too() {
     kept = merge_one(scanned, Some(before));
     assert_eq!(kept.cover_path.as_deref(), Some(chosen.to_string_lossy().as_ref()));
 }
+
+#[test]
+fn a_project_mango_installed_is_found_again_by_its_marker() {
+    // Without a manifest, Banjo-Tooie Recompiled and others were only in the library that installed
+    // them: a first launch found them no more, though they were on the disk
+    let tmp = TempDir::new();
+    let game = tmp.0.join("Banjo-Tooie - Banjo-Tooie Recompiled");
+    fs::create_dir_all(&game).unwrap();
+    for exe in ["BanjoTooieRecompiled.exe", "unins000.exe"] {
+        fs::write(game.join(exe), b"MZ").unwrap();
+    }
+    fs::write(game.join(crate::updater::INSTALL_MARKER), "Vidanox/BanjoTooieRecompiled").unwrap();
+    let found = scan_single_folder(&game).expect("found by its marker");
+    assert_eq!((found.name.as_str(), found.platform.as_str()), ("Banjo-Tooie", "N64"));
+    assert_eq!(found.repo.as_deref(), Some("Vidanox/BanjoTooieRecompiled"));
+    assert!(found.exe_path.ends_with("BanjoTooieRecompiled.exe"), "{}", found.exe_path);
+
+    // Known under the id its install gave it: one entry, which keeps it
+    let mut installed = found.clone();
+    installed.id = "cat-banjotooierecompiled".into();
+    installed.manual = true;
+    installed.playtime_seconds = 900;
+    let lib = scan_and_merge(&[tmp.0.to_string_lossy().to_string()], &[installed]);
+    assert_eq!(lib.len(), 1);
+    assert_eq!((lib[0].id.as_str(), lib[0].playtime_seconds), ("cat-banjotooierecompiled", 900));
+
+    // A marker naming no project of the catalog is not enough
+    fs::write(game.join(crate::updater::INSTALL_MARKER), "someone/unknown-port").unwrap();
+    assert!(scan_single_folder(&game).is_none());
+}

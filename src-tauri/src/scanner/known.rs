@@ -1,5 +1,5 @@
-//! Folders recognised without a manifest: Longshot, LASRecomp, flat TotK / DKB builds and
-//! the generic exefs / romfs layout.
+//! Folders recognised without a manifest: Longshot, LASRecomp, flat TotK / DKB builds, a catalog
+//! project Mango installed, and the generic exefs / romfs layout.
 
 use super::*;
 
@@ -9,6 +9,54 @@ fn longshot_version(exe: &Path) -> Option<String> {
     let rest = &name[name.find("-v")? + 2..];
     let version: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
     Some(version.trim_end_matches('.').to_string()).filter(|v| !v.is_empty())
+}
+
+/// A folder Mango installed a catalog project into: its marker names the repository, the catalog
+/// tells the game, and the program is the one the install chose.
+fn detect_installed_project(dir: &Path) -> Option<GameEntry> {
+    let repo = read_text_trimmed(&dir.join(crate::updater::INSTALL_MARKER))?;
+    let item = crate::catalog::find_by_repo(&repo)?;
+    let exe = crate::updater::find_fallback_exe(dir, &[&item.project_name, &item.name])?;
+    let (cover_path, icon_path) = find_local_image(dir, dir);
+    Some(GameEntry {
+        id: stable_id(dir),
+        name: item.name,
+        platform: item.platform,
+        adapter: item.adapter,
+        install_dir: dir.to_string_lossy().to_string(),
+        data_dir: dir.to_string_lossy().to_string(),
+        exe_path: exe.to_string_lossy().to_string(),
+        launch_args: Vec::new(),
+        launch_env: HashMap::new(),
+        repo: Some(item.repo),
+        installed_version: read_text_trimmed(&dir.join("VERSION")),
+        game_version: None,
+        ini_path: None,
+        saves_dir: None,
+        mods_dir: None,
+        logs_dir: find_default_logs_dir(dir, dir),
+        cover_path,
+        icon_path,
+        accent_color: item.accent_color,
+        playtime_seconds: 0,
+        last_played: None,
+        settings_schema: Vec::new(),
+        prepare_program: None,
+        prepare_args: Vec::new(),
+        prepare_label: None,
+        prepare_done: Vec::new(),
+        prepare_inputs: Vec::new(),
+        prepare_options: Vec::new(),
+        prepare_env: HashMap::new(),
+        needs_prepare: false,
+        prepared_version: None,
+        manual: false,
+        hidden: false,
+        use_global_graphics: true,
+        offline: false,
+        missing_files: false,
+        rom: None,
+    })
 }
 
 pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
@@ -236,6 +284,12 @@ pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
             missing_files: false,
             rom: None,
         });
+    }
+
+    // A catalog project Mango installed, with neither a manifest nor a form known above (most N64
+    // recomps and ports): a library started anew lost it, though it was on the disk
+    if let Some(entry) = detect_installed_project(dir) {
+        return Some(entry);
     }
 
     // Generic heuristic: single non-uninstaller .exe alongside exefs/ or romfs/
