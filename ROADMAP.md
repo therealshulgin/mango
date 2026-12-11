@@ -152,17 +152,25 @@ GPL-3.0), essayé avec succès.
       perdue à l'analyse, jeux ajoutés à la main depuis un même dossier confondus, recommandation
       prise par un catalogue ajouté, et deux plus petits.
     - Les README et leurs captures sont à jour.
-    - Restent les essais avec une vraie manette, puis la publication.
+    - Restent les essais avec une vraie manette, puis l'étape 18.
+18. **Publier la 0.6.0**, une fois les essais bons : fusion dans `main`, push, puis release GitHub
+    v0.6.0 avec `Mango.exe` et ses notes de version. Le push met aussi le catalogue en ligne.
+
+### Distribution
+
+19. **Tests automatiques à chaque push.** GitHub Actions lancerait `tsc` et les tests Rust, sous
+    Windows, pour qu'aucune version ne parte avec un test en échec.
+20. **Mise à jour automatique de Mango.** L'application proposerait la nouvelle version et
+    l'installerait, sans repasser par GitHub.
+    - Chaque version serait signée, et Mango refuserait un fichier dont la signature ne correspond
+      pas. La clé privée reste hors du dépôt.
+    - À trancher au début de l'étape : le greffon updater de Tauri passe par un installeur sous
+      Windows, alors que Mango est un simple `Mango.exe`, portable ou non.
 
 ## Plus tard
 
 - **Les clés de Lichii dans la détection automatique (fait).** Lichii, dérivé d'Eden, range ses
   clés dans `%APPDATA%\lichii\keys`, comme yuzu et Eden. L'assistant les y trouve désormais.
-- **Intégration continue et mise à jour automatique de Mango.**
-  - L'intégration continue lancerait `tsc` et les tests Rust à chaque push.
-  - La mise à jour automatique passerait par le greffon updater de Tauri, avec des releases
-    signées.
-  - Les deux sont utiles dès que Mango est distribué, mais demandent de publier sur GitHub.
 - **D'autres consoles**, comme la SNES, seulement si leur émulateur se pilote sans jamais se
   montrer.
 
