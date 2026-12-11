@@ -1,4 +1,4 @@
-import type { CatalogItem, CatalogItemStatus } from "../types/mango";
+import type { CatalogItem, CatalogItemStatus, GameEntry } from "../types/mango";
 
 /** Every catalog project of one game on one console. */
 export interface CatalogGroup {
@@ -46,6 +46,12 @@ export function gameKey(item: { platform: string; name: string }): string {
 export function projectAuthor(item: CatalogItem): string {
   const parts = item.repo.replace(/^forgejo:/, "").split("/");
   return parts.length >= 2 ? parts[parts.length - 2] : item.repo;
+}
+
+/** The library's game of a project, if it is installed: "Reinstall" goes over its own folder. */
+export function installedGame(library: GameEntry[], item: CatalogItem): GameEntry | undefined {
+  const repo = item.repo.toLowerCase();
+  return library.find((g) => !g.hidden && g.repo?.toLowerCase() === repo);
 }
 
 export function isUnavailableStatus(status?: CatalogItemStatus): boolean {

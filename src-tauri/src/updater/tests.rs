@@ -276,6 +276,26 @@ fn a_catalog_install_updates_the_entry_already_in_its_folder() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn a_reinstall_goes_over_the_game_not_inside_it() {
+    let root = std::env::temp_dir().join(format!("mango-target-{}", uuid::Uuid::new_v4()));
+    let (games, game, marked) = (root.join("Games"), root.join("Games/Port"), root.join("Games/Old"));
+    let library = vec![bare_entry(&game, "port.exe", "v1")];
+    fs::create_dir_all(&marked).unwrap();
+    fs::write(marked.join(INSTALL_MARKER), "someone/port").unwrap();
+    let target = |parent: &Path, repo: &str| install_target(parent, "Port", repo, &library);
+    assert_eq!(target(&games, "someone/port"), game, "the folder the games are in");
+    assert_eq!(target(&game, "Someone/Port"), game, "the game's own folder");
+    assert_eq!(target(&marked, "someone/port"), marked, "where Mango installed it once");
+    assert_eq!(target(&game, "someone/else"), game.join("Port"), "another project's folder");
+    // Added from Downloads: never laid over the player's files there
+    let shared = dirs::download_dir().unwrap_or_else(|| PathBuf::from("D:\\"));
+    let mut lib = library.clone();
+    lib[0].install_dir = shared.to_string_lossy().into();
+    assert_eq!(install_target(&shared, "Port", "someone/port", &lib), shared.join("Port"));
+    let _ = fs::remove_dir_all(&root);
+}
+
 /// An entry as a catalog install writes it for a release without a manifest.
 fn bare_entry(dir: &Path, program: &str, version: &str) -> GameEntry {
     fs::create_dir_all(dir).unwrap();

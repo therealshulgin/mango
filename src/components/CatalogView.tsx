@@ -3,7 +3,7 @@ import { CloudOff, FolderCog, RefreshCw } from "lucide-react";
 import { api, isWebUrl } from "../lib/api";
 import { formatBackendError, localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import { CatalogTile, formatReleaseDate, isUnavailable } from "./CatalogTile";
-import { groupCatalog } from "../lib/catalogGroups";
+import { groupCatalog, installedGame } from "../lib/catalogGroups";
 import { PlatformFilter } from "./PlatformFilter";
 import {
   PLATFORMS,
@@ -107,11 +107,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     ? formatBackendError(lang, catalogMeta.warning)
     : null;
 
-  const handlePrimaryInstall = async (
-    item: CatalogItem,
-    isInstalled: boolean
-  ) => {
-    if (isInstalled || !defaultInstallDir.trim()) {
+  const handlePrimaryInstall = async (item: CatalogItem) => {
+    const installed = installedGame(library, item);
+    if (installed) {
+      onInstall(item, installed.install_dir);
+      return;
+    }
+    if (!defaultInstallDir.trim()) {
       const dir = await api.pickFolder(
         t(lang, "cat.pickFolderFor", { name: item.name })
       );
@@ -149,7 +151,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               installed={isInstalled}
               installing={installingId === item.id}
               blocked={opBlocked}
-              onInstall={() => handlePrimaryInstall(item, isInstalled)}
+              onInstall={() => handlePrimaryInstall(item)}
               onInstallElsewhere={async () => {
                 const dir = await api.pickFolder(
                   t(lang, "cat.pickFolderFor", { name: item.name })

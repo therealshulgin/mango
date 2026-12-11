@@ -3,6 +3,14 @@
 
 use super::*;
 
+/// `LongshotLauncher-v2.1.0-windows-x64.exe`: the version in its name, if it has one.
+fn longshot_version(exe: &Path) -> Option<String> {
+    let name = exe.file_name()?.to_string_lossy().to_lowercase();
+    let rest = &name[name.find("-v")? + 2..];
+    let version: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    Some(version.trim_end_matches('.').to_string()).filter(|v| !v.is_empty())
+}
+
 pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
     if let Some(entry) = detect_manifest_game(dir) {
         return Some(entry);
@@ -36,28 +44,18 @@ pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
                     lc.starts_with("longshotlauncher") && lc.ends_with(".exe")
                 })
                 .collect();
-            matches.sort();
+            // The newest: each release adds its own beside the others, and 2.10 comes after 2.9
+            matches.sort_by_key(|p| {
+                let version = longshot_version(p).unwrap_or_default();
+                let numbers = version.split('.').filter_map(|n| n.parse::<u64>().ok());
+                (numbers.collect::<Vec<_>>(), p.clone())
+            });
             matches.pop()
         });
 
     if let Some(exe) = longshot_exe {
         let (cover_path, icon_path) = find_local_image(dir, dir);
-        let exe_ver = exe
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(|name| {
-                let lower = name.to_lowercase();
-                let idx = lower.find("-v")?;
-                // `idx` is a byte offset in `lower`, whose length can differ from `name`'s
-                // ("İ" lowercases to two characters): slice the string it was found in
-                let rest = &lower[idx + 2..];
-                let ver: String = rest
-                    .chars()
-                    .take_while(|c| c.is_ascii_digit() || *c == '.')
-                    .collect();
-                let ver = ver.trim_end_matches('.').to_string();
-                if ver.is_empty() { None } else { Some(ver) }
-            });
+        let exe_ver = longshot_version(&exe);
         let mods_dir = [dir.join("longshot-builder").join("mods"), dir.join("mods")]
             .into_iter()
             .find(|p| p.is_dir())

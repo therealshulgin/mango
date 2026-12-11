@@ -24,7 +24,7 @@ import { useLibraryActions } from "./hooks/useLibraryActions";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
 import { api, baseName, isWebUrl } from "./lib/api";
-import { gameKey, groupCatalog } from "./lib/catalogGroups";
+import { gameKey, groupCatalog, installedGame } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { follow } from "./lib/follow";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
@@ -903,9 +903,8 @@ export default function App() {
             setOpenGameKey(null);
           }}
           onInstall={async (item, pickFolder) => {
-            const installed = installedRepos.has(item.repo.toLowerCase());
-            let dir: string | undefined;
-            if (pickFolder || installed || !config.default_install_dir.trim()) {
+            let dir = pickFolder ? undefined : installedGame(library, item)?.install_dir;
+            if (!dir && (pickFolder || !config.default_install_dir.trim())) {
               const picked = await api.pickFolder(
                 t(lang, "cat.pickFolderFor", { name: item.name })
               );

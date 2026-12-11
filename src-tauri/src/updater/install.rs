@@ -28,16 +28,32 @@ pub(super) fn may_install_into(dir: &Path, repo: &str, library: &[GameEntry]) ->
         Ok(mut entries) => entries.next().is_none(),
         Err(_) => !dir.exists(),
     };
-    if empty {
-        return true;
-    }
+    empty || holds_project(dir, repo, library)
+}
+
+/// True when `dir` is the folder of the project published from `repo`: Mango installed it there,
+/// or the library has it there.
+fn holds_project(dir: &Path, repo: &str, library: &[GameEntry]) -> bool {
     let marker = fs::read_to_string(dir.join(INSTALL_MARKER)).unwrap_or_default();
-    if marker.trim().eq_ignore_ascii_case(repo) {
-        return true;
+    marker.trim().eq_ignore_ascii_case(repo)
+        || library.iter().any(|g| {
+            holds_folder(g, dir) && g.repo.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(repo))
+        })
+}
+
+/// Where a project goes when the player gives `parent`: a folder of its own there, or `parent`
+/// itself when it is the one the project is in already (a reinstall put a second copy inside it).
+pub(super) fn install_target(
+    parent: &Path,
+    folder: &str,
+    repo: &str,
+    library: &[GameEntry],
+) -> PathBuf {
+    if is_own_folder(parent) && holds_project(parent, repo, library) {
+        parent.to_path_buf()
+    } else {
+        parent.join(folder)
     }
-    library.iter().any(|g| {
-        holds_folder(g, dir) && g.repo.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(repo))
-    })
 }
 
 /// True when `game` lives in `dir`.
@@ -85,19 +101,20 @@ pub(super) async fn install_catalog_project_inner(
     if parent_path.as_os_str().is_empty() {
         return Err("INSTALL_NO_PARENT".into());
     }
-    let target_dir = parent_path.join(&safe_folder);
-    if !path_within(&target_dir, &parent_path) {
+    if !path_within(&parent_path.join(&safe_folder), &parent_path) {
         return Err("INSTALL_PATH_REFUSED".into());
     }
     // Before anything is downloaded: a folder of the same name may belong to something else
-    let (allowed, holder) = {
+    let (target_dir, allowed, holder) = {
         let state = app.state::<AppState>();
         let lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
+        let target_dir = install_target(&parent_path, &safe_folder, &item.repo, &lib);
         let holder = lib
             .iter()
             .find(|g| holds_folder(g, &target_dir))
             .map(|g| g.id.clone());
-        (may_install_into(&target_dir, &item.repo, &lib), holder)
+        let allowed = may_install_into(&target_dir, &item.repo, &lib);
+        (target_dir, allowed, holder)
     };
     if !allowed {
         return Err(format!("INSTALL_DIR_IN_USE|{}", target_dir.display()));

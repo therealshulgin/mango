@@ -538,6 +538,20 @@ fn an_odd_launcher_name_does_not_crash_the_scan() {
     }
 }
 
+#[test]
+fn the_newest_longshot_of_a_folder_is_the_one_started() {
+    // Each update leaves the program before it there, and "2.9" comes after "2.10" in the alphabet
+    let tmp = TempDir::new();
+    let dir = tmp.0.join("Longshot");
+    fs::create_dir_all(&dir).unwrap();
+    for version in ["2.9.0", "2.10.0", "2.2.0"] {
+        fs::write(dir.join(format!("LongshotLauncher-v{version}-windows-x64.exe")), b"MZ").unwrap();
+    }
+    let entry = scan_single_folder(&dir).unwrap();
+    assert_eq!(entry.installed_version.as_deref(), Some("2.10.0"));
+    assert!(entry.exe_path.ends_with("LongshotLauncher-v2.10.0-windows-x64.exe"), "{}", entry.exe_path);
+}
+
 #[cfg(windows)]
 #[test]
 fn a_junction_in_the_game_folder_does_not_lead_elsewhere() {
