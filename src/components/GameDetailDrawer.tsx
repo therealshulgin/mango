@@ -184,8 +184,8 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
           <DrawerTabs lang={lang} emulated={emulated} tab={tab} setTab={setTab} />
         </div>
 
-        {/* Drawer Body */}
-        <div className="p-6 overflow-y-auto mango-scroll flex-1 space-y-5">
+        {/* Drawer Body: a tab opens at its top, wherever the one before was scrolled to */}
+        <div key={tab} className="p-6 overflow-y-auto mango-scroll flex-1 space-y-5">
           {tab === "overview" && (
             <OverviewTab
               game={game}

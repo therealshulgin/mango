@@ -200,7 +200,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           onClose={onClose}
         />
 
-        <div className="p-6 overflow-y-auto mango-scroll flex-1 space-y-6">
+        {/* A tab opens at its top, wherever the one before was scrolled to */}
+        <div key={activeTab} className="p-6 overflow-y-auto mango-scroll flex-1 space-y-6">
           {activeTab === "graphics" ? (
             <GraphicsView
               lang={lang}
