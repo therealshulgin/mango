@@ -16,6 +16,12 @@ pub fn is_portable_mode() -> bool {
 }
 
 pub fn app_data_dir() -> PathBuf {
+    // The tests keep away from the player's own data
+    if cfg!(test) {
+        let dir = std::env::temp_dir().join("mango-tests");
+        let _ = fs::create_dir_all(&dir);
+        return dir;
+    }
     if is_portable_mode() {
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
