@@ -21,6 +21,7 @@ interface UseAppBootstrapParams {
   setConfig: React.Dispatch<React.SetStateAction<MangoConfig>>;
   setConfigLoaded: React.Dispatch<React.SetStateAction<boolean>>;
   updateLib: (next: GameEntry[]) => void;
+  setScanning: React.Dispatch<React.SetStateAction<boolean>>;
   setRunningIds: React.Dispatch<React.SetStateAction<Set<string>>>;
   setCheckingUpdates: React.Dispatch<React.SetStateAction<boolean>>;
   setUpdates: React.Dispatch<React.SetStateAction<Record<string, UpdateInfo>>>;
@@ -34,9 +35,9 @@ interface UseAppBootstrapParams {
 }
 
 /**
- * Startup: reads the config, the library and the running games, loads the catalog without waiting
- * for it, checks updates and missing covers in the background, then follows the backend progress
- * and running-game events until Mango closes.
+ * Startup: reads the config, the library as it was left and the running games, loads the catalog
+ * without waiting for it, scans the disks, checks updates and missing covers in the background,
+ * then follows the backend progress and running-game events until Mango closes.
  */
 export function useAppBootstrap({
   catalogSeqRef,
@@ -47,6 +48,7 @@ export function useAppBootstrap({
   setConfig,
   setConfigLoaded,
   updateLib,
+  setScanning,
   setRunningIds,
   setCheckingUpdates,
   setUpdates,
@@ -101,6 +103,12 @@ export function useAppBootstrap({
         updateLib(lib);
         setRunningIds(new Set(running));
 
+        // What changed on the disks since, before anything is looked for online
+        const scanned = await api.scanLibrary().catch(() => null);
+        if (disposed) return;
+        if (scanned) updateLib(scanned);
+        setScanning(false);
+
         // Silently check updates in the background on startup
         setCheckingUpdates(true);
         api
@@ -117,6 +125,7 @@ export function useAppBootstrap({
         runAutoFetchArtwork(false, initialLang, true, "auto");
       } catch (e) {
         if (!disposed) {
+          setScanning(false);
           const fallbackLang = resolveLang(
             typeof navigator !== "undefined" ? navigator.language : "fr"
           );
@@ -209,5 +218,5 @@ export function useAppBootstrap({
       unlistenStatus?.();
       unlistenArtwork?.();
     };
-  }, [showToast, runAutoFetchArtwork, updateLib]);
+  }, [showToast, runAutoFetchArtwork, updateLib, setScanning]);
 }

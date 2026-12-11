@@ -79,7 +79,8 @@ export default function App() {
   const [search, setSearch] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
 
-  const [scanning, setScanning] = useState(false);
+  // From the start: the first scan begins as soon as the settings are read
+  const [scanning, setScanning] = useState(true);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [fetchingArtwork, setFetchingArtwork] = useState(false);
   const [updatingGameId, setUpdatingGameId] = useState<string | null>(null);
@@ -160,7 +161,13 @@ export default function App() {
     };
   }, []);
 
+  // The game the player is on, kept when the library is read again around it: a scan may end while
+  // they choose one, and A would start another
+  const focusedIdRef = useRef<string | null>(null);
+  const keepFocusRef = useRef<string | null>(null);
+
   const updateLib = useCallback((next: GameEntry[]) => {
+    keepFocusRef.current = focusedIdRef.current;
     setLibrary(next);
     setLibraryVersion((v) => v + 1);
   }, []);
@@ -233,6 +240,7 @@ export default function App() {
     setConfig,
     setConfigLoaded,
     updateLib,
+    setScanning,
     setRunningIds,
     setCheckingUpdates,
     setUpdates,
@@ -330,6 +338,12 @@ export default function App() {
     return labels;
   }, [shownGames, catalog]);
 
+  useEffect(() => {
+    const kept = visibleGames.findIndex((g) => g.id === keepFocusRef.current);
+    keepFocusRef.current = null;
+    if (kept >= 0) setSelectedIdx(kept);
+  }, [visibleGames]);
+
   // Clamp selectedIdx when list changes
   useEffect(() => {
     tileRefs.current.length = visibleGames.length;
@@ -339,6 +353,7 @@ export default function App() {
   }, [visibleGames.length, selectedIdx]);
 
   const focusedGame = visibleGames[selectedIdx] ?? null;
+  focusedIdRef.current = focusedGame?.id ?? null;
 
   // Smoothly scroll focused Switch tile into view in both carousel and grid views
   useEffect(() => {
@@ -630,6 +645,7 @@ export default function App() {
       ) : visibleGames.length === 0 ? (
         <EmptyLibrary
           search={search}
+          scanning={scanning}
           lang={lang}
           setSettingsTab={setSettingsTab}
           setSettingsOpen={setSettingsOpen}

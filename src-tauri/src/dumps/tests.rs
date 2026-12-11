@@ -494,3 +494,31 @@ fn leaves_out_files_whose_name_does_not_fit() {
         find_candidates_in("Super Mario Odyssey", &install.0, &inputs, &[dumps.path()], &[]);
     assert!(found.is_empty());
 }
+
+#[test]
+fn a_dump_near_the_top_is_found_before_time_runs_out_below() {
+    // A folder of programs listed first used to take all the time the wizard has, and the .nup
+    // in the folder beside it was never reached
+    let tmp = TempDir::new();
+    for i in 0..5 {
+        tmp.file(&format!(r"A program\part {i}\file.txt"), b"x");
+    }
+    let nup = tmp.file(r"Games\game.nup", b"x");
+    // Room for the top (2 entries), the program's folder (5) and the games' (1)
+    let reach = Reach { depth: 10, entries: 8, time: Duration::from_secs(5) };
+    let extensions = HashSet::from(["nup".to_string()]);
+    let found = walk(&[tmp.0.clone()], &extensions, &HashSet::new(), false, &reach, |_| false);
+    assert_eq!(found.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), [nup]);
+}
+
+#[test]
+fn the_library_looks_for_roms_in_folders_of_roms() {
+    let tmp = TempDir::new();
+    let rom = n64_rom(b"NSMP", N64Order::Big);
+    let shelf = tmp.file(r"ROMs\Nintendo\N64\Europe\Mario\mario.z64", &rom);
+    // Five folders down at most, and never in an installed game: its ROM is its own
+    tmp.file(r"a\b\c\d\e\f\deep.z64", &rom);
+    tmp.file(r"Ports\Bananza\dkb.exe", b"MZ");
+    tmp.file(r"Ports\Bananza\data\game.z64", &rom);
+    assert_eq!(n64_roms(&[tmp.path()]), [shelf]);
+}

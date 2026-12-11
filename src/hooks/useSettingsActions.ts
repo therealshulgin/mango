@@ -66,11 +66,14 @@ export function useSettingsActions({
         next.n64_emulation !== prev.n64_emulation ||
         (next.n64_emulation &&
           JSON.stringify(next.dump_dirs) !== JSON.stringify(prev.dump_dirs));
+      const scans = rescan || romsChanged;
       setConfig(next);
+      if (scans) setScanning(true);
       try {
         await api.saveConfig(next);
       } catch (e) {
         setConfig(prev);
+        if (scans) setScanning(false);
         showToast(formatBackendError(nextLang, e));
         return;
       }
@@ -89,17 +92,15 @@ export function useSettingsActions({
         }
       }
 
+      // Installed now, so the first game starts at once; its progress panel shows the download,
+      // and the library does not wait for it
       if (emulationTurnedOn) {
-        // Installed now, so the first game starts at once; its progress panel shows the download
-        try {
-          await api.installEmulationEngine();
-        } catch (e) {
-          showToast(formatBackendError(nextLang, e));
-        }
+        api
+          .installEmulationEngine()
+          .catch((e) => showToast(formatBackendError(nextLang, e)));
       }
 
-      if (rescan || romsChanged) {
-        setScanning(true);
+      if (scans) {
         try {
           const refreshed = await api.scanLibrary();
           updateLib(refreshed);
@@ -109,12 +110,13 @@ export function useSettingsActions({
           showToast(
             t(nextLang, "toast.detectedGames", { count: shown.length })
           );
-          await runAutoFetchArtwork(false, nextLang, true, "auto");
         } catch (e) {
           showToast(formatBackendError(nextLang, e));
+          return;
         } finally {
           setScanning(false);
         }
+        await runAutoFetchArtwork(false, nextLang, true, "auto");
       } else if (fetchArtwork) {
         await runAutoFetchArtwork(false, nextLang, false, "auto");
       }

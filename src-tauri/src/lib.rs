@@ -29,16 +29,15 @@ use std::sync::{Arc, Mutex};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let cfg = config::load_config();
-    let existing = config::load_library();
-    let initial_library = emulation::library::scan_with_roms(&cfg, &existing);
-    if let Err(e) = config::save_library(&initial_library) {
-        eprintln!("[mango] failed to persist initial library: {}", e);
-    }
+    // The library as it was left: the window opens at once, and the interface asks for a scan
+    // behind it. Disks asleep used to hold the window back for seconds
+    let mut library = config::load_library();
+    scanner::sort_library(&mut library);
 
-    let scope_seed = initial_library.clone();
+    let scope_seed = library.clone();
     let app_state = AppState {
         config: Mutex::new(cfg),
-        library: Mutex::new(initial_library),
+        library: Mutex::new(library),
         running: Arc::new(Mutex::new(HashMap::new())),
     };
 

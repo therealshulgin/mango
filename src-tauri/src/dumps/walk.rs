@@ -15,6 +15,10 @@ pub(super) struct Reach {
 /// The wizard's: the player waits for it.
 pub(super) const WIZARD: Reach =
     Reach { depth: 10, entries: 250_000, time: Duration::from_secs(12) };
+/// The library's, at every scan: deep enough for `ROMs\Nintendo\N64\Europe\Game\`, not for the
+/// thousands of folders programs keep further down (10 s on a hard disk nothing had read yet).
+pub(super) const LIBRARY: Reach =
+    Reach { depth: 5, entries: 250_000, time: Duration::from_secs(12) };
 
 /// The dump folders that exist, without the ones inside another.
 pub(super) fn distinct_roots(dirs: &[String]) -> Vec<PathBuf> {
@@ -48,7 +52,8 @@ pub(super) fn skipped_dir(name: &str) -> bool {
 }
 
 /// The files of `roots` with one of these extensions or names and, with `want_folders`, the
-/// extracted games. A folder `left_out` says yes to is not entered.
+/// extracted games. A folder `left_out` says yes to is not entered. Level by level: a file close
+/// to the top is found even when there is no time left for all that lies below.
 pub(super) fn walk(
     roots: &[PathBuf],
     extensions: &HashSet<String>,
@@ -60,8 +65,8 @@ pub(super) fn walk(
     let started = Instant::now();
     let mut listed = 0usize;
     let mut out = Vec::new();
-    let mut stack: Vec<(PathBuf, usize)> = roots.iter().rev().map(|r| (r.clone(), 0)).collect();
-    while let Some((dir, depth)) = stack.pop() {
+    let mut queue: VecDeque<(PathBuf, usize)> = roots.iter().map(|r| (r.clone(), 0)).collect();
+    while let Some((dir, depth)) = queue.pop_front() {
         if listed >= reach.entries || started.elapsed() > reach.time {
             break;
         }
@@ -105,7 +110,7 @@ pub(super) fn walk(
             }
             continue;
         }
-        stack.extend(subdirs.into_iter().rev().map(|d| (d, depth + 1)));
+        queue.extend(subdirs.into_iter().map(|d| (d, depth + 1)));
     }
     out
 }

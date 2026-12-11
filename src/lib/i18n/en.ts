@@ -22,6 +22,7 @@ export const en: Record<keyof typeof fr, string> = {
   "topbar.gamepad": "Controller",
 
   // Library / Home
+  "home.scanning": "Looking for games...",
   "home.emptySearchTitle": "No games found",
   "home.emptyTitle": "The library is empty",
   "home.emptySearchDesc": "Try another keyword or clear the search.",

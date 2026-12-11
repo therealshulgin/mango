@@ -9,7 +9,7 @@
 //! its name and its folders' names. Nothing is copied, moved or sent anywhere: the wizard only
 //! gets paths, which the player sees before preparing.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -106,11 +106,11 @@ enum N64Order {
 const N64_ROM_MAX_SIZE: u64 = 128 * 1024 * 1024;
 
 /// The N64 ROMs of the dump folders, subfolders included: files with an N64 extension and an
-/// N64 header, in any byte order. Zipped ROMs are not opened.
+/// N64 header, in any byte order. Zipped ROMs are not opened, installed games not entered.
 pub(crate) fn n64_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
     let roots = distinct_roots(dump_dirs);
     let extensions: HashSet<String> = N64_EXTENSIONS.iter().map(|e| e.to_string()).collect();
-    walk(&roots, &extensions, &HashSet::new(), false, &WIZARD, |_| false)
+    walk(&roots, &extensions, &HashSet::new(), false, &LIBRARY, discover::is_installed_game)
         .into_iter()
         .filter(|f| !f.folder && (0x1000..=N64_ROM_MAX_SIZE).contains(&f.size))
         .filter(|f| n64_game_code(&f.path).is_some())

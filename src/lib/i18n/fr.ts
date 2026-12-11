@@ -20,6 +20,7 @@ export const fr = {
   "topbar.gamepad": "Manette",
 
   // Library / Home
+  "home.scanning": "Recherche des jeux...",
   "home.emptySearchTitle": "Aucun jeu trouvé",
   "home.emptyTitle": "Bibliothèque vide",
   "home.emptySearchDesc": "Essayer un autre mot-clé ou effacer la recherche.",
