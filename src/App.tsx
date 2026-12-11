@@ -275,29 +275,12 @@ export default function App() {
     [config.show_unprepared]
   );
 
-  // Cartridges whose recomp is in the library: that recomp stands for the game, not its ROM. One
-  // left out of it (never prepared, taken out) does not: the game would be nowhere
-  const recompCartridges = useMemo(() => {
-    const repos = new Set(library.filter(isShown).map((g) => g.repo?.toLowerCase()));
-    return new Set(
-      catalog
-        .filter((item) => repos.has(item.repo.toLowerCase()))
-        .flatMap((item) => item.n64_ids ?? [])
-    );
-  }, [catalog, library, isShown]);
-
-  // Games the library can show at all (hidden and, if asked, unprepared ones left out)
+  // Games the library can show at all (hidden and, if asked, unprepared ones left out). An emulated
+  // game stays beside its recomp: it used to vanish when one was installed, though the player had
+  // turned emulation on. Its pill and the N64 tab's filter tell them apart
   const shownGames = useMemo(
-    () =>
-      library.filter((g) => {
-        if (!isShown(g)) return false;
-        if (g.adapter !== "emulated") return true;
-        return (
-          config.n64_emulation &&
-          !recompCartridges.has(cartridgeId(g.rom?.game_code))
-        );
-      }),
-    [library, isShown, config.n64_emulation, recompCartridges]
+    () => library.filter((g) => isShown(g) && (g.adapter !== "emulated" || config.n64_emulation)),
+    [library, isShown, config.n64_emulation]
   );
   const libraryPlatformCounts = useMemo(() => countByPlatform(shownGames), [shownGames]);
   const libraryKindCounts = useMemo(() => {
@@ -329,12 +312,14 @@ export default function App() {
     return items.length > 0 ? groupCatalog(items, catalogStatus)[0] : null;
   }, [openGameKey, catalog, catalogStatus]);
 
-  // Two installed projects of the same game look alike: label each tile with its project
+  // Two installed projects of the same game look alike: label each tile with its project. An
+  // emulated game has its pill instead
   const projectLabels = useMemo(() => {
+    const recomps = shownGames.filter((g) => g.adapter !== "emulated");
     const counts = new Map<string, number>();
-    for (const g of shownGames) counts.set(gameKey(g), (counts.get(gameKey(g)) ?? 0) + 1);
+    for (const g of recomps) counts.set(gameKey(g), (counts.get(gameKey(g)) ?? 0) + 1);
     const labels = new Map<string, string>();
-    for (const g of shownGames) {
+    for (const g of recomps) {
       if ((counts.get(gameKey(g)) ?? 0) < 2) continue;
       const repo = g.repo?.toLowerCase();
       const fromCatalog = repo
