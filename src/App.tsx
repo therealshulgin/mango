@@ -837,14 +837,10 @@ export default function App() {
             setUpdatesOpen(false);
           }}
           onCheckAll={handleCheckUpdates}
-          onRunUpdate={(g) => {
-            setUpdatesOpen(false);
-            handleRunUpdate(g);
-          }}
-          onUpdateAll={(list) => {
-            setUpdatesOpen(false);
-            handleUpdateAll(list);
-          }}
+          // The window stays open: its line says how the update goes, then moves the game to the
+          // up-to-date ones. The prepare wizard, if needed, opens over it
+          onRunUpdate={(g) => handleRunUpdate(g)}
+          onUpdateAll={(list) => handleUpdateAll(list)}
           onToast={showToast}
         />
       )}
