@@ -63,14 +63,28 @@ export function nextEnabledIndex(disabled: boolean[], selected: number): number 
   return -1;
 }
 
+/** True when `el` left the part of its page on screen: its list was sorted again, or scrolled. */
+function scrolledOut(el: HTMLElement): boolean {
+  const view = el.closest(".overflow-y-auto")?.getBoundingClientRect();
+  if (!view) return false;
+  const box = el.getBoundingClientRect();
+  const middle = (box.top + box.bottom) / 2;
+  return middle < view.top || middle > view.bottom;
+}
+
 /**
- * Activates the focused control inside `root` (controller A button). A controller cannot open
- * a drop-down list: A moves it to its next choice instead, as a change of the player's would.
+ * Activates the focused control inside `root` (controller A button). One out of sight is only
+ * brought back: A never presses what the player does not see. A controller cannot open a drop-down
+ * list: A moves it to its next choice instead, as a change of the player's would.
  */
 export function activateFocused(root: HTMLElement): void {
   const el = placeIn(root);
   if (!el || el.matches(":disabled")) return;
   el.focus({ preventScroll: true });
+  if (scrolledOut(el)) {
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return;
+  }
   if (el instanceof HTMLSelectElement) {
     const options = Array.from(el.options);
     const next = nextEnabledIndex(

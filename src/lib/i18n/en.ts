@@ -190,6 +190,7 @@ export const en: Record<keyof typeof fr, string> = {
   "cat.installed": "Installed",
   "cat.downloading": "Downloading...",
   "cat.reinstall": "Reinstall",
+  "cat.reinstallConfirm": "Reinstall?",
   "cat.install": "Install",
   "cat.pickFolderFor": "Install folder for {name}",
   "cat.installOtherFolder": "Install in another folder",

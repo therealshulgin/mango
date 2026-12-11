@@ -8,6 +8,7 @@ import {
   FolderCog,
   Loader2,
 } from "lucide-react";
+import { useConfirm } from "../hooks/useConfirm";
 import { api } from "../lib/api";
 import { localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import type { CatalogItem, CatalogItemStatus } from "../types/mango";
@@ -25,6 +26,19 @@ export function formatReleaseDate(iso: string, lang: Lang): string | null {
     month: "short",
     year: "numeric",
   });
+}
+
+/** The install button, in its project's colours, and plain to reinstall; its class while it asks. */
+export const ASKING = "bg-amber-500 text-black";
+export function installButtonStyle(
+  accent: string,
+  installed: boolean,
+  asking: boolean
+): React.CSSProperties | undefined {
+  if (asking) return undefined;
+  return installed
+    ? { background: "var(--bg-surface-hover)", color: "var(--text-primary)" }
+    : { background: `linear-gradient(135deg, ${accent}, #FF6B4A)`, color: "#fff" };
 }
 
 interface CatalogTileProps {
@@ -64,6 +78,8 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
 }) => {
   const [coverFailed, setCoverFailed] = useState(false);
   useEffect(() => setCoverFailed(false), [item.cover_url]);
+  // Downloaded again and laid over the game: not on a single press
+  const { armed, press } = useConfirm();
 
   const loc = localizeCatalogItem(lang, item);
   const unavailable = isUnavailable(status);
@@ -244,16 +260,13 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
         <button
           type="button"
           data-nav-main=""
-          onClick={onInstall}
+          onClick={() => (installed ? press(item.id, onInstall) : onInstall())}
           disabled={blocked || unavailable}
           title={unavailableReason}
-          className="flex-1 min-w-0 py-1.5 px-3 rounded-2xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
-          style={{
-            background: installed
-              ? "var(--bg-surface-hover)"
-              : `linear-gradient(135deg, ${item.accent_color}, #FF6B4A)`,
-            color: installed ? "var(--text-primary)" : "#fff",
-          }}
+          className={`flex-1 min-w-0 py-1.5 px-3 rounded-2xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed ${
+            armed !== null ? ASKING : ""
+          }`}
+          style={installButtonStyle(item.accent_color, installed, armed !== null)}
         >
           {installing ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -263,9 +276,11 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
           <span className="truncate">
             {installing
               ? t(lang, "cat.downloading")
-              : installed
-                ? t(lang, "cat.reinstall")
-                : t(lang, "cat.install")}
+              : armed !== null
+                ? t(lang, "cat.reinstallConfirm")
+                : installed
+                  ? t(lang, "cat.reinstall")
+                  : t(lang, "cat.install")}
           </span>
         </button>
         <button

@@ -1,5 +1,5 @@
 /**
- * Two-step confirmations (delete a save backup or a mod, restore, remove a game): the second
+ * Two-step confirmations (delete a save backup or a mod, restore, remove or reinstall a game): the second
  * press only counts once this delay has passed since the first one. The second click of a
  * double-click (500 ms at most on Windows) or a held key's repeat comes sooner, and used to
  * confirm on its own.

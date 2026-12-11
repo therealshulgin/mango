@@ -9,12 +9,13 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { useConfirm } from "../hooks/useConfirm";
 import { api } from "../lib/api";
 import { isUnavailableStatus, projectAuthor, type CatalogGroup } from "../lib/catalogGroups";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import type { CatalogItem, CatalogItemStatus } from "../types/mango";
-import { formatReleaseDate } from "./CatalogTile";
+import { ASKING, formatReleaseDate, installButtonStyle } from "./CatalogTile";
 import { CoverArt } from "./CoverArt";
 
 interface CatalogGameSheetProps {
@@ -46,6 +47,8 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useDialog(dialogRef);
+  // Downloaded again and laid over the game: not on a single press
+  const { armed, press } = useConfirm();
   const cover = group.items.find((item) => item.cover_url)?.cover_url;
   const accent = group.items[0].accent_color;
 
@@ -191,15 +194,16 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => onInstall(item, false)}
-                      disabled={blocked || unavailable}
-                      className="py-1.5 px-3.5 rounded-2xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
-                      style={{
-                        background: installed
-                          ? "var(--bg-surface-hover)"
-                          : `linear-gradient(135deg, ${item.accent_color}, #FF6B4A)`,
-                        color: installed ? "var(--text-primary)" : "#fff",
+                      onClick={() => {
+                        const install = () => onInstall(item, false);
+                        if (installed) press(item.id, install);
+                        else install();
                       }}
+                      disabled={blocked || unavailable}
+                      className={`py-1.5 px-3.5 rounded-2xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed ${
+                        armed === item.id ? ASKING : ""
+                      }`}
+                      style={installButtonStyle(item.accent_color, installed, armed === item.id)}
                     >
                       {installing ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -209,9 +213,11 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
                       <span>
                         {installing
                           ? t(lang, "cat.downloading")
-                          : installed
-                            ? t(lang, "cat.reinstall")
-                            : t(lang, "cat.install")}
+                          : armed === item.id
+                            ? t(lang, "cat.reinstallConfirm")
+                            : installed
+                              ? t(lang, "cat.reinstall")
+                              : t(lang, "cat.install")}
                       </span>
                     </button>
                     <button

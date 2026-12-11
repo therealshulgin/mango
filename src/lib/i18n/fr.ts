@@ -188,6 +188,7 @@ export const fr = {
   "cat.installed": "Installé",
   "cat.downloading": "Téléchargement...",
   "cat.reinstall": "Réinstaller",
+  "cat.reinstallConfirm": "Réinstaller ?",
   "cat.install": "Installer",
   "cat.pickFolderFor": "Dossier d'installation pour {name}",
   "cat.installOtherFolder": "Installer dans un autre dossier",
