@@ -151,8 +151,11 @@ pub async fn auto_fetch_missing_artwork(
                         return false;
                     }
                 }
+                // An icon is enough to show, unless the catalog has the game's own box
                 if let Some(ic) = &g.icon_path {
-                    if artwork::can_decode_local_image(Path::new(ic)) {
+                    if artwork::can_decode_local_image(Path::new(ic))
+                        && artwork::catalog_cover(g).is_none()
+                    {
                         return false;
                     }
                 }

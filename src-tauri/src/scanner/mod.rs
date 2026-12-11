@@ -48,8 +48,22 @@ pub fn prepared_by_the_player(game: &GameEntry) -> bool {
         )
 }
 
+/// The `icon.png` a project leaves in its folder, which the scan takes for a cover: not the box of a
+/// game the catalog knows. Savage Wind's sword stood for Breath of the Wild.
+fn project_icon(game: &GameEntry, cover: &str) -> bool {
+    let file = Path::new(cover);
+    file.file_name().is_some_and(|name| name.eq_ignore_ascii_case("icon.png"))
+        && [&game.install_dir, &game.data_dir]
+            .iter()
+            .any(|dir| !dir.is_empty() && file.starts_with(dir.as_str()))
+        && crate::artwork::catalog_cover(game).is_some()
+}
+
 /// Carries user-owned fields (playtime, artwork, visibility, manual edits) from `prev` onto a fresh scan.
 pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
+    if fresh.cover_path.as_deref().is_some_and(|c| project_icon(&fresh, c)) {
+        fresh.cover_path = None;
+    }
     if let Some(old) = prev {
         // Known from its release's tag when its files do not tell it: without it, the update to
         // the version already there came back at every launch
@@ -83,7 +97,7 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
             fresh.accent_color = old.accent_color.clone();
         }
         if let Some(c) = old.cover_path {
-            if Path::new(&c).is_file() {
+            if Path::new(&c).is_file() && !project_icon(&fresh, &c) {
                 fresh.cover_path = Some(c);
             }
         }

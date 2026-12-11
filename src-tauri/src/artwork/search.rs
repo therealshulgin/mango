@@ -349,6 +349,19 @@ async fn nintendo_search(
     Ok(scored.into_iter().map(|(_, title, a)| (title, a)).take(20).collect())
 }
 
+/// The catalog's cover for a recomp: its project's, found by its repository or, for a folder found
+/// without one (LASRecomp), by its game's name. An emulated game gets its own region's box instead.
+pub fn catalog_cover(game: &GameEntry) -> Option<String> {
+    if game.adapter == AdapterKind::Emulated {
+        return None;
+    }
+    game.repo
+        .as_deref()
+        .and_then(crate::catalog::find_by_repo)
+        .or_else(|| crate::catalog::find_by_name(&game.name))
+        .and_then(|item| item.cover_url)
+}
+
 /// Automatically searches for a game cover using Official Nintendo eShop (no API key required)
 /// and/or SteamGridDB (optional API key), downloads it, and builds its HD multi-size `.ico`.
 pub async fn auto_fetch_artwork_for_game(
@@ -360,12 +373,7 @@ pub async fn auto_fetch_artwork_for_game(
 
     // 0. A catalog project comes with a checked cover (eShop for Switch, box art for N64)
     if provider == "auto" {
-        let catalog_cover = game
-            .repo
-            .as_deref()
-            .and_then(crate::catalog::find_by_repo)
-            .and_then(|item| item.cover_url);
-        if let Some(url) = catalog_cover {
+        if let Some(url) = catalog_cover(game) {
             match download_artwork(&game.id, &url).await {
                 Ok(paths) => return Ok(paths),
                 Err(e) => last_err = e,

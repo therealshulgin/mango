@@ -124,6 +124,23 @@ pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Optio
     Some(found)
 }
 
+/// True when `raw` is the name of the catalog's project `item` and not of its game.
+fn names_the_project(raw: &str, item: &crate::models::CatalogItem) -> bool {
+    let key = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let own = key(raw);
+    let repo_name = item.repo.rsplit('/').next().unwrap_or("");
+    own.chars().count() >= 4
+        && own != key(&item.name)
+        && [item.project_name.as_str(), repo_name]
+            .iter()
+            .any(|name| key(name).starts_with(&own))
+}
+
 pub(super) fn clean_display_name(raw: &str, folder_name: &str, repo: Option<&str>) -> String {
     let probe = format!("{} {} {}", raw, folder_name, repo.unwrap_or("")).to_lowercase();
 
@@ -189,6 +206,14 @@ pub(super) fn clean_display_name(raw: &str, folder_name: &str, repo: Option<&str
     }
     if probe.contains("salsburysteaks") || probe.contains("mp4-recomp") {
         return "Metroid Prime 4: Beyond".into();
+    }
+
+    // A project of the catalog that gives its own name, not its game's: "Savage Wind" is Breath
+    // of the Wild
+    if let Some(item) = repo.and_then(crate::catalog::find_by_repo) {
+        if names_the_project(raw, &item) {
+            return item.name;
+        }
     }
 
     let base = if raw.trim().is_empty() {
