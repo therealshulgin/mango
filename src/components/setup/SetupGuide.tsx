@@ -209,10 +209,15 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
     });
   };
 
-  const nextLabel: TranslationKey = last
-    ? "setup.finish"
-    : step === DUMPS && dumps.kept.length === 0
-      ? "setup.skip"
+  // Going on with no folder skips the screen, and the button says so: at once for the dumps, and
+  // while the disks are still searched for the recomps
+  const skips =
+    (step === DUMPS && dumps.kept.length === 0) ||
+    (last && !recompsSearched && recomps.kept.length === 0);
+  const nextLabel: TranslationKey = skips
+    ? "setup.skip"
+    : last
+      ? "setup.finish"
       : "setup.next";
   const [title, description] = SCREENS[step];
 
