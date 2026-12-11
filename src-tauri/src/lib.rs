@@ -1,6 +1,8 @@
 mod artwork;
 mod backups;
 mod catalog;
+#[cfg(windows)]
+mod close;
 mod commands;
 mod config;
 mod diagnostics;

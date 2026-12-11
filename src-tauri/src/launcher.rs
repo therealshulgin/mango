@@ -531,15 +531,10 @@ pub async fn launch_game_process(
     Ok(())
 }
 
-async fn run_taskkill(pid: u32, force: bool) -> Result<std::process::Output, std::io::Error> {
-    let pid_str = pid.to_string();
+/// Ends a game and the programs it started, without asking them.
+async fn force_to_close(pid: u32) -> Result<std::process::Output, std::io::Error> {
     let mut tk = Command::new("taskkill.exe");
-    tk.kill_on_drop(true);
-    if force {
-        tk.args(["/PID", &pid_str, "/T", "/F"]);
-    } else {
-        tk.args(["/PID", &pid_str, "/T"]);
-    }
+    tk.kill_on_drop(true).args(["/PID", &pid.to_string(), "/T", "/F"]);
     #[cfg(windows)]
     {
         tk.creation_flags(0x08000000);
@@ -577,23 +572,20 @@ pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), Str
         return Ok(());
     }
 
-    // 1. Try graceful close (`WM_CLOSE` without `/F`) so the game can flush saves & INI cleanly
-    if !elevated && asked.is_none() {
-        if let Ok(graceful) = run_taskkill(pid, false).await {
-            if graceful.status.success() || graceful.status.code() == Some(128) {
-                let until = Instant::now() + CLOSE_GRACE;
-                while Instant::now() < until {
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                    if !lock_recover(&state.running).contains_key(game_id) {
-                        return Ok(());
-                    }
-                }
+    // 1. Asked as by its own cross, so that it writes its save and its settings
+    #[cfg(windows)]
+    if !elevated && asked.is_none() && crate::close::ask_to_close(pid) {
+        let until = Instant::now() + CLOSE_GRACE;
+        while Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if !lock_recover(&state.running).contains_key(game_id) {
+                return Ok(());
             }
         }
     }
 
     // 2. Forced termination (`/T /F`)
-    let forced = run_taskkill(pid, true).await;
+    let forced = force_to_close(pid).await;
     let succeeded = forced
         .as_ref()
         .map(|o| o.status.success() || o.status.code() == Some(128))
