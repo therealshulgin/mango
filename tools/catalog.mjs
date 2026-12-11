@@ -3,6 +3,9 @@
 //   node tools/catalog.mjs check [id...]             projects gone, or that Mango can no longer install
 //   node tools/catalog.mjs new <list> [--write]      projects of a list (address or file) not here yet
 //                      [--only id,id] [--skip id,id]
+//   node tools/catalog.mjs order <list> [--write]    the most downloaded first, as players see them
+//   node tools/catalog.mjs recommend <id> [--write]  puts this version of its game forward
+//                                         [--off]    ... or no longer
 //   node tools/catalog.mjs codes <folder> [--write]  N64 cartridge IDs, read in ROM headers
 //
 // Node 18 or later, nothing to install. Without --write, nothing is changed.
@@ -10,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { coverFor } from "./catalog/covers.mjs";
-import { entryFor, load, normalized, platformOf, sameRepo, save } from "./catalog/entries.mjs";
+import { downloadsIn, entryFor, load, normalized, ordered, place, platformOf, sameRepo, save, versionsOf } from "./catalog/entries.mjs";
 import { probe } from "./catalog/projects.mjs";
 
 const [command, ...rest] = process.argv.slice(2);
@@ -49,10 +52,15 @@ async function check(only) {
   console.log(Object.entries(tally).map(([outcome, n]) => `${n} ${outcome}`).join(", "));
 }
 
-async function fromList(source) {
+async function readList(source) {
   const raw = /^https:/.test(source) ? await (await fetch(source)).text() : fs.readFileSync(source, "utf8");
   const parsed = JSON.parse(raw);
-  const listed = Array.isArray(parsed) ? parsed : Object.values(parsed).find(Array.isArray);
+  return Array.isArray(parsed) ? parsed : Object.values(parsed).find(Array.isArray);
+}
+
+async function fromList(source) {
+  const listed = await readList(source);
+  const downloads = downloadsIn(listed);
   const catalog = load();
   const [only, skip] = [ids("--only"), ids("--skip")];
   const fresh = listed.filter(
@@ -68,16 +76,15 @@ async function fromList(source) {
   );
   const probes = await each(fresh, (p) => probe(p.repo));
   let added = 0;
-  // The most followed first: the catalog's order is the one players see
-  const order = fresh.map((p, i) => [p, probes[i]]).sort((a, b) => (b[0].downloads ?? 0) - (a[0].downloads ?? 0));
-  for (const [project, found] of order) {
+  for (const [project, found] of fresh.map((p, i) => [p, probes[i]])) {
     if (found.outcome !== "ok") {
       console.log(`-  ${project.id}  ${project.game}: ${found.outcome} ${found.error ?? ""}`);
       continue;
     }
     const { tags, tags_en, n64_ids, ...entry } = entryFor(project, catalog.items);
     const cover = await coverFor(entry.name, entry.platform, catalog.items);
-    catalog.items.push({ ...entry, ...(cover ? { cover_url: cover } : {}), tags, tags_en, ...(n64_ids ? { n64_ids } : {}) });
+    const complete = { ...entry, ...(cover ? { cover_url: cover } : {}), tags, tags_en, ...(n64_ids ? { n64_ids } : {}) };
+    place(complete, catalog.items, downloads);
     added++;
     const known = [project.downloads && `${project.downloads} downloads`, project.first && `first seen ${project.first}`, !cover && "no cover found"];
     console.log(`+  ${entry.id}  ${entry.name} (${entry.platform}), ${entry.project_name} ${found.tag}`);
@@ -85,6 +92,37 @@ async function fromList(source) {
   }
   console.log(`${added} to add out of ${fresh.length} not in the catalog yet (${catalog.items.length - added} there)`);
   if (added > 0 && write) save(catalog);
+}
+
+async function order(source) {
+  const catalog = load();
+  const downloads = downloadsIn(await readList(source));
+  const before = catalog.items;
+  catalog.items = ordered(before, downloads);
+  for (const first of catalog.items.filter((i) => versionsOf(i, catalog.items)[0] === i)) {
+    const was = versionsOf(first, before)[0];
+    if (was !== first) console.log(`   ${first.name} (${first.platform}): ${first.project_name} before ${was.project_name}`);
+  }
+  console.log(`${before.filter(downloads).length} projects in order, ${before.filter((i) => !downloads(i)).length} unknown to this list left where they are`);
+  if (write) save(catalog);
+}
+
+/** One version of a game at most is put forward, instead of the one Mango would choose by itself. */
+function recommend(id) {
+  const catalog = load();
+  const item = catalog.items.find((i) => i.id === id);
+  const versions = item ? versionsOf(item, catalog.items) : [];
+  if (versions.length < 2) {
+    console.log(item ? `${item.project_name} is the only version of ${item.name}` : `not listed  ${id}`);
+    return;
+  }
+  const picked = rest.includes("--off") ? null : item;
+  for (const version of versions) {
+    delete version.recommended;
+    if (version === picked) version.recommended = true;
+  }
+  console.log(`${item.name} (${item.platform}): ${picked ? picked.project_name : "Mango's own choice"}, among ${versions.map((v) => v.project_name).join(", ")}`);
+  if (write) save(catalog);
 }
 
 /** The two-letter cartridge ID in a ROM's header, whatever its byte order. */
@@ -125,6 +163,8 @@ function codes(folder) {
 
 if (command === "check") await check(args);
 else if (command === "new" && args[0]) await fromList(args[0]);
+else if (command === "order" && args[0]) await order(args[0]);
+else if (command === "recommend" && args[0]) recommend(args[0]);
 else if (command === "codes" && args[0]) codes(args[0]);
 else {
   // The comment at the top of this file, whatever its line endings

@@ -18,9 +18,11 @@ only, and never downloads a release: the list of the files in its archive is eno
 |---|---|
 | `node tools/catalog.mjs check` | Find the projects that are gone, have moved, or that Mango could no longer install. With a few `id`s, only those. |
 | `node tools/catalog.mjs new <list>` | Find the projects of a list, an https address or a file, that are not in the catalog yet, and tell which ones Mango can install. |
+| `node tools/catalog.mjs order <list>` | Put the projects in today's order, the most downloaded first. |
+| `node tools/catalog.mjs recommend <id>` | Put this version of its game forward. With `--off`, leave the choice to Mango again. |
 | `node tools/catalog.mjs codes <folder>` | Read the cartridge IDs in the headers of N64 ROMs, and give them to the projects of these games. |
 
-`new` takes `--only id,id` and `--skip id,id`. The list is an array of projects, or an object that
+`new` takes `--only id,id` and `--skip id,id`, and puts each project at its rank. The list is an array of projects, or an object that
 holds one, each with `id`, `game`, `name`, `repo` and `platform` (Switch, Switch 2 or N64). `genre`,
 `tags`, `systems`, `downloads` and `first` are used when present.
 
@@ -33,6 +35,15 @@ has downloaded can wait for the next time.
 
 Then read the new entry again. A title can need shortening, a cover can be missing, and a project
 for several games is written by hand.
+
+## The recommended version
+
+When several projects offer the same game, Mango recommends the one it handles on its own, else the
+first of the file that has a stable release: the most downloaded. Put another one forward only when
+that choice does not suit, for a reason that will last: it is a mod rather than the game, or its
+project was given up. One that can no longer be installed gives way by itself.
+
+Only Mango's own catalog recommends: the field is ignored in a catalog added by a player.
 
 ## An entry
 
@@ -50,6 +61,7 @@ for several games is written by hand.
 | `cover_url` | A square cover, https only. Left out, Mango draws the title instead. |
 | `description`, `description_en` | One short sentence in French and in English, or nothing. |
 | `tags`, `tags_en` | The genre, then at most three things the project adds. |
+| `recommended` | `true` on the version of a game to put forward, one at most. |
 | `n64_ids` | The two letters in the header of the cartridge, such as `["ZL"]`: what tells Mango that a ROM is this game. |
 
 `updated_at` is a full UTC date that the tool sets. Change it too when editing the file by hand:

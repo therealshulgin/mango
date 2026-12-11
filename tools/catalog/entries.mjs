@@ -26,8 +26,37 @@ const PLATFORMS = { switch: "Switch", switch2: "Switch 2", n64: "N64" };
 export const platformOf = (project) =>
   PLATFORMS[(project.platform ?? project.origin ?? "").toLowerCase().replace(/\s+/g, "")];
 
-export const sameRepo = (a, b) =>
-  a.replace(/^forgejo:/, "").toLowerCase() === b.replace(/^forgejo:/, "").toLowerCase();
+const address = (repo) => repo.replace(/^forgejo:/, "").toLowerCase();
+export const sameRepo = (a, b) => address(a) === address(b);
+
+/** The projects of the same game on the same console, which share one tile. */
+export const versionsOf = (item, items) =>
+  items.filter((i) => i.platform === item.platform && normalized(i.name) === normalized(item.name));
+
+// The order of the file is the one players see, and the first stable version of a game is the one
+// Mango recommends: the most downloaded first, the N64 projects after the others.
+
+/** How many times each project was downloaded, from a list that knows. */
+export function downloadsIn(list) {
+  const counts = new Map(list.filter((p) => p.repo && p.downloads > 0).map((p) => [address(p.repo), p.downloads]));
+  return (item) => counts.get(address(item.repo));
+}
+
+/** Adds an entry in front of the first project of its console that is less downloaded. */
+export function place(entry, items, downloads) {
+  const count = downloads(entry) ?? 0;
+  const next = items.findIndex((i) => i.platform === entry.platform && downloads(i) < count);
+  const last = items.findLastIndex((i) => i.platform === entry.platform);
+  items.splice(next >= 0 ? next : last >= 0 ? last + 1 : items.length, 0, entry);
+}
+
+/** The projects in today's order. One the list does not know keeps its place. */
+export function ordered(items, downloads) {
+  const known = items
+    .filter(downloads)
+    .sort((a, b) => (a.platform === "N64") - (b.platform === "N64") || downloads(b) - downloads(a));
+  return items.map((item) => (downloads(item) ? known.shift() : item));
+}
 
 const GENRES = {
   rpg: ["RPG", "RPG"], platformer: ["Plateforme", "Platformer"], adventure: ["Aventure", "Adventure"],
