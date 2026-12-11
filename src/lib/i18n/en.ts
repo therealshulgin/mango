@@ -212,6 +212,7 @@ export const en: Record<keyof typeof fr, string> = {
   "upd.updateAll": "Update all ({count})",
   "upd.availableSection": "Updates available ({count})",
   "upd.upToDateSection": "Up to date ({count})",
+  "upd.uncheckedSection": "Not checked ({count})",
   "upd.noTrackedGames": "No games with a GitHub/Forgejo repository configured.",
   "upd.allUpToDateEmpty": "All recomps are up to date.",
   "upd.updateBtn": "Update",

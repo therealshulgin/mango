@@ -67,13 +67,31 @@ pub async fn check_all_updates(
         }));
     }
 
-    let mut out = HashMap::new();
+    let mut results = Vec::with_capacity(handles.len());
     for h in handles {
-        if let Ok((id, Ok(info))) = h.await {
-            out.insert(id, info);
+        results.extend(h.await);
+    }
+    checked(results)
+}
+
+/// What a check of every game found. When not one could be made (offline...), why: an empty answer
+/// reads as "all up to date".
+fn checked(
+    results: Vec<(String, Result<UpdateInfo, String>)>,
+) -> Result<HashMap<String, UpdateInfo>, String> {
+    let (mut found, mut failed) = (HashMap::new(), None);
+    for (id, result) in results {
+        match result {
+            Ok(info) => {
+                found.insert(id, info);
+            }
+            Err(e) => failed = failed.or(Some(e)),
         }
     }
-    Ok(out)
+    match failed {
+        Some(e) if found.is_empty() => Err(e),
+        _ => Ok(found),
+    }
 }
 
 #[tauri::command]
@@ -187,4 +205,22 @@ pub async fn run_prepare_wizard(
     let updated = updater::run_prepare_wizard(app.clone(), game, inputs, option_ids).await?;
     sync_asset_scope(&app, std::slice::from_ref(&updated));
     Ok(updated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn games_that_could_not_be_checked_are_not_up_to_date() {
+        // Offline, "Check now" answered "All recomps are up to date"
+        let found = |id: &str| (id.to_string(), Ok(updater::up_to_date_info("o/r", "v1", "v1", None)));
+        let failed = |id: &str, why: &str| (id.to_string(), Err(why.to_string()));
+        let offline = checked(vec![failed("a", "DNS_FAILED|github.com"), failed("b", "NO_REPO")]);
+        assert_eq!(offline.unwrap_err(), "DNS_FAILED|github.com");
+        // One project gone, among others: those are told, and the interface sees it is missing
+        let partly = checked(vec![failed("a", "RELEASE_REPO_NOT_FOUND|o/r"), found("b")]).unwrap();
+        assert_eq!(partly.keys().collect::<Vec<_>>(), ["b"]);
+        assert!(checked(Vec::new()).unwrap().is_empty(), "no game to check");
+    }
 }

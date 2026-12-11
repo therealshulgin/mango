@@ -105,9 +105,24 @@ pub(super) fn parse_version(raw: &str) -> Option<ParsedVersion> {
     Some(ParsedVersion { nums, pre })
 }
 
+/// The words and the numbers of a prerelease, apart: `beta10` comes after `beta9`.
+fn prerelease_parts(pre: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    for mut field in pre.split(['.', '-']) {
+        while let Some(first) = field.chars().next() {
+            let number = first.is_ascii_digit();
+            let end = field.find(|c: char| c.is_ascii_digit() != number).unwrap_or(field.len());
+            let (part, rest) = field.split_at(end);
+            parts.push(part);
+            field = rest;
+        }
+    }
+    parts
+}
+
 pub(super) fn compare_prerelease(cur: &str, lat: &str) -> std::cmp::Ordering {
-    let cur_parts: Vec<&str> = cur.split(['.', '-']).filter(|s| !s.is_empty()).collect();
-    let lat_parts: Vec<&str> = lat.split(['.', '-']).filter(|s| !s.is_empty()).collect();
+    let cur_parts = prerelease_parts(cur);
+    let lat_parts = prerelease_parts(lat);
     let max_len = cur_parts.len().max(lat_parts.len());
     for i in 0..max_len {
         let Some(cp) = cur_parts.get(i) else {

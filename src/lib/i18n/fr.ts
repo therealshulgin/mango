@@ -210,6 +210,7 @@ export const fr = {
   "upd.updateAll": "Tout mettre à jour ({count})",
   "upd.availableSection": "Mises à jour disponibles ({count})",
   "upd.upToDateSection": "À jour ({count})",
+  "upd.uncheckedSection": "Non vérifiés ({count})",
   "upd.noTrackedGames": "Aucun jeu avec dépôt GitHub/Forgejo détecté.",
   "upd.allUpToDateEmpty": "Tous les recomp' sont à jour.",
   "upd.updateBtn": "Mettre à jour",

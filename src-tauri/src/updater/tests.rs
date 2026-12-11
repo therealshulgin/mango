@@ -334,6 +334,25 @@ fn an_installed_latest_release_needs_no_api_request() {
 }
 
 #[test]
+fn the_tenth_beta_comes_after_the_ninth() {
+    // NET-B01: "build10" was sorted before "build9", and the update never offered
+    for (cur, next) in [
+        ("v1.0.0-beta9", "v1.0.0-beta10"),             // YokaiWatch1Recomp: v1.0.0-beta5
+        ("v2026.11.26-build9.2", "v2026.11.26-build10"), // SSSV port: v2026.11.26-build7.2
+        ("0.2.9e", "0.2.10a"),                         // MKW THWOMP: 0.2.3e
+        ("v0.1.1-alpha.69", "v0.1.1-alpha.70"),
+        ("v1.0-rc1", "v1.0"),
+        ("v1.0-beta", "v1.0-beta2"),
+    ] {
+        assert!(is_newer(Some(cur), next), "{cur} -> {next}");
+        assert!(!is_newer(Some(next), cur), "{next} -> {cur}");
+        assert!(!is_newer(Some(next), next), "{next}");
+    }
+    // Files that leave out the letter of their tag: not offered again and again
+    assert!(!is_newer(Some("0.2.5"), "v0.2.5b"));
+}
+
+#[test]
 fn a_broken_game_is_reinstalled_only_into_a_folder_still_its_own() {
     assert_eq!(repo_key("forgejo:git.magicbean.dev/MagicBeanDev/LongshotLauncher"), "magicbeandev/longshotlauncher");
     assert_eq!(repo_key("https://github.com/Sacrappy/HeyListen.git"), "sacrappy/heylisten");

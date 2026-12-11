@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ArrowUpCircle,
   CheckCircle2,
+  CircleHelp,
   ExternalLink,
   Loader2,
   RefreshCw,
@@ -51,7 +52,9 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
   };
   const tracked = library.filter((g) => !g.hidden && !g.offline && Boolean(g.repo));
   const pending = tracked.filter((g) => updates[g.id]?.has_update);
-  const upToDate = tracked.filter((g) => !updates[g.id]?.has_update);
+  const upToDate = tracked.filter((g) => updates[g.id]?.has_update === false);
+  // No answer yet, or none to be had (offline, its project gone): nobody knows
+  const unchecked = tracked.filter((g) => !updates[g.id]);
 
   return (
     <div
@@ -243,23 +246,30 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
                   </div>
                 </section>
               ) : (
-                <div className="rounded-2xl p-4 bg-emerald-500/10 border border-emerald-500/25 text-[var(--success)] text-xs font-bold flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{t(lang, "upd.allUpToDateEmpty")}</span>
-                </div>
+                unchecked.length === 0 && (
+                  <div className="rounded-2xl p-4 bg-emerald-500/10 border border-emerald-500/25 text-[var(--success)] text-xs font-bold flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{t(lang, "upd.allUpToDateEmpty")}</span>
+                  </div>
+                )
               )}
 
-              {/* Up-to-date Games */}
-              {upToDate.length > 0 && (
-                <section className="space-y-2">
+              {/* Games nothing is known of, then up-to-date ones */}
+              {(
+                [
+                  ["upd.uncheckedSection", unchecked, CircleHelp, "var(--text-muted)"],
+                  ["upd.upToDateSection", upToDate, CheckCircle2, "var(--success)"],
+                ] as const
+              ).map(([title, games, Icon, color]) => games.length > 0 && (
+                <section key={title} className="space-y-2">
                   <div
                     className="text-xs font-bold uppercase tracking-wider"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    {t(lang, "upd.upToDateSection", { count: upToDate.length })}
+                    {t(lang, title, { count: games.length })}
                   </div>
                   <div className="space-y-1.5">
-                    {upToDate.map((game) => {
+                    {games.map((game) => {
                       const info = updates[game.id];
                       return (
                         <div
@@ -271,7 +281,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
                           }}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)] shrink-0" />
+                            <Icon className="w-3.5 h-3.5 shrink-0" style={{ color }} />
                             <span className="text-xs font-bold truncate">
                               {game.name}
                             </span>
@@ -300,7 +310,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
                     })}
                   </div>
                 </section>
-              )}
+              ))}
             </>
           )}
         </div>
