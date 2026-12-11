@@ -1,5 +1,6 @@
 import React from "react";
 import { Gamepad2, Globe } from "lucide-react";
+import { confirmsOnRight } from "../../lib/gamepad";
 import { t, type Lang } from "../../lib/i18n";
 import { sounds } from "../../lib/sounds";
 import type { MangoConfig } from "../../types/mango";
@@ -68,9 +69,8 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
       </div>
       <div className="flex gap-2">
         {[
-          { id: "auto", label: t(lang, "set.layoutAuto") },
-          { id: "nintendo", label: t(lang, "set.layoutNintendo") },
-          { id: "xbox", label: t(lang, "set.layoutXbox") },
+          { id: "auto", label: t(lang, "set.confirmBottom") },
+          { id: "nintendo", label: t(lang, "set.confirmRight") },
         ].map((opt) => (
           <button
             key={opt.id}
@@ -79,7 +79,7 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
             }
             className="flex-1 py-1.5 px-2.5 rounded-xl text-xs font-semibold cursor-pointer"
             style={
-              draft.controller_layout === opt.id
+              confirmsOnRight(draft.controller_layout) === (opt.id === "nintendo")
                 ? { background: "var(--accent-solid)", color: "#fff" }
                 : {
                     background: "var(--bg-surface)",

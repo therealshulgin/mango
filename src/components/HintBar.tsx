@@ -1,5 +1,6 @@
 import React from "react";
 import type { PersistConfig } from "../hooks/useSettingsActions";
+import { padLetters } from "../lib/gamepad";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, MangoConfig } from "../types/mango";
@@ -11,6 +12,8 @@ interface HintBarProps {
   activeTab: MainTab;
   shownGames: GameEntry[];
   config: MangoConfig;
+  /** The controller plugged in, whose letters the hints show. */
+  padName: string | null;
   unpreparedCount: number;
   persistConfig: PersistConfig;
 }
@@ -20,9 +23,11 @@ export const HintBar: React.FC<HintBarProps> = ({
   activeTab,
   shownGames,
   config,
+  padName,
   unpreparedCount,
   persistConfig,
 }) => {
+  const keys = padLetters(config.controller_layout, padName);
   const emulatedCount = shownGames.filter((g) => g.adapter === "emulated").length;
   const inCatalog = activeTab === "catalog";
   return (
@@ -79,7 +84,7 @@ export const HintBar: React.FC<HintBarProps> = ({
           className="px-1.5 py-0.5 rounded-full font-bold"
           style={{ background: "var(--kbd-bg)" }}
         >
-          {t(lang, "footer.keyEnter")}
+          {t(lang, "footer.keyEnter", { button: keys.confirm })}
         </kbd>
         {t(lang, inCatalog ? "footer.choose" : "footer.launch")}
       </span>
@@ -88,7 +93,9 @@ export const HintBar: React.FC<HintBarProps> = ({
           className="px-1.5 py-0.5 rounded-full font-bold"
           style={{ background: "var(--kbd-bg)" }}
         >
-          {t(lang, inCatalog ? "footer.keyDetails" : "footer.keyOptions")}
+          {t(lang, inCatalog ? "footer.keyDetails" : "footer.keyOptions", {
+            button: keys.details,
+          })}
         </kbd>
         {t(lang, inCatalog ? "footer.details" : "footer.options")}
       </span>

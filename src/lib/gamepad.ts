@@ -22,11 +22,30 @@ export type PadAction =
   | "nextTab";
 
 /**
- * True when the button on the right confirms, as on a Switch, and not the one at the bottom. Left
- * to Mango, the controller tells: its name holds the number of its maker, 057e for Nintendo.
+ * True when the button on the right confirms, as on a Switch console. Otherwise the one at the
+ * bottom does, on every controller: B on a Switch one, A on an Xbox one, where the N64's A is in
+ * its games. Tried with a Switch controller: that is the button expected to start a game.
  */
-export function confirmsOnRight(layout: string, padName: string | null): boolean {
-  return layout === "auto" ? /057e/i.test(padName ?? "") : layout === "nintendo";
+export function confirmsOnRight(layout: string): boolean {
+  return layout === "nintendo";
+}
+
+/** A controller made by Nintendo: its name holds the number of its maker, 057e. */
+export function isNintendoPad(padName: string | null): boolean {
+  return /057e/i.test(padName ?? "");
+}
+
+/**
+ * The letters printed on the controller in hand for what its buttons do in Mango: the bottom one
+ * is B on a Switch controller and A on the others.
+ */
+export function padLetters(layout: string, padName: string | null) {
+  const [bottom, right, left, top] = isNintendoPad(padName)
+    ? ["B", "A", "Y", "X"]
+    : ["A", "B", "X", "Y"];
+  return confirmsOnRight(layout)
+    ? { confirm: right, back: bottom, details: top, update: left }
+    : { confirm: bottom, back: right, details: left, update: top };
 }
 
 interface UseGamepadOptions {
@@ -112,11 +131,12 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
         triggerWithRepeat("up", (b[12]?.pressed ?? false) || ay < -0.55, now);
         triggerWithRepeat("down", (b[13]?.pressed ?? false) || ay > 0.55, now);
 
-        const isNintendo = confirmsOnRight(layoutRef.current, pad.id);
-        const confirmIdx = isNintendo ? 1 : 0; // East on Nintendo, South on Xbox
-        const backIdx = isNintendo ? 0 : 1;
-        const detailsIdx = isNintendo ? 3 : 2; // North/X on Nintendo, West/X on Xbox
-        const updateIdx = isNintendo ? 2 : 3;
+        // The browser numbers them by place: 0 bottom, 1 right, 2 left, 3 top
+        const onRight = confirmsOnRight(layoutRef.current);
+        const confirmIdx = onRight ? 1 : 0;
+        const backIdx = onRight ? 0 : 1;
+        const detailsIdx = onRight ? 3 : 2;
+        const updateIdx = onRight ? 2 : 3;
 
         const edge = (idx: number, act: PadAction) => {
           const pressed = b[idx]?.pressed ?? false;
