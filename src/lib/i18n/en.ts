@@ -345,6 +345,7 @@ export const en: Record<keyof typeof fr, string> = {
   "toast.newVersion": "New version: {ver}",
   "toast.alreadyUpToDate": "Already up to date ({ver})",
   "toast.removed": "{name} removed from Mango",
+  "toast.gameClosing": "{name} is closing. Stop it again to force it to close.",
   "toast.changesSaved": "Changes saved",
   "toast.artworkUpdated": "Cover & HD .ico icon updated",
   "toast.artworkFetchedCount": "{count} cover(s) downloaded",

@@ -107,9 +107,9 @@ pub(super) fn merge_step(from: &Path, folder: &Path, step: Step) -> std::io::Res
         if exefs.is_dir() {
             let target = folder.join("exefs");
             if target.exists() {
-                fs::remove_dir_all(&target)?;
+                retrying(|| fs::remove_dir_all(&target))?;
             }
-            fs::rename(&exefs, &target)?;
+            retrying(|| fs::rename(&exefs, &target))?;
         }
     }
     let romfs = from.join("romfs");
@@ -128,11 +128,29 @@ pub(super) fn merge_step(from: &Path, folder: &Path, step: Step) -> std::io::Res
             fs::create_dir_all(parent)?;
         }
         if target.exists() {
-            fs::remove_file(&target)?;
+            retrying(|| fs::remove_file(&target))?;
         }
-        fs::rename(entry.path(), &target)?;
+        retrying(|| fs::rename(entry.path(), &target))?;
     }
-    fs::remove_dir_all(from)
+    retrying(|| fs::remove_dir_all(from))
+}
+
+/// Retries a rename or a delete that Windows blocks for a moment when an antivirus, the indexer
+/// or a backup has just opened a freshly extracted file (`ERROR_ACCESS_DENIED`,
+/// `ERROR_SHARING_VIOLATION`: os errors 5, 32, 33), as `ini_editor::write_atomic` does. Without
+/// it, a background scanner reading the extracted files made the whole extraction fail with no
+/// retry, each attempt starting over and leaving a `.part` (R2-EXEC-08).
+fn retrying(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for attempt in 0..6 {
+        match op() {
+            Ok(()) => return Ok(()),
+            Err(e) if matches!(e.raw_os_error(), Some(5) | Some(32) | Some(33)) && attempt < 5 => {
+                std::thread::sleep(std::time::Duration::from_millis(150 * (attempt + 1)));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 fn count_files(dir: &Path) -> usize {
@@ -182,7 +200,7 @@ pub(super) async fn whole_game_folder(
     let partial = partial_of(&folder);
     for old in [&folder, &partial] {
         if old.exists() {
-            fs::remove_dir_all(old).map_err(|e| format!("{} : {}", old.display(), e))?;
+            retrying(|| fs::remove_dir_all(old)).map_err(|e| format!("{} : {}", old.display(), e))?;
         }
     }
     fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
@@ -250,7 +268,45 @@ pub(super) async fn whole_game_folder(
     }
 
     fs::write(partial.join(STAMP), &stamp).map_err(|e| e.to_string())?;
-    fs::rename(&partial, &folder).map_err(|e| format!("{} : {}", folder.display(), e))?;
+    retrying(|| fs::rename(&partial, &folder)).map_err(|e| format!("{} : {}", folder.display(), e))?;
     emit_progress(app, &game.id, &game.name, "build", 0.15, ProgressText::key("progress.nupExtracted"), None, false);
     Ok(Some(folder))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::retrying;
+    use std::fs;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::Duration;
+
+    /// A background reader (an antivirus, the indexer) holds a just-extracted file open, then
+    /// lets go: the promote rename fails at first and must go through on a retry (R2-EXEC-08).
+    #[test]
+    fn a_held_file_does_not_lose_the_extraction() {
+        let root = std::env::temp_dir().join(format!("mango-nup-av-{}", uuid::Uuid::new_v4()));
+        let part = root.join("Wonder.part");
+        fs::create_dir_all(&part).unwrap();
+        let child = part.join("romfs_file.bin");
+        fs::write(&child, b"data").unwrap();
+        let folder = root.join("Wonder");
+
+        // Held with full share for ~250 ms, as a scanner would, then released
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2 | 0x4)
+            .open(&child)
+            .unwrap();
+        // A bare rename right now fails with ACCESS_DENIED
+        assert!(fs::rename(&part, &folder).is_err());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(250));
+            drop(held);
+        });
+        // The retrying rename waits it out and succeeds
+        retrying(|| fs::rename(&part, &folder)).unwrap();
+        assert!(folder.join("romfs_file.bin").is_file());
+        assert!(!part.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 }

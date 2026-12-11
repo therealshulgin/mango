@@ -15,6 +15,8 @@ pub struct RunningProcess {
     pub pid: u32,
     pub started_at: Instant,
     pub elevated: bool,
+    /// When the game was asked to close: asked again later, it is forced to.
+    pub asked_to_close: Option<Instant>,
 }
 
 pub struct AppState {
@@ -395,6 +397,7 @@ pub async fn launch_game_process(
                 pid: 0,
                 started_at: Instant::now(),
                 elevated: false,
+                asked_to_close: None,
             },
         );
         LaunchReservation {
@@ -458,6 +461,7 @@ pub async fn launch_game_process(
                 pid,
                 started_at: Instant::now(),
                 elevated,
+                asked_to_close: None,
             },
         );
         reservation.committed = true;
@@ -543,25 +547,43 @@ async fn run_taskkill(pid: u32, force: bool) -> Result<std::process::Output, std
     tk.output().await
 }
 
+/// How long a game asked to close has to write its save, before it is forced to: 1.5 s cut a save
+/// short on a slow disk, and lost it (R2-EXEC-07).
+const CLOSE_GRACE: Duration = Duration::from_secs(15);
+
+/// Asked to close again after this long (the interface has said by then that the game is closing),
+/// it is forced to at once. Sooner, it is a double click.
+const FORCE_AFTER: Duration = Duration::from_millis(1500);
+
 pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), String> {
     let state = app.state::<AppState>();
     let target = {
-        let running = lock_recover(&state.running);
-        running.get(game_id).map(|r| (r.pid, r.elevated))
+        let mut running = lock_recover(&state.running);
+        running.get_mut(game_id).map(|r| {
+            let asked = r.asked_to_close;
+            if r.pid != 0 && !r.elevated && asked.is_none() {
+                r.asked_to_close = Some(Instant::now());
+            }
+            (r.pid, r.elevated, asked)
+        })
     };
-    let Some((pid, elevated)) = target else {
+    let Some((pid, elevated, asked)) = target else {
         return Err("NOT_RUNNING".into());
     };
     if pid == 0 {
         return Err("GAME_STARTING".into());
     }
+    if asked.is_some_and(|at| at.elapsed() < FORCE_AFTER) {
+        return Ok(());
+    }
 
     // 1. Try graceful close (`WM_CLOSE` without `/F`) so the game can flush saves & INI cleanly
-    if !elevated {
+    if !elevated && asked.is_none() {
         if let Ok(graceful) = run_taskkill(pid, false).await {
             if graceful.status.success() || graceful.status.code() == Some(128) {
-                for _ in 0..8 {
-                    tokio::time::sleep(Duration::from_millis(180)).await;
+                let until = Instant::now() + CLOSE_GRACE;
+                while Instant::now() < until {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
                     if !lock_recover(&state.running).contains_key(game_id) {
                         return Ok(());
                     }

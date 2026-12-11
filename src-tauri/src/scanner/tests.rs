@@ -477,6 +477,35 @@ fn junction(link: &Path, target: &Path) {
 
 #[cfg(windows)]
 #[test]
+fn a_project_folder_is_not_another_name_of_someone_else_s() {
+    // A project named "Application Data", the junction Windows leaves in %LOCALAPPDATA% that leads
+    // back to it, or after a short name, could point at any program's folder there (R2-EXEC-01)
+    let tmp = TempDir::new();
+    let local = tmp.0.join("Local");
+    let moved = tmp.0.join("Other disk").join("totk");
+    for dir in [&local.join("Microsoft"), &local.join("heylisten"), &moved] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    junction(&local.join("Application Data"), &local);
+    junction(&local.join("History"), &local.join("Microsoft"));
+    junction(&local.join("totk-pc-recomp"), &moved);
+    for (first, own) in [
+        ("heylisten", true),
+        ("not-there-yet", true),
+        ("totk-pc-recomp", true), // moved to another disk by the player
+        ("application data", false),
+        ("history", false),
+    ] {
+        assert_eq!(is_itself_on_disk(&local, first), own, "{first}");
+    }
+    // Short names are off on some drives: checked where this one has them
+    if local.join("MICROS~1").is_dir() {
+        assert!(!is_itself_on_disk(&local, "micros~1"));
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn a_junction_loop_is_walked_once() {
     // Junctions to their own parent multiplied the walk, and each game below them came back
     // once per path (DATA-04). A game moved to another disk behind a junction is still found.

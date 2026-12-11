@@ -113,25 +113,39 @@ pub fn titles(path: &Path) -> Option<Vec<NupTitle>> {
 
     // The files below a dir, each dir counted once (a damaged table could loop)
     let dirs = dirs as usize;
+    // A well-formed table lists each child once, so one title's walk reads at most `kid_count`
+    // children. A dir is marked seen as it is pushed, never as it is popped, and a table whose
+    // dirs share a child range is refused once it reads more: without this, such a table pushed
+    // the same dirs again and again and rescanned their children, O(N^2) in time and memory for
+    // an O(N) file (R2-EXEC-06).
+    let cap = kid_count as usize;
     let mut seen = vec![usize::MAX; dirs];
     let mut count_files = |title: usize, root: u32| -> Option<usize> {
         if root == NONE {
             return Some(0);
         }
-        let mut stack = vec![root as usize];
+        let root = root as usize;
+        if root >= dirs {
+            return None;
+        }
+        seen[root] = title;
+        let mut stack = vec![root];
         let mut found = 0;
+        let mut edges = 0usize;
         while let Some(d) = stack.pop() {
-            if d >= dirs {
-                return None;
-            }
-            if std::mem::replace(&mut seen[d], title) == title {
-                continue;
-            }
             let first = u32_at(&dir_table, d * DIR as usize + 8)? as usize;
             let n = u32_at(&dir_table, d * DIR as usize + 12)? as usize;
+            edges = edges.checked_add(n)?;
+            if edges > cap {
+                return None;
+            }
             for &k in kids.get(first..first.checked_add(n)?)? {
                 match k as usize {
-                    k if k < dirs => stack.push(k),
+                    k if k < dirs => {
+                        if std::mem::replace(&mut seen[k], title) != title {
+                            stack.push(k);
+                        }
+                    }
                     k if (k as u64) < dirs as u64 + files => found += 1,
                     _ => return None,
                 }

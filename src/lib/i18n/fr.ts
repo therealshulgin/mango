@@ -345,6 +345,7 @@ export const fr = {
   "toast.newVersion": "Nouvelle version : {ver}",
   "toast.alreadyUpToDate": "Déjà à jour ({ver})",
   "toast.removed": "{name} retiré de Mango",
+  "toast.gameClosing": "{name} se ferme. Arrêter de nouveau pour forcer la fermeture.",
   "toast.changesSaved": "Modifications enregistrées",
   "toast.artworkUpdated": "Jaquette et icône .ico HD mises à jour",
   "toast.artworkFetchedCount": "{count} jaquette(s) téléchargée(s)",

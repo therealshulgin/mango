@@ -185,13 +185,21 @@ export function useLibraryActions({
     [lang, showToast]
   );
 
+  // A game writes its save before it closes, which can take a while: past 1.5 s (`FORCE_AFTER` in
+  // launcher.rs), say so, and that stopping it again forces it
   const handleStop = useCallback(
     async (game: GameEntry) => {
       sounds.back();
+      const slow = window.setTimeout(
+        () => showToast(t(lang, "toast.gameClosing", { name: game.name })),
+        1500
+      );
       try {
         await api.stopGame(game.id);
       } catch (e) {
         showToast(formatBackendError(lang, e));
+      } finally {
+        window.clearTimeout(slow);
       }
     },
     [lang, showToast]

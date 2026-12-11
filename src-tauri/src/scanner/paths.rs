@@ -113,16 +113,26 @@ pub(super) fn is_allowed_manifest_path(path: &Path, install: &Path, repo: Option
     let Some((local, first)) = local_app_folder(path) else {
         return false;
     };
-    let Some(project) = repo
-        .and_then(|r| r.rsplit('/').next())
-        .map(|p| p.trim().to_lowercase())
+    let project = repo.and_then(|r| r.rsplit('/').next()).map(|p| p.trim().to_lowercase());
+    project.as_deref() == Some(first.as_str())
+        && crate::catalog::is_safe_folder_name(&first)
+        && !SHARED_LOCAL_DIRS.contains(&first.as_str())
+        && is_itself_on_disk(&local, &first)
+        && stays_in_root_on_disk(path, &local.join(&first))
+}
+
+/// False when `local\first` is another name of another folder of `local`: Windows leaves an
+/// `Application Data` junction there that leads back to `local`, and a short name (`MICROS~1`)
+/// stands for a long one. A folder the player moved to another drive, a junction in its place, is
+/// still the project's own.
+pub(super) fn is_itself_on_disk(local: &Path, first: &str) -> bool {
+    let (Some(real), Ok(real_local)) =
+        (crate::guards::resolve_canonical_or_missing(&local.join(first)), fs::canonicalize(local))
     else {
         return false;
     };
-    first == project
-        && crate::catalog::is_safe_folder_name(&first)
-        && !SHARED_LOCAL_DIRS.contains(&first.as_str())
-        && stays_in_root_on_disk(path, &local.join(&first))
+    path_key(&real) == path_key(&real_local.join(first))
+        || !crate::guards::path_starts_with_ci(&real, &real_local)
 }
 
 /// Lexical checks cannot see junctions or symbolic links: the real location must stay in `root`.
