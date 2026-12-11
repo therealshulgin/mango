@@ -115,9 +115,15 @@ GPL-3.0), essayé avec succès.
 
 13. **Manette dans le catalogue (fait).** La manette et les flèches du clavier passent d'une tuile
     à l'autre, par lignes et par colonnes, au lieu de traverser chaque bouton. A active la tuile, X
-    ouvre la fiche du jeu, et la tuile choisie porte le halo de la bibliothèque.
-14. **Premier lancement guidé**, en trois écrans : dossier d'installation, dossiers de dumps (ROM
-    comprises), recomp' déjà installées. La détection automatique des disques existe déjà.
+    ouvre la fiche du jeu, et la tuile choisie porte le halo de la bibliothèque. Direction gardée
+    enfoncée, la page suit la tuile, dans le catalogue comme dans la bibliothèque.
+14. **Premier lancement guidé (fait)**, en trois écrans déjà remplis, que la manette suffit à
+    parcourir :
+    - le dossier d'installation, avec la place libre sur chaque disque ;
+    - les dossiers de dumps, trouvés sur les disques, et les jeux N64 émulés s'il y a des ROM ;
+    - les recomp' déjà installées, trouvées elles aussi.
+
+    Au passage, la fenêtre de Mango s'ouvre tout de suite, sans attendre la lecture des disques.
 
 ### Catalogue
 
