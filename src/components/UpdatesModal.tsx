@@ -13,6 +13,7 @@ import { api } from "../lib/api";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
+import { sortByUpdate } from "../lib/updates";
 import type { GameEntry, UpdateInfo } from "../types/mango";
 
 interface UpdatesModalProps {
@@ -50,11 +51,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
       onToast?.(formatBackendError(lang, e));
     });
   };
-  const tracked = library.filter((g) => !g.hidden && !g.offline && Boolean(g.repo));
-  const pending = tracked.filter((g) => updates[g.id]?.has_update);
-  const upToDate = tracked.filter((g) => updates[g.id]?.has_update === false);
-  // No answer yet, or none to be had (offline, its project gone): nobody knows
-  const unchecked = tracked.filter((g) => !updates[g.id]);
+  const { tracked, pending, upToDate, unchecked } = sortByUpdate(library, updates);
 
   return (
     <div

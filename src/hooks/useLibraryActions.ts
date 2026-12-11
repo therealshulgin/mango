@@ -1,7 +1,8 @@
 import React, { useCallback } from "react";
 import { api, baseName } from "../lib/api";
-import { formatBackendError, t, type Lang } from "../lib/i18n";
+import { formatBackendError, t, tCount, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
+import { sortByUpdate } from "../lib/updates";
 import type {
   AddManualGameRequest,
   CatalogItem,
@@ -86,11 +87,13 @@ export function useLibraryActions({
     try {
       const map = await api.checkAllUpdates();
       setUpdates(map);
-      const count = Object.values(map).filter((u) => u.has_update).length;
+      const { tracked, pending, unchecked } = sortByUpdate(await api.getLibrary(), map);
       showToast(
-        count > 0
-          ? t(lang, "toast.updatesAvailable", { count })
-          : t(lang, "toast.allUpToDate")
+        pending.length > 0
+          ? t(lang, "toast.updatesAvailable", { count: pending.length })
+          : unchecked.length > 0
+            ? tCount(lang, "toast.notChecked", unchecked.length)
+            : t(lang, tracked.length > 0 ? "toast.allUpToDate" : "upd.noTrackedGames")
       );
     } catch (e) {
       showToast(formatBackendError(lang, e));

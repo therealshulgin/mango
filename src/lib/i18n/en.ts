@@ -332,6 +332,8 @@ export const en: Record<keyof typeof fr, string> = {
   "toast.scanDone": "Scan complete: {count} game(s)",
   "toast.updatesAvailable": "{count} update(s) available",
   "toast.allUpToDate": "All recomps are up to date.",
+  "toast.notChecked": "{count} recomps could not be checked.",
+  "toast.notCheckedOne": "{count} recomp could not be checked.",
   "toast.updateStart": "Starting update pipeline...",
   "toast.updated": "{name} updated",
   "toast.updatedPrepare": "{name} updated, preparation required",

@@ -332,6 +332,8 @@ export const fr = {
   "toast.scanDone": "Scan terminé : {count} jeu(x)",
   "toast.updatesAvailable": "{count} mise(s) à jour disponible(s)",
   "toast.allUpToDate": "Tous les recomp' sont à jour.",
+  "toast.notChecked": "{count} recomp' non vérifiés.",
+  "toast.notCheckedOne": "{count} recomp' non vérifié.",
   "toast.updateStart": "Démarrage du pipeline de mise à jour...",
   "toast.updated": "{name} mis à jour",
   "toast.updatedPrepare": "{name} mis à jour, préparation requise",
