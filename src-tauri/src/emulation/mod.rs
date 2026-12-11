@@ -1,6 +1,6 @@
 //! Emulation in Mango: one engine per console, driven without ever showing itself.
 //!
-//! The rule (ROADMAP.md): a console enters Mango only if a mature emulator can be driven
+//! The rule: a console enters Mango only if a mature emulator can be driven
 //! invisibly. The game starts in one click, straight in full screen; the controllers work
 //! without setup, Switch ones included; quitting the game hands back to Mango. For the N64,
 //! the engine is gopher64 (GPL-3.0), downloaded from its own releases, never bundled.
