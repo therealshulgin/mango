@@ -3,6 +3,7 @@ use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// Returns `true` when Mango runs in portable mode (`portable.txt` next to `Mango.exe`).
 pub fn is_portable_mode() -> bool {
@@ -195,14 +196,15 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Keeps an unreadable settings file aside instead of silently overwriting it.
-fn quarantine_corrupt(path: &Path) {
+fn quarantine_corrupt(path: &Path) -> std::io::Result<()> {
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "file".into());
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let backup = path.with_file_name(format!("{}.corrupt-{}.json", stem, stamp));
-    if fs::copy(path, &backup).is_err() {
+    let copied = fs::copy(path, &backup);
+    if copied.is_err() {
         eprintln!("[mango] could not back up corrupt {}", path.display());
     } else {
         eprintln!(
@@ -211,12 +213,44 @@ fn quarantine_corrupt(path: &Path) {
             backup.display()
         );
     }
+    copied.map(|_| ())
 }
 
+/// Settings files that are there but could not be read: a copy is kept before a save replaces them.
+static UNREAD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// The text of a settings file, if it has any. Another program (a backup, an antivirus) may hold it
+/// for a moment: it was taken for a missing file, and the defaults replaced it.
 fn non_empty_text(path: &Path) -> Option<String> {
-    fs::read_to_string(path)
-        .ok()
-        .filter(|t| !t.trim().trim_start_matches('\u{feff}').is_empty())
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    let mut tries = 0;
+    let read = loop {
+        match fs::read_to_string(path) {
+            Err(e) if tries < 30 && !matches!(e.kind(), NotFound | InvalidData) => tries += 1,
+            read => break read,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    match read {
+        Ok(text) => Some(text).filter(|t| !t.trim().trim_start_matches('\u{feff}').is_empty()),
+        Err(e) if e.kind() == NotFound => None,
+        Err(_) => {
+            UNREAD.lock().unwrap_or_else(|e| e.into_inner()).push(path.to_path_buf());
+            None
+        }
+    }
+}
+
+/// Replaces a settings file. One that could not be read stays as it is until a copy is kept.
+fn save_text(path: &Path, text: &str) -> Result<(), String> {
+    let mut unread = UNREAD.lock().unwrap_or_else(|e| e.into_inner());
+    if unread.iter().any(|p| p == path) && path.exists() {
+        quarantine_corrupt(path)
+            .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", path.display(), e))?;
+    }
+    unread.retain(|p| p != path);
+    drop(unread);
+    write_atomic(path, text.as_bytes())
 }
 
 pub fn load_config() -> MangoConfig {
@@ -224,7 +258,9 @@ pub fn load_config() -> MangoConfig {
     if let Some(text) = non_empty_text(&path) {
         match serde_json::from_str::<MangoConfig>(text.trim_start_matches('\u{feff}')) {
             Ok(cfg) => return cfg,
-            Err(_) => quarantine_corrupt(&path),
+            Err(_) => {
+                let _ = quarantine_corrupt(&path);
+            }
         }
     }
     let cfg = default_config();
@@ -236,7 +272,7 @@ pub fn load_config() -> MangoConfig {
 
 pub fn save_config(cfg: &MangoConfig) -> Result<(), String> {
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    write_atomic(&config_path(), json.as_bytes())
+    save_text(&config_path(), &json)
 }
 
 /// Loads the library, skipping (but preserving on disk) individual entries that no longer parse.
@@ -248,7 +284,7 @@ pub fn load_library() -> Vec<GameEntry> {
     let raw: Vec<Value> = match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
         Ok(v) => v,
         Err(_) => {
-            quarantine_corrupt(&path);
+            let _ = quarantine_corrupt(&path);
             return Vec::new();
         }
     };
@@ -258,14 +294,14 @@ pub fn load_library() -> Vec<GameEntry> {
         .filter_map(|v| serde_json::from_value::<GameEntry>(v).ok())
         .collect();
     if games.len() != total {
-        quarantine_corrupt(&path);
+        let _ = quarantine_corrupt(&path);
     }
     games
 }
 
 pub fn save_library(games: &[GameEntry]) -> Result<(), String> {
     let json = serde_json::to_string_pretty(games).map_err(|e| e.to_string())?;
-    write_atomic(&library_path(), json.as_bytes())
+    save_text(&library_path(), &json)
 }
 
 #[cfg(test)]
@@ -283,6 +319,71 @@ mod tests {
         // Closed halfway: the screens come back
         let halfway = serde_json::to_string(&default_config()).unwrap();
         assert!(!serde_json::from_str::<MangoConfig>(&halfway).unwrap().setup_done);
+    }
+
+    fn folder() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mango-settings-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn copies_aside(dir: &Path) -> Vec<Vec<u8>> {
+        fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".corrupt-"))
+            .map(|e| fs::read(e.path()).unwrap())
+            .collect()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_settings_file_another_program_holds_is_not_lost() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let hold = |p: &Path| fs::OpenOptions::new().read(true).share_mode(0).open(p).unwrap();
+        let dir = folder();
+        let path = dir.join("library.json");
+        fs::write(&path, "[1]").unwrap();
+
+        // For a moment: it was taken for a missing file, and replaced at the next save
+        let file = hold(&path);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            drop(file);
+        });
+        assert_eq!(non_empty_text(&path).as_deref(), Some("[1]"));
+        release.join().unwrap();
+
+        // For longer: nothing is saved over it until a copy is kept
+        let file = hold(&path);
+        assert_eq!(non_empty_text(&path), None);
+        assert!(save_text(&path, "[]").unwrap_err().starts_with("FILE_WRITE_FAILED|"));
+        drop(file);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[1]");
+        save_text(&path, "[]").unwrap();
+        save_text(&path, "[2]").unwrap();
+        assert_eq!(copies_aside(&dir), [b"[1]"]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[2]");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_settings_file_that_is_no_longer_utf_8_is_kept_aside() {
+        // Saved again by an editor in the Windows code page: the defaults replaced it
+        let dir = folder();
+        let path = dir.join("config.json");
+        let saved = b"{ \"steamgriddb_api_key\": \"key\", \"scan_dirs\": [\"D:\\\\Jeux vid\xe9o\"] }";
+        fs::write(&path, saved).unwrap();
+        assert_eq!(non_empty_text(&path), None);
+        save_text(&path, "{}").unwrap();
+        assert_eq!(copies_aside(&dir), [saved]);
+
+        // A first launch has nothing to keep
+        let missing = dir.join("missing.json");
+        assert_eq!(non_empty_text(&missing), None);
+        save_text(&missing, "{}").unwrap();
+        assert_eq!(copies_aside(&dir).len(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[cfg(windows)]

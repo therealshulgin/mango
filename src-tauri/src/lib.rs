@@ -10,6 +10,7 @@ mod emulation;
 mod graphics;
 mod guards;
 mod ini_editor;
+mod instance;
 mod launcher;
 mod models;
 mod mods;
@@ -25,9 +26,13 @@ use crate::guards::sync_asset_scope;
 use crate::launcher::AppState;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let Some(instance) = instance::Instance::claim(&config::app_data_dir()) else {
+        return;
+    };
     let cfg = config::load_config();
     // The library as it was left: the window opens at once, and the interface asks for a scan
     // behind it. Disks asleep used to hold the window back for seconds
@@ -53,6 +58,13 @@ pub fn run() {
         .setup(move |app| {
             sync_asset_scope(app.handle(), &scope_seed);
             tauri::async_runtime::spawn_blocking(artwork::prune_thumbnails);
+            let handle = app.handle().clone();
+            instance.on_call(move || {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
