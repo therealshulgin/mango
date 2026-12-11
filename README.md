@@ -36,7 +36,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 - **Guided First Launch** - Three screens get Mango ready: the install folder, with the room left on each drive, your dump folders, and the recomps already installed. Mango finds the last two on your drives, and a controller is enough to go through.
 - **Universal Recursive Scanner** - Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
 - **Unplugged Drives & Broken Games** - Games stored on external SSDs stay in your library with a **Drive unplugged** badge until the drive is reconnected. A game whose files went missing while its drive is plugged in (deleted, or quarantined by an antivirus) shows **Files missing** instead, and a **Reinstall** button puts the same recomp back into its folder, keeping its play time, cover and saves.
-- **Seamless Windows Launching** - Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and clean stop controls.
+- **Seamless Windows Launching** - Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and a stop button that lets the game write its save first.
 - **Portable Mode** - Place an empty `portable.txt` file next to `Mango.exe` to store all configuration, artwork, runtimes, and save backups in a local `data/` folder.
 
 ### Global Graphics, Presets & DLSS / FSR 4 Runtime Vault
@@ -50,7 +50,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ### Emulated Nintendo 64 Games
 - **One switch** - Turn on **Emulated N64 games** in the settings: the N64 ROMs of your dump folders join the library with clean titles and their original boxes, and Mango installs the **gopher64** emulator for you. It downloads a pinned, tested version from gopher64's official releases, checks its SHA-256 and its code signature, and keeps it in its own portable folder. Saves from a gopher64 you used before are copied over.
-- **Never shown, just played** - A game opens straight in full screen. The controllers plugged in, Switch controllers included, go to players 1 to 4 with the button layout chosen in Mango. The global graphics settings apply (display mode, 16:9, V-Sync) and the internal resolution follows your screen. Quitting the game (- and +, or Esc) brings you back to Mango, with play time counted.
+- **Never shown, just played** - A game opens straight in full screen. The controllers plugged in, Switch controllers included, go to players 1 to 4, with the buttons of a Switch or an Xbox controller where you expect them. The global graphics settings apply (display mode, 16:9, V-Sync) and the internal resolution follows your screen. Quitting the game (- and +, or Esc) brings you back to Mango, with play time counted.
 - **Recomps first** - A game whose recomp is installed shows only as that recomp. Otherwise its page points to the recomp when the catalog has one, found by cartridge ID in every region. The N64 tab filters **All / Recomps / Emulation**.
 - **Per-game saves** - An emulated game's backups hold its own saves only, never the other ROMs' saves next to them.
 - One emulator per console, chosen by Mango: no plugins, no per-game tweaking. Mango provides no ROMs: use dumps of your own cartridges.

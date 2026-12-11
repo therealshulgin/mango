@@ -152,9 +152,17 @@ GPL-3.0), essayé avec succès.
       perdue à l'analyse, jeux ajoutés à la main depuis un même dossier confondus, recommandation
       prise par un catalogue ajouté, et deux plus petits.
     - Les README et leurs captures sont à jour.
-    - Restent les essais avec une vraie manette, puis l'étape 18.
-18. **Publier la 0.6.0**, une fois les essais bons : fusion dans `main`, push, puis release GitHub
-    v0.6.0 avec `Mango.exe` et ses notes de version. Le push met aussi le catalogue en ligne.
+18. **Deuxième revue adverse, puis publication de la 0.6.0 (fait).** Tout ce qui a changé depuis la
+    première revue a été attaqué par quatre équipes, puis vérifié et corrigé par quatre autres :
+    40 trouvailles prouvées. Les plus gênantes pour un joueur, toutes corrigées :
+    - deux Mango ouverts effaçaient l'un pour l'autre réglages, jeux et temps de jeu ;
+    - « Arrêter » tuait un jeu au milieu de sa sauvegarde ;
+    - une manette Xbox avait A et B inversés dès le premier lancement ;
+    - après certaines mises à jour, la nouvelle version s'affichait et l'ancienne se lançait ;
+    - un jeu retiré revenait au lancement suivant, à zéro heure.
+
+    La release v0.6.0 est sur GitHub, et le push a mis le catalogue en ligne. Les essais avec une
+    vraie manette se font sur cette version ; ce qu'ils montrent ira dans une 0.6.1.
 
 ### Distribution
 
@@ -175,7 +183,20 @@ GPL-3.0), essayé avec succès.
     n'entre pas dans Mango.
 22. **Préparation relancée toute seule après une mise à jour.** Mango retiendrait les fichiers et
     les options de la dernière préparation, au lieu de rouvrir l'assistant.
-23. **ROM compressées.** Les dumps rangés dans un `.zip` ou un `.7z` seraient trouvés eux aussi.
+23. **ROM compressées.** Les dumps rangés dans un `.zip` ou un `.7z` seraient trouvés eux aussi. Une
+    traduction rangée à côté de sa ROM d'origine aurait alors sa propre entrée.
+
+### Reliquat de la deuxième revue
+
+24. **Les trouvailles laissées de côté**, sans perte pour le joueur, mais à régler :
+    - le proxy choisi dans Windows, aujourd'hui ignoré : derrière un proxy, rien ne se télécharge
+      (correctif prêt) ;
+    - les mises à jour des projets sans numéro de version, jamais proposées : Mango retiendrait la
+      release installée ;
+    - les jeux qui rangent leurs sauvegardes à plusieurs endroits, comme les profils de Savage Wind :
+      le backup n'en prend qu'un ;
+    - un jeu lancé en administrateur, encore arrêté sans pouvoir sauvegarder ;
+    - le temps de jeu, perdu si Mango est fermé pendant la partie.
 
 ## Plus tard
 
