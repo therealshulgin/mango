@@ -382,6 +382,17 @@ fn a_release_never_moves_a_catalog_project_to_another_repository() {
 }
 
 #[test]
+fn a_project_outside_github_is_updated_from_its_own_host() {
+    // Its manifest has no "forgejo:", and no update was ever found for it
+    let tmp = TempDir::new();
+    let found = |repo: &str| scan_single_folder(&tmp.manifest_game(repo, serde_json::json!({}))).unwrap().repo;
+    let forge = "forgejo:git.rekarina.dev/rekarina/rekarina";
+    assert_eq!(found("git.rekarina.dev/rekarina/rekarina").as_deref(), Some(forge));
+    assert_eq!(found(forge).as_deref(), Some(forge));
+    assert_eq!(found("someone/game-recomp").as_deref(), Some("someone/game-recomp"));
+}
+
+#[test]
 fn an_odd_launcher_name_does_not_crash_the_scan() {
     // "İ" lowercases to two characters: a byte offset found in the lowercase name used to
     // cut the original name mid-character, and a panic aborts Mango (DATA-02)

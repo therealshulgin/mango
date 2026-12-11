@@ -174,10 +174,13 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
-    let repo = manifest
-        .get("repo")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
+    let repo = manifest.get("repo").and_then(|v| v.as_str()).map(|s| {
+        // Manifests write a project that is not on GitHub `host/owner/name`
+        match s.split('/').collect::<Vec<_>>()[..] {
+            [host, _, _] if host.contains('.') && !host.contains(':') => format!("forgejo:{}", s),
+            _ => s.to_string(),
+        }
+    });
     let manifest_name = manifest
         .get("name")
         .and_then(|v| v.as_str())
