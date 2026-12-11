@@ -89,6 +89,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header
+      data-nav-menu="page"
       className="flex items-center justify-between px-7 pt-5 pb-3 shrink-0 z-20 gap-3"
       style={{ borderBottom: "1px solid var(--border-subtle)" }}
     >
@@ -145,7 +146,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Center: Compact Search */}
-      <div className="relative w-64 hidden md:block">
+      <div data-nav-skip="" className="relative w-64 hidden md:block">
         <Search
           className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
           style={{ color: "var(--text-muted)" }}
@@ -196,7 +197,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onScan}
               disabled={scanning}
               title={t(lang, "topbar.rescanTitle")}
-              className="p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
+              data-nav-label={t(lang, "topbar.rescanTitle")}
+              className="relative p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
               style={{
                 background: "var(--bg-surface)",
                 border: "1px solid var(--border-subtle)",
@@ -215,7 +217,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                   ? t(lang, "topbar.viewGridTitle")
                   : t(lang, "topbar.viewCarouselTitle")
               }
-              className="p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
+              data-nav-label={
+                viewMode === "carousel"
+                  ? t(lang, "topbar.viewGridTitle")
+                  : t(lang, "topbar.viewCarouselTitle")
+              }
+              className="relative p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
               style={{
                 background: "var(--bg-surface)",
                 border: "1px solid var(--border-subtle)",
@@ -232,7 +239,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               onClick={onOpenAdd}
               title={t(lang, "topbar.addGameTitle")}
-              className="p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
+              data-nav-label={t(lang, "topbar.addGameTitle")}
+              className="relative p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
               style={{
                 background: "var(--bg-surface)",
                 border: "1px solid var(--border-subtle)",
@@ -247,7 +255,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           onClick={onToggleLang}
           title={t(lang, "topbar.langToggleTitle")}
-          className="px-2.5 py-1.5 rounded-full text-[11px] font-extrabold tracking-wide transition-all cursor-pointer hover:brightness-110"
+          data-nav-label={t(lang, "topbar.langToggleTitle")}
+          className="relative px-2.5 py-1.5 rounded-full text-[11px] font-extrabold tracking-wide transition-all cursor-pointer hover:brightness-110"
           style={{
             background: "var(--bg-surface)",
             border: "1px solid var(--border-subtle)",
@@ -264,7 +273,12 @@ export const TopBar: React.FC<TopBarProps> = ({
               ? t(lang, "topbar.muteSounds")
               : t(lang, "topbar.enableSounds")
           }
-          className="p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
+          data-nav-label={
+            soundsEnabled
+              ? t(lang, "topbar.muteSounds")
+              : t(lang, "topbar.enableSounds")
+          }
+          className="relative p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
           style={{
             background: "var(--bg-surface)",
             border: "1px solid var(--border-subtle)",
@@ -285,7 +299,12 @@ export const TopBar: React.FC<TopBarProps> = ({
               ? t(lang, "topbar.lightTheme")
               : t(lang, "topbar.darkTheme")
           }
-          className="p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
+          data-nav-label={
+            theme === "dark"
+              ? t(lang, "topbar.lightTheme")
+              : t(lang, "topbar.darkTheme")
+          }
+          className="relative p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
           style={{
             background: "var(--bg-surface)",
             border: "1px solid var(--border-subtle)",
@@ -302,6 +321,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           onClick={onOpenSettings}
           title={t(lang, "topbar.settingsTitle")}
+          data-nav-label={t(lang, "topbar.settingsTitle")}
           className="relative p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
           style={{
             background: "var(--bg-surface)",

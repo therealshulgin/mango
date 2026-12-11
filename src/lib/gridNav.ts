@@ -10,7 +10,9 @@ import { follow } from "./follow";
  *   with `tabIndex={-1}`, while that button is disabled);
  * - `data-nav-key`: what the tile's details open;
  * - `data-nav-skip`: left out (a shortcut that repeats a control above);
- * - `data-nav-on`: set here on the stop the player is on, for its ring.
+ * - `data-nav-on`: set here on the stop the player is on, for its ring;
+ * - `data-nav-menu`: the controls around the library's games, which move on their own: "page" for
+ *   those of the whole page, "game" for those of the game the player is on.
  */
 export type NavDirection = "left" | "right" | "up" | "down";
 
@@ -137,6 +139,81 @@ function currentStop(stops: NavStop[]): number {
   return here?.isConnected ? stops.findIndex((s) => s.box === here) : -1;
 }
 
+/** True when the mouse was used last: what has the focus was clicked, not reached by moving. */
+export function usingMouse(): boolean {
+  return byMouse;
+}
+
+/** Puts the player on a stop, `x` being the column they keep while moving up and down. */
+function go({ el, box }: NavStop, x: number): void {
+  byMouse = false;
+  here = box;
+  goal = { box, x };
+  mark(box);
+  el.focus({ preventScroll: true });
+  follow(box);
+}
+
+/** The player leaves the controls for a list that shows its own choice, the library's games. */
+export function leaveControls(): void {
+  here = null;
+  goal = null;
+  mark(null);
+  const active = document.activeElement;
+  if (active instanceof HTMLElement) active.blur();
+}
+
+/**
+ * Moves the player among the controls of `roots`, around a list that moves on its own (the
+ * library's games): `list` stands for all of it, at the tile chosen there. "list" when the move
+ * leads back to it, false when there is nowhere to go. With nothing chosen anywhere, the first
+ * press goes to the control closest to the middle of the screen.
+ */
+export function moveAround(
+  roots: HTMLElement[],
+  direction: NavDirection,
+  list: HTMLElement | null,
+  fromList: boolean
+): boolean | "list" {
+  const stops = roots.flatMap(stopsOf);
+  const inList = list ? stops.push({ el: list, box: list }) - 1 : -1;
+  if (stops.length === 0) return false;
+  const boxes: Box[] = stops.map((s) => s.box.getBoundingClientRect());
+  const at = fromList ? inList : currentStop(stops);
+  let to: number;
+  let x: number;
+  if (at < 0) {
+    const away = (b: Box) =>
+      Math.hypot(centerX(b) - innerWidth / 2, (b.top + b.bottom) / 2 - innerHeight / 2);
+    to = boxes.reduce((best, b, i) => (i !== inList && away(b) < away(boxes[best]) ? i : best), 0);
+    if (to === inList) return false;
+    x = centerX(boxes[to]);
+  } else {
+    x = goal?.box === stops[at].box ? goal.x : centerX(boxes[at]);
+    to = neighbor(boxes, at, direction, x);
+    if (to < 0) return false;
+    if (direction === "left" || direction === "right") x = centerX(boxes[to]);
+  }
+  if (to === inList) {
+    leaveControls();
+    return "list";
+  }
+  go(stops[to], x);
+  return true;
+}
+
+/** Moves the player from `from`, outside `roots`, to their closest stop in that direction. */
+export function enterGrid(roots: HTMLElement[], from: Element, direction: NavDirection): boolean {
+  const stops = roots.flatMap(stopsOf);
+  const start = from.getBoundingClientRect();
+  const boxes: Box[] = [...stops.map((s) => s.box.getBoundingClientRect()), start];
+  const x = centerX(start);
+  const to = neighbor(boxes, boxes.length - 1, direction, x);
+  if (to < 0) return false;
+  go(stops[to], x);
+  return true;
+}
+
 /**
  * Moves the player inside `root` one line or one column over; false when there is nowhere to go.
  * The first press on a page goes to the first tile in view.
@@ -162,13 +239,7 @@ export function moveInGrid(root: HTMLElement, direction: NavDirection): boolean 
     if (direction === "left" || direction === "right") x = centerX(boxes[to]);
   }
 
-  const { el, box } = stops[to];
-  byMouse = false;
-  here = box;
-  goal = { box, x };
-  mark(box);
-  el.focus({ preventScroll: true });
-  follow(box);
+  go(stops[to], x);
   return true;
 }
 

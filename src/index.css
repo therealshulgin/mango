@@ -130,6 +130,31 @@ body,
   outline: 2px solid var(--focus-glow-a);
   outline-offset: 2px;
 }
+/* What an icon does, under it while the controller is on it: there is no pointer to hover it with */
+[data-nav-label][data-nav-on]::after {
+  content: attr(data-nav-label);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: normal;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-tile);
+  pointer-events: none;
+  z-index: 40;
+}
+/* Above it in the dock under the games: the game's details are under the dock */
+[data-nav-label-above][data-nav-on]::after {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
 /* Room for the ring and a glimpse of the next line when a stop is scrolled to */
 [data-nav-grid] :is([data-nav-tile], button, input) {
   scroll-margin-block: 72px;

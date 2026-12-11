@@ -113,7 +113,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
         </div>
       ))}
 
-      {/* Switch-style end-of-row "Add Recomp" tile */}
+      {/* Switch-style end-of-row "Add Recomp" tile: the top bar has it for the controller */}
       <div className="flex flex-col items-center shrink-0 pt-10 pb-4 px-1">
         <div className="h-8 mb-2.5" />
         <button
@@ -139,7 +139,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
 
     {/* Signature Switch 2 Circular Action Dock for focused game */}
     {focusedGame && (
-      <div className="flex flex-col items-center mt-5 gap-3 animate-fade-up">
+      <div data-nav-menu="game" className="flex flex-col items-center mt-5 gap-3 animate-fade-up">
         <div className="flex items-center gap-3.5">
           {/* Play / Prepare / Stop hero pill */}
           {runningIds.has(focusedGame.id) ? (
@@ -268,6 +268,8 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
                 onClick={btn.onClick}
                 title={btn.label}
                 aria-label={btn.label}
+                data-nav-label={btn.label}
+                data-nav-label-above=""
                 className="relative w-12 h-12 rounded-full flex items-center justify-center cursor-pointer transition-all hover:scale-110 hover:-translate-y-0.5 shadow-md"
                 style={{
                   background: "var(--bg-surface)",

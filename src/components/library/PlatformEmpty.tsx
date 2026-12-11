@@ -18,7 +18,10 @@ export const PlatformEmpty: React.FC<PlatformEmptyProps> = ({
   setCatalogPlatform,
   setActiveTab,
 }) => (
-  <main className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
+  <main
+    data-nav-menu="page"
+    className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4"
+  >
     <div className="space-y-1 max-w-md">
       <h2 className="text-xl font-extrabold">
         {t(lang, "lib.platformEmptyTitle", {

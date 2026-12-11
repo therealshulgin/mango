@@ -450,7 +450,7 @@ export default function App() {
 
   const pipelineBusy = Boolean(updatingGameId || installingCatalogId);
 
-  const { padName } = useAppNavigation({
+  const { padName, onPageControls } = useAppNavigation({
     setupOpen: setup.open,
     onSetupBack: setup.back,
     gridRef,
@@ -473,6 +473,8 @@ export default function App() {
     activeTab,
     catalogContainerRef,
     visibleGames,
+    selectedIdx,
+    selectedTile: () => tileRefs.current[selectedIdx] ?? null,
     setSelectedIdx,
     config,
     focusedGame,
@@ -566,7 +568,10 @@ export default function App() {
 
       {/* Library: one part per console */}
       {activeTab === "library" && shownGames.length > 0 && (
-        <div className="flex flex-col items-center gap-2 pt-4 shrink-0 relative z-10">
+        <div
+          data-nav-menu="page"
+          className="flex flex-col items-center gap-2 pt-4 shrink-0 relative z-10"
+        >
           <PlatformFilter
             lang={lang}
             value={libraryPlatform}
@@ -644,7 +649,7 @@ export default function App() {
           visibleGames={visibleGames}
           tileRefs={tileRefs}
           lang={lang}
-          selectedIdx={selectedIdx}
+          selectedIdx={onPageControls ? -1 : selectedIdx}
           runningIds={runningIds}
           updates={updates}
           projectLabels={projectLabels}
@@ -670,7 +675,7 @@ export default function App() {
           visibleGames={visibleGames}
           tileRefs={tileRefs}
           lang={lang}
-          selectedIdx={selectedIdx}
+          selectedIdx={onPageControls ? -1 : selectedIdx}
           runningIds={runningIds}
           updates={updates}
           projectLabels={projectLabels}

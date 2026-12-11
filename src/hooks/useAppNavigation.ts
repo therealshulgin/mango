@@ -1,20 +1,42 @@
-import React, { useCallback, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import type { MainTab } from "../components/TopBar";
 import type { CatalogGroup } from "../lib/catalogGroups";
 import { activateFocused, topDialog } from "../lib/dialog";
 import { useGamepad, type PadAction } from "../lib/gamepad";
-import { focusedTileKey, moveInGrid, moveInWindow } from "../lib/gridNav";
+import {
+  enterGrid,
+  focusedTileKey,
+  leaveControls,
+  moveAround,
+  moveInGrid,
+  moveInWindow,
+  usingMouse,
+  type NavDirection,
+} from "../lib/gridNav";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, MangoConfig } from "../types/mango";
 
 const TAB_ORDER: MainTab[] = ["library", "catalog"];
 
-const ARROWS = new Map<string, PadAction>([
+const ARROWS = new Map<string, NavDirection>([
   ["ArrowLeft", "left"],
   ["ArrowRight", "right"],
   ["ArrowUp", "up"],
   ["ArrowDown", "down"],
 ]);
+
+const isDirection = (action: PadAction): action is NavDirection =>
+  action === "left" || action === "right" || action === "up" || action === "down";
+
+/** The controls around the games: the top bar, the filters, the buttons of the game chosen. */
+const controls = () => Array.from(document.querySelectorAll<HTMLElement>("[data-nav-menu]"));
+
+/** The control the player moved to with the controller or the arrows, if they are on one. */
+function onControl(): HTMLElement | null {
+  const active = document.activeElement;
+  if (usingMouse() || !(active instanceof HTMLElement)) return null;
+  return controls().find((root) => root.contains(active)) ? active : null;
+}
 
 interface UseAppNavigationParams {
   /** The first launch's screens, over everything else. */
@@ -40,6 +62,9 @@ interface UseAppNavigationParams {
   activeTab: MainTab;
   catalogContainerRef: React.RefObject<HTMLDivElement | null>;
   visibleGames: GameEntry[];
+  selectedIdx: number;
+  /** The library's tile the player chose, which stands for all the games among the controls. */
+  selectedTile: () => HTMLElement | null;
   setSelectedIdx: React.Dispatch<React.SetStateAction<number>>;
   config: MangoConfig;
   focusedGame: GameEntry;
@@ -74,6 +99,8 @@ export function useAppNavigation({
   activeTab,
   catalogContainerRef,
   visibleGames,
+  selectedIdx,
+  selectedTile,
   setSelectedIdx,
   config,
   focusedGame,
@@ -89,6 +116,34 @@ export function useAppNavigation({
       .filter(Boolean).length;
     return Math.max(1, cols);
   }, []);
+
+  /** The game a direction leads to in the library, or -1 past the last one on that side. */
+  const nextGame = useCallback(
+    (i: number, direction: NavDirection): number => {
+      const count = visibleGames.length;
+      if (direction === "left") return i > 0 ? i - 1 : -1;
+      if (direction === "right") return i < count - 1 ? i + 1 : -1;
+      // The carousel is one line
+      if (config.view_mode !== "grid") return -1;
+      const cols = getGridColumns();
+      if (direction === "up") return i >= cols ? i - cols : -1;
+      // Down to the next line, to its last game when it is shorter
+      return Math.floor(i / cols) < Math.floor((count - 1) / cols)
+        ? Math.min(count - 1, i + cols)
+        : -1;
+    },
+    [visibleGames.length, config.view_mode, getGridColumns]
+  );
+
+  /** Back from the controls to the games: the library's chosen one, or the catalog's closest. */
+  const leaveToTheList = useCallback(
+    (from: HTMLElement, direction: NavDirection) => {
+      const cat = catalogContainerRef.current;
+      leaveControls();
+      if (activeTab === "catalog" && cat) enterGrid([cat], from, direction);
+    },
+    [activeTab]
+  );
 
   // Unified Nintendo Switch 2 navigation handler (Keyboard + Gamepad)
   const handleNavAction = useCallback(
@@ -131,6 +186,12 @@ export function useAppNavigation({
         } else if (addOpen) {
           sounds.back();
           setAddOpen(false);
+        } else {
+          const control = onControl();
+          if (control) {
+            sounds.back();
+            leaveToTheList(control, "down");
+          }
         }
         return;
       }
@@ -146,6 +207,24 @@ export function useAppNavigation({
           activateFocused(dlg);
         }
         return;
+      }
+
+      // On the controls around the games: they move there, A presses them
+      const control = onControl();
+      if (control) {
+        if (isDirection(action)) {
+          const list = activeTab === "catalog" ? catalogContainerRef.current : selectedTile();
+          const moved = moveAround(controls(), action, list, false);
+          if (moved === "list") leaveToTheList(control, action);
+          if (moved) sounds.tick();
+        } else if (action === "confirm") {
+          const root = controls().find((r) => r.contains(control));
+          if (root) activateFocused(root);
+        } else if (action === "update" && activeTab === "library") {
+          sounds.confirm();
+          setUpdatesOpen(true);
+        }
+        if (action !== "prevTab" && action !== "nextTab") return;
       }
 
       if (action === "prevTab" || action === "nextTab") {
@@ -164,8 +243,15 @@ export function useAppNavigation({
       if (activeTab === "catalog") {
         const cat = catalogContainerRef.current;
         if (!cat) return;
-        if (action === "left" || action === "right" || action === "up" || action === "down") {
-          if (moveInGrid(cat, action)) sounds.tick();
+        if (isDirection(action)) {
+          // Above its first line, the top bar
+          const from = document.activeElement;
+          const moved =
+            moveInGrid(cat, action) ||
+            (action === "up" && from instanceof HTMLElement && cat.contains(from)
+              ? enterGrid(controls(), from, "up")
+              : false);
+          if (moved) sounds.tick();
         } else if (action === "confirm") {
           activateFocused(cat);
         } else if (action === "details") {
@@ -178,34 +264,22 @@ export function useAppNavigation({
         return;
       }
 
-      if (activeTab !== "library" || visibleGames.length === 0) return;
+      if (activeTab !== "library") return;
+      if (visibleGames.length === 0) {
+        // Nothing to choose here: the controls, from the middle of the screen
+        if (isDirection(action) && moveAround(controls(), action, null, false)) sounds.tick();
+        return;
+      }
 
-      if (action === "left") {
-        setSelectedIdx((i) => {
-          const next = Math.max(0, i - 1);
-          if (next !== i) sounds.tick();
-          return next;
-        });
-      } else if (action === "right") {
-        setSelectedIdx((i) => {
-          const next = Math.min(visibleGames.length - 1, i + 1);
-          if (next !== i) sounds.tick();
-          return next;
-        });
-      } else if (action === "up" && config.view_mode === "grid") {
-        const cols = getGridColumns();
-        setSelectedIdx((i) => {
-          const next = i - cols >= 0 ? i - cols : i;
-          if (next !== i) sounds.tick();
-          return next;
-        });
-      } else if (action === "down" && config.view_mode === "grid") {
-        const cols = getGridColumns();
-        setSelectedIdx((i) => {
-          const next = Math.min(visibleGames.length - 1, i + cols);
-          if (next !== i) sounds.tick();
-          return next;
-        });
+      if (isDirection(action)) {
+        // Past the games on that side, the controls there
+        const next = nextGame(selectedIdx, action);
+        if (next >= 0) {
+          sounds.tick();
+          setSelectedIdx(next);
+        } else if (moveAround(controls(), action, selectedTile(), true)) {
+          sounds.tick();
+        }
       } else if (action === "confirm" && focusedGame) {
         if (runningIds.has(focusedGame.id)) {
           setDetailGameId(focusedGame.id);
@@ -233,8 +307,10 @@ export function useAppNavigation({
       anyModalOpen,
       activeTab,
       visibleGames.length,
-      config.view_mode,
-      getGridColumns,
+      selectedIdx,
+      selectedTile,
+      nextGame,
+      leaveToTheList,
       focusedGame,
       runningIds,
       handleLaunch,
@@ -252,9 +328,9 @@ export function useAppNavigation({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
 
+      const arrow = ARROWS.get(e.key);
       // Nothing to type in there: the arrows move as the controller does
-      const arrow = setupOpen ? ARROWS.get(e.key) : undefined;
-      if (arrow) {
+      if (setupOpen && arrow) {
         e.preventDefault();
         handleNavAction(arrow);
         return;
@@ -279,30 +355,28 @@ export function useAppNavigation({
         return;
       }
 
+      // On the controls around the games, reached with the arrows: Enter and Space press them
+      if (onControl()) {
+        if (arrow || (e.key === "Escape" && !e.repeat)) {
+          e.preventDefault();
+          handleNavAction(arrow ?? "back");
+        }
+        return;
+      }
+
       const onNativeInteractive = Boolean(
         target?.closest('button, a, [role="switch"]')
       );
 
       // The catalog moves the same way; its buttons answer Enter and Space on their own
       const inCatalog = activeTab === "catalog";
-      const lines = inCatalog || config.view_mode === "grid";
       // The game chosen with the arrows is the one Enter starts, not the button clicked before,
       // which still has the focus
-      const chooses = e.key === "ArrowLeft" || e.key === "ArrowRight" || (lines && ARROWS.has(e.key));
-      if (chooses && !inCatalog && onNativeInteractive) target?.blur();
+      if (arrow && !inCatalog && onNativeInteractive) target?.blur();
       if (activeTab === "library" || inCatalog) {
-        if (e.key === "ArrowLeft") {
+        if (arrow) {
           e.preventDefault();
-          handleNavAction("left");
-        } else if (e.key === "ArrowRight") {
-          e.preventDefault();
-          handleNavAction("right");
-        } else if (e.key === "ArrowUp" && lines) {
-          e.preventDefault();
-          handleNavAction("up");
-        } else if (e.key === "ArrowDown" && lines) {
-          e.preventDefault();
-          handleNavAction("down");
+          handleNavAction(arrow);
         } else if (!inCatalog && e.key === "Enter" && !e.repeat && !onNativeInteractive) {
           e.preventDefault();
           handleNavAction("confirm");
@@ -318,7 +392,24 @@ export function useAppNavigation({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleNavAction, setupOpen, anyModalOpen, activeTab, config.view_mode]);
+  }, [handleNavAction, setupOpen, anyModalOpen, activeTab]);
 
-  return { padName };
+  // On the controls of the page, the game chosen shows no ring: only one thing is chosen at a time
+  const [onPageControls, setOnPageControls] = useState(false);
+  useEffect(() => {
+    const check = () =>
+      setOnPageControls(Boolean(onControl()?.closest('[data-nav-menu="page"]')));
+    // Once the focus has left, the next element has it
+    const later = () => requestAnimationFrame(check);
+    document.addEventListener("focusin", check);
+    document.addEventListener("focusout", later);
+    window.addEventListener("pointerdown", later, true);
+    return () => {
+      document.removeEventListener("focusin", check);
+      document.removeEventListener("focusout", later);
+      window.removeEventListener("pointerdown", later, true);
+    };
+  }, []);
+
+  return { padName, onPageControls };
 }

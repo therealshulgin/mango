@@ -24,7 +24,10 @@ export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
   setSettingsOpen,
   setActiveTab,
 }) => (
-  <main className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
+  <main
+    data-nav-menu="page"
+    className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4"
+  >
     <img
       src={mangoLogo}
       alt="Mango"

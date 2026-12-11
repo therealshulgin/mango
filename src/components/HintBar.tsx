@@ -113,7 +113,7 @@ export const HintBar: React.FC<HintBarProps> = ({
           className="px-1.5 py-0.5 rounded-full font-bold"
           style={{ background: "var(--kbd-bg)" }}
         >
-          {inCatalog || config.view_mode === "grid" ? "← → ↑ ↓" : "← →"}
+          ← → ↑ ↓
         </kbd>
         {t(lang, "footer.navigate")}
       </span>
