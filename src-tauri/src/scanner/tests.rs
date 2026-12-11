@@ -636,3 +636,49 @@ fn played_games_are_never_buried_under_the_rom_collection() {
         ["New recomp", "Played ROM", "Old recomp", "Aero ROM", "Zelda ROM"]
     );
 }
+
+#[test]
+fn a_folder_found_inside_another_joins_it() {
+    // Offered apart, the inner one would be scanned even once turned down: its outer one holds it
+    let groups = BTreeMap::from([
+        (PathBuf::from(r"F:\Emulation\Switch"), vec!["b"]),
+        (PathBuf::from(r"F:\Emulation"), vec!["a"]),
+        (PathBuf::from(r"F:\Emulation\Switch\Ports"), vec!["c"]),
+        (PathBuf::from(r"F:\Emulation 2"), vec!["d"]),
+        (PathBuf::from(r"I:\Emulation"), vec!["e"]),
+    ]);
+    let folded: Vec<(String, Vec<&str>)> = fold_nested(groups, |all, more| all.extend(more))
+        .into_iter()
+        .map(|(path, names)| (path.to_string_lossy().to_string(), names))
+        .collect();
+    assert_eq!(
+        folded,
+        [
+            (r"F:\Emulation".to_string(), vec!["a", "b", "c"]),
+            (r"F:\Emulation 2".to_string(), vec!["d"]),
+            (r"I:\Emulation".to_string(), vec!["e"]),
+        ]
+    );
+}
+
+#[test]
+fn a_folder_picked_by_hand_says_which_recomps_it_holds() {
+    let tmp = TempDir::new();
+    for (folder, exe) in [("Donkey Kong Bananza", "dkb.exe"), (r"Ports\Tears of the Kingdom", "totk.exe")] {
+        let game = tmp.0.join(folder);
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(exe), b"MZ").unwrap();
+    }
+    let found = recomps_in(&tmp.0);
+    assert_eq!(found.path, tmp.0.to_string_lossy());
+    assert_eq!(found.game_count, 2);
+    assert_eq!(
+        found.sample_games,
+        ["Donkey Kong Bananza", "The Legend of Zelda: Tears of the Kingdom"]
+    );
+    // The folder of a game itself, and a folder without any
+    assert_eq!(recomps_in(&tmp.0.join("Donkey Kong Bananza")).game_count, 1);
+    let empty = tmp.0.join("Empty");
+    fs::create_dir_all(&empty).unwrap();
+    assert_eq!(recomps_in(&empty).game_count, 0);
+}

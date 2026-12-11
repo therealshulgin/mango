@@ -12,6 +12,7 @@ import type {
   CatalogResponse,
   DiscoveredFolder,
   DumpCandidate,
+  DumpFolder,
   DllInfo,
   EmulationStatus,
   GameEntry,
@@ -19,6 +20,7 @@ import type {
   GameLogsResponse,
   GameStatusEvent,
   GlobalGraphicsConfig,
+  InstallDrive,
   MangoConfig,
   ModListResponse,
   ProgressEvent,
@@ -48,6 +50,15 @@ export const api = {
   scanLibrary: () => invoke<GameEntry[]>("scan_library"),
   discoverRecompFolders: () =>
     invoke<DiscoveredFolder[]>("discover_recomp_folders"),
+
+  // First launch
+  listInstallDrives: () => invoke<InstallDrive[]>("list_install_drives"),
+  discoverDumpFolders: () => invoke<DumpFolder[]>("discover_dump_folders"),
+  inspectDumpFolder: (path: string) =>
+    invoke<DumpFolder>("inspect_dump_folder", { path }),
+  inspectRecompFolder: (path: string) =>
+    invoke<DiscoveredFolder>("inspect_recomp_folder", { path }),
+
   addManualGame: (req: AddManualGameRequest) =>
     invoke<GameEntry[]>("add_manual_game", { req }),
   updateGameMetadata: (game: GameEntry) =>
@@ -259,6 +270,26 @@ export function formatBytes(bytes: number, lang: "fr" | "en" = "fr"): string {
   const mb = kb / 1024;
   if (mb < 1024) return `${mb.toFixed(1)} ${units[2]}`;
   return `${(mb / 1024).toFixed(2)} ${units[3]}`;
+}
+
+/** Room on a disk, rounded for the eye: "27 Go", "2,4 To". */
+export function formatRoom(bytes: number, lang: "fr" | "en" = "fr"): string {
+  const gb = bytes / 1024 ** 3;
+  const [value, unit] =
+    gb < 1000 ? [gb, lang === "en" ? "GB" : "Go"] : [gb / 1024, lang === "en" ? "TB" : "To"];
+  const digits = new Intl.NumberFormat(lang, { maximumFractionDigits: value < 10 ? 1 : 0 });
+  return `${digits.format(value)} ${unit}`;
+}
+
+const pathKey = (path: string) => path.trim().replace(/[\\/]+$/, "").toLowerCase();
+
+export const samePath = (a: string, b: string): boolean => pathKey(a) === pathKey(b);
+
+/** True for a folder and everything in it. */
+export function isWithin(path: string, folder: string): boolean {
+  const key = pathKey(path);
+  const root = pathKey(folder);
+  return key === root || key.startsWith(`${root}\\`) || key.startsWith(`${root}/`);
 }
 
 /** Last path component, for both `\` and `/` separators. */

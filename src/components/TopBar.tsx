@@ -15,7 +15,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { t, type Lang } from "../lib/i18n";
-import mangoLogo from "../assets/mango-logo.png";
+import { Brand } from "./Brand";
 
 export type MainTab = "library" | "catalog";
 
@@ -94,23 +94,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     >
       {/* Left: Mango Brand + Clean Switch 2 Navigation Pills */}
       <div className="flex items-center gap-5">
-        <div className="flex items-center gap-2.5">
-          <img
-            src={mangoLogo}
-            alt="Mango"
-            draggable={false}
-            className="w-10 h-10 object-contain drop-shadow-md select-none"
-          />
-          <div className="leading-tight">
-            <div className="font-bold text-base tracking-tight">Mango</div>
-            <div
-              className="text-[11px] font-medium tabular-nums"
-              style={{ color: "var(--text-muted)" }}
-            >
-              Recomp OS{version && ` · v${version}`}
-            </div>
-          </div>
-        </div>
+        <Brand subtitle={version ? `Recomp OS · v${version}` : "Recomp OS"} />
 
         <nav
           className="flex items-center p-1 rounded-full gap-1"

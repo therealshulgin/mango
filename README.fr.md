@@ -33,7 +33,8 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ### Bibliothèque Console & Détection Multi-Disques
 - **Carrousel Switch 2 & Vue Grille** - Thèmes sombre et clair, sons d'interface Switch désactivables, navigation clavier et manette, interface bilingue **Français / Anglais**.
-- **Scanner récursif universel** - Ajoutez un ou plusieurs dossiers sur n'importe quel disque (ou cliquez sur **Détection auto des disques**) : Mango repère automatiquement vos recomp', leurs versions, exécutables, sauvegardes, mods et fichiers `.ini`.
+- **Premier lancement guidé** - Trois écrans préparent Mango : le dossier d'installation, avec la place libre sur chaque disque, vos dossiers de dumps et les recomp' déjà installés. Mango trouve ces deux derniers sur vos disques, et une manette suffit pour tout parcourir.
+- **Scanner récursif universel** - Ajoutez un ou plusieurs dossiers sur n'importe quel disque (ou cliquez sur **Détecter sur les disques**) : Mango repère automatiquement vos recomp', leurs versions, exécutables, sauvegardes, mods et fichiers `.ini`.
 - **Disques externes & jeux cassés** - Les jeux sur SSD débranché restent affichés avec un badge **Disque débranché** jusqu'au prochain branchement. Un jeu dont les fichiers ont disparu alors que son disque est branché (supprimés, ou mis en quarantaine par l'antivirus) affiche **Fichiers manquants**, et un bouton **Réinstaller** remet la même recomp' dans son dossier, avec son temps de jeu, sa jaquette et ses sauvegardes.
 - **Lancement Windows fluide** - Prise en charge transparente de l'élévation UAC pour les exécutables administrateur, suivi du temps de jeu et arrêt propre.
 - **Mode Portable** - Créez un fichier vide `portable.txt` à côté de `Mango.exe` pour stocker toute votre configuration, vos jaquettes, vos DLL DLSS/FSR et vos sauvegardes dans un dossier local `data/`.
@@ -69,10 +70,12 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 ## Démarrage rapide
 
 1. **Téléchargez** la dernière version de `Mango.exe` dans [Releases](https://github.com/therealshulgin/mango/releases) (ou [compilez depuis les sources](#compiler-depuis-les-sources)).
-2. **Lancez `Mango.exe`** puis ouvrez **Paramètres** (roue crantée en haut à droite) :
-   - Cliquez sur **Détection auto (disques)** ou **Ajouter un dossier** pour indiquer où se trouvent vos recomp'.
-   - *(Optionnel)* Ajoutez vos **dossiers de dumps** et activez **Jeux N64 émulés** pour jouer à vos ROM N64.
-   - *(Optionnel)* Configurez l'onglet **Graphismes & DLSS** pour définir vos réglages globaux et synchroniser vos DLL DLSS/FSR.
+2. **Lancez `Mango.exe`**. La première fois, trois écrans préparent tout :
+   - le **dossier d'installation** des recomp' du catalogue, avec la place libre sur chaque disque ;
+   - vos **dossiers de dumps**, trouvés sur vos disques, et l'interrupteur **Jeux N64 émulés** pour jouer à leurs ROM N64 ;
+   - les **recomp' déjà installés**, trouvés eux aussi sur vos disques.
+
+   Tout se modifie ensuite dans **Paramètres** (roue crantée en haut à droite), avec les réglages globaux de l'onglet **Graphismes & DLSS**.
 3. **Jouez !** Les jaquettes se téléchargent automatiquement, les mises à jour sont vérifiées en arrière-plan, et tous les outils (`.ini`, Mods, Saves, Logs) sont accessibles depuis la fiche de chaque jeu (`X` / `Espace` / clic droit).
 
 > **Astuce - Mode Portable :** Créez un fichier vide nommé `portable.txt` dans le même dossier que `Mango.exe`. Mango stockera automatiquement toutes ses données dans `./data/`.

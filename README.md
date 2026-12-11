@@ -33,6 +33,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ### Console-Inspired Library & Multi-Drive Discovery
 - **Switch 2 Carousel & Grid View** - Dark & Light themes, optional Switch UI sound effects, keyboard and controller navigation, and instant **English / French** switching.
+- **Guided First Launch** - Three screens get Mango ready: the install folder, with the room left on each drive, your dump folders, and the recomps already installed. Mango finds the last two on your drives, and a controller is enough to go through.
 - **Universal Recursive Scanner** - Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
 - **Unplugged Drives & Broken Games** - Games stored on external SSDs stay in your library with a **Drive unplugged** badge until the drive is reconnected. A game whose files went missing while its drive is plugged in (deleted, or quarantined by an antivirus) shows **Files missing** instead, and a **Reinstall** button puts the same recomp back into its folder, keeping its play time, cover and saves.
 - **Seamless Windows Launching** - Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and clean stop controls.
@@ -69,10 +70,12 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ## Quick Start
 
 1. **Download** the latest `Mango.exe` from [Releases](https://github.com/therealshulgin/mango/releases) (or [build from source](#building-from-source)).
-2. **Launch `Mango.exe`** and open **Settings** (gear icon in the top-right):
-   - Click **Auto-detect drives** or **Add folder** to point Mango to your recompilation folder(s).
-   - *(Optional)* Add your **dump folders** and turn on **Emulated N64 games** to play your N64 ROMs.
-   - *(Optional)* Configure **Graphics & DLSS** global overrides and harvest/deploy your DLSS/FSR runtimes.
+2. **Launch `Mango.exe`**. The first time, three screens get everything ready:
+   - the **install folder** for the recomps of the catalog, with the room left on each drive;
+   - your **dump folders**, found on your drives, and the **Emulated N64 games** switch to play their N64 ROMs;
+   - the **recomps already installed**, found on your drives too.
+
+   All of it can be changed later in **Settings** (gear icon in the top-right), along with the **Graphics & DLSS** global overrides.
 3. **Enjoy!** Covers fetch automatically, updates are checked in the background, and every game's `.ini`, mods, save backups, and logs are available from its detail drawer (`X` / `Space` / right-click).
 
 > **Tip - Portable Mode:** Create an empty file named `portable.txt` in the same folder as `Mango.exe`. Mango will automatically store all settings, artwork, runtimes, and save backups inside `./data/`.

@@ -27,6 +27,17 @@ export function t(
   return str;
 }
 
+/** Texts that count: `key` for several, `keyOne` for a single one. */
+type CountKey = {
+  [K in TranslationKey]: `${K}One` extends TranslationKey ? K : never;
+}[TranslationKey];
+
+/** A text with its `{count}`, in the singular when the language wants it (French does for 0). */
+export function tCount(lang: Lang, key: CountKey, count: number): string {
+  const single = lang === "fr" ? count < 2 : count === 1;
+  return t(lang, single ? `${key}One` : key, { count });
+}
+
 /**
  * Coded backend errors, `CODE` or `CODE|value|value...`: the key that words each one, then the
  * names of its values in order. The last value takes the rest of the line, `|` included, and a

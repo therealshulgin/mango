@@ -171,6 +171,14 @@ export function moveInGrid(root: HTMLElement, direction: NavDirection): boolean 
   return true;
 }
 
+/** Puts the player on `el` when a page opens, with its ring unless the mouse is in use. */
+export function startOn(el: HTMLElement): void {
+  here = el;
+  goal = null;
+  el.focus({ preventScroll: true });
+  if (!byMouse) mark(el);
+}
+
 /** The `data-nav-key` of the tile the player is on, if any. */
 export function focusedTileKey(root: HTMLElement): string | null {
   const active = document.activeElement;

@@ -17,4 +17,6 @@ export const DEFAULT_CONFIG: MangoConfig = {
   show_unprepared: true,
   dump_dirs: [],
   n64_emulation: false,
+  // Only config.json can tell a first launch
+  setup_done: true,
 };

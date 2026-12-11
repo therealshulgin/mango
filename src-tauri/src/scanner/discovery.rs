@@ -269,14 +269,10 @@ pub fn sort_library(entries: &mut [GameEntry]) {
     });
 }
 
-/// Quick multi-drive auto-discovery for public/multi-PC onboarding.
-/// Checks RecompLauncher folders and common game roots across all mounted drives (C:\..Z:\).
-pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredFolder> {
-    let normalized_existing: HashSet<String> = existing_scan_dirs
-        .iter()
-        .map(|s| s.trim_end_matches(['\\', '/']).to_lowercase())
-        .collect();
-
+/// Folders of this PC where games are likely to be, on every drive: RecompLauncher's, the usual
+/// names (in the home folder too), and those at the top of a drive whose name tells of emulation,
+/// recomps or the Switch. `also` adds the names one search looks for on top of these.
+pub(crate) fn likely_folders(also: fn(&str) -> bool) -> Vec<PathBuf> {
     let mut candidate_roots: Vec<PathBuf> = Vec::new();
 
     if let Some(local) = dirs::data_local_dir() {
@@ -294,6 +290,7 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
                 candidate_roots.push(p);
             }
         }
+        candidate_roots.extend(folders_named(&home, also));
     }
 
     let common_names = [
@@ -308,78 +305,98 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
         "Nintendo",
         "Nintendo Switch",
     ];
-    for letter in b'C'..=b'Z' {
-        let drive_str = format!("{}:\\", letter as char);
-        let drive = Path::new(&drive_str);
-        if !drive.is_dir() {
-            continue;
-        }
+    for drive in crate::drives::searched() {
         for name in &common_names {
             let p = drive.join(name);
             if p.is_dir() {
                 candidate_roots.push(p);
             }
         }
-        // Also inspect top-level directories whose name mentions emulation/recomp/switch
-        if let Ok(entries) = fs::read_dir(drive) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if !p.is_dir() || should_skip_dir(&p) {
-                    continue;
-                }
-                let n = p
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_lowercase();
-                if n.contains("emul") || n.contains("recomp") || n.contains("switch") {
-                    candidate_roots.push(p);
-                }
-            }
-        }
+        candidate_roots.extend(folders_named(&drive, |n| {
+            n.contains("emul") || n.contains("recomp") || n.contains("switch") || also(n)
+        }));
     }
 
-    // Deduplicate roots
-    let mut visited_roots = HashSet::new();
-    let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut seen = HashSet::new();
+    candidate_roots.retain(|root| seen.insert(path_key(root)));
+    candidate_roots
+}
+
+/// The folders right inside `dir` whose lowercase name `wanted` keeps.
+fn folders_named(dir: &Path, wanted: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|p| !should_skip_dir(p))
+        .filter(|p| wanted(&p.file_name().unwrap_or_default().to_string_lossy().to_lowercase()))
+        .filter(|p| p.is_dir())
+        .collect()
+}
+
+/// Folders found inside another one join it: searching the outer folder finds what they hold.
+pub(crate) fn fold_nested<T>(
+    groups: BTreeMap<PathBuf, T>,
+    mut join: impl FnMut(&mut T, T),
+) -> Vec<(PathBuf, T)> {
+    let mut out: Vec<(PathBuf, T)> = Vec::new();
+    for (path, found) in groups {
+        match out.last_mut() {
+            // Paths sort folder by folder: a folder comes right before all it holds
+            Some((outer, all)) if path.starts_with(&*outer) => join(all, found),
+            _ => out.push((path, found)),
+        }
+    }
+    out
+}
+
+/// Quick multi-drive auto-discovery for public/multi-PC onboarding: the folders holding the
+/// recomps found in the likely folders of every drive, the fullest first.
+pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredFolder> {
+    let existing: HashSet<String> =
+        existing_scan_dirs.iter().map(|s| path_key(Path::new(s))).collect();
+    let mut grouped: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
     let mut seen_game_ids = HashSet::new();
     let mut walked_dirs = HashMap::new();
 
-    for root in candidate_roots {
-        let norm = root
-            .to_string_lossy()
-            .trim_end_matches(['\\', '/'])
-            .to_lowercase();
-        if !visited_roots.insert(norm) {
-            continue;
-        }
+    for root in likely_folders(|_| false) {
         let mut found = Vec::new();
         walk_detect_recursive(&root, 0, 4, &mut found, &mut seen_game_ids, &mut walked_dirs);
         for g in found {
             // Group by parent directory of each detected game folder (e.g. D:\Games\Recomps)
-            let parent = Path::new(&g.install_dir)
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|| g.install_dir.clone());
+            let folder = Path::new(&g.install_dir);
+            let parent = folder.parent().unwrap_or(folder).to_path_buf();
             grouped.entry(parent).or_default().push(g.name);
         }
     }
 
-    let mut out: Vec<DiscoveredFolder> = grouped
+    let mut out: Vec<DiscoveredFolder> = fold_nested(grouped, |all, names| all.extend(names))
         .into_iter()
-        .map(|(path, mut names)| {
-            names.sort();
-            let norm = path.trim_end_matches(['\\', '/']).to_lowercase();
-            let already_added = normalized_existing.contains(&norm);
-            DiscoveredFolder {
-                path,
-                game_count: names.len(),
-                sample_games: names.into_iter().take(5).collect(),
-                already_added,
-            }
+        .map(|(path, names)| DiscoveredFolder {
+            already_added: existing.contains(&path_key(&path)),
+            ..discovered(&path, names)
         })
         .collect();
 
     out.sort_by(|a, b| b.game_count.cmp(&a.game_count).then_with(|| a.path.cmp(&b.path)));
     out
+}
+
+/// What a scan would find in one folder, the player's choice: its recomps, if any.
+pub fn recomps_in(folder: &Path) -> DiscoveredFolder {
+    let mut found = Vec::new();
+    walk_detect_recursive(folder, 0, 4, &mut found, &mut HashSet::new(), &mut HashMap::new());
+    discovered(folder, found.into_iter().map(|g| g.name).collect())
+}
+
+fn discovered(path: &Path, mut names: Vec<String>) -> DiscoveredFolder {
+    names.sort();
+    DiscoveredFolder {
+        path: path.to_string_lossy().to_string(),
+        game_count: names.len(),
+        sample_games: names.into_iter().take(5).collect(),
+        already_added: false,
+    }
 }

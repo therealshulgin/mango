@@ -23,6 +23,7 @@ use crate::models::{DumpCandidate, PrepareInputSpec};
 mod walk;
 mod names;
 mod headers;
+mod discover;
 #[cfg(test)]
 mod tests;
 
@@ -32,6 +33,7 @@ use self::walk::*;
 use self::names::*;
 #[allow(unused_imports)]
 use self::headers::*;
+pub use self::discover::{discover_folders, dumps_in};
 
 /// Known good dumps are CRC-checked up to this size (N64 ROMs, small packages).
 const CRC_MAX_SIZE: u64 = 256 * 1024 * 1024;
@@ -108,7 +110,7 @@ const N64_ROM_MAX_SIZE: u64 = 128 * 1024 * 1024;
 pub(crate) fn n64_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
     let roots = distinct_roots(dump_dirs);
     let extensions: HashSet<String> = N64_EXTENSIONS.iter().map(|e| e.to_string()).collect();
-    walk(&roots, &extensions, &HashSet::new(), false)
+    walk(&roots, &extensions, &HashSet::new(), false, &WIZARD, |_| false)
         .into_iter()
         .filter(|f| !f.folder && (0x1000..=N64_ROM_MAX_SIZE).contains(&f.size))
         .filter(|f| n64_game_code(&f.path).is_some())
@@ -173,10 +175,11 @@ fn find_candidates_in(
     }
     let want_folders = needs.iter().any(|n| n.accepts_folder && n.key_file.is_none());
     // A CRC reads a whole file: none is computed past the time the walk has (DATA-07)
-    let deadline = Instant::now() + TIME_BUDGET;
+    let deadline = Instant::now() + WIZARD.time;
     // The game's own folder, or one holding it, is never its dump: Wonder installed inside its
     // extracted dump got that folder offered, and its builder refused it (HANDOVER-16)
-    let found: Vec<Found> = walk(&distinct_roots(dump_dirs), &extensions, &file_names, want_folders)
+    let roots = distinct_roots(dump_dirs);
+    let found: Vec<Found> = walk(&roots, &extensions, &file_names, want_folders, &WIZARD, |_| false)
         .into_iter()
         .filter(|f| !(f.folder && holds_folder(&f.path, install_dir)))
         .collect();

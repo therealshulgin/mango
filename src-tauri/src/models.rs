@@ -132,6 +132,10 @@ pub struct MangoConfig {
     /// The N64 ROMs of the dump folders join the library, played through the emulator.
     #[serde(default)]
     pub n64_emulation: bool,
+    /// The first launch has been through its setup screens. Settings from before they existed
+    /// count as set up.
+    #[serde(default = "default_true")]
+    pub setup_done: bool,
 }
 
 impl Default for MangoConfig {
@@ -435,6 +439,37 @@ pub struct DiscoveredFolder {
     pub game_count: usize,
     pub sample_games: Vec<String>,
     pub already_added: bool,
+}
+
+/// A folder that holds dumps, and what is in it, subfolders included.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DumpFolder {
+    pub path: String,
+    pub n64_roms: usize,
+    /// `.nup` packages.
+    pub nup: usize,
+    /// XCI and NSP files, compressed or not.
+    pub packages: usize,
+    pub iso: usize,
+    /// Extracted games: folders holding exefs and romfs.
+    pub extracted: usize,
+    /// Holds a prod.keys.
+    pub keys: bool,
+}
+
+/// A disk games can be installed on, as the first launch shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallDrive {
+    /// "F:"
+    pub letter: String,
+    /// The name of the disk, when it has one.
+    pub label: String,
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+    /// Where games would go on this disk.
+    pub folder: String,
+    /// The one to offer first.
+    pub suggested: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -10,7 +10,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { api, baseName } from "../lib/api";
+import { api, baseName, samePath } from "../lib/api";
 import { own } from "../lib/own";
 import { useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
@@ -96,9 +96,6 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
       cancelled = true;
     };
   }, [game.id, searchable, dumpKey]);
-
-  const samePath = (a: string, b: string) =>
-    a.trim().toLowerCase() === b.trim().toLowerCase();
 
   const foundLabel = (c: DumpCandidate) => {
     if (c.reason === "emulator") {

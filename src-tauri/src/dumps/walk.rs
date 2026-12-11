@@ -2,11 +2,20 @@
 
 use super::*;
 
-/// Folders deeper than this under a dump folder aren't searched.
-pub(super) const MAX_DEPTH: usize = 10;
-/// Entries listed at most, and time spent at most, so a whole drive can't stall the wizard.
-pub(super) const MAX_ENTRIES: usize = 250_000;
-pub(super) const TIME_BUDGET: Duration = Duration::from_secs(12);
+/// How far a walk goes, so a whole drive can't stall it.
+pub(super) struct Reach {
+    /// Folders deeper than this under a root aren't searched.
+    pub(super) depth: usize,
+    /// Entries listed at most.
+    pub(super) entries: usize,
+    /// Time spent at most.
+    pub(super) time: Duration,
+}
+
+/// The wizard's: the player waits for it.
+pub(super) const WIZARD: Reach =
+    Reach { depth: 10, entries: 250_000, time: Duration::from_secs(12) };
+
 /// The dump folders that exist, without the ones inside another.
 pub(super) fn distinct_roots(dirs: &[String]) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = dirs
@@ -38,19 +47,26 @@ pub(super) fn skipped_dir(name: &str) -> bool {
             .contains(&lower.as_str())
 }
 
+/// The files of `roots` with one of these extensions or names and, with `want_folders`, the
+/// extracted games. A folder `left_out` says yes to is not entered.
 pub(super) fn walk(
     roots: &[PathBuf],
     extensions: &HashSet<String>,
     file_names: &HashSet<String>,
     want_folders: bool,
+    reach: &Reach,
+    left_out: fn(&Path) -> bool,
 ) -> Vec<Found> {
     let started = Instant::now();
     let mut listed = 0usize;
     let mut out = Vec::new();
     let mut stack: Vec<(PathBuf, usize)> = roots.iter().rev().map(|r| (r.clone(), 0)).collect();
     while let Some((dir, depth)) = stack.pop() {
-        if listed >= MAX_ENTRIES || started.elapsed() > TIME_BUDGET {
+        if listed >= reach.entries || started.elapsed() > reach.time {
             break;
+        }
+        if left_out(&dir) {
+            continue;
         }
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
@@ -67,7 +83,7 @@ pub(super) fn walk(
                 let lower = name.to_ascii_lowercase();
                 exefs |= lower == "exefs";
                 romfs |= lower == "romfs";
-                if depth < MAX_DEPTH && !skipped_dir(&name) {
+                if depth < reach.depth && !skipped_dir(&name) {
                     subdirs.push(entry.path());
                 }
             } else if kind.is_file() {

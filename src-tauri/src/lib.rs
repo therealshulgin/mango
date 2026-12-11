@@ -4,6 +4,7 @@ mod catalog;
 mod commands;
 mod config;
 mod diagnostics;
+mod drives;
 mod dumps;
 mod emulation;
 mod graphics;
@@ -77,6 +78,10 @@ pub fn run() {
             commands::catalog::export_catalog_json,
             commands::catalog::check_catalog_status,
             commands::library::discover_recomp_folders,
+            commands::setup::list_install_drives,
+            commands::setup::discover_dump_folders,
+            commands::setup::inspect_dump_folder,
+            commands::setup::inspect_recomp_folder,
             commands::settings::inspect_runtimes,
             commands::settings::import_runtime_dll,
             commands::settings::sync_runtimes_from_library,

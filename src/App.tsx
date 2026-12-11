@@ -12,6 +12,7 @@ import { PlatformEmpty } from "./components/library/PlatformEmpty";
 import { KindFilter, type GameKind } from "./components/KindFilter";
 import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
+import { SetupGuide } from "./components/setup/SetupGuide";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { TopBar, type MainTab } from "./components/TopBar";
 import { UpdateBanner } from "./components/UpdateBanner";
@@ -21,6 +22,7 @@ import { useAppBootstrap } from "./hooks/useAppBootstrap";
 import { useAppNavigation } from "./hooks/useAppNavigation";
 import { useLibraryActions } from "./hooks/useLibraryActions";
 import { useSettingsActions } from "./hooks/useSettingsActions";
+import { useSetup } from "./hooks/useSetup";
 import { api, baseName, isWebUrl } from "./lib/api";
 import { gameKey, groupCatalog } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
@@ -423,7 +425,17 @@ export default function App() {
     persistConfig,
   });
 
+  const setup = useSetup({
+    config,
+    configLoaded,
+    configRef,
+    library,
+    persistConfig,
+    setActiveTab,
+  });
+
   const anyModalOpen =
+    setup.open ||
     Boolean(openGroup) ||
     Boolean(detailGame) ||
     Boolean(artworkGame) ||
@@ -435,6 +447,8 @@ export default function App() {
   const pipelineBusy = Boolean(updatingGameId || installingCatalogId);
 
   const { padName } = useAppNavigation({
+    setupOpen: setup.open,
+    onSetupBack: setup.back,
     gridRef,
     openGroup,
     setOpenGameKey,
@@ -474,6 +488,11 @@ export default function App() {
 
   const ambientAccent = focusedGame?.accent_color || "#FF6B4A";
 
+  const handleToggleLang = () => {
+    sounds.tick();
+    persistConfig({ ...config, language: lang === "fr" ? "en" : "fr" });
+  };
+
   return (
     <div
       className="h-full w-full flex flex-col relative overflow-hidden transition-colors duration-300"
@@ -489,11 +508,7 @@ export default function App() {
 
       <TopBar
         lang={lang}
-        onToggleLang={() => {
-          sounds.tick();
-          const nextLang = lang === "fr" ? "en" : "fr";
-          persistConfig({ ...config, language: nextLang });
-        }}
+        onToggleLang={handleToggleLang}
         activeTab={activeTab}
         onTabChange={(tab) => {
           sounds.tick();
@@ -671,6 +686,20 @@ export default function App() {
         unpreparedCount={unpreparedCount}
         persistConfig={persistConfig}
       />
+
+      {/* First launch, over everything but the progress banner and the toasts */}
+      {setup.open && (
+        <SetupGuide
+          lang={lang}
+          config={config}
+          step={setup.step}
+          onStep={setup.setStep}
+          onBack={setup.back}
+          onToggleLang={handleToggleLang}
+          onFinish={setup.finish}
+          onToast={showToast}
+        />
+      )}
 
       {/* Drawers & Modals */}
       {detailGame && (

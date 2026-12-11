@@ -9,7 +9,17 @@ import type { GameEntry, MangoConfig } from "../types/mango";
 
 const TAB_ORDER: MainTab[] = ["library", "catalog"];
 
+const ARROWS = new Map<string, PadAction>([
+  ["ArrowLeft", "left"],
+  ["ArrowRight", "right"],
+  ["ArrowUp", "up"],
+  ["ArrowDown", "down"],
+]);
+
 interface UseAppNavigationParams {
+  /** The first launch's screens, over everything else. */
+  setupOpen: boolean;
+  onSetupBack: () => void;
   gridRef: React.RefObject<HTMLDivElement | null>;
   openGroup: CatalogGroup | null;
   setOpenGameKey: React.Dispatch<React.SetStateAction<string | null>>;
@@ -42,6 +52,8 @@ interface UseAppNavigationParams {
  * and the catalog, switches tabs, opens and closes the windows. Returns the gamepad name.
  */
 export function useAppNavigation({
+  setupOpen,
+  onSetupBack,
   gridRef,
   openGroup,
   setOpenGameKey,
@@ -81,6 +93,20 @@ export function useAppNavigation({
   // Unified Nintendo Switch 2 navigation handler (Keyboard + Gamepad)
   const handleNavAction = useCallback(
     (action: PadAction) => {
+      if (setupOpen) {
+        const screen = topDialog();
+        if (action === "back") {
+          onSetupBack();
+        } else if (!screen) {
+          return;
+        } else if (action === "confirm") {
+          activateFocused(screen);
+        } else if (action === "left" || action === "right" || action === "up" || action === "down") {
+          if (moveInGrid(screen, action)) sounds.tick();
+        }
+        return;
+      }
+
       if (action === "back") {
         // The prepare wizard first: it opens on its own after a catalog install, over a game
         // sheet the player may have opened meanwhile
@@ -195,6 +221,8 @@ export function useAppNavigation({
       }
     },
     [
+      setupOpen,
+      onSetupBack,
       openGroup,
       prepareGame,
       artworkGame,
@@ -223,6 +251,14 @@ export function useAppNavigation({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+      // Nothing to type in there: the arrows move as the controller does
+      const arrow = setupOpen ? ARROWS.get(e.key) : undefined;
+      if (arrow) {
+        e.preventDefault();
+        handleNavAction(arrow);
+        return;
+      }
 
       if (anyModalOpen) {
         if (e.key === "Escape" && !e.repeat) {
@@ -278,7 +314,7 @@ export function useAppNavigation({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleNavAction, anyModalOpen, activeTab, config.view_mode]);
+  }, [handleNavAction, setupOpen, anyModalOpen, activeTab, config.view_mode]);
 
   return { padName };
 }

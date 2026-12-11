@@ -451,7 +451,7 @@ fn a_dump_listed_without_its_size_is_checked_on_files_that_fit_only() {
     let facts = facts_of(&file, true);
     let names = GameNames::new("Test Game");
     let families = HashSet::new();
-    let in_time = score(&needs[0], &file, &facts, &names, &families, Instant::now() + TIME_BUDGET);
+    let in_time = score(&needs[0], &file, &facts, &names, &families, Instant::now() + WIZARD.time);
     assert_eq!(in_time.map(|s| s.reason), Some("verified"));
     let late = score(&needs[0], &file, &facts, &names, &families, Instant::now());
     assert_eq!(late.map(|s| s.reason), Some("name"));

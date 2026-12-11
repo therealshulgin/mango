@@ -77,6 +77,8 @@ export interface MangoConfig {
   dump_dirs: string[];
   /** The N64 ROMs of the dump folders join the library, played through the emulator. */
   n64_emulation: boolean;
+  /** The first launch has been through its setup screens. */
+  setup_done: boolean;
 }
 
 export interface AutoFetchResult {
@@ -289,6 +291,33 @@ export interface DiscoveredFolder {
   game_count: number;
   sample_games: string[];
   already_added: boolean;
+}
+
+/** A folder that holds dumps, and what is in it, subfolders included. */
+export interface DumpFolder {
+  path: string;
+  n64_roms: number;
+  nup: number;
+  /** XCI and NSP files, compressed or not. */
+  packages: number;
+  iso: number;
+  /** Extracted games (exefs and romfs). */
+  extracted: number;
+  /** Holds a prod.keys. */
+  keys: boolean;
+}
+
+/** A disk games can be installed on, as the first launch shows it. */
+export interface InstallDrive {
+  /** "F:" */
+  letter: string;
+  label: string;
+  free_bytes: number;
+  total_bytes: number;
+  /** Where games would go on this disk. */
+  folder: string;
+  /** The one to offer first. */
+  suggested: boolean;
 }
 
 export interface DllInfo {

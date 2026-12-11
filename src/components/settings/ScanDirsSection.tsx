@@ -1,5 +1,6 @@
 import React from "react";
 import { FolderPlus, Loader2, Radar, Trash2 } from "lucide-react";
+import { isWithin } from "../../lib/api";
 import { t, type Lang } from "../../lib/i18n";
 import type { DiscoveredFolder, GameEntry, MangoConfig } from "../../types/mango";
 
@@ -30,14 +31,8 @@ export const ScanDirsSection: React.FC<ScanDirsSectionProps> = ({
   onAddDiscovered: handleAddDiscovered,
   onRemoveScanDir: handleRemoveScanDir,
 }) => {
-  const countGamesInDir = (dir: string) => {
-    const norm = dir.trim().replace(/[\\/]+$/, "").toLowerCase();
-    return library.filter((g) => {
-      if (g.hidden) return false;
-      const gdir = g.install_dir.trim().replace(/[\\/]+$/, "").toLowerCase();
-      return gdir === norm || gdir.startsWith(norm + "\\") || gdir.startsWith(norm + "/");
-    }).length;
-  };
+  const countGamesInDir = (dir: string) =>
+    library.filter((g) => !g.hidden && isWithin(g.install_dir, dir)).length;
 
   return (
     <section className="space-y-2.5">

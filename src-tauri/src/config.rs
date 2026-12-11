@@ -82,6 +82,38 @@ fn library_path() -> PathBuf {
     app_data_dir().join("library.json")
 }
 
+/// Where new recomps go until the player chooses a folder.
+pub fn default_install_dir() -> PathBuf {
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from(r"C:\Games"))
+        .join("Games")
+        .join("Mango")
+}
+
+/// The interface language of a first launch, after the display language of Windows.
+#[cfg(windows)]
+fn system_language() -> &'static str {
+    // SAFETY: takes nothing, reads a setting of the session
+    language_for(unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() })
+}
+
+#[cfg(not(windows))]
+fn system_language() -> &'static str {
+    "fr"
+}
+
+/// French for a French Windows (a `LANGID`: its low 10 bits are the language, the others the
+/// country), English for any other.
+#[cfg(windows)]
+fn language_for(langid: u16) -> &'static str {
+    const LANG_FRENCH: u16 = 0x0c;
+    if langid & 0x3ff == LANG_FRENCH {
+        "fr"
+    } else {
+        "en"
+    }
+}
+
 /// Public-ready default config with zero hardcoded user drive letters.
 /// Auto-detects RecompLauncher's existing library folder if present on the machine.
 pub fn default_config() -> MangoConfig {
@@ -97,28 +129,22 @@ pub fn default_config() -> MangoConfig {
         }
     }
 
-    let default_install_dir = dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from(r"C:\Games"))
-        .join("Games")
-        .join("Mango")
-        .to_string_lossy()
-        .to_string();
-
     MangoConfig {
         scan_dirs,
-        default_install_dir,
+        default_install_dir: default_install_dir().to_string_lossy().to_string(),
         theme: "dark".to_string(),
         sounds_enabled: true,
         controller_layout: "nintendo".to_string(),
         steamgriddb_api_key: String::new(),
         minimize_on_launch: false,
         view_mode: "carousel".to_string(),
-        language: "fr".to_string(),
+        language: system_language().to_string(),
         global_graphics: GlobalGraphicsConfig::default(),
         dump_dirs: Vec::new(),
         n64_emulation: false,
         catalog_url: String::new(),
         show_unprepared: true,
+        setup_done: false,
     }
 }
 
@@ -234,4 +260,35 @@ pub fn load_library() -> Vec<GameEntry> {
 pub fn save_library(games: &[GameEntry]) -> Result<(), String> {
     let json = serde_json::to_string_pretty(games).map_err(|e| e.to_string())?;
     write_atomic(&library_path(), json.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_first_launch_goes_through_the_setup_screens() {
+        assert!(!default_config().setup_done);
+        // Settings saved before the setup screens existed, whatever else they lack
+        let old = r#"{ "scan_dirs": ["D:\\Games"], "theme": "light" }"#;
+        let cfg: MangoConfig = serde_json::from_str(old).unwrap();
+        assert!(cfg.setup_done);
+        assert_eq!(cfg.language, "fr", "the language they were shown in");
+        // Closed halfway: the screens come back
+        let halfway = serde_json::to_string(&default_config()).unwrap();
+        assert!(!serde_json::from_str::<MangoConfig>(&halfway).unwrap().setup_done);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_first_launch_speaks_the_language_of_windows() {
+        // France, Belgium, Canada
+        for langid in [0x040c, 0x080c, 0x0c0c] {
+            assert_eq!(language_for(langid), "fr");
+        }
+        // United States, Germany, Japan, Brazil
+        for langid in [0x0409, 0x0407, 0x0411, 0x0416] {
+            assert_eq!(language_for(langid), "en");
+        }
+    }
 }

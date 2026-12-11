@@ -9,3 +9,4 @@ pub mod settings;
 pub mod diagnostics;
 pub mod saves;
 pub mod emulation;
+pub mod setup;
