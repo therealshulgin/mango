@@ -1,6 +1,6 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog, type OpenDialogOptions } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AddManualGameRequest,
@@ -39,6 +39,21 @@ import type {
 const THUMB_SIDE = Math.ceil(
   Math.max(256, window.screen.width / 6) * (window.devicePixelRatio || 1)
 );
+
+let picking = false;
+
+/** Asks for one file or folder; null when the player gives up, or is already asked for one. */
+async function pickOne(options: OpenDialogOptions): Promise<string | null> {
+  // A double click on a button opened two pickers of Windows
+  if (picking) return null;
+  picking = true;
+  try {
+    const res: string | string[] | null = await openDialog(options);
+    return typeof res === "string" ? res : null;
+  } finally {
+    picking = false;
+  }
+}
 
 export const api = {
   getConfig: () => invoke<MangoConfig>("get_config"),
@@ -213,23 +228,16 @@ export const api = {
     optionIds: string[]
   ) => invoke<GameEntry>("run_prepare_wizard", { gameId, inputs, optionIds }),
 
-  pickFolder: async (title: string): Promise<string | null> => {
-    const res = await openDialog({ directory: true, multiple: false, title });
-    return typeof res === "string" ? res : null;
-  },
+  pickFolder: (title: string): Promise<string | null> =>
+    pickOne({ directory: true, multiple: false, title }),
 
-  pickFile: async (
-    title: string,
-    extensions: string[]
-  ): Promise<string | null> => {
-    const res = await openDialog({
+  pickFile: (title: string, extensions: string[]): Promise<string | null> =>
+    pickOne({
       directory: false,
       multiple: false,
       title,
       filters: [{ name: title, extensions }],
-    });
-    return typeof res === "string" ? res : null;
-  },
+    }),
 
   assetUrl: (filePath?: string | null): string | null => {
     if (!filePath) return null;

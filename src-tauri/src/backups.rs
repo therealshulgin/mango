@@ -55,7 +55,8 @@ fn sanitize_label(raw: &str) -> String {
         .trim()
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            // Letters of every script: "Après le château" was shown as "Apr_s le ch_teau"
+            if c.is_alphanumeric() || c == '-' || c == '_' {
                 c
             } else if c.is_whitespace() {
                 '-'
@@ -549,6 +550,19 @@ mod tests {
         assert_eq!(refused, "BACKUP_OTHER_ROM");
         assert_eq!(fs::read(&mine).unwrap(), b"now");
         assert_eq!(fs::read_dir(&saves).unwrap().count(), 1, "nothing left behind");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_s_note_keeps_its_accents() {
+        assert_eq!(sanitize_label("Après le château"), "Après-le-château");
+        assert_eq!(sanitize_label(r" a\b/c:d*e? "), "a_b_c_d_e");
+        assert_eq!(sanitize_label("../.."), "snapshot");
+        let dir = std::env::temp_dir().join(format!("mango-note-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = unique_backup_path(&dir, "20261211-160000-000", "manual", &sanitize_label("Après le château"));
+        fs::write(&path, b"zip").unwrap();
+        assert_eq!(parse_backup_info(&path).unwrap().label, "Après le château");
         let _ = fs::remove_dir_all(&dir);
     }
 

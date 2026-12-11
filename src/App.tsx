@@ -269,29 +269,34 @@ export default function App() {
     [library]
   );
 
-  // Cartridges whose recomp is installed: that recomp stands for the game, not its ROM
-  const recompCartridges = useMemo(
-    () =>
-      new Set(
-        catalog
-          .filter((item) => installedRepos.has(item.repo.toLowerCase()))
-          .flatMap((item) => item.n64_ids ?? [])
-      ),
-    [catalog, installedRepos]
+  const isShown = useCallback(
+    (g: GameEntry) => !g.hidden && (config.show_unprepared || !neverPrepared(g)),
+    [config.show_unprepared]
   );
+
+  // Cartridges whose recomp is in the library: that recomp stands for the game, not its ROM. One
+  // left out of it (never prepared, taken out) does not: the game would be nowhere
+  const recompCartridges = useMemo(() => {
+    const repos = new Set(library.filter(isShown).map((g) => g.repo?.toLowerCase()));
+    return new Set(
+      catalog
+        .filter((item) => repos.has(item.repo.toLowerCase()))
+        .flatMap((item) => item.n64_ids ?? [])
+    );
+  }, [catalog, library, isShown]);
 
   // Games the library can show at all (hidden and, if asked, unprepared ones left out)
   const shownGames = useMemo(
     () =>
       library.filter((g) => {
-        if (g.hidden || (!config.show_unprepared && neverPrepared(g))) return false;
+        if (!isShown(g)) return false;
         if (g.adapter !== "emulated") return true;
         return (
           config.n64_emulation &&
           !recompCartridges.has(cartridgeId(g.rom?.game_code))
         );
       }),
-    [library, config.show_unprepared, config.n64_emulation, recompCartridges]
+    [library, isShown, config.n64_emulation, recompCartridges]
   );
   const libraryPlatformCounts = useMemo(() => countByPlatform(shownGames), [shownGames]);
   const libraryKindCounts = useMemo(() => {
