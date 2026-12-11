@@ -697,6 +697,7 @@ export const fr = {
   "cat.recommended": "Recommandé",
   "cat.recommendedHint":
     "Gérée en natif par Mango, ou la plus suivie parmi les versions stables.",
+  "cat.recommendedPick": "Choisie par Mango parmi les versions de ce jeu.",
   "cat.byAuthor": "par {author}",
   "cat.installedProject": "{name} installé",
   "cat.installedSeveral": "{count} versions installées",

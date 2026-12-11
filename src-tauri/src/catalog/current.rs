@@ -92,7 +92,8 @@ fn folder_taken(items: &[CatalogItem], item: &CatalogItem) -> bool {
     items.iter().any(|x| x.default_folder_name.eq_ignore_ascii_case(&item.default_folder_name))
 }
 
-/// `known` with the texts, cover and cartridge IDs of `item`, the same project in another list.
+/// `known` with the texts, cover, cartridge IDs and recommendation of `item`, the same project in
+/// another list.
 fn presented_anew(known: &CatalogItem, item: CatalogItem) -> CatalogItem {
     CatalogItem {
         id: known.id.clone(),
@@ -106,11 +107,14 @@ fn presented_anew(known: &CatalogItem, item: CatalogItem) -> CatalogItem {
 }
 
 /// A catalog the player added, on top of Mango's: it may present a project anew and bring others,
-/// never withdraw or redirect one.
+/// never withdraw or redirect one. What Mango recommends stays Mango's word.
 pub(super) fn merge_catalog(mango: Vec<CatalogItem>, added: Vec<CatalogItem>) -> Vec<CatalogItem> {
     let mut merged = mango;
     for item in added {
-        match merged.iter().position(|x| x.id.eq_ignore_ascii_case(&item.id)) {
+        let at = merged.iter().position(|x| x.id.eq_ignore_ascii_case(&item.id));
+        let recommended = at.is_some_and(|at| merged[at].recommended);
+        let item = CatalogItem { recommended, ..item };
+        match at {
             Some(at) => merged[at] = presented_anew(&merged[at], item),
             None if folder_taken(&merged, &item) => {}
             None => merged.push(item),

@@ -308,6 +308,49 @@ fn builtin_catalog_is_valid() {
     }
 }
 
+/// A game, as the interface tells it apart (`gameKey`): its console and title, without a project
+/// name in parentheses.
+fn game(item: &CatalogItem) -> (String, String) {
+    let title = item.name.split('(').next().unwrap_or_default();
+    (item.platform.clone(), title.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect())
+}
+
+#[test]
+fn a_game_has_one_recommended_version_at_most_and_others_to_choose_from() {
+    let items = builtin_catalog();
+    for picked in items.iter().filter(|i| i.recommended) {
+        let versions: Vec<&CatalogItem> = items.iter().filter(|i| game(i) == game(picked)).collect();
+        assert!(versions.len() > 1, "{} is the only version of its game", picked.id);
+        assert_eq!(versions.iter().filter(|i| i.recommended).count(), 1, "{}", picked.name);
+    }
+}
+
+#[test]
+fn the_published_list_changes_what_is_recommended_and_the_player_s_own_does_not() {
+    let picked = |items: &[CatalogItem]| -> Vec<String> {
+        items.iter().filter(|i| i.recommended).map(|i| i.id.clone()).collect()
+    };
+    let mut built = builtin_catalog();
+    built.iter_mut().for_each(|i| i.recommended = false);
+    built[0].recommended = true;
+    let (first, second) = (built[0].id.clone(), built[1].id.clone());
+
+    let mut published = built.clone();
+    published[0].recommended = false;
+    published[1].recommended = true;
+    assert_eq!(picked(&over_builtin(&built, published)), [second], "without a new version of Mango");
+
+    let mut added = built.clone();
+    added[0].recommended = false;
+    added[1].recommended = true;
+    let mut new = project("new-game", "someone/new", "A New Game");
+    new.recommended = true;
+    added.push(new);
+    let merged = merge_catalog(built, added);
+    assert_eq!(picked(&merged), [first], "nor removed, nor given to others");
+    assert!(merged.iter().any(|i| i.id == "new-game"));
+}
+
 #[test]
 fn checks_are_given_up_when_no_project_answers() {
     let outlook = Outlook::default();

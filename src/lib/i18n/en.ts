@@ -697,6 +697,7 @@ export const en: Record<keyof typeof fr, string> = {
   "cat.recommended": "Recommended",
   "cat.recommendedHint":
     "Supported natively by Mango, or the most followed stable version.",
+  "cat.recommendedPick": "Picked by Mango among the versions of this game.",
   "cat.byAuthor": "by {author}",
   "cat.installedProject": "{name} installed",
   "cat.installedSeveral": "{count} versions installed",

@@ -143,7 +143,7 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
                         <span
                           className={pill}
                           style={{ background: "var(--accent-solid)", color: "#fff" }}
-                          title={t(lang, "cat.recommendedHint")}
+                          title={t(lang, item.recommended ? "cat.recommendedPick" : "cat.recommendedHint")}
                         >
                           <Star className="w-3 h-3" />
                           {t(lang, "cat.recommended")}

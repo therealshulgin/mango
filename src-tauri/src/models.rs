@@ -379,6 +379,10 @@ pub struct CatalogItem {
     /// Super Mario 64), the same in every region. Links a ROM to its recomp.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub n64_ids: Vec<String>,
+    /// The version of its game Mango puts forward, where the one it would choose by itself does
+    /// not suit: a mod rather than the game, a project given up. One per game at most.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recommended: bool,
 }
 
 /// The catalog in use (`catalog::current`).

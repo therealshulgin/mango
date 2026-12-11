@@ -240,6 +240,8 @@ export interface CatalogItem {
   tags_en?: string[];
   /** For N64 projects: the two-letter cartridge IDs of the game they recompile ("SM"). */
   n64_ids?: string[];
+  /** The version of its game Mango puts forward, instead of the one `groupCatalog` would choose. */
+  recommended?: boolean;
 }
 
 /** The catalog in use: Mango's own list, completed by the player's if they added one. */
