@@ -1,4 +1,5 @@
 import { FOCUSABLE } from "./dialog";
+import { follow } from "./follow";
 
 /**
  * Moving on a page by lines and columns, with the controller or the arrow keys: one press goes
@@ -167,7 +168,7 @@ export function moveInGrid(root: HTMLElement, direction: NavDirection): boolean 
   goal = { box, x };
   mark(box);
   el.focus({ preventScroll: true });
-  box.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+  follow(box);
   return true;
 }
 

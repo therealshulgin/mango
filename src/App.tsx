@@ -26,6 +26,7 @@ import { useSetup } from "./hooks/useSetup";
 import { api, baseName, isWebUrl } from "./lib/api";
 import { gameKey, groupCatalog } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
+import { follow } from "./lib/follow";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import { cartridgeId, countByPlatform, type PlatformFilterValue } from "./lib/platforms";
@@ -355,24 +356,11 @@ export default function App() {
   const focusedGame = visibleGames[selectedIdx] ?? null;
   focusedIdRef.current = focusedGame?.id ?? null;
 
-  // Smoothly scroll focused Switch tile into view in both carousel and grid views
+  // The page follows the focused tile, kept in the middle of the carousel
   useEffect(() => {
     if (activeTab !== "library") return;
     const node = tileRefs.current[selectedIdx];
-    if (!node) return;
-    if (config.view_mode === "carousel") {
-      node.scrollIntoView({
-        behavior: "smooth",
-        inline: "center",
-        block: "nearest",
-      });
-    } else {
-      node.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-        inline: "nearest",
-      });
-    }
+    if (node) follow(node, config.view_mode === "carousel");
   }, [selectedIdx, activeTab, config.view_mode]);
 
   const {

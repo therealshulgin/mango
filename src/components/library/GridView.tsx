@@ -42,6 +42,7 @@ export const GridView: React.FC<GridViewProps> = ({
           ref={(el) => {
             tileRefs.current[idx] = el;
           }}
+          className="scroll-my-[72px]"
         >
           <GameTile
             game={game}
