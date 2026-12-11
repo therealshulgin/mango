@@ -1,0 +1,66 @@
+# The catalog
+
+`catalog.json`, at the root of the repository, is the list of projects Mango offers to install. It
+is built into the app, and every Mango also reads the copy on the `main` branch, at most every six
+hours. Once there, a new project reaches every player without a new version of Mango.
+
+Between its own list and the published one, Mango takes the one with the latest `updated_at`. The
+published list can add a project, present it anew or withdraw it. It can never send a project Mango
+already knows to another address, nor install it in another folder: those come with a new version.
+A list with fewer than half of the projects is refused, as it can only be damaged.
+
+## The tool
+
+Node 18 or later, nothing to install. Without `--write`, nothing is changed. It reads public pages
+only, and never downloads a release: the list of the files in its archive is enough.
+
+| Command | What for |
+|---|---|
+| `node tools/catalog.mjs check` | Find the projects that are gone, have moved, or that Mango could no longer install. With a few `id`s, only those. |
+| `node tools/catalog.mjs new <list>` | Find the projects of a list, an https address or a file, that are not in the catalog yet, and tell which ones Mango can install. |
+| `node tools/catalog.mjs codes <folder>` | Read the cartridge IDs in the headers of N64 ROMs, and give them to the projects of these games. |
+
+`new` takes `--only id,id` and `--skip id,id`. The list is an array of projects, or an object that
+holds one, each with `id`, `game`, `name`, `repo` and `platform` (Switch, Switch 2 or N64). `genre`,
+`tags`, `systems`, `downloads` and `first` are used when present.
+
+## Before adding a project
+
+The tool only knows that Mango can install it. Players will run what is in there, so look at its
+page first: who makes it, since when, whether its source is public, and that it asks for the
+player's own copy of the game instead of giving one. A project a few days old that hardly anyone
+has downloaded can wait for the next time.
+
+Then read the new entry again. A title can need shortening, a cover can be missing, and a project
+for several games is written by hand.
+
+## An entry
+
+| Field | |
+|---|---|
+| `id` | Unique, and never changed: letters, digits, `-` and `_`. |
+| `name` | The game. Two projects of the same game on the same console share one tile. |
+| `project_name` | The project, as its author writes it. |
+| `platform` | `Switch`, `Switch 2` or `N64`. |
+| `repo` | `owner/name` on GitHub, or `forgejo:host/owner/name`. |
+| `website` | The page of the project, https only. |
+| `adapter` | `recomp_manifest`, except for the few projects Mango handles on their own. |
+| `default_folder_name` | Unique, and never changed: the folder of a game already installed. |
+| `accent_color` | `#RRGGBB`. |
+| `cover_url` | A square cover, https only. Left out, Mango draws the title instead. |
+| `description`, `description_en` | One short sentence in French and in English, or nothing. |
+| `tags`, `tags_en` | The genre, then at most three things the project adds. |
+| `n64_ids` | The two letters in the header of the cartridge, such as `["ZL"]`: what tells Mango that a ROM is this game. |
+
+`updated_at` is a full UTC date that the tool sets. Change it too when editing the file by hand:
+Mango ignores a list older than its own.
+
+## Publishing
+
+Run the tests, which reread the whole file, then commit `catalog.json` to `main`. There is nothing
+else to do.
+
+```
+cd src-tauri
+cargo test --locked --lib catalog
+```

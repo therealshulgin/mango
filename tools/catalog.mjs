@@ -1,0 +1,133 @@
+// Keeps catalog.json up to date. See catalog/README.md beside this file.
+//
+//   node tools/catalog.mjs check [id...]             projects gone, or that Mango can no longer install
+//   node tools/catalog.mjs new <list> [--write]      projects of a list (address or file) not here yet
+//                      [--only id,id] [--skip id,id]
+//   node tools/catalog.mjs codes <folder> [--write]  N64 cartridge IDs, read in ROM headers
+//
+// Node 18 or later, nothing to install. Without --write, nothing is changed.
+
+import fs from "node:fs";
+import path from "node:path";
+import { coverFor } from "./catalog/covers.mjs";
+import { entryFor, load, normalized, platformOf, sameRepo, save } from "./catalog/entries.mjs";
+import { probe } from "./catalog/projects.mjs";
+
+const [command, ...rest] = process.argv.slice(2);
+const args = rest.filter((a, i) => !a.startsWith("--") && !["--only", "--skip"].includes(rest[i - 1]));
+const write = rest.includes("--write");
+const ids = (flag) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1].split(",") : []);
+
+/** Runs `work` on every item, a few at a time, and keeps their order. */
+async function each(items, work) {
+  const results = new Array(items.length);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await work(items[i]);
+      process.stderr.write(`\r${++done}/${items.length}`);
+    }
+  };
+  await Promise.all([1, 2, 3, 4].map(worker));
+  process.stderr.write("\r\x1b[K");
+  return results;
+}
+
+async function check(only) {
+  const listed = load().items;
+  only.filter((id) => !listed.some((i) => i.id === id)).forEach((id) => console.log(`${"not listed".padEnd(18)} ${id}`));
+  const items = listed.filter((i) => only.length === 0 || only.includes(i.id));
+  const probes = await each(items, (item) => probe(item.repo));
+  const tally = {};
+  probes.forEach((found, i) => {
+    tally[found.outcome] = (tally[found.outcome] ?? 0) + 1;
+    if (found.outcome !== "ok") console.log(`${found.outcome.padEnd(18)} ${items[i].id}  ${items[i].repo}  ${found.error ?? ""}`);
+    if (found.moved) console.log(`${"moved".padEnd(18)} ${items[i].id}  ${items[i].repo} -> ${found.moved}`);
+  });
+  console.log(Object.entries(tally).map(([outcome, n]) => `${n} ${outcome}`).join(", "));
+}
+
+async function fromList(source) {
+  const raw = /^https:/.test(source) ? await (await fetch(source)).text() : fs.readFileSync(source, "utf8");
+  const parsed = JSON.parse(raw);
+  const listed = Array.isArray(parsed) ? parsed : Object.values(parsed).find(Array.isArray);
+  const catalog = load();
+  const [only, skip] = [ids("--only"), ids("--skip")];
+  const fresh = listed.filter(
+    (p) =>
+      platformOf(p) &&
+      p.repo &&
+      p.game &&
+      /^[A-Za-z0-9_-]{1,64}$/.test(p.id) &&
+      (p.systems ?? ["windows"]).includes("windows") &&
+      (only.length === 0 || only.includes(p.id)) &&
+      !skip.includes(p.id) &&
+      !catalog.items.some((i) => i.id.toLowerCase() === p.id.toLowerCase() || sameRepo(i.repo, p.repo))
+  );
+  const probes = await each(fresh, (p) => probe(p.repo));
+  let added = 0;
+  // The most followed first: the catalog's order is the one players see
+  const order = fresh.map((p, i) => [p, probes[i]]).sort((a, b) => (b[0].downloads ?? 0) - (a[0].downloads ?? 0));
+  for (const [project, found] of order) {
+    if (found.outcome !== "ok") {
+      console.log(`-  ${project.id}  ${project.game}: ${found.outcome} ${found.error ?? ""}`);
+      continue;
+    }
+    const { tags, tags_en, n64_ids, ...entry } = entryFor(project, catalog.items);
+    const cover = await coverFor(entry.name, entry.platform, catalog.items);
+    catalog.items.push({ ...entry, ...(cover ? { cover_url: cover } : {}), tags, tags_en, ...(n64_ids ? { n64_ids } : {}) });
+    added++;
+    const known = [project.downloads && `${project.downloads} downloads`, project.first && `first seen ${project.first}`, !cover && "no cover found"];
+    console.log(`+  ${entry.id}  ${entry.name} (${entry.platform}), ${entry.project_name} ${found.tag}`);
+    console.log(`     ${[entry.website, ...known].filter(Boolean).join(", ")}`);
+  }
+  console.log(`${added} to add out of ${fresh.length} not in the catalog yet (${catalog.items.length - added} there)`);
+  if (added > 0 && write) save(catalog);
+}
+
+/** The two-letter cartridge ID in a ROM's header, whatever its byte order. */
+function cartridge(file) {
+  const head = Buffer.alloc(0x40);
+  const fd = fs.openSync(file, "r");
+  fs.readSync(fd, head, 0, head.length, 0);
+  fs.closeSync(fd);
+  const magic = head.readUInt32BE(0);
+  if (magic === 0x37804012) head.swap16();
+  else if (magic === 0x40123780) head.swap32();
+  else if (magic !== 0x80371240) return null;
+  const id = head.toString("latin1", 0x3c, 0x3e);
+  return /^[A-Z0-9]{2}$/.test(id) ? id : null;
+}
+
+function codes(folder) {
+  const found = new Map();
+  for (const file of fs.readdirSync(folder).filter((f) => /\.(z64|n64|v64)$/i.test(f))) {
+    // "Legend of Zelda, The - Majora's Mask (Europe).n64" is "The Legend of Zelda: Majora's Mask"
+    const title = file.replace(/\.\w+$/, "").replace(/\s*[([][^)\]]*[)\]]/g, "").replace(/^(.*?), (The|A|An)\b/i, "$2 $1");
+    const id = cartridge(path.join(folder, file));
+    if (id) found.set(normalized(title), (found.get(normalized(title)) ?? new Set()).add(id));
+  }
+  const catalog = load();
+  let added = 0;
+  for (const item of catalog.items.filter((i) => i.platform === "N64" && !i.n64_ids)) {
+    const read = found.get(normalized(item.name));
+    if (!read) continue;
+    item.n64_ids = [...read];
+    added++;
+    console.log(`+  ${item.id}  ${item.name}: ${item.n64_ids.join(", ")}`);
+  }
+  const without = catalog.items.filter((i) => i.platform === "N64" && !i.n64_ids).length;
+  console.log(`${added} to complete, ${without} N64 projects still without an ID (${found.size} titles read)`);
+  if (added > 0 && write) save(catalog);
+}
+
+if (command === "check") await check(args);
+else if (command === "new" && args[0]) await fromList(args[0]);
+else if (command === "codes" && args[0]) codes(args[0]);
+else {
+  // The comment at the top of this file, whatever its line endings
+  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split(/\r?\n\r?\n/)[0].replace(/^\/\/ ?/gm, ""));
+  process.exitCode = 1;
+}

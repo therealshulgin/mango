@@ -1,0 +1,107 @@
+// catalog.json itself: read, completed, and written back with the date that makes it the newest.
+
+import fs from "node:fs";
+
+const FILE = new URL("../../catalog.json", import.meta.url);
+
+export const load = () => JSON.parse(fs.readFileSync(FILE, "utf8"));
+
+/** Mango takes the most recent list between this file once published and the one it was built with. */
+export function save(catalog) {
+  catalog.updated_at = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  fs.writeFileSync(FILE, JSON.stringify(catalog, null, 2) + "\n");
+}
+
+/** Letters and digits alone, accents and case aside: how Mango tells two games apart. */
+export const normalized = (text) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\([^)]*\)/g, " ")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+
+const PLATFORMS = { switch: "Switch", switch2: "Switch 2", n64: "N64" };
+/** The console of a project in a list, "Switch 2" or "switch2"; undefined for any other. */
+export const platformOf = (project) =>
+  PLATFORMS[(project.platform ?? project.origin ?? "").toLowerCase().replace(/\s+/g, "")];
+
+export const sameRepo = (a, b) =>
+  a.replace(/^forgejo:/, "").toLowerCase() === b.replace(/^forgejo:/, "").toLowerCase();
+
+const GENRES = {
+  rpg: ["RPG", "RPG"], platformer: ["Plateforme", "Platformer"], adventure: ["Aventure", "Adventure"],
+  action: ["Action", "Action"], puzzle: ["Réflexion", "Puzzle"], racing: ["Course", "Racing"],
+  sports: ["Sport", "Sports"], shooter: ["Tir", "Shooter"], fighting: ["Combat", "Fighting"],
+};
+// What a project adds, the most telling first: names in a list, then French and English tags
+const FEATURES = [
+  [["ray tracing"], "Ray Tracing", "Ray Tracing"],
+  [["hdr"], "HDR", "HDR"],
+  [["4k", "4k shadows"], "4K", "4K"],
+  [["120fps", "120 fps"], "120 FPS", "120 FPS"],
+  [["high fps"], "Haut FPS", "High FPS"],
+  [["60 fps"], "60 FPS", "60 FPS"],
+  [["ultrawide"], "Ultrawide", "Ultrawide"],
+  [["dlss", "dlss support"], "DLSS", "DLSS"],
+  [["framegen"], "Frame Gen", "Frame Gen"],
+  [["upscaling", "fsr"], "Upscaling", "Upscaling"],
+  [["online"], "En ligne", "Online"],
+  [["multiplayer", "lan"], "Multijoueur", "Multiplayer"],
+  [["local co-op"], "Coop locale", "Local co-op"],
+  [["mods", "mod support"], "Mods", "Mods"],
+  [["widescreen"], "Écran large", "Widescreen"],
+  [["gyro"], "Gyroscope", "Gyro"],
+  [["achievements"], "Succès", "Achievements"],
+  [["fan translation"], "Traduction fan", "Fan translation"],
+];
+const COLORS = {
+  N64: ["#E4000F", "#00953A", "#0050B5", "#FFC20E", "#22C58B", "#38BDF8", "#F97316", "#A78BFA", "#F472B6", "#14B8A6"],
+  other: ["#22C58B", "#F59E0B", "#38BDF8", "#0EA5E9", "#EF4444", "#E11D48", "#FB7185", "#84CC16", "#60A5FA", "#34D399",
+    "#818CF8", "#FBBF24", "#06B6D4", "#10B981", "#F472B6", "#A78BFA", "#F97316", "#14B8A6"],
+};
+
+const cleaned = (text) => text.replace(/[’‘]/g, "'").replace(/\bPokemon\b/g, "Pokémon").replace(/\s+/g, " ").trim();
+
+/** A Windows folder name no other project has, without case or accents: they would be confusing. */
+function folderFor(game, project, items) {
+  const safe = (text) =>
+    text.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 100);
+  const key = (folder) => folder.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const taken = new Set(items.map((i) => key(i.default_folder_name)));
+  const shared = items.some((i) => normalized(i.name) === normalized(game));
+  let folder = shared ? safe(`${game} - ${project}`) : safe(game);
+  if (taken.has(key(folder))) folder = safe(`${game} - ${project}`);
+  for (let n = 2; taken.has(key(folder)); n++) folder = safe(`${game} - ${project} ${n}`);
+  return folder;
+}
+
+/** The catalog entry of a project from a list, without its cover. */
+export function entryFor(project, items) {
+  const platform = platformOf(project);
+  // Written as the game's other projects write it, so that they share one tile, and of its genre
+  const same = items.filter((i) => normalized(i.name) === normalized(project.game));
+  const name = same.length > 0 ? same[0].name.replace(/\s*\([^)]*\)$/, "") : cleaned(project.game);
+  const forge = project.repo.split("/").length === 3;
+  const tags = new Set((project.tags ?? []).map((t) => t.toLowerCase()));
+  const genre = Object.values(GENRES).find(([fr]) => same.some((i) => i.tags.includes(fr))) ?? GENRES[project.genre];
+  const features = FEATURES.filter(([names]) => names.some((n) => tags.has(n))).slice(0, genre ? 3 : 4);
+  const colors = COLORS[platform] ?? COLORS.other;
+  const hash = [...project.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const codes = items.find((i) => i.platform === platform && i.n64_ids && normalized(i.name) === normalized(name));
+  return {
+    id: project.id,
+    name,
+    project_name: cleaned(project.name),
+    platform,
+    description: "",
+    repo: forge ? `forgejo:${project.repo}` : project.repo,
+    website: `https://${forge ? "" : "github.com/"}${project.repo}`,
+    adapter: "recomp_manifest",
+    default_folder_name: folderFor(name, cleaned(project.name), items),
+    accent_color: colors[hash % colors.length],
+    tags: [genre?.[0], ...features.map((f) => f[1])].filter(Boolean),
+    tags_en: [genre?.[1], ...features.map((f) => f[2])].filter(Boolean),
+    ...(codes ? { n64_ids: codes.n64_ids } : {}),
+  };
+}
