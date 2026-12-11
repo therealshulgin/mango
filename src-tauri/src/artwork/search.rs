@@ -3,47 +3,6 @@
 use super::*;
 use crate::models::AdapterKind;
 
-/// libretro's N64 box arts, named after No-Intro dumps (the catalog's N64 covers come from here).
-const LIBRETRO_N64_BOXARTS: &str =
-    "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/";
-
-/// libretro's file name for a No-Intro name: `&*/:\`<>?\|"` become `_`, then URL-encoded.
-fn libretro_file_name(name: &str) -> String {
-    name.chars()
-        .map(|c| if "&*/:`<>?\\|\"".contains(c) { '_' } else { c })
-        .collect::<String>()
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
-}
-
-/// Box URLs to try for an N64 ROM: its own No-Intro name, then the same game from the USA and
-/// from Europe, for dumps named after another region.
-pub(super) fn libretro_boxart_urls(rom_path: &str) -> Vec<String> {
-    let Some(stem) = Path::new(rom_path).file_stem().map(|s| s.to_string_lossy().into_owned())
-    else {
-        return Vec::new();
-    };
-    let title = stem.split(" (").next().unwrap_or(&stem).trim().to_string();
-    let mut names = vec![stem.clone()];
-    for region in ["USA", "Europe"] {
-        let name = format!("{title} ({region})");
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    names
-        .iter()
-        .map(|n| format!("{LIBRETRO_N64_BOXARTS}{}.png", libretro_file_name(n)))
-        .collect()
-}
-
 pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame>, String> {
     if api_key.trim().is_empty() {
         return Err("NO_API_KEY".into());
@@ -422,15 +381,11 @@ pub async fn auto_fetch_artwork_for_game(
         .filter(|_| game.adapter == AdapterKind::Emulated);
     if let Some(rom) = rom {
         if provider == "auto" || provider == "nintendo" {
-            // Its own region's box first, then the same game's box from the catalog (found by
-            // cartridge ID: "1080 TenEighty" in Europe is "1080° Snowboarding" in the catalog)
-            let mut urls = libretro_boxart_urls(&rom.path);
+            // Its own name's box first, then the same title's in libretro's list, and the same
+            // game's box from the catalog (found by cartridge ID: "1080 TenEighty" in Europe is
+            // "1080° Snowboarding" in the catalog)
             let cartridge = rom.game_code.get(1..3).unwrap_or("");
-            if let Some(url) = crate::catalog::cover_by_n64_id(cartridge) {
-                if !urls.contains(&url) {
-                    urls.insert(1.min(urls.len()), url);
-                }
-            }
+            let urls = boxes::box_urls(&rom.path, crate::catalog::cover_by_n64_id(cartridge));
             for url in urls {
                 match download_artwork(&game.id, &url).await {
                     Ok(paths) => return Ok(paths),
@@ -539,19 +494,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_n64_rom_finds_its_libretro_box_by_its_no_intro_name() {
-        let urls = libretro_boxart_urls(r"F:\ROMS N64\Super Mario 64 (Europe) (En,Fr,De).n64");
-        assert_eq!(
-            urls[0],
-            format!("{LIBRETRO_N64_BOXARTS}Super%20Mario%2064%20%28Europe%29%20%28En%2CFr%2CDe%29.png")
-        );
-        assert_eq!(urls[1], format!("{LIBRETRO_N64_BOXARTS}Super%20Mario%2064%20%28USA%29.png"));
-        assert_eq!(urls[2], format!("{LIBRETRO_N64_BOXARTS}Super%20Mario%2064%20%28Europe%29.png"));
-        // A dump already named after the USA is not tried twice
-        assert_eq!(libretro_boxart_urls(r"C:\Mario Kart 64 (USA).z64").len(), 2);
-    }
-
-    #[test]
     fn an_eshop_box_is_taken_for_the_same_game_only() {
         // HANDOVER-15: test entries ("Jeu sur disque externe", "Port maison") got unrelated boxes
         let wonder = "Super Mario Bros.\u{2122} Wonder \u{2013} Nintendo Switch 2 Edition + Meetup";
@@ -595,12 +537,6 @@ mod tests {
         assert!(!eshop_sells(&game("N64", "emulated")));
         assert!(eshop_sells(&game("Switch", "recomp_manifest")));
         assert!(eshop_sells(&game("Switch 2", "manual")));
-    }
-
-    #[test]
-    fn libretro_replaces_the_characters_windows_forbids() {
-        assert_eq!(libretro_file_name("Tom & Jerry: Fists?"), "Tom%20_%20Jerry_%20Fists_");
-        assert_eq!(libretro_file_name("Bug's Life, A (Europe)"), "Bug%27s%20Life%2C%20A%20%28Europe%29");
     }
 
     #[test]

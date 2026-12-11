@@ -7,6 +7,7 @@
 //   node tools/catalog.mjs recommend <id> [--write]  puts this version of its game forward
 //                                         [--off]    ... or no longer
 //   node tools/catalog.mjs codes <folder> [--write]  N64 cartridge IDs, read in ROM headers
+//   node tools/catalog.mjs boxes [--write]           libretro's N64 and 64DD boxes, for emulated games
 //
 // Node 18 or later, nothing to install. Without --write, nothing is changed.
 
@@ -161,11 +162,35 @@ function codes(folder) {
   if (added > 0 && write) save(catalog);
 }
 
+/** The box names libretro has for the N64 and the 64DD, which Mango matches with the player's ROMs. */
+async function boxes() {
+  const file = new URL("../src-tauri/src/artwork/n64-boxes.txt", import.meta.url);
+  const lines = [];
+  for (const [kind, repo] of [["N64", "Nintendo_-_Nintendo_64"], ["64DD", "Nintendo_-_Nintendo_64DD"]]) {
+    const answer = await fetch(`https://api.github.com/repos/libretro-thumbnails/${repo}/git/trees/master?recursive=1`);
+    if (!answer.ok) throw new Error(`${repo}: ${answer.status} ${answer.statusText}`);
+    const tree = await answer.json();
+    if (tree.truncated) throw new Error(`${repo}: the list was cut short`);
+    const names = tree.tree
+      .map((entry) => /^Named_Boxarts\/(.+)\.png$/.exec(entry.path)?.[1])
+      .filter(Boolean)
+      .sort();
+    console.log(`${kind}: ${names.length} boxes`);
+    lines.push(...names.map((name) => `${kind}\t${name}`));
+  }
+  const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+  const added = lines.filter((l) => !before.includes(l)).length;
+  const gone = before.filter((l) => !lines.includes(l)).length;
+  console.log(`${added} new, ${gone} gone`);
+  if (write && (added || gone)) fs.writeFileSync(file, lines.join("\n") + "\n");
+}
+
 if (command === "check") await check(args);
 else if (command === "new" && args[0]) await fromList(args[0]);
 else if (command === "order" && args[0]) await order(args[0]);
 else if (command === "recommend" && args[0]) recommend(args[0]);
 else if (command === "codes" && args[0]) codes(args[0]);
+else if (command === "boxes") await boxes();
 else {
   // The comment at the top of this file, whatever its line endings
   console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split(/\r?\n\r?\n/)[0].replace(/^\/\/ ?/gm, ""));
