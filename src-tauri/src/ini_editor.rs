@@ -6,6 +6,17 @@ use std::sync::Mutex;
 /// Serializes every read-modify-write cycle so concurrent IPC calls cannot clobber each other.
 static INI_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
+/// A settings file's text, and whether it is in the Windows code page rather than in UTF-8: a game
+/// started from an account with an accent writes its paths so (`C:\Users\Rémi\...`). Each byte is
+/// then the character of the same number, and goes back as that byte: the game finds its own file.
+fn read_ini_text(path: &Path) -> Result<(String, bool), String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    Ok(match String::from_utf8(bytes) {
+        Ok(text) => (text, false),
+        Err(e) => (e.into_bytes().into_iter().map(char::from).collect(), true),
+    })
+}
+
 /// Splits `"section/key"` -> `(Some("section"), "key")`, or `"key"` -> `(None, "key")`.
 fn split_key(spec: &str) -> (Option<&str>, &str) {
     if let Some((sec, k)) = spec.split_once('/') {
@@ -45,7 +56,7 @@ pub fn read_ini_map(path: &Path) -> Result<HashMap<String, String>, String> {
     if !path.is_file() {
         return Ok(HashMap::new());
     }
-    let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (content, _) = read_ini_text(path)?;
     let mut values = HashMap::new();
     let mut current_section: Option<String> = None;
 
@@ -75,7 +86,7 @@ pub fn read_ini_map(path: &Path) -> Result<HashMap<String, String>, String> {
     Ok(values)
 }
 
-fn write_atomic(path: &Path, output: &str) -> Result<(), String> {
+fn write_atomic(path: &Path, output: &[u8]) -> Result<(), String> {
     if let Ok(meta) = fs::metadata(path) {
         if meta.permissions().readonly() {
             return Err(format!("FILE_READ_ONLY|{}", path.display()));
@@ -157,10 +168,10 @@ pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Resu
 
     let _guard = INI_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
-    let original = if path.is_file() {
-        fs::read_to_string(path).map_err(|e| e.to_string())?
+    let (original, code_page) = if path.is_file() {
+        read_ini_text(path)?
     } else {
-        String::new()
+        (String::new(), false)
     };
     let newline = if original.contains("\r\n") || (original.is_empty() && cfg!(windows)) {
         "\r\n"
@@ -267,12 +278,37 @@ pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Resu
         let _ = fs::create_dir_all(parent);
     }
     let output = lines.join(newline) + newline;
-    write_atomic(path, &output)
+    if !code_page {
+        return write_atomic(path, output.as_bytes());
+    }
+    let bytes: Result<Vec<u8>, _> = output.chars().map(u8::try_from).collect();
+    write_atomic(path, &bytes.map_err(|_| format!("INI_REFUSED|{}", path.display()))?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_settings_file_in_the_windows_code_page_stays_in_it() {
+        // A game started by Rémi: neither its graphics nor the order of its mods could be set, and
+        // saving it in UTF-8 would have broken the path for the game (R2-EXEC-10)
+        let dir = std::env::temp_dir().join(format!("mango-ini-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let ini = dir.join("game.ini");
+        fs::write(&ini, b"data = C:\\Users\\R\xe9mi\r\nfullscreen = 0\r\n").unwrap();
+        let map = read_ini_map(&ini).unwrap();
+        assert_eq!((&*map["data"], &*map["fullscreen"]), ("C:\\Users\\Rémi", "0"));
+
+        let set = |value: &str| HashMap::from([("fullscreen".to_string(), value.to_string())]);
+        write_ini_updates(&ini, &set("1")).unwrap();
+        let saved = b"data = C:\\Users\\R\xe9mi\r\nfullscreen = 1\r\n";
+        assert_eq!(fs::read(&ini).unwrap(), saved);
+        // What the code page has no letter for is refused, and the file left as it was
+        assert!(write_ini_updates(&ini, &set("ポ")).unwrap_err().starts_with("INI_REFUSED|"));
+        assert_eq!(fs::read(&ini).unwrap(), saved);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn writes_only_plain_keys_into_settings_files() {

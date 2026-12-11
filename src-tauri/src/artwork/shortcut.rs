@@ -54,13 +54,16 @@ fn safe_shortcut_name(name: &str) -> String {
 }
 
 /// Static script: every dynamic value is read from the environment, never spliced into code.
-/// A shortcut of the same name that starts another program (another project of the same game,
-/// an emulator) is never replaced: the name with a short id is used instead. Every field is
-/// rewritten, so nothing of an older shortcut survives. Prints the path it saved.
+/// A shortcut of the same name that starts another program, or the same program with other
+/// arguments, is never replaced: the name with a short id is used instead. The arguments matter
+/// because every emulated game starts the same `gopher64.exe`, only the ROM differs, so two N64
+/// games of the same title shared one shortcut before (R2-EXEC-10). Every field is rewritten, so
+/// nothing of an older shortcut survives. Prints the path it saved.
 const SHORTCUT_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
     $ws = New-Object -ComObject WScript.Shell; \
     $lnk = $env:MANGO_LNK; \
-    if ((Test-Path -LiteralPath $lnk) -and ($ws.CreateShortcut($lnk).TargetPath -ne $env:MANGO_TARGET)) { $lnk = $env:MANGO_LNK_ALT }; \
+    if (Test-Path -LiteralPath $lnk) { $ex = $ws.CreateShortcut($lnk); \
+        if (($ex.TargetPath -ne $env:MANGO_TARGET) -or ($ex.Arguments -ne [string]$env:MANGO_ARGS)) { $lnk = $env:MANGO_LNK_ALT } }; \
     $s = $ws.CreateShortcut($lnk); \
     $s.TargetPath = $env:MANGO_TARGET; \
     $s.WorkingDirectory = $env:MANGO_WORKDIR; \
@@ -148,4 +151,49 @@ pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<S
     } else {
         saved
     })
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::os::windows::process::CommandExt;
+
+    /// Runs `SHORTCUT_SCRIPT` with the given target/args into a temporary "desktop", and returns
+    /// the `.lnk` path it saved.
+    fn run_script(lnk: &Path, alt: &Path, target: &str, args: &str) -> String {
+        let out = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", SHORTCUT_SCRIPT])
+            .env("MANGO_LNK", lnk)
+            .env("MANGO_LNK_ALT", alt)
+            .env("MANGO_TARGET", target)
+            .env("MANGO_WORKDIR", lnk.parent().unwrap())
+            .env("MANGO_ARGS", args)
+            .env("MANGO_ICON", "")
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// Two emulated games share `gopher64.exe`; only the ROM in the arguments differs. They must
+    /// get two shortcuts, not one overwriting the other (R2-EXEC-10).
+    #[test]
+    fn two_emulated_games_keep_two_shortcuts() {
+        let desk = std::env::temp_dir().join(format!("mango-lnk-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&desk).unwrap();
+        let target = r"C:\engine\gopher64.exe";
+        let lnk = desk.join("Magical Tetris Challenge.lnk");
+        let first = run_script(&lnk, &desk.join("Magical Tetris Challenge (abc111).lnk"), target, "--fullscreen C:\\roms\\MTC (Europe).z64");
+        let second = run_script(&lnk, &desk.join("Magical Tetris Challenge (def222).lnk"), target, "--fullscreen C:\\roms\\MTC (USA).z64");
+        assert_ne!(first, second, "the second game must not reuse the first's shortcut");
+        assert!(Path::new(&first).is_file() && Path::new(&second).is_file());
+        let count = fs::read_dir(&desk).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "lnk")).count();
+        assert_eq!(count, 2, "two distinct .lnk files");
+
+        // The same game again (same target and args) overwrites its own, no third file
+        let again = run_script(&lnk, &desk.join("Magical Tetris Challenge (abc111).lnk"), target, "--fullscreen C:\\roms\\MTC (Europe).z64");
+        assert_eq!(again, first);
+        let _ = fs::remove_dir_all(&desk);
+    }
 }

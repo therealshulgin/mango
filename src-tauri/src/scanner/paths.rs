@@ -1,5 +1,5 @@
-//! Where a manifest may point Mango, and how its path templates ({install}, {data}, {local})
-//! resolve.
+//! Where a manifest may point Mango, and how its path templates ({install}, {data}, {local},
+//! {config}) resolve.
 
 use super::*;
 
@@ -79,6 +79,8 @@ pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
     "nvidia corporation", "amd", "intel", "steam", "comms", "connecteddevicesplatform",
     "crashdumps", "d3dscache", "virtualstore", "package cache", "pip", "npm-cache",
     "recomplauncher", "mango",
+    // Junctions Windows leaves there, to `%LOCALAPPDATA%` itself and to its own folders
+    "application data", "history", "temporary internet files",
 ];
 
 /// `%LOCALAPPDATA%` and the first folder below it that `path` lies in (lowercase), if any.
@@ -121,17 +123,16 @@ pub(super) fn is_allowed_manifest_path(path: &Path, install: &Path, repo: Option
         && stays_in_root_on_disk(path, &local.join(&first))
 }
 
-/// False when `local\first` is another name of another folder of `local`: Windows leaves an
-/// `Application Data` junction there that leads back to `local`, and a short name (`MICROS~1`)
-/// stands for a long one. A folder the player moved to another drive, a junction in its place, is
-/// still the project's own.
+/// False when `local\first` is another name of another folder of `local`: a junction back to it, or
+/// a short name (`MICROS~1`) standing for a long one. A folder the player moved to another drive,
+/// with a junction in its place, is still the project's own.
 pub(super) fn is_itself_on_disk(local: &Path, first: &str) -> bool {
     let (Some(real), Ok(real_local)) =
         (crate::guards::resolve_canonical_or_missing(&local.join(first)), fs::canonicalize(local))
     else {
         return false;
     };
-    path_key(&real) == path_key(&real_local.join(first))
+    real.file_name().is_some_and(|name| name.to_string_lossy().to_lowercase() == first)
         || !crate::guards::path_starts_with_ci(&real, &real_local)
 }
 
@@ -146,14 +147,19 @@ pub(super) fn stays_in_root_on_disk(path: &Path, root: &Path) -> bool {
 }
 
 pub(super) fn expand_template(raw: &str, install: &Path, data: &Path) -> String {
-    let local = dirs::data_local_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .to_string_lossy()
-        .to_string();
+    fill_templates(raw, install, data).replace('/', "\\")
+}
+
+/// The folders a manifest names by a template: `{local}` and `{config}` are the player's
+/// `%LOCALAPPDATA%` and `%APPDATA%`.
+pub(crate) fn fill_templates(raw: &str, install: &Path, data: &Path) -> String {
+    let known = |dir: Option<PathBuf>| {
+        dir.unwrap_or_else(|| PathBuf::from(".")).to_string_lossy().to_string()
+    };
     raw.replace("{install}", &install.to_string_lossy())
         .replace("{data}", &data.to_string_lossy())
-        .replace("{local}", &local)
-        .replace('/', "\\")
+        .replace("{local}", &known(dirs::data_local_dir()))
+        .replace("{config}", &known(dirs::config_dir()))
 }
 
 /// Expands a manifest path template and anchors relative results to the install folder.

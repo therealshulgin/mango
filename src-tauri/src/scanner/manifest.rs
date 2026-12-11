@@ -331,17 +331,28 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         // Mango writes `key = value` lines into it: a settings file, never a script or a .pth
         .filter(|p| crate::ini_editor::is_ini_like(Path::new(p)));
 
-    // Saves / Mods / Logs folders
+    // Saves / Mods / Logs folders. N64 ports keep their saves in `{local}\<their program>`, whatever
+    // their repository is called (TurokRecompiled.exe, n64hub/turok-recomp): taken once it is there,
+    // and for the saves alone, which Mango only copies, and puts back when asked
+    let program = exe_path.as_deref().or(declared_start.as_deref()).and_then(Path::file_stem);
+    let saves_in = |list: &Vec<Value>| {
+        let place = |owner: Option<&str>| resolve_conditional_path(list, dir, &data_dir, owner, true);
+        let there = |p: &String| Path::new(p).is_dir();
+        place(repo.as_deref())
+            .filter(there)
+            .or_else(|| place(program.and_then(|s| s.to_str())).filter(there))
+            .or_else(|| place(repo.as_deref()))
+    };
     let saves_dir = manifest
         .get("saves")
         .and_then(|v| v.as_array())
-        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
+        .and_then(saves_in)
         .or_else(|| {
             manifest
                 .get("folders")
                 .and_then(|f| f.get("saves"))
                 .and_then(|v| v.as_array())
-                .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), true))
+                .and_then(saves_in)
         });
 
     // Installing, disabling or deleting a mod moves whole folders: only ever inside the game folder
@@ -594,28 +605,37 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     }
 
     // Determine accurately whether the game still needs initial preparation (zero false positives on repacks/manual builds)
-    let needs_prepare = if prepare_program.is_none() {
-        false
-    } else {
-        let already_built = match adapter {
-            AdapterKind::TotkRecomp => data_dir.join("totk.exe").is_file(),
-            AdapterKind::DkbRecomp => data_dir.join("dkb.exe").is_file(),
-            AdapterKind::MkwRecomp => {
-                data_dir.join("mkwgame.dll").is_file()
-                    || data_dir.join("exefs").join("main").is_file()
-            }
-            AdapterKind::OdysseyRecomp => {
-                dir.join("extracted").join("exefs").join("main").is_file()
-                    || data_dir.join("extracted").join("exefs").join("main").is_file()
-                    || dir.join("extracted").join("odyssey_game.dll").is_file()
-                    || data_dir.join("extracted").join("odyssey_game.dll").is_file()
-                    || data_dir.join("setup-done.txt").is_file()
-            }
-            _ if prepare_done.is_empty() => exe_path.is_file(),
-            _ => prepare_done.iter().all(|p| Path::new(p).exists()),
-        };
-        !already_built
+    let already_built = match adapter {
+        AdapterKind::TotkRecomp => data_dir.join("totk.exe").is_file(),
+        AdapterKind::DkbRecomp => data_dir.join("dkb.exe").is_file(),
+        AdapterKind::MkwRecomp => {
+            data_dir.join("mkwgame.dll").is_file()
+                || data_dir.join("exefs").join("main").is_file()
+        }
+        AdapterKind::OdysseyRecomp => {
+            dir.join("extracted").join("exefs").join("main").is_file()
+                || data_dir.join("extracted").join("exefs").join("main").is_file()
+                || dir.join("extracted").join("odyssey_game.dll").is_file()
+                || data_dir.join("extracted").join("odyssey_game.dll").is_file()
+                || data_dir.join("setup-done.txt").is_file()
+        }
+        _ if prepare_done.is_empty() => exe_path.is_file(),
+        _ => prepare_done.iter().all(|p| Path::new(p).exists()),
     };
+    let needs_prepare = prepare_program.is_some() && !already_built;
+
+    // A builder that keeps what it needs of the dump makes its next release without it: the player
+    // may have deleted it since, and the update could not be prepared (R2-EXEC-03)
+    let keeps_copy = manifest
+        .get("prepare")
+        .and_then(|p| p.get("keeps_copy"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if keeps_copy && already_built {
+        for input in prepare_inputs.iter_mut().filter(|i| i.role == "game") {
+            input.optional = true;
+        }
+    }
 
     let settings_schema = parse_settings_schema(&manifest);
     let (cover_path, icon_path) = find_local_image(dir, &data_dir);

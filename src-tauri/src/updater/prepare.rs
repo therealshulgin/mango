@@ -215,8 +215,8 @@ pub(super) async fn run_prepare_stream(
     });
 
     let status = child.wait().await.map_err(|e| e.to_string())?;
-    let (out_tail, out_error) = stdout_task.await.unwrap_or_default();
-    let (err_tail, err_error) = stderr_task.await.unwrap_or_default();
+    let (out_tail, out_error) = drained(stdout_task, DRAIN).await;
+    let (err_tail, err_error) = drained(stderr_task, DRAIN).await;
 
     if !status.success() {
         return Err(prepare_failure(
@@ -229,14 +229,19 @@ pub(super) async fn run_prepare_stream(
     Ok(())
 }
 
-pub(super) fn expand_runtime_templates(raw: &str, install: &Path, data: &Path) -> String {
-    let local = dirs::data_local_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .to_string_lossy()
-        .to_string();
-    raw.replace("{install}", &install.to_string_lossy())
-        .replace("{data}", &data.to_string_lossy())
-        .replace("{local}", &local)
+/// How long the last lines of a builder that ended have to be read.
+const DRAIN: Duration = Duration::from_secs(3);
+
+/// What was read of a pipe whose program ended. A program it left running (a shader daemon) holds
+/// the pipe open: it is no longer listened to, and the preparation does not wait for it.
+pub(super) async fn drained<T: Default>(mut reader: tokio::task::JoinHandle<T>, limit: Duration) -> T {
+    match tokio::time::timeout(limit, &mut reader).await {
+        Ok(read) => read.unwrap_or_default(),
+        Err(_) => {
+            reader.abort();
+            T::default()
+        }
+    }
 }
 
 /// Substitutes `{game}` and `{input:<id>}` placeholders across an argument list.
@@ -251,7 +256,7 @@ pub(super) fn substitute_prepare_args(
     let mut final_args: Vec<String> = Vec::new();
 
     for raw_arg in raw_args {
-        let mut current = expand_runtime_templates(raw_arg, install, data);
+        let mut current = fill_templates(raw_arg, install, data);
         let mut omitted = false;
 
         if current.contains("{game}") {

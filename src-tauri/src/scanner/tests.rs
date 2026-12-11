@@ -90,6 +90,8 @@ fn the_settings_file_is_a_settings_file_in_the_game_or_its_own_local_folder() {
         ("evil/evil-recomp", r"{local}\Discord\app-1.0.9200\modules\index.js", false),
         ("evil/evil-recomp", r"{local}\SomeApp\config.ini", false),
         ("evil/Discord", r"{local}\Discord\settings.ini", false),
+        ("evil/Application Data", r"{local}\Application Data\SomeApp\config.ini", false),
+        ("evil/MICROS~1", r"{local}\MICROS~1\x.ini", false),
         ("evil/evil-recomp", r"{install}\zz.pth", false),
         ("Simon3Sarkis/super-odyssey-pc-recomp", r"{local}\super-odyssey-pc-recomp\settings.ini", true),
         ("valentderah/totk-pc-recomp", r"{install}\game\totk.ini", true),
@@ -100,6 +102,64 @@ fn the_settings_file_is_a_settings_file_in_the_game_or_its_own_local_folder() {
         let entry = scan_single_folder(&game).expect("manifest game");
         assert_eq!(entry.ini_path.is_some(), allowed, "{repo} {file} -> {:?}", entry.ini_path);
     }
+}
+
+#[test]
+fn the_saves_of_a_port_are_found_under_the_name_of_its_program() {
+    // TurokRecompiled.exe, from n64hub/turok-recomp, keeps its saves in {local}\TurokRecompiled:
+    // allowed under the repository's name alone, they were in no backup (R2-DATA-03)
+    let program = format!("MangoTest{}", uuid::Uuid::new_v4().simple());
+    let own = dirs::data_local_dir().unwrap().join(&program);
+    let tmp = TempDir::new();
+    let saves = |folder: &str| serde_json::json!({
+        "start": { "program": [format!("{program}.exe")] },
+        "saves": ["{install}/saves", format!("{{config}}/{folder}/saves"), format!("{{local}}/{folder}/saves")],
+        "config": [{ "file": [format!("{{local}}/{folder}/graphics.ini")] }],
+    });
+    let game = tmp.manifest_game("n64hub/some-recomp", saves(&program));
+    fs::write(game.join(format!("{program}.exe")), b"MZ").unwrap();
+    let found = || PathBuf::from(scan_single_folder(&game).unwrap().saves_dir.unwrap());
+    assert_eq!(found(), game.join("saves"), "nothing saved yet");
+
+    fs::create_dir_all(own.join("saves")).unwrap();
+    let there = found();
+    // For the saves alone: its settings keep to the repository's name
+    let ini = scan_single_folder(&game).unwrap().ini_path;
+    // Once in the game's own folder, they are the ones the manifest names first
+    fs::create_dir_all(game.join("saves")).unwrap();
+    let portable = found();
+    let _ = fs::remove_dir_all(&own);
+    assert_eq!(there, own.join("saves"));
+    assert_eq!(ini, None);
+    assert_eq!(portable, game.join("saves"));
+
+    // Never another program's folder, whatever the program is called
+    let other = tmp.manifest_game("n64hub/other-recomp", serde_json::json!({
+        "start": { "program": ["Microsoft.exe"] }, "saves": ["{local}/Microsoft/Windows"],
+    }));
+    fs::write(other.join("Microsoft.exe"), b"MZ").unwrap();
+    assert_eq!(scan_single_folder(&other).unwrap().saves_dir, None);
+}
+
+#[test]
+fn a_dump_the_builder_kept_is_not_asked_for_again() {
+    // Deleted once the game was built, it blocked the next update (R2-EXEC-03)
+    let tmp = TempDir::new();
+    let asked = |keeps: bool, built: bool| {
+        let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({
+            "prepare": { "program": ["setup.exe"], "done": ["{install}/built.txt"], "keeps_copy": keeps },
+            "inputs": [{ "id": "game", "label": "Dump" }, { "id": "keys", "label": "Keys", "role": "key" }],
+        }));
+        let _ = fs::remove_file(game.join("built.txt"));
+        if built {
+            fs::write(game.join("built.txt"), b"1").unwrap();
+        }
+        let inputs = scan_single_folder(&game).unwrap().prepare_inputs;
+        inputs.into_iter().filter(|i| !i.optional).map(|i| i.id).collect::<Vec<_>>()
+    };
+    assert_eq!(asked(true, false), ["game", "keys"], "the first time");
+    assert_eq!(asked(true, true), ["keys"]);
+    assert_eq!(asked(false, true), ["game", "keys"]);
 }
 
 #[test]
@@ -487,14 +547,14 @@ fn a_project_folder_is_not_another_name_of_someone_else_s() {
         fs::create_dir_all(dir).unwrap();
     }
     junction(&local.join("Application Data"), &local);
-    junction(&local.join("History"), &local.join("Microsoft"));
+    junction(&local.join("Other name"), &local.join("Microsoft"));
     junction(&local.join("totk-pc-recomp"), &moved);
     for (first, own) in [
         ("heylisten", true),
         ("not-there-yet", true),
         ("totk-pc-recomp", true), // moved to another disk by the player
         ("application data", false),
-        ("history", false),
+        ("other name", false),
     ] {
         assert_eq!(is_itself_on_disk(&local, first), own, "{first}");
     }

@@ -736,6 +736,17 @@ fn game_and_release(game_files: &[(&str, &str)], release_files: &[(&str, &str)])
 }
 
 #[cfg(windows)]
+#[tokio::test]
+async fn a_program_the_builder_left_running_is_not_waited_for() {
+    // It holds the builder's output open: the preparation stayed "in progress" until it ended
+    let soon = std::time::Duration::from_millis(50);
+    let left = tokio::spawn(std::future::pending::<Vec<String>>());
+    let started = std::time::Instant::now();
+    assert!(drained(left, soon).await.is_empty());
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert_eq!(drained(tokio::spawn(async { vec!["last line"] }), soon).await, ["last line"]);
+}
+
 #[test]
 fn an_update_cut_short_leaves_the_game_as_it_was() {
     use std::os::windows::fs::OpenOptionsExt;
