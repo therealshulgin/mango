@@ -65,7 +65,7 @@ pub fn infer_accent_and_platform_from_names(
 }
 
 /// What a project's repository or name tells of its accent and console, if anything.
-fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Option<(String, String)> {
+pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Option<(String, String)> {
     // A project of the catalog knows its own console, found by its repository or, for a folder
     // found without one, by its game's name
     let item = repo

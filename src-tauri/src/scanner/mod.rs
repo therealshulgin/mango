@@ -77,6 +77,11 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
         fresh.last_played = old.last_played;
         fresh.hidden = old.hidden;
         fresh.use_global_graphics = old.use_global_graphics;
+        // A console nothing tells any more (its project left the catalog) stays the one known
+        if !fresh.manual && known_accent_and_platform(fresh.repo.as_deref(), &fresh.name).is_none() {
+            fresh.platform = old.platform.clone();
+            fresh.accent_color = old.accent_color.clone();
+        }
         if let Some(c) = old.cover_path {
             if Path::new(&c).is_file() {
                 fresh.cover_path = Some(c);
@@ -88,9 +93,16 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
             }
         }
         // A project of the catalog keeps the catalog's repository: the manifest of a release it
-        // installed must not choose where the next updates come from (NET-09)
+        // installed must not choose where the next updates come from (NET-09). Another project of
+        // the catalog is another game, which the player put in that folder instead, unless Mango's
+        // marker says it is still the first one: a fork may name the project it comes from
         if let Some(item) = old.repo.as_deref().and_then(crate::catalog::find_by_repo) {
-            fresh.repo = Some(item.repo);
+            let now = fresh.repo.as_deref().and_then(crate::catalog::find_by_repo);
+            let marker = Path::new(&fresh.install_dir).join(crate::updater::INSTALL_MARKER);
+            let marked = || fs::read_to_string(marker).is_ok_and(|m| m.trim().eq_ignore_ascii_case(&item.repo));
+            if now.is_none_or(|now| now.id == item.id) || marked() {
+                fresh.repo = Some(item.repo);
+            }
         }
         if old.manual {
             fresh.manual = true;

@@ -5,7 +5,13 @@ use super::*;
 
 /// The project published from `repo`, however it is written.
 pub fn find_by_repo(repo: &str) -> Option<CatalogItem> {
-    by_repo(&current().items, repo).cloned()
+    listed_or_withdrawn(&current().items, repo).cloned()
+}
+
+/// A project withdrawn from the published list can no longer be installed, but its installed games
+/// keep what this build knows of it: their console, and the repository of their updates.
+pub(super) fn listed_or_withdrawn<'a>(items: &'a [CatalogItem], repo: &str) -> Option<&'a CatalogItem> {
+    by_repo(items, repo).or_else(|| by_repo(&builtin().0, repo))
 }
 
 /// The project of the game named `name`, compared on letters and digits with the game's title,

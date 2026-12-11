@@ -52,6 +52,7 @@ use self::reinstall::*;
 #[allow(unused_imports)]
 use self::nup_folder::*;
 pub use self::install::install_catalog_project;
+pub(crate) use self::install::INSTALL_MARKER;
 pub use self::prepare::run_prepare_wizard;
 pub use self::reinstall::reinstall_game;
 pub use self::release::fetch_latest_release;

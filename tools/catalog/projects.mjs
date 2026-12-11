@@ -67,7 +67,7 @@ async function githubFiles(repo, tag) {
 
 async function githubRelease(repo) {
   const latest = await get(`https://github.com/${repo}/releases/latest`, { method: "HEAD", redirect: "manual" });
-  if (latest.status === 404) return { outcome: "gone" };
+  if ([404, 451].includes(latest.status)) return { outcome: "gone" };
   const to = latest.headers.get("location") ?? "";
   const moved = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/latest$/.exec(to);
   if (moved) return { ...(await githubRelease(moved[1])), moved: moved[1] };

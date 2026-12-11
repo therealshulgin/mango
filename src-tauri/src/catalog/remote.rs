@@ -20,13 +20,18 @@ pub(super) struct Reading {
 }
 
 /// Reads a catalog's entries one by one: one this build cannot read (an adapter added later, a
-/// missing field) is skipped instead of the whole catalog (NET-06). A list of which no entry can
-/// be read is refused, so that the last good copy stays in use.
+/// missing field) is skipped instead of the whole catalog (NET-06), unless this build knows its
+/// project: still listed, it has not been withdrawn, and stays as this build has it. A list of
+/// which no entry can be read is refused, so that the last good copy stays in use.
 fn read_items(values: Vec<serde_json::Value>) -> Result<Vec<CatalogItem>, String> {
     let listed = values.len();
+    let known = |entry: &serde_json::Value| {
+        let id = entry.get("id")?.as_str()?;
+        builtin().0.iter().find(|b| b.id.eq_ignore_ascii_case(id)).cloned()
+    };
     let items: Vec<CatalogItem> = values
-        .into_iter()
-        .filter_map(|v| serde_json::from_value(v).ok())
+        .iter()
+        .filter_map(|entry| CatalogItem::deserialize(entry).ok().or_else(|| known(entry)))
         .collect();
     if items.len() < listed {
         eprintln!("[mango] catalog: {} unreadable entries skipped", listed - items.len());
@@ -64,7 +69,7 @@ pub(super) fn read_copy(path: &Path, url: &str) -> Option<Published> {
     })
 }
 
-fn keep_copy(path: &Path, url: &str, catalog: &Published) {
+pub(super) fn keep_copy(path: &Path, url: &str, catalog: &Published) {
     let copy = RemoteCatalogEnvelope {
         updated_at: catalog.updated_at.clone(),
         source_url: Some(url.to_string()),

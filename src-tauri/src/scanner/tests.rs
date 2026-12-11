@@ -382,6 +382,28 @@ fn a_release_never_moves_a_catalog_project_to_another_repository() {
 }
 
 #[test]
+fn a_game_whose_project_left_the_catalog_keeps_its_console() {
+    // Installed from a list read since this build, or from a catalog the player took away: once its
+    // project is out of it, nothing tells the console, and the game turned into a Switch 2 one
+    let tmp = TempDir::new();
+    let dir = tmp.manifest_game("someone/new", serde_json::json!({ "name": "A New Game" }));
+    let mut installed = scan_single_folder(&dir).unwrap();
+    installed.platform = "N64".into();
+    installed.accent_color = "#123456".into();
+    let scanned = merge_one(scan_single_folder(&dir).unwrap(), Some(installed.clone()));
+    assert_eq!((&*scanned.platform, &*scanned.accent_color), ("N64", "#123456"));
+    // Where something tells it, it is right and the library may be wrong
+    tmp.manifest_game("someone/new", serde_json::json!({ "name": "Zelda64Recompiled" }));
+    installed.platform = "Switch 2".into();
+    let told = merge_one(scan_single_folder(&dir).unwrap(), Some(installed.clone()));
+    assert_eq!(told.platform, "N64");
+    // Typed again by the player (`upsert_manual_entry`): theirs
+    let mut typed = scan_single_folder(&dir).unwrap();
+    (typed.name, typed.platform, typed.manual) = ("A New Game".into(), "Switch".into(), true);
+    assert_eq!(merge_one(typed, Some(installed)).platform, "Switch");
+}
+
+#[test]
 fn a_project_outside_github_is_updated_from_its_own_host() {
     // Its manifest has no "forgejo:", and no update was ever found for it
     let tmp = TempDir::new();
@@ -390,6 +412,21 @@ fn a_project_outside_github_is_updated_from_its_own_host() {
     assert_eq!(found("git.rekarina.dev/rekarina/rekarina").as_deref(), Some(forge));
     assert_eq!(found(forge).as_deref(), Some(forge));
     assert_eq!(found("someone/game-recomp").as_deref(), Some("someone/game-recomp"));
+}
+
+#[test]
+fn a_folder_given_to_another_project_is_updated_from_that_one() {
+    // HeyListen's folder emptied, another Ocarina of Time of the catalog put there: it was offered
+    // HeyListen's releases, laid over it
+    let tmp = TempDir::new();
+    let dir = tmp.manifest_game("Sacrappy/HeyListen", serde_json::json!({}));
+    let known = scan_single_folder(&dir).unwrap();
+    tmp.manifest_game("git.rekarina.dev/rekarina/rekarina", serde_json::json!({}));
+    let scan = || merge_one(scan_single_folder(&dir).unwrap(), Some(known.clone())).repo.unwrap();
+    assert_eq!(scan(), "forgejo:git.rekarina.dev/rekarina/rekarina");
+    // Installed there by Mango, it is still HeyListen: a fork may name the project it comes from
+    fs::write(dir.join(crate::updater::INSTALL_MARKER), "Sacrappy/HeyListen").unwrap();
+    assert_eq!(scan(), "Sacrappy/HeyListen");
 }
 
 #[test]

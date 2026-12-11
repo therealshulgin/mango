@@ -1,4 +1,4 @@
-use super::lookup::{by_name, by_repo, cover_in};
+use super::lookup::{by_name, by_repo, cover_in, listed_or_withdrawn};
 use super::*;
 
 #[test]
@@ -146,6 +146,20 @@ fn a_project_of_the_published_list_is_known_to_the_rest_of_mango() {
 }
 
 #[test]
+fn a_project_withdrawn_from_the_list_is_still_known_to_its_installed_games() {
+    // At the next scan, Turok (a manifest that does not tell its console) turned into a Switch 2
+    // game, and LASRecomp (no manifest to name its repository) lost its updates for good
+    let mut items = builtin_catalog();
+    items.retain(|i| i.id != "turok-recomp" && i.repo != "peiikai/LASRecomp");
+    let left = assemble(read_as(items, Some(LATER)), None).items;
+    assert!(by_repo(&left, "n64hub/turok-recomp").is_none(), "no longer offered");
+    let known = |repo: &str| listed_or_withdrawn(&left, repo).map(|i| (&*i.repo, &*i.platform));
+    assert_eq!(known("N64Hub/Turok-Recomp"), Some(("n64hub/turok-recomp", "N64")));
+    assert_eq!(known("peiikai/LASRecomp"), Some(("peiikai/LASRecomp", "Switch")));
+    assert_eq!(known("someone/unknown"), None);
+}
+
+#[test]
 fn a_project_is_found_by_its_repository_however_it_is_written_but_never_on_another_host() {
     let mut items = builtin_catalog();
     let id = |items: &[CatalogItem], repo: &str| by_repo(items, repo).map(|i| i.id.clone());
@@ -207,6 +221,8 @@ fn latest_redirect_is_interpreted() {
     );
     // Deleted repository (the former Mario Tennis Fever one)
     assert_eq!(interpret_latest_redirect(404, None), LatestRelease::Missing);
+    // Taken down after a DMCA notice (shchmue/Lockpick_RCM): as gone as a deleted one
+    assert_eq!(interpret_latest_redirect(451, None), LatestRelease::Missing);
     // Renamed repository, relative redirect, encoded tag, errors
     assert_eq!(
         interpret_latest_redirect(301, Some("https://github.com/new/name/releases/latest")),
@@ -491,6 +507,31 @@ fn one_unreadable_remote_item_is_skipped_not_the_whole_catalog() {
     assert!(parse_catalog_json(r#"{"items": [1, {"id": "x"}]}"#).is_err());
     assert!(parse_catalog_json(r#"{"items": []}"#).unwrap().0.is_empty());
     assert!(parse_catalog_json("<html></html>").is_err());
+}
+
+#[test]
+fn a_project_this_build_knows_is_not_withdrawn_by_an_entry_it_cannot_read() {
+    // The list a later Mango publishes: a project of this build got an adapter of its own there
+    let mut served: serde_json::Value = serde_json::from_str(BUILTIN_CATALOG_JSON).unwrap();
+    served["updated_at"] = LATER.into();
+    let list = served["items"].as_array_mut().unwrap();
+    let at = list.iter().position(|i| i["id"] == "wondershot").unwrap();
+    list[at]["adapter"] = "a_later_adapter".into();
+    let mut unknown = list[at].clone();
+    unknown["id"] = "unknown-to-this-build".into();
+    list.push(unknown);
+
+    let published = catalog_in(served.to_string().as_bytes(), builtin().0.len() / 2).unwrap();
+    // Read just now, then from the copy kept of it, at the next launch
+    let dir = std::env::temp_dir().join(format!("mango-catalog-{}", uuid::Uuid::new_v4()));
+    let copy = dir.join("catalog-cache.json");
+    keep_copy(&copy, OFFICIAL_URL, &published);
+    for catalog in [Some(published), read_copy(&copy, OFFICIAL_URL)] {
+        let items = assemble(Reading { catalog, error: None }, None).items;
+        assert_eq!(items.len(), builtin().0.len(), "the other unreadable entry is left out");
+        assert_eq!((&*items[at].id, &items[at].adapter), ("wondershot", &builtin().0[at].adapter));
+    }
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

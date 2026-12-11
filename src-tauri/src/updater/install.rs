@@ -19,7 +19,7 @@ pub async fn install_catalog_project(
 }
 
 /// Left by Mango in a folder it installs a catalog project into: that project's repo.
-pub(super) const INSTALL_MARKER: &str = ".mango-install";
+pub(crate) const INSTALL_MARKER: &str = ".mango-install";
 
 /// A catalog project only goes into a missing or empty folder, or one that already holds it
 /// (a reinstall, or an install cut short): never over another program, game or emulator.

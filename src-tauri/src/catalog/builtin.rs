@@ -9,10 +9,14 @@ pub(super) const BUILTIN_CATALOG_JSON: &str = include_str!("../../../catalog.jso
 pub(super) fn builtin() -> &'static (Vec<CatalogItem>, Option<String>) {
     static BUILTIN: OnceLock<(Vec<CatalogItem>, Option<String>)> = OnceLock::new();
     BUILTIN.get_or_init(|| {
-        parse_catalog_json(BUILTIN_CATALOG_JSON).unwrap_or_else(|e| {
-            eprintln!("[mango] built-in catalog.json is invalid: {}", e);
-            (Vec::new(), None)
-        })
+        // Whole or not at all, as the tests check: `read_items` falls back on this very list
+        match serde_json::from_str::<RemoteCatalogEnvelope>(BUILTIN_CATALOG_JSON) {
+            Ok(list) => (sanitize_remote_items(list.items), list.updated_at),
+            Err(e) => {
+                eprintln!("[mango] built-in catalog.json is invalid: {}", e);
+                (Vec::new(), None)
+            }
+        }
     })
 }
 

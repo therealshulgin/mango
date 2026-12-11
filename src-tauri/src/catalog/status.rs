@@ -26,7 +26,7 @@ pub(super) fn is_fresh(status: &CatalogItemStatus) -> bool {
 /// What `HEAD https://github.com/<repo>/releases/latest` tells, without downloading anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LatestRelease {
-    /// No such repository (deleted or made private).
+    /// No such repository (deleted or made private), or one GitHub took down (DMCA).
     Missing,
     /// Tag of the newest stable release.
     Stable(String),
@@ -38,7 +38,7 @@ pub(crate) enum LatestRelease {
 }
 
 pub(crate) fn interpret_latest_redirect(status: u16, location: Option<&str>) -> LatestRelease {
-    if status == 404 {
+    if matches!(status, 404 | 451) {
         return LatestRelease::Missing;
     }
     if !(300..400).contains(&status) {
