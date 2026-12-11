@@ -71,8 +71,8 @@ pub async fn add_manual_game(
         None => None,
     };
 
-    let install_dir_trimmed = req.install_dir.trim().to_string();
     let exe_trimmed = req.exe_path.trim().to_string();
+    let install_dir = scanner::game_folder(&req.install_dir, &exe_trimmed);
     if !exe_trimmed.is_empty() {
         let exe_p = Path::new(&exe_trimmed);
         if !exe_p.is_file() {
@@ -83,10 +83,9 @@ pub async fn add_manual_game(
     // A folder Mango does not recognise has nothing but its names to tell its console (a bare
     // N64 port: a program, no manifest), unless one is picked in the window (UI-03)
     let (guessed_accent, guessed_platform) = manual_console(&req, clean_repo.as_deref());
-    let req_clone = req.clone();
+    let scanned_dir = install_dir.clone();
     let mut entry = tokio::task::spawn_blocking(move || {
-        let dir = Path::new(req_clone.install_dir.trim());
-        scanner::scan_single_folder(dir)
+        scanner::scan_single_folder(&scanned_dir)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -95,8 +94,8 @@ pub async fn add_manual_game(
         name: req.name.clone(),
         platform: guessed_platform,
         adapter: AdapterKind::Manual,
-        install_dir: install_dir_trimmed.clone(),
-        data_dir: install_dir_trimmed.clone(),
+        install_dir: install_dir.to_string_lossy().to_string(),
+        data_dir: install_dir.to_string_lossy().to_string(),
         exe_path: exe_trimmed.clone(),
         launch_args: req.launch_args.clone(),
         launch_env: HashMap::new(),

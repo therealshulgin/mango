@@ -54,14 +54,13 @@ pub(super) async fn reinstall_game_inner(
     if !files_missing(&game) {
         return Err("REINSTALL_NOT_NEEDED".into());
     }
-    // Into the game's own folder only, never a drive root, and only while it is still its own
-    let install_dir = PathBuf::from(game.install_dir.trim());
+    // Into the game's own folder only, and only while it is still its own
+    let install_dir = game_folder(&game.install_dir, &game.exe_path);
+    if !is_own_folder(&install_dir) {
+        return Err(format!("GAME_DIR_SHARED|{}", install_dir.display()));
+    }
     let parent_there = install_dir.parent().is_some_and(Path::is_dir);
-    if !install_dir.is_absolute()
-        || install_dir.file_name().is_none()
-        || !parent_there
-        || !may_reinstall_into(&install_dir, &repo)
-    {
+    if !parent_there || !may_reinstall_into(&install_dir, &repo) {
         return Err(format!("REINSTALL_DIR_IN_USE|{}", install_dir.display()));
     }
 
@@ -95,7 +94,7 @@ pub(super) async fn reinstall_game_inner(
             kept
         }
     };
-    let reinstalled = persist_merged_game(app, fresh, &game, Some(&version))?;
+    let reinstalled = persist_merged_game(app, fresh, &game, Some(&version), false)?;
 
     emit_progress(
         app,

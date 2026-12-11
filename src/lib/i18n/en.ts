@@ -569,6 +569,8 @@ export const en: Record<keyof typeof fr, string> = {
     "This game changed since the last scan: rescan the folders to check whether it still needs reinstalling.",
   "err.reinstallDirInUse":
     "Can't reinstall into {dir}: that folder now holds another project, or can no longer be used. Install the game from the catalog instead.",
+  "err.gameDirShared":
+    "This game shares {dir} with other files, nothing was changed. Move it to a folder of its own, then add it again.",
   "err.emuRomMissing": "ROM not found: {path}",
   "err.emuEngineCheck": "The downloaded emulation engine does not match the expected version. Nothing was installed.",
   "err.emuEngineSignature": "The downloaded emulation engine is not signed by its publisher. Nothing was installed.",

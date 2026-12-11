@@ -3,8 +3,8 @@ use crate::config::{app_data_dir, save_library};
 use crate::launcher::AppState;
 use crate::models::{AdapterKind, CatalogItem, GameEntry, ProgressEvent, UpdateInfo};
 use crate::scanner::{
-    files_missing, is_allowed_game_path, merge_one, path_key, path_within, prepared_by_the_player,
-    refresh_presence, scan_single_folder,
+    files_missing, game_folder, is_allowed_game_path, is_own_folder, merge_one, path_key,
+    path_within, prepared_by_the_player, refresh_presence, scan_single_folder,
 };
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -161,11 +161,24 @@ fn ensure_game_not_running(app: &AppHandle, game_id: &str) -> Result<(), String>
     Ok(())
 }
 
+/// Merges a game a release was just laid for into its library entry. `merge_one` keeps the program
+/// of an entry added or edited by hand while its file is there, and the one the release `replaced`
+/// under another name still is: the old version would go on starting.
+fn merge_release(fresh: GameEntry, prev: GameEntry, replaced: bool) -> GameEntry {
+    let program = fresh.exe_path.clone();
+    let mut merged = merge_one(fresh, Some(prev));
+    if replaced {
+        merged.exe_path = program;
+    }
+    merged
+}
+
 fn persist_merged_game(
     app: &AppHandle,
     fresh: GameEntry,
     fallback_prev: &GameEntry,
     fallback_version: Option<&str>,
+    replaced: bool,
 ) -> Result<GameEntry, String> {
     let state = app.state::<AppState>();
     let mut lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
@@ -174,7 +187,7 @@ fn persist_merged_game(
         .map(|i| lib[i].clone())
         .unwrap_or_else(|| fallback_prev.clone());
 
-    let mut merged = merge_one(fresh, Some(prev));
+    let mut merged = merge_release(fresh, prev, replaced);
     merged.id = fallback_prev.id.clone();
     if merged.installed_version.is_none() {
         if let Some(v) = fallback_version {

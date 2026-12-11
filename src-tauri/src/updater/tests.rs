@@ -276,6 +276,50 @@ fn a_catalog_install_updates_the_entry_already_in_its_folder() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// An entry as a catalog install writes it for a release without a manifest.
+fn bare_entry(dir: &Path, program: &str, version: &str) -> GameEntry {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(dir.join(program), version).unwrap();
+    serde_json::from_value(json!({
+        "id": "cat-port", "name": "Port", "platform": "Switch", "adapter": "recomp_manifest",
+        "install_dir": dir, "data_dir": dir, "exe_path": dir.join(program), "launch_args": [],
+        "launch_env": {}, "repo": "someone/port", "installed_version": version,
+        "accent_color": "#123456", "playtime_seconds": 60, "settings_schema": [],
+        "prepare_args": [], "manual": true, "hidden": false
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_game_starts_the_release_just_installed_or_updated() {
+    let root = std::env::temp_dir().join(format!("mango-program-{}", uuid::Uuid::new_v4()));
+    let started = |game: &GameEntry| fs::read_to_string(&game.exe_path).unwrap();
+
+    // Installed again in another folder, the first copy still there: the entry took the new folder
+    // and version, and kept starting the old program
+    let mut library = vec![bare_entry(&root.join("C"), "port.exe", "v1")];
+    let moved = upsert_installed(&mut library, bare_entry(&root.join("D"), "port.exe", "v2"));
+    assert_eq!((library.len(), moved.playtime_seconds, &*started(&moved)), (1, 60, "v2"));
+
+    // Kalamar_0.4.0_x64-setup.exe, then Kalamar_0.5.0_x64-setup.exe next to it
+    let dir = root.join("Kalamar");
+    let old = bare_entry(&dir, "Kalamar_0.4.0_x64-setup.exe", "v0.4.0");
+    let new = bare_entry(&dir, "Kalamar_0.5.0_x64-setup.exe", "v0.5.0");
+    assert!(named_after_version(&old.exe_path) && !named_after_version("C:\\v1.2\\sm64.exe"));
+    let fresh = entry_after_update(&old, None, "v0.5.0", Some(PathBuf::from(&new.exe_path)));
+    assert_eq!(started(&merge_release(fresh, old.clone(), true)), "v0.5.0", "updated");
+    let mut library = vec![old.clone()];
+    assert_eq!(started(&upsert_installed(&mut library, new.clone())), "v0.5.0", "installed over it");
+
+    // A program of the player's own, which no release brings, stays
+    fs::write(dir.join("modded.exe"), "mine").unwrap();
+    let picked = GameEntry { exe_path: dir.join("modded.exe").to_string_lossy().into(), ..old };
+    let mut library = vec![picked.clone()];
+    assert_eq!(started(&upsert_installed(&mut library, new.clone())), "mine");
+    assert_eq!(started(&merge_release(new, picked, false)), "mine");
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn an_installed_latest_release_needs_no_api_request() {
     // NET-B02: installed versions as this PC's library has them, against release page tags
@@ -727,6 +771,39 @@ fn an_update_cut_short_leaves_the_game_as_it_was() {
         assert!(!game.join(rel).exists(), "{rel}");
     }
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_game_whose_update_was_cut_short_is_offered_it_again() {
+    // Mango closed while the files were laid: the one that tells the version could be there
+    // already, and half of each release passed for an up to date game
+    for tells in ["recomplauncher.json", "VERSION", "version.txt", "tools/version.txt"] {
+        let root = std::env::temp_dir().join(format!("mango-cut-{}", uuid::Uuid::new_v4()));
+        let (dir, release) = (root.join("Game"), root.join("release"));
+        for (base, v) in [(&dir, "1.0"), (&release, "1.1")] {
+            fs::create_dir_all(base.join("tools")).unwrap();
+            fs::write(base.join(tells), v).unwrap();
+            let prepare = if tells == "recomplauncher.json" { json!({ "version": v }) } else { json!({}) };
+            let manifest = json!({ "repo": "someone/game", "start": { "program": ["game.exe"] }, "prepare": prepare });
+            fs::write(base.join("recomplauncher.json"), manifest.to_string()).unwrap();
+            for file in ["game.exe", "zlib.dll"] {
+                fs::write(base.join(file), v).unwrap();
+            }
+        }
+        // Stopped before its last file, with nothing kept nor undone
+        fs::remove_file(dir.join("zlib.dll")).unwrap();
+        fs::create_dir(dir.join("zlib.dll")).unwrap();
+        assert!(overlay_release(&release, &dir, &mut OverlayJournal::default()).is_err());
+        assert_eq!(fs::read_to_string(dir.join("game.exe")).unwrap(), "1.1");
+        let cut = scan_single_folder(&dir).unwrap().installed_version;
+        assert!(is_newer(cut.as_deref(), "v1.1"), "{tells} says {cut:?}");
+
+        // Laid again, it is whole
+        fs::remove_dir(dir.join("zlib.dll")).unwrap();
+        overlay_release(&release, &dir, &mut OverlayJournal::default()).unwrap();
+        assert_eq!(scan_single_folder(&dir).unwrap().installed_version.as_deref(), Some("1.1"));
+        let _ = fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(windows)]

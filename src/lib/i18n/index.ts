@@ -57,6 +57,7 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   INVALID_REQUEST: ["err.invalidRequest"],
   REINSTALL_NOT_NEEDED: ["err.reinstallNotNeeded"],
   REINSTALL_DIR_IN_USE: ["err.reinstallDirInUse", "dir"],
+  GAME_DIR_SHARED: ["err.gameDirShared", "dir"],
   INSTALL_DIR_IN_USE: ["err.installDirInUse", "dir"],
   INSTALL_NO_EXE: ["err.installNoExe", "dir"],
   INSTALL_NO_PARENT: ["err.installNoParent"],

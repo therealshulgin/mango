@@ -569,6 +569,8 @@ export const fr = {
     "Ce jeu a changé depuis le dernier scan : rescanner les dossiers pour vérifier s'il faut encore le réinstaller.",
   "err.reinstallDirInUse":
     "Réinstallation impossible dans {dir} : ce dossier contient maintenant un autre projet, ou n'est plus utilisable. Installer le jeu depuis le catalogue.",
+  "err.gameDirShared":
+    "Ce jeu partage {dir} avec d'autres fichiers, rien n'a été modifié. Le déplacer dans un dossier à lui, puis l'ajouter de nouveau.",
   "err.emuRomMissing": "ROM introuvable : {path}",
   "err.emuEngineCheck": "Le moteur d'émulation téléchargé ne correspond pas à la version attendue. Rien n'a été installé.",
   "err.emuEngineSignature": "Le moteur d'émulation téléchargé n'est pas signé par son éditeur. Rien n'a été installé.",

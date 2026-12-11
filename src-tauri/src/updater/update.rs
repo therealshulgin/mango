@@ -18,6 +18,10 @@ pub async fn run_game_update(app: AppHandle, game: GameEntry) -> Result<GameEntr
 pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> Result<GameEntry, String> {
     let safe_id = validate_safe_id(&game.id, "game_id")?;
     let repo = game.repo.as_deref().ok_or("NO_REPO")?;
+    let install_dir = game_folder(&game.install_dir, &game.exe_path);
+    if !is_own_folder(&install_dir) {
+        return Err(format!("GAME_DIR_SHARED|{}", install_dir.display()));
+    }
 
     emit_progress(app, &game.id, &game.name, "check", 0.02, ProgressText::key("progress.checkRelease"), None, false);
 
@@ -51,8 +55,6 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         0.30,
     )
     .await?;
-
-    let install_dir = PathBuf::from(&game.install_dir);
 
     // Automatic pre-update save backup so player progress is always protected
     backup_saves_before(app, &game, "pre-update", 0.31).await?;
@@ -129,13 +131,14 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     }
     let _ = tokio::task::spawn_blocking(move || journal.commit()).await;
 
+    let replaced = renamed_program.is_some() && named_after_version(&game.exe_path);
     let fresh = entry_after_update(
         &game,
         scan_single_folder(&install_dir),
         &info.latest_version,
         renamed_program,
     );
-    let updated = persist_merged_game(app, fresh, &game, Some(&info.latest_version))?;
+    let updated = persist_merged_game(app, fresh, &game, Some(&info.latest_version), replaced)?;
 
     emit_progress(
         app,

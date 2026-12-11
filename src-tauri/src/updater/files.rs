@@ -340,6 +340,13 @@ impl OverlayJournal {
     }
 }
 
+/// The files a scan reads a game's version in. They are laid last: a game whose update was cut
+/// short (Mango closed, a power cut) still shows the version it had, and is offered it again.
+fn tells_version(rel: &Path) -> bool {
+    const FILES: &[&str] = &["recomplauncher.json", "version", "version.txt", "tools\\version.txt"];
+    FILES.contains(&path_key(rel).as_str())
+}
+
 /// Copies all files from `src_root` into `dst_root`, preserving user game/save/config directories
 /// and `.ini` files. `journal` notes what changed, for the caller to keep or undo.
 pub(super) fn overlay_release(
@@ -350,6 +357,7 @@ pub(super) fn overlay_release(
     journal.create_dir(dst_root)?;
     remove_leftovers(dst_root);
 
+    let mut last = Vec::new();
     for entry in walkdir::WalkDir::new(src_root)
         .follow_links(false)
         .into_iter()
@@ -375,13 +383,29 @@ pub(super) fn overlay_release(
             if should_preserve_existing_user_file(&target) {
                 continue;
             }
+            if tells_version(rel) {
+                last.push((entry.path().to_path_buf(), target));
+                continue;
+            }
             if let Some(p) = target.parent() {
                 journal.create_dir(p)?;
             }
             journal.copy_file(entry.path(), &target)?;
         }
     }
+    for (src, target) in last {
+        journal.copy_file(&src, &target)?;
+    }
     Ok(())
+}
+
+/// `Kalamar_0.4.0_x64-setup.exe`: a program named after its version, which the next release brings
+/// under another name. One without may be the player's own pick, which no release brings.
+pub(super) fn named_after_version(exe_path: &str) -> bool {
+    let name = Path::new(exe_path).file_name().unwrap_or_default().to_string_lossy();
+    name.as_bytes()
+        .windows(3)
+        .any(|w| w[0].is_ascii_digit() && w[1] == b'.' && w[2].is_ascii_digit())
 }
 
 /// Picks the program to start for a release with no `recomplauncher.json` and no known layout:

@@ -48,6 +48,23 @@ pub(crate) fn path_key(p: &Path) -> String {
         .to_lowercase()
 }
 
+/// The folder of a game: the one it was added with, else the one its program is in.
+pub(crate) fn game_folder(install_dir: &str, exe_path: &str) -> PathBuf {
+    match (install_dir.trim(), Path::new(exe_path.trim()).parent()) {
+        ("", Some(parent)) => parent.to_path_buf(),
+        (dir, _) => PathBuf::from(dir),
+    }
+}
+
+/// True for a folder a game may have to itself. A program added from Downloads or the desktop
+/// shares it with the player's files: no release is laid over them, nor over a whole drive.
+pub(crate) fn is_own_folder(dir: &Path) -> bool {
+    let shared = [dirs::home_dir(), dirs::desktop_dir(), dirs::download_dir(), dirs::document_dir()];
+    dir.is_absolute()
+        && dir.file_name().is_some()
+        && !shared.iter().flatten().any(|d| path_key(d) == path_key(dir))
+}
+
 /// True when `child` lies strictly inside `root` (lexical, case-insensitive comparison).
 pub fn path_within(child: &Path, root: &Path) -> bool {
     let c = path_key(child);

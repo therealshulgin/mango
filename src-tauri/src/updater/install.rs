@@ -58,7 +58,8 @@ pub(super) fn upsert_installed(library: &mut Vec<GameEntry>, entry: GameEntry) -
     let mut kept = match slot {
         Some(i) => {
             let id = library[i].id.clone();
-            let mut merged = merge_one(entry, Some(library[i].clone()));
+            let replaced = named_after_version(&library[i].exe_path);
+            let mut merged = merge_release(entry, library[i].clone(), replaced);
             merged.id = id;
             merged
         }
@@ -112,15 +113,18 @@ pub(super) async fn install_catalog_project_inner(
     };
 
     let release = download_release(app, &item.id, &item.name, &item.repo, &safe_item_id).await?;
-    unpack_release(app, &item.id, &item.name, &release, &target_dir, &item.repo).await?;
+    let release_files =
+        unpack_release(app, &item.id, &item.name, &release, &target_dir, &item.repo).await?;
     let info = &release.info;
 
     let mut entry = match scan_single_folder(&target_dir) {
         Some(found) => found,
         None => {
             // Never register a game Mango cannot start: a release with nothing to run (source
-            // code, a lone DLL...) used to be saved with the archive name as its executable.
-            let fallback_exe = find_fallback_exe(&target_dir, &[&item.project_name, &item.name])
+            // code, a lone DLL...) used to be saved with the archive name as its executable. Looked
+            // for among its own files: the program of an older release may be in the folder too.
+            let fallback_exe = find_fallback_exe(&release_files, &[&item.project_name, &item.name])
+                .and_then(|p| p.file_name().map(|f| target_dir.join(f)))
                 .ok_or_else(|| format!("INSTALL_NO_EXE|{}", target_dir.display()))?;
             GameEntry {
                 id: format!("cat-{}", safe_item_id),

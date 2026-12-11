@@ -701,6 +701,25 @@ fn played_games_are_never_buried_under_the_rom_collection() {
 }
 
 #[test]
+fn a_release_is_only_laid_over_a_folder_of_the_game_s_own() {
+    // A program added from Downloads: its update was laid over the player's own files there
+    let shared = [dirs::home_dir(), dirs::desktop_dir(), dirs::download_dir(), dirs::document_dir()];
+    for dir in shared.into_iter().flatten() {
+        assert!(!is_own_folder(&dir), "{}", dir.display());
+        let typed = format!("{}\\", dir.to_string_lossy().to_uppercase());
+        assert!(!is_own_folder(Path::new(&typed)), "{typed}");
+        assert!(is_own_folder(&dir.join("Game")));
+    }
+    for drive_or_nowhere in ["D:\\", "D:", "Game", ""] {
+        assert!(!is_own_folder(Path::new(drive_or_nowhere)), "{drive_or_nowhere:?}");
+    }
+    // Added by its program alone: its updates went to the folder Mango was started from
+    let exe = "D:\\Games\\Port\\bin\\port.exe";
+    assert_eq!(game_folder(" ", exe), Path::new("D:\\Games\\Port\\bin"));
+    assert_eq!(game_folder("D:\\Games\\Port ", exe), Path::new("D:\\Games\\Port"));
+}
+
+#[test]
 fn a_folder_found_inside_another_joins_it() {
     // Offered apart, the inner one would be scanned even once turned down: its outer one holds it
     let groups = BTreeMap::from([

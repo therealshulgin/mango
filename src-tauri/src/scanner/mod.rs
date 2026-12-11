@@ -33,7 +33,7 @@ pub(crate) use self::discovery::{fold_nested, likely_folders};
 pub use self::discovery::{reconcile_scan, scan_and_merge, sort_library};
 pub use self::naming::infer_accent_and_platform_from_names;
 pub use self::paths::is_allowed_game_path;
-pub(crate) use self::paths::path_key;
+pub(crate) use self::paths::{game_folder, is_own_folder, path_key};
 pub use self::paths::path_within;
 pub use self::presence::{files_missing, refresh_presence};
 
@@ -98,13 +98,15 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
             fresh.launch_args = old.launch_args;
             fresh.accent_color = old.accent_color;
             fresh.platform = old.platform;
-            if !old.exe_path.trim().is_empty() && Path::new(&old.exe_path).is_file() {
+            // Picked in its folder: installed in another one since, the game starts from there
+            let moved = path_key(Path::new(&old.install_dir)) != path_key(Path::new(&fresh.install_dir));
+            if !moved && !old.exe_path.trim().is_empty() && Path::new(&old.exe_path).is_file() {
                 fresh.exe_path = old.exe_path;
             }
             if let Some(repo) = old.repo.filter(|r| !r.trim().is_empty()) {
                 fresh.repo = Some(repo);
             }
-            if let Some(ini) = old.ini_path.filter(|s| !s.trim().is_empty()) {
+            if let Some(ini) = old.ini_path.filter(|s| !moved && !s.trim().is_empty()) {
                 fresh.ini_path = Some(ini);
             }
         }
