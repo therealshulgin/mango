@@ -948,6 +948,24 @@ fn played_games_are_never_buried_under_the_rom_collection() {
 }
 
 #[test]
+fn games_of_one_name_keep_their_places_whatever_found_them() {
+    // Two Ocarina of Time: the scan found Longshot by its launcher and kept Ship of Harkinian as the
+    // library had it, after it; the first scan had found both, in the other order
+    let oot = |folder: &str| {
+        let dir = Path::new(r"I:\Emulation").join(folder);
+        GameEntry { name: "The Legend of Zelda: Ocarina of Time".into(), ..entry_at(&dir, &dir.join("game.exe"), false) }
+    };
+    let first = vec![oot("Ship of Harkinian"), oot("Longshot")];
+    let mut sorted = first.clone();
+    sort_library(&mut sorted);
+    let mut next = vec![first[1].clone(), first[0].clone()];
+    sort_library(&mut next);
+    let folders = |lib: &[GameEntry]| lib.iter().map(|g| g.install_dir.clone()).collect::<Vec<_>>();
+    assert_eq!(folders(&sorted), folders(&next));
+    assert!(sorted[0].install_dir.ends_with("Longshot"));
+}
+
+#[test]
 fn a_release_is_only_laid_over_a_folder_of_the_game_s_own() {
     // A program added from Downloads: its update was laid over the player's own files there
     let shared = [dirs::home_dir(), dirs::desktop_dir(), dirs::download_dir(), dirs::document_dir()];

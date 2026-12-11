@@ -371,6 +371,9 @@ pub fn sort_library(entries: &mut [GameEntry]) {
                 (Some(al), Some(bl)) => bl.cmp(al),
                 _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
             })
+            // Games of one name by their folder, whatever found them: one the library kept as it
+            // was came after those the scan found, and changed places with them
+            .then_with(|| path_key(Path::new(&a.install_dir)).cmp(&path_key(Path::new(&b.install_dir))))
     });
 }
 
