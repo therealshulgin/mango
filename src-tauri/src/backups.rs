@@ -110,11 +110,52 @@ fn has_any_files(dir: &Path) -> bool {
     if !dir.is_dir() {
         return false;
     }
-    WalkDir::new(dir)
-        .follow_links(false)
-        .into_iter()
-        .flatten()
-        .any(|e| !e.path_is_symlink() && e.file_type().is_file())
+    // A folder that cannot be read may hold some: the backup says what stops it
+    WalkDir::new(dir).follow_links(false).into_iter().any(|e| match e {
+        Ok(e) => !e.path_is_symlink() && e.file_type().is_file(),
+        Err(_) => true,
+    })
+}
+
+/// What a backup of `saves_dir` holds: an emulated game's own files (`rom_files`), or the whole
+/// folder, its empty folders included. One it cannot read is an error, never left out.
+fn backup_entries(saves_dir: &Path, rom_files: Option<&[PathBuf]>) -> Result<Vec<BackupEntry>, String> {
+    if let Some(files) = rom_files {
+        return Ok(files
+            .iter()
+            .map(|path| BackupEntry {
+                path: path.clone(),
+                name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                folder: false,
+            })
+            .collect());
+    }
+    let unreadable = |path: &Path, detail: String| format!("FOLDER_UNREADABLE|{}|{}", path.display(), detail);
+    let mut entries = Vec::new();
+    for entry in WalkDir::new(saves_dir).follow_links(false) {
+        let entry = entry.map_err(|e| {
+            let detail = e.io_error().map_or_else(|| e.to_string(), |io| io.to_string());
+            unreadable(e.path().unwrap_or(saves_dir), detail)
+        })?;
+        if entry.path_is_symlink() {
+            continue;
+        }
+        let rel = match entry.path().strip_prefix(saves_dir) {
+            Ok(r) if !r.as_os_str().is_empty() => r,
+            _ => continue,
+        };
+        let name = rel.to_string_lossy().replace('\\', "/");
+        if entry.file_type().is_dir() {
+            let mut inside = fs::read_dir(entry.path()).map_err(|e| unreadable(entry.path(), e.to_string()))?;
+            if inside.next().is_none() {
+                let name = format!("{}/", name.trim_end_matches('/'));
+                entries.push(BackupEntry { path: entry.path().to_path_buf(), name, folder: true });
+            }
+        } else if entry.file_type().is_file() {
+            entries.push(BackupEntry { path: entry.path().to_path_buf(), name, folder: false });
+        }
+    }
+    Ok(entries)
 }
 
 fn parse_backup_info(path: &Path) -> Option<SaveBackupInfo> {
@@ -186,10 +227,36 @@ fn unique_backup_path(out_dir: &Path, stamp: &str, kind: &str, clean_label: &str
     ))
 }
 
+/// What a restore takes (`extract_backup_to_staging`), and so what a backup may hold: one that
+/// could not be restored is never made.
+#[derive(Clone, Copy)]
+struct Limits {
+    files: usize,
+    bytes: u64,
+}
+
+const RESTORABLE: Limits = Limits { files: MAX_BACKUP_ZIP_FILES, bytes: MAX_BACKUP_ZIP_BYTES };
+
+/// A file of a backup and its name there, or an empty folder it keeps.
+struct BackupEntry {
+    path: PathBuf,
+    name: String,
+    folder: bool,
+}
+
 pub fn create_save_backup(
     game: &GameEntry,
     label: Option<&str>,
     auto_created: bool,
+) -> Result<SaveBackupInfo, String> {
+    create_backup_within(game, label, auto_created, RESTORABLE)
+}
+
+fn create_backup_within(
+    game: &GameEntry,
+    label: Option<&str>,
+    auto_created: bool,
+    limits: Limits,
 ) -> Result<SaveBackupInfo, String> {
     let saves_str = game
         .saves_dir
@@ -205,6 +272,12 @@ pub fn create_save_backup(
     };
     if empty {
         return Err("NO_SAVE_FILES".into());
+    }
+    // Listed before anything is written. A folder that cannot be read stops the backup: it was
+    // left out, and the backup said it was made
+    let entries = backup_entries(saves_dir, rom_files.as_deref())?;
+    if entries.len() > limits.files {
+        return Err(format!("BACKUP_TOO_MANY_FILES|{}", limits.files));
     }
 
     let out_dir = game_backups_dir(&game.id);
@@ -224,54 +297,25 @@ pub fn create_save_backup(
         let options =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
-        if let Some(files) = &rom_files {
-            for path in files {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let mut written: u64 = 0;
+        for entry in &entries {
+            if entry.folder {
                 zip_writer
-                    .start_file(name.as_ref(), options)
+                    .add_directory(entry.name.as_str(), options)
                     .map_err(|e| e.to_string())?;
-                let mut f = fs::File::open(path).map_err(|e| e.to_string())?;
-                std::io::copy(&mut f, &mut zip_writer).map_err(|e| e.to_string())?;
-            }
-        }
-        let whole_folder = if rom_files.is_some() {
-            Vec::new()
-        } else {
-            WalkDir::new(saves_dir)
-                .follow_links(false)
-                .into_iter()
-                .flatten()
-                .collect()
-        };
-        for entry in whole_folder {
-            if entry.path_is_symlink() {
-                continue;
-            }
-            let rel = match entry.path().strip_prefix(saves_dir) {
-                Ok(r) if !r.as_os_str().is_empty() => r,
-                _ => continue,
-            };
-            let rel_str = rel.to_string_lossy().replace('\\', "/");
-            if entry.file_type().is_dir() {
-                let is_empty = fs::read_dir(entry.path())
-                    .ok()
-                    .map(|mut it| it.next().is_none())
-                    .unwrap_or(false);
-                if is_empty {
-                    zip_writer
-                        .add_directory(format!("{}/", rel_str.trim_end_matches('/')), options)
-                        .map_err(|e| e.to_string())?;
-                }
-                continue;
-            }
-            if !entry.file_type().is_file() {
                 continue;
             }
             zip_writer
-                .start_file(&rel_str, options)
+                .start_file(entry.name.as_str(), options)
                 .map_err(|e| e.to_string())?;
-            let mut f = fs::File::open(entry.path()).map_err(|e| e.to_string())?;
-            std::io::copy(&mut f, &mut zip_writer).map_err(|e| e.to_string())?;
+            let file = fs::File::open(&entry.path).map_err(|e| e.to_string())?;
+            let left = limits.bytes.saturating_sub(written);
+            let n = std::io::copy(&mut file.take(left.saturating_add(1)), &mut zip_writer)
+                .map_err(|e| e.to_string())?;
+            written = written.saturating_add(n);
+            if written > limits.bytes {
+                return Err("BACKUP_TOO_LARGE".into());
+            }
         }
 
         let out_file = zip_writer.finish().map_err(|e| e.to_string())?;
@@ -318,20 +362,20 @@ fn remove_dir_clean(dir: &Path) {
     let _ = fs::remove_dir_all(dir);
 }
 
-fn extract_backup_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), String> {
+fn extract_backup_to_staging(zip_path: &Path, staging_dir: &Path, limits: Limits) -> Result<(), String> {
     fs::create_dir_all(staging_dir).map_err(|e| e.to_string())?;
     let mut file = fs::File::open(zip_path).map_err(|e| e.to_string())?;
     // Counted from its end before the zip crate builds a record for each entry it declares, as
     // for releases (NET-11)
     let declared = crate::updater::declared_zip_entries(&mut file)?;
-    if declared > MAX_BACKUP_ZIP_FILES as u64 {
-        return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_BACKUP_ZIP_FILES));
+    if declared > limits.files as u64 {
+        return Err(format!("ZIP_TOO_MANY_FILES|{}", limits.files));
     }
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("ZIP_UNREADABLE|{}", e))?;
     // The zip crate goes on to an earlier end record when the last ones cannot be read
-    if archive.len() > MAX_BACKUP_ZIP_FILES {
-        return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_BACKUP_ZIP_FILES));
+    if archive.len() > limits.files {
+        return Err(format!("ZIP_TOO_MANY_FILES|{}", limits.files));
     }
 
     let mut total_written: u64 = 0;
@@ -350,12 +394,12 @@ fn extract_backup_to_staging(zip_path: &Path, staging_dir: &Path) -> Result<(), 
             if let Some(parent) = out_path.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            let remaining = MAX_BACKUP_ZIP_BYTES.saturating_sub(total_written);
+            let remaining = limits.bytes.saturating_sub(total_written);
             let mut limited = entry.take(remaining.saturating_add(1));
             let mut out = fs::File::create(&out_path).map_err(|e| e.to_string())?;
             let n = std::io::copy(&mut limited, &mut out).map_err(|e| e.to_string())?;
             total_written = total_written.saturating_add(n);
-            if total_written > MAX_BACKUP_ZIP_BYTES {
+            if total_written > limits.bytes {
                 return Err("ZIP_TOO_LARGE".into());
             }
         }
@@ -393,7 +437,7 @@ pub fn restore_save_backup(
     // 1. Extract & validate the entire archive into an adjacent staging folder BEFORE touching saves_dir
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let staging_dir = saves_parent.join(format!(".{}.restore-staging-{}", saves_name, nonce));
-    if let Err(e) = extract_backup_to_staging(&target_zip, &staging_dir) {
+    if let Err(e) = extract_backup_to_staging(&target_zip, &staging_dir, RESTORABLE) {
         remove_dir_clean(&staging_dir);
         return Err(e);
     }
@@ -438,7 +482,7 @@ fn restore_rom_saves(
     fs::create_dir_all(saves_dir).map_err(|e| e.to_string())?;
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let staging = saves_dir.join(format!(".restore-staging-{nonce}"));
-    if let Err(e) = extract_backup_to_staging(zip_path, &staging) {
+    if let Err(e) = extract_backup_to_staging(zip_path, &staging, RESTORABLE) {
         remove_dir_clean(&staging);
         return Err(e);
     }
@@ -664,6 +708,63 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_backup_that_cannot_read_a_folder_fails() {
+        use std::os::windows::fs::OpenOptionsExt;
+        // The folder was left out, and the backup said it was made
+        let dir = std::env::temp_dir().join(format!("mango-unread-{}", uuid::Uuid::new_v4()));
+        let saves = dir.join("saves");
+        fs::create_dir_all(saves.join("slots")).unwrap();
+        fs::write(saves.join("1.sav"), b"one").unwrap();
+        fs::write(saves.join("slots").join("2.sav"), b"two").unwrap();
+        let mut game = emulated(&saves, None);
+        game.adapter = AdapterKind::RecompManifest;
+        game.rom = None;
+        game.id = format!("game-{}", uuid::Uuid::new_v4().simple());
+        // Held by a program that shares it with nobody: it cannot be listed
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .custom_flags(0x0200_0000) // FILE_FLAG_BACKUP_SEMANTICS, to open a folder
+            .open(saves.join("slots"))
+            .unwrap();
+        let refused = create_save_backup(&game, None, false);
+        drop(held);
+        let refused = refused.map(|b| b.filename).unwrap_err();
+        assert!(refused.starts_with("FOLDER_UNREADABLE|"), "{refused}");
+        assert!(list_save_backups(&game).is_empty(), "no backup said to be made");
+        let _ = fs::remove_dir_all(game_backups_dir(&game.id));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_is_made_only_if_it_can_be_restored() {
+        // 25,001 files were backed up, then refused by the restore: what one takes, the other does
+        let dir = std::env::temp_dir().join(format!("mango-limits-{}", uuid::Uuid::new_v4()));
+        let saves = dir.join("saves");
+        fs::create_dir_all(saves.join("slots")).unwrap();
+        fs::create_dir_all(saves.join("empty")).unwrap();
+        for (rel, text) in [("a.sav", "aaa"), ("b.sav", "bbb"), ("slots/c.sav", "ccc")] {
+            fs::write(saves.join(rel), text).unwrap();
+        }
+        let mut game = emulated(&saves, None);
+        game.adapter = AdapterKind::RecompManifest;
+        game.rom = None;
+        game.id = format!("game-{}", uuid::Uuid::new_v4().simple());
+        // Three files and an empty folder, nine bytes
+        let just = Limits { files: 4, bytes: 9 };
+        let made = create_backup_within(&game, None, false, just).unwrap();
+        extract_backup_to_staging(Path::new(&made.path), &dir.join("staging"), just).unwrap();
+        let few = Limits { files: 3, ..just };
+        assert_eq!(create_backup_within(&game, None, false, few).map(|b| b.filename).unwrap_err(), "BACKUP_TOO_MANY_FILES|3");
+        let small = Limits { bytes: 8, ..just };
+        assert_eq!(create_backup_within(&game, None, false, small).map(|b| b.filename).unwrap_err(), "BACKUP_TOO_LARGE");
+        assert_eq!(list_save_backups(&game).len(), 1, "only the first one");
+        let _ = fs::remove_dir_all(game_backups_dir(&game.id));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_backup_s_note_keeps_its_accents() {
         assert_eq!(sanitize_label("Après le château"), "Après-le-château");
@@ -697,7 +798,7 @@ mod tests {
         zip.extend_from_slice(&[0; 10]);
         let archive = dir.join("backup.zip");
         fs::write(&archive, &zip).unwrap();
-        let refused = extract_backup_to_staging(&archive, &dir.join("staging")).unwrap_err();
+        let refused = extract_backup_to_staging(&archive, &dir.join("staging"), RESTORABLE).unwrap_err();
         assert_eq!(refused, "ZIP_TOO_MANY_FILES|25000");
         let _ = fs::remove_dir_all(&dir);
     }
