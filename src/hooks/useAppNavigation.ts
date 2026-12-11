@@ -253,7 +253,15 @@ export function useAppNavigation({
               : false);
           if (moved) sounds.tick();
         } else if (action === "confirm") {
-          activateFocused(cat);
+          // On a tile, its sheet: A used to install the game at once, and a controller going from
+          // tile to tile installed nine in a minute. The sheet tells what an install will put where
+          const key = focusedTileKey(cat);
+          if (key) {
+            sounds.confirm();
+            setOpenGameKey(key);
+          } else {
+            activateFocused(cat);
+          }
         } else if (action === "details") {
           const key = focusedTileKey(cat);
           if (key) {
@@ -352,6 +360,20 @@ export function useAppNavigation({
           target.tagName === "SELECT")
       ) {
         if (e.key === "Escape") target.blur();
+        return;
+      }
+
+      // On a catalog tile reached with the arrows, Enter opens its sheet as A does: never an
+      // install at once
+      if (
+        activeTab === "catalog" &&
+        e.key === "Enter" &&
+        !e.repeat &&
+        !usingMouse() &&
+        target?.closest("[data-nav-tile]")
+      ) {
+        e.preventDefault();
+        handleNavAction("confirm");
         return;
       }
 
