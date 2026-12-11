@@ -200,6 +200,12 @@ pub(super) fn clean_display_name(raw: &str, folder_name: &str, repo: Option<&str
     // Strip noisy suffixes like " Recompiled" or " PC Recomp" when a clean game title precedes them
     for suffix in [" PC Recomp", " Recompiled", " Recomp"] {
         if let Some(stripped) = base.strip_suffix(suffix) {
+            // "Turok: Recompiled" was shown as "Turok:". Its whole title is in the catalog, if it is
+            // a project of it
+            if let Some(short) = stripped.trim().strip_suffix(':') {
+                let known = repo.and_then(crate::catalog::find_by_repo);
+                return known.map_or_else(|| short.trim().to_string(), |item| item.name);
+            }
             if stripped.len() >= 4 {
                 return stripped.trim().to_string();
             }

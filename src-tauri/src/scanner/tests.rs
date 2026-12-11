@@ -539,6 +539,15 @@ fn an_odd_launcher_name_does_not_crash_the_scan() {
 }
 
 #[test]
+fn a_port_named_after_its_recompilation_goes_by_its_game_s_title() {
+    let name = |raw: &str, repo: &str| clean_display_name(raw, "folder", Some(repo));
+    assert_eq!(name("Turok: Recompiled", "n64hub/turok-recomp"), "Turok: Dinosaur Hunter");
+    assert_eq!(name("Some Game: Recompiled", "someone/unknown"), "Some Game");
+    assert_eq!(name("Some Game Recompiled", "someone/unknown"), "Some Game");
+    assert_eq!(name("Some Game: The Sequel", "someone/unknown"), "Some Game: The Sequel");
+}
+
+#[test]
 fn the_newest_longshot_of_a_folder_is_the_one_started() {
     // Each update leaves the program before it there, and "2.9" comes after "2.10" in the alphabet
     let tmp = TempDir::new();
