@@ -82,7 +82,7 @@ GPL-3.0), essayé avec succès.
 7. **README et version (fait).** Le README présente l'émulation N64, les vignettes allégées, les
    `.nup` Switch 2 Edition et les nouveaux textes. La version passe de 0.4.1 à 0.5.0 dans
    `package.json`, `tauri.conf.json`, `Cargo.toml` et le badge du README, et la barre du haut
-   la lit désormais dans le build. Reste à publier la release.
+   la lit désormais dans le build. Cette version n'a pas été publiée : la 0.6.0 la remplace.
 
 ### Qualité : solder la dette
 
@@ -144,6 +144,15 @@ GPL-3.0), essayé avec succès.
     - Deux jeux sur 64 en avaient besoin : Super Mario 64, où un mod multijoueur passait devant le
       jeu lui-même, et Pokémon Stadium, où le projet le plus suivi est arrêté.
     - Il se change dans la liste publiée, donc sans nouvelle version de Mango.
+
+### Release 0.6.0
+
+17. **Préparer la 0.6.0 (fait).** Elle réunit les étapes 1 à 11 et 13 à 16.
+    - Tout ce qui a changé depuis la 0.5.0 a été relu, et cinq défauts corrigés : version d'un jeu
+      perdue à l'analyse, jeux ajoutés à la main depuis un même dossier confondus, recommandation
+      prise par un catalogue ajouté, et deux plus petits.
+    - Les README et leurs captures sont à jour.
+    - Restent les essais avec une vraie manette, puis la publication.
 
 ## Plus tard
 
