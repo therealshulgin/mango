@@ -139,8 +139,11 @@ GPL-3.0), essayé avec succès.
       passage ajoute cinq projets et trois codes cartouche.
     - La version du moteur d'émulation reste fixée par l'application, qui connaît les réglages de
       celle-là et pas d'une autre.
-16. **Un champ `recommended` dans le catalogue**, pour imposer la version recommandée d'un jeu
-    quand le choix automatique ne convient pas.
+16. **Un champ `recommended` dans le catalogue (fait)**, pour imposer la version recommandée d'un
+    jeu quand le choix automatique ne convient pas.
+    - Deux jeux sur 64 en avaient besoin : Super Mario 64, où un mod multijoueur passait devant le
+      jeu lui-même, et Pokémon Stadium, où le projet le plus suivi est arrêté.
+    - Il se change dans la liste publiée, donc sans nouvelle version de Mango.
 
 ## Plus tard
 
