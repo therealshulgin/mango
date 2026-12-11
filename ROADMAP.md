@@ -165,13 +165,23 @@ GPL-3.0), essayé avec succès.
     - Chaque version serait signée, et Mango refuserait un fichier dont la signature ne correspond
       pas. La clé privée reste hors du dépôt.
     - À trancher au début de l'étape : le greffon updater de Tauri passe par un installeur sous
-      Windows, alors que Mango est un simple `Mango.exe`, portable ou non.
+      Windows, alors que Mango est un simple `Mango.exe`, portable ou non. Mango pourrait aussi
+      remplacer son propre exe.
+
+### Au-delà des recomp'
+
+21. **SNES émulée.** D'abord un essai, comme pour la N64 : l'émulateur choisi doit ouvrir le jeu en
+    plein écran, reconnaître une manette Switch et rendre la main à Mango. Sans cela, la SNES
+    n'entre pas dans Mango.
+22. **Préparation relancée toute seule après une mise à jour.** Mango retiendrait les fichiers et
+    les options de la dernière préparation, au lieu de rouvrir l'assistant.
+23. **ROM compressées.** Les dumps rangés dans un `.zip` ou un `.7z` seraient trouvés eux aussi.
 
 ## Plus tard
 
 - **Les clés de Lichii dans la détection automatique (fait).** Lichii, dérivé d'Eden, range ses
   clés dans `%APPDATA%\lichii\keys`, comme yuzu et Eden. L'assistant les y trouve désormais.
-- **D'autres consoles**, comme la SNES, seulement si leur émulateur se pilote sans jamais se
+- **D'autres consoles** que la N64 et la SNES, seulement si leur émulateur se pilote sans jamais se
   montrer.
 
 ## Ce que Mango ne fera pas
