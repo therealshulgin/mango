@@ -10,15 +10,18 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { projectOf } from "../lib/catalogGroups";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import { sortByUpdate } from "../lib/updates";
-import type { GameEntry, UpdateInfo } from "../types/mango";
+import type { CatalogItem, GameEntry, UpdateInfo } from "../types/mango";
 
 interface UpdatesModalProps {
   lang: Lang;
   library: GameEntry[];
+  /** Where each game's project is named. */
+  catalog: CatalogItem[];
   updates: Record<string, UpdateInfo>;
   checking: boolean;
   updatingGameId: string | null;
@@ -33,6 +36,7 @@ interface UpdatesModalProps {
 export const UpdatesModal: React.FC<UpdatesModalProps> = ({
   lang,
   library,
+  catalog,
   updates,
   checking,
   updatingGameId,
@@ -52,6 +56,15 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
     });
   };
   const { tracked, pending, upToDate, unchecked } = sortByUpdate(library, updates);
+  // The console, in the game's colour as in its sheet: one game may be on several
+  const consolePill = (game: GameEntry) => (
+    <span
+      className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white shrink-0"
+      style={{ background: game.accent_color }}
+    >
+      {game.platform}
+    </span>
+  );
 
   return (
     <div
@@ -183,19 +196,21 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
                           }}
                         >
                           <div className="min-w-0 space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0"
-                                style={{ background: game.accent_color }}
-                              />
+                            <div className="flex items-center gap-2 min-w-0">
+                              {consolePill(game)}
                               <span className="text-sm font-extrabold truncate">
                                 {game.name}
                               </span>
                             </div>
                             <div
-                              className="text-xs font-mono flex items-center gap-1.5"
+                              className="text-xs font-mono flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
                               style={{ color: "var(--text-secondary)" }}
                             >
+                              {projectOf(game, catalog) && (
+                                <span className="font-sans font-semibold mr-1.5">
+                                  {projectOf(game, catalog)}
+                                </span>
+                              )}
                               <span>
                                 {game.installed_version
                                   ? `v${game.installed_version.replace(/^v/i, "")}`
@@ -279,9 +294,18 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <Icon className="w-3.5 h-3.5 shrink-0" style={{ color }} />
+                            {consolePill(game)}
                             <span className="text-xs font-bold truncate">
                               {game.name}
                             </span>
+                            {projectOf(game, catalog) && (
+                              <span
+                                className="text-[11px] font-semibold truncate"
+                                style={{ color: "var(--text-muted)" }}
+                              >
+                                {projectOf(game, catalog)}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <span

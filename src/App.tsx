@@ -24,7 +24,7 @@ import { useLibraryActions } from "./hooks/useLibraryActions";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
 import { api, baseName, isWebUrl } from "./lib/api";
-import { gameKey, groupCatalog, installedGame } from "./lib/catalogGroups";
+import { gameKey, groupCatalog, installedGame, projectOf } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { follow } from "./lib/follow";
 import { skipsProjectScreen } from "./lib/direct";
@@ -321,11 +321,7 @@ export default function App() {
     const labels = new Map<string, string>();
     for (const g of recomps) {
       if ((counts.get(gameKey(g)) ?? 0) < 2) continue;
-      const repo = g.repo?.toLowerCase();
-      const fromCatalog = repo
-        ? catalog.find((item) => item.repo.toLowerCase() === repo)?.project_name
-        : undefined;
-      labels.set(g.id, fromCatalog || g.repo?.split("/").pop() || baseName(g.install_dir));
+      labels.set(g.id, projectOf(g, catalog) || baseName(g.install_dir));
     }
     return labels;
   }, [shownGames, catalog]);
@@ -831,6 +827,7 @@ export default function App() {
         <UpdatesModal
           lang={lang}
           library={library}
+          catalog={catalog}
           updates={updates}
           checking={checkingUpdates}
           updatingGameId={updatingGameId}

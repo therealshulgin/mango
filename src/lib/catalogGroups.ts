@@ -42,6 +42,20 @@ export function gameKey(item: { platform: string; name: string }): string {
   return `${item.platform}|${normalizedTitle(item.name)}`;
 }
 
+/**
+ * The project a game of the library comes from, as the catalog names it, else as its repository
+ * does: three Ocarina of Time on a Switch 2 are told apart by it. None when it is the game's own name.
+ */
+export function projectOf(game: GameEntry, catalog: CatalogItem[]): string | null {
+  const repo = game.repo?.toLowerCase();
+  if (!repo) return null;
+  const project =
+    catalog.find((item) => item.repo.toLowerCase() === repo)?.project_name ||
+    game.repo?.split("/").pop() ||
+    null;
+  return project && normalizedTitle(project) !== normalizedTitle(game.name) ? project : null;
+}
+
 /** The project's author: owner of its repository. */
 export function projectAuthor(item: CatalogItem): string {
   const parts = item.repo.replace(/^forgejo:/, "").split("/");
