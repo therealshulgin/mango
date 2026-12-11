@@ -127,14 +127,18 @@ GPL-3.0), essayé avec succès.
 
 ### Catalogue
 
-15. **Catalogue distant par défaut.**
-    - On publierait `catalog.json` dans le dépôt GitHub, et Mango pointerait dessus. Les nouveaux
-      projets arriveraient sans mettre à jour l'application. Le mécanisme existe déjà : le
-      catalogue distant est assaini et mis en cache.
-    - Il pourrait aussi porter la version épinglée du moteur d'émulation et compléter les codes
-      cartouche.
-    - Il faudrait aussi versionner les scripts de curation du catalogue, aujourd'hui gardés hors
-      du dépôt.
+15. **Catalogue distant par défaut (fait).** Mango lit le `catalog.json` de la branche `main` du
+    dépôt GitHub : un projet ajouté là arrive chez tous les joueurs, sans nouvelle version.
+    - La liste la plus récente l'emporte entre celle du dépôt et celle de l'application, et la
+      dernière lue reste disponible hors ligne.
+    - Une liste ajoute, présente autrement ou retire des projets. Elle n'envoie jamais un projet
+      connu vers une autre adresse ni vers un autre dossier.
+    - Le catalogue qu'un joueur ajoute dans les paramètres complète celui de Mango, au lieu de le
+      remplacer.
+    - L'outil de curation est dans le dépôt, avec son mode d'emploi : `tools/catalog`. Son premier
+      passage ajoute cinq projets et trois codes cartouche.
+    - La version du moteur d'émulation reste fixée par l'application, qui connaît les réglages de
+      celle-là et pas d'une autre.
 16. **Un champ `recommended` dans le catalogue**, pour imposer la version recommandée d'un jeu
     quand le choix automatique ne convient pas.
 
