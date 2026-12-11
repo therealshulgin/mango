@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { useDialog } from "../lib/dialog";
+import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { resolveLang, t } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type {
@@ -175,7 +175,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-black/65 backdrop-blur-sm"
-      onClick={onClose}
+      {...closeOnBackdrop(onClose)}
     >
       <div
         ref={dialogRef}

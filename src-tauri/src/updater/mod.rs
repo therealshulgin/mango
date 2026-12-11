@@ -41,6 +41,8 @@ use self::files::*;
 pub(crate) use self::files::download_file;
 /// Mod archives and save backups are counted the same way before they are opened.
 pub(crate) use self::files::declared_zip_entries;
+/// A folder added by hand may have no manifest either.
+pub(crate) use self::files::find_fallback_exe;
 #[allow(unused_imports)]
 use self::prepare::*;
 #[allow(unused_imports)]

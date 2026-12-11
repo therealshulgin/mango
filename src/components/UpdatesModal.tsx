@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { useDialog } from "../lib/dialog";
+import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, UpdateInfo } from "../types/mango";
@@ -59,7 +59,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm"
-      onClick={onClose}
+      {...closeOnBackdrop(onClose)}
     >
       <div
         ref={dialogRef}

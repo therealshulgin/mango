@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, type MouseEvent, type RefObject } from "react";
 import { sounds } from "./sounds";
 
 export const FOCUSABLE =
@@ -89,6 +89,24 @@ export function activateFocused(root: HTMLElement): void {
     if (type !== "checkbox" && type !== "radio") return;
   }
   el.click();
+}
+
+// Where the mouse was last pressed on an open window or around it
+let pressedOn: EventTarget | null = null;
+
+/**
+ * The backdrop of a window: a click on it closes the window. A text selection that starts in a
+ * field and ends there does not, though the browser counts it as a click on the backdrop.
+ */
+export function closeOnBackdrop(onClose: () => void) {
+  return {
+    onMouseDown: (e: MouseEvent) => {
+      pressedOn = e.target;
+    },
+    onClick: (e: MouseEvent) => {
+      if (e.target === e.currentTarget && pressedOn === e.target) onClose();
+    },
+  };
 }
 
 /**

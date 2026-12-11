@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { isUnavailableStatus, projectAuthor, type CatalogGroup } from "../lib/catalogGroups";
-import { useDialog } from "../lib/dialog";
+import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import type { CatalogItem, CatalogItemStatus } from "../types/mango";
 import { formatReleaseDate } from "./CatalogTile";
@@ -52,7 +52,7 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm"
-      onClick={onClose}
+      {...closeOnBackdrop(onClose)}
     >
       <div
         ref={dialogRef}

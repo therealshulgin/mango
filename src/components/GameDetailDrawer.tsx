@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { formatArgs, parseArgs } from "../lib/args";
 import { isDeliberateConfirm } from "../lib/confirm";
-import { useDialog } from "../lib/dialog";
+import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, UpdateInfo } from "../types/mango";
@@ -140,7 +140,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   return (
     <div
       className="fixed inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-[2px]"
-      onClick={onClose}
+      {...closeOnBackdrop(onClose)}
     >
       <aside
         ref={asideRef}

@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { FolderOpen, PlusCircle, X } from "lucide-react";
 import { api } from "../lib/api";
 import { parseArgs } from "../lib/args";
-import { useDialog } from "../lib/dialog";
+import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
 import { PLATFORMS } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
@@ -11,7 +11,8 @@ import type { AddManualGameRequest } from "../types/mango";
 interface AddGameModalProps {
   lang: Lang;
   onClose: () => void;
-  onAdd: (req: AddManualGameRequest) => void;
+  /** Adds the game; false when it was refused. */
+  onAdd: (req: AddManualGameRequest) => Promise<boolean>;
 }
 
 export const AddGameModal: React.FC<AddGameModalProps> = ({
@@ -28,6 +29,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
   const [exePath, setExePath] = useState("");
   const [args, setArgs] = useState("");
   const [repo, setRepo] = useState("");
+  const [adding, setAdding] = useState(false);
 
   const handlePickFolder = async () => {
     const dir = await api.pickFolder(t(lang, "add.pickFolderTitle"));
@@ -56,11 +58,12 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!installDir.trim() && !exePath.trim()) return;
+    if (adding || (!installDir.trim() && !exePath.trim())) return;
     sounds.confirm();
-    onAdd({
+    setAdding(true);
+    const added = await onAdd({
       name: name.trim() || t(lang, "add.defaultName"),
       platform,
       install_dir: installDir.trim(),
@@ -70,13 +73,15 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
       ini_path: null,
       accent_color: null,
     });
-    onClose();
+    setAdding(false);
+    // Refused (no program there, a repository misspelt): the window stays, to correct it
+    if (added) onClose();
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm"
-      onClick={onClose}
+      {...closeOnBackdrop(onClose)}
     >
       <form
         ref={dialogRef}
@@ -262,7 +267,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
           </button>
           <button
             type="submit"
-            disabled={!installDir.trim() && !exePath.trim()}
+            disabled={adding || (!installDir.trim() && !exePath.trim())}
             className="px-5 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer disabled:opacity-40"
             style={{
               background:

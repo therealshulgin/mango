@@ -412,7 +412,7 @@ pub(super) fn named_after_version(exe_path: &str) -> bool {
 /// a top-level `.exe`, preferably named after the project or the game (`hints`), else a
 /// launcher; an updater only as a last resort, never an uninstaller or a runtime helper.
 /// `None` when there is no such program.
-pub(super) fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
+pub(crate) fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
     const HELPERS: &[&str] = &[
         "unins",
         "vc_redist",

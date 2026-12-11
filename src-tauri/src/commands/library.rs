@@ -3,7 +3,7 @@
 use crate::guards::*;
 use crate::launcher::AppState;
 use crate::models::{AdapterKind, AddManualGameRequest, DiscoveredFolder, GameEntry, MangoConfig};
-use crate::{catalog, config, net, scanner};
+use crate::{catalog, config, net, scanner, updater};
 use std::collections::HashMap;
 use std::path::Path;
 use tauri::{AppHandle, State};
@@ -140,6 +140,15 @@ pub async fn add_manual_game(
     }
     if clean_repo.is_some() {
         entry.repo = clean_repo;
+    }
+    // A folder Mango does not recognise, added without its program: looked for in it, as for an
+    // install. With none to start, the game joined the library as one that lost its files
+    if entry.exe_path.is_empty() {
+        let dir = Path::new(&entry.install_dir);
+        let folder = dir.file_name().unwrap_or_default().to_string_lossy();
+        let program = updater::find_fallback_exe(dir, &[&entry.name, &folder])
+            .ok_or_else(|| format!("EXE_NOT_FOUND|{}", dir.display()))?;
+        entry.exe_path = program.to_string_lossy().into_owned();
     }
     if let Some(ini) = req.ini_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         if let Some(canon_ini) = resolve_canonical_or_missing(Path::new(ini)) {

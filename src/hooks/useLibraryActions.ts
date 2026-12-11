@@ -139,10 +139,10 @@ export function useLibraryActions({
       game: GameEntry,
       inputs: Record<string, string>,
       optionIds: string[]
-    ) => {
+    ): Promise<boolean> => {
       if (opLockRef.current) {
         showToast(t(lang, "toast.opBusy"));
-        return;
+        return false;
       }
       opLockRef.current = game.id;
       progressTargetRef.current = game.id;
@@ -166,6 +166,7 @@ export function useLibraryActions({
         setLibraryVersion((v) => v + 1);
         sounds.confirm();
         showToast(t(lang, "prep.finished", { name: game.name }));
+        return true;
       } catch (e) {
         setProgressEv({
           game_id: game.id,
@@ -176,6 +177,7 @@ export function useLibraryActions({
           done: true,
           error: formatBackendError(lang, e),
         });
+        return false;
       } finally {
         opLockRef.current = null;
         progressTargetRef.current = null;
@@ -411,14 +413,16 @@ export function useLibraryActions({
   );
 
   const handleAddManual = useCallback(
-    async (req: AddManualGameRequest) => {
+    async (req: AddManualGameRequest): Promise<boolean> => {
       try {
         const lib = await api.addManualGame(req);
         updateLib(lib);
         showToast(t(lang, "toast.addedToMango", { name: req.name }));
         runAutoFetchArtwork(false, lang, true, "auto");
+        return true;
       } catch (e) {
         showToast(formatBackendError(lang, e));
+        return false;
       }
     },
     [lang, showToast, runAutoFetchArtwork, updateLib]

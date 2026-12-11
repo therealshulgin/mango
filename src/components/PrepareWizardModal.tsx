@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { api, baseName, samePath } from "../lib/api";
 import { own } from "../lib/own";
-import { useDialog } from "../lib/dialog";
+import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { DumpCandidate, GameEntry, PrepareInputSpec } from "../types/mango";
@@ -29,8 +29,14 @@ interface PrepareWizardModalProps {
     game: GameEntry,
     inputs: Record<string, string>,
     optionIds: string[]
-  ) => void;
+  ) => Promise<boolean>;
 }
+
+/**
+ * What the wizard was filled in with, per game, when its preparation was refused (a path mistyped)
+ * or failed: the window closes as it starts, and opens again as the player left it.
+ */
+const lastTries = new Map<string, { inputs: Record<string, string>; options: string[] }>();
 
 export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   game,
@@ -43,11 +49,14 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useDialog(dialogRef);
-  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [inputs, setInputs] = useState<Record<string, string>>(
+    () => lastTries.get(game.id)?.inputs ?? {}
+  );
   const [checkedOptions, setCheckedOptions] = useState<Set<string>>(() => {
+    const before = lastTries.get(game.id)?.options;
     const initial = new Set<string>();
     for (const opt of game.prepare_options || []) {
-      if (opt.default_checked) initial.add(opt.id);
+      if (before ? before.includes(opt.id) : opt.default_checked) initial.add(opt.id);
     }
     return initial;
   });
@@ -155,16 +164,18 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
     });
   };
 
-  const handleLaunchPrepare = () => {
+  const handleLaunchPrepare = async () => {
     if (!allRequiredFilled || busy) return;
     sounds.confirm();
-    onStartPrepare(game, inputs, Array.from(checkedOptions));
+    const options = Array.from(checkedOptions);
+    lastTries.set(game.id, { inputs, options });
+    if (await onStartPrepare(game, inputs, options)) lastTries.delete(game.id);
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm"
-      onClick={onClose}
+      {...closeOnBackdrop(onClose)}
     >
       <div
         ref={dialogRef}
