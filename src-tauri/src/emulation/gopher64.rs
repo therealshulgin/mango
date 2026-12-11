@@ -46,15 +46,6 @@ pub fn port_plan(controllers: &[Controller]) -> Vec<(u32, u8)> {
         .collect()
 }
 
-/// Button layout, from Mango's "controller layout" setting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Layout {
-    /// N64 A and B on the A and B labels of a Nintendo controller: east and south buttons.
-    Nintendo,
-    /// gopher64's default: N64 A on the bottom button, B on the left one.
-    Positional,
-}
-
 /// What Mango decides for one launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
@@ -62,7 +53,6 @@ pub struct Settings {
     pub upscale: u8,
     pub widescreen: bool,
     pub vsync: bool,
-    pub layout: Layout,
     /// Controllers given to players for this launch; with none, the keyboard plays on port 1.
     pub players: usize,
 }
@@ -74,56 +64,6 @@ pub fn upscale_for(screen_height: u32) -> u8 {
         901..=1600 => 4,
         _ => 8,
     }
-}
-
-/// Profile Mango adds for the Nintendo layout, next to gopher64's own "default".
-pub const NINTENDO_PROFILE: &str = "mango-nintendo";
-
-// A profile's inputs follow the N64 button bits: 6 is B, 7 is A
-const B_INPUT: usize = 6;
-const A_INPUT: usize = 7;
-// SDL gamepad buttons, named by position
-const SOUTH: u64 = 0;
-const EAST: u64 = 1;
-const WEST: u64 = 2;
-
-fn controller_button(input: &Value) -> Option<u64> {
-    input
-        .as_array()?
-        .iter()
-        .find_map(|binding| binding.get("ControllerButton")?.get("id")?.as_u64())
-}
-
-fn set_controller_button(input: &mut Value, id: u64) -> bool {
-    let Some(bindings) = input.as_array_mut() else {
-        return false;
-    };
-    match bindings
-        .iter_mut()
-        .find_map(|binding| binding.get_mut("ControllerButton"))
-    {
-        Some(button) => {
-            button["id"] = json!(id);
-            true
-        }
-        None => false,
-    }
-}
-
-/// gopher64's default profile with N64 A on the east button and B on the south one.
-/// `None` when the default profile is not laid out as gopher64 1.2.4 lays it out.
-pub fn nintendo_profile(default: &Value) -> Option<Value> {
-    let inputs = default.get("inputs")?.as_array()?;
-    if controller_button(inputs.get(A_INPUT)?)? != SOUTH
-        || controller_button(inputs.get(B_INPUT)?)? != WEST
-    {
-        return None;
-    }
-    let mut profile = default.clone();
-    let inputs = profile.get_mut("inputs")?.as_array_mut()?;
-    let moved = set_controller_button(&mut inputs[A_INPUT], EAST)
-        && set_controller_button(&mut inputs[B_INPUT], SOUTH);
-    moved.then_some(profile)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -141,32 +81,18 @@ fn section<'a>(
         .ok_or(PatchError::Missing(key))
 }
 
-/// Writes Mango's choices into gopher64's `config.json` value; every other key is kept.
-/// Returns the layout actually applied: Positional when the Nintendo one cannot be built.
-pub fn patch_config(config: &mut Value, settings: &Settings) -> Result<Layout, PatchError> {
+/// Writes Mango's choices into gopher64's `config.json` value; every other key is kept. The buttons
+/// are gopher64's own, by position: N64 A on the bottom one and B on the left one, as they sit on
+/// the N64 controller, whatever the letters there say (B and Y on a Switch one).
+pub fn patch_config(config: &mut Value, settings: &Settings) -> Result<(), PatchError> {
     let video = section(config, "video")?;
     video.insert("upscale".into(), json!(settings.upscale));
     video.insert("widescreen".into(), json!(settings.widescreen));
     video.insert("vsync".into(), json!(settings.vsync));
 
     let input = section(config, "input")?;
-    let mut layout = Layout::Positional;
-    if settings.layout == Layout::Nintendo {
-        let profiles = input
-            .get_mut("input_profiles")
-            .and_then(Value::as_object_mut)
-            .ok_or(PatchError::Missing("input_profiles"))?;
-        if let Some(profile) = profiles.get("default").and_then(nintendo_profile) {
-            profiles.insert(NINTENDO_PROFILE.into(), profile);
-            layout = Layout::Nintendo;
-        }
-    }
-    let profile = match layout {
-        Layout::Nintendo => NINTENDO_PROFILE,
-        Layout::Positional => "default",
-    };
     let ports = settings.players.clamp(1, 4);
-    input.insert("input_profile_binding".into(), json!(vec![profile; 4]));
+    input.insert("input_profile_binding".into(), json!(vec!["default"; 4]));
     input.insert(
         "controller_enabled".into(),
         json!((0..4).map(|port| port < ports).collect::<Vec<_>>()),
@@ -179,7 +105,7 @@ pub fn patch_config(config: &mut Value, settings: &Settings) -> Result<Layout, P
             *slot = Value::Null;
         }
     }
-    Ok(layout)
+    Ok(())
 }
 
 /// Command-line arguments for one game. `rom` is an absolute path, so it never reads as an option.
@@ -243,8 +169,8 @@ mod tests {
         serde_json::from_str(CONFIG).unwrap()
     }
 
-    fn settings(layout: Layout, players: usize) -> Settings {
-        Settings { upscale: 8, widescreen: false, vsync: true, layout, players }
+    fn settings(players: usize) -> Settings {
+        Settings { upscale: 8, widescreen: false, vsync: true, players }
     }
 
     #[test]
@@ -276,39 +202,36 @@ mod tests {
     }
 
     #[test]
-    fn the_nintendo_layout_puts_a_and_b_on_their_labels() {
-        let mut config = config();
-        let applied = patch_config(&mut config, &settings(Layout::Nintendo, 1)).unwrap();
-        assert_eq!(applied, Layout::Nintendo);
-
-        let profiles = &config["input"]["input_profiles"];
-        let mango = &profiles[NINTENDO_PROFILE]["inputs"];
-        assert_eq!(controller_button(&mango[A_INPUT]), Some(EAST));
-        assert_eq!(controller_button(&mango[B_INPUT]), Some(SOUTH));
-        // Keyboard keys and every other input stay as gopher64 set them
-        assert_eq!(mango[A_INPUT][0], profiles["default"]["inputs"][A_INPUT][0]);
-        assert_eq!(mango[0], profiles["default"]["inputs"][0]);
-        // gopher64's own profile is untouched
-        assert_eq!(controller_button(&profiles["default"]["inputs"][A_INPUT]), Some(SOUTH));
-        assert_eq!(
-            config["input"]["input_profile_binding"],
-            json!(vec![NINTENDO_PROFILE; 4])
-        );
-    }
-
-    #[test]
     fn only_mango_s_keys_change() {
         let mut config = config();
         config["future_section"] = json!({"kept": true});
         config["video"]["crt"] = json!(true);
-        patch_config(&mut config, &settings(Layout::Positional, 1)).unwrap();
+        patch_config(&mut config, &settings(1)).unwrap();
 
         assert_eq!(config["future_section"], json!({"kept": true}));
         assert_eq!(config["video"]["crt"], json!(true));
         assert_eq!(config["video"]["upscale"], json!(8));
         assert_eq!(config["video"]["vsync"], json!(true));
         assert_eq!(config["ui"], serde_json::from_str::<Value>(CONFIG).unwrap()["ui"]);
+    }
+
+    #[test]
+    fn a_and_b_sit_where_they_do_on_the_n64_controller() {
+        // Tried with a Switch controller: by their letters, B came below A, and not above it, on its
+        // left. An engine set that way by Mango 0.6.0 goes back to its own buttons
+        let mut config = config();
+        config["input"]["input_profile_binding"] = json!(vec!["mango-nintendo"; 4]);
+        patch_config(&mut config, &settings(1)).unwrap();
         assert_eq!(config["input"]["input_profile_binding"], json!(vec!["default"; 4]));
+
+        // Inputs follow the bits of the N64 controller, buttons are SDL's, named by position
+        let inputs = &config["input"]["input_profiles"]["default"]["inputs"];
+        let button = |input: usize| {
+            let bindings = inputs[input].as_array().unwrap();
+            bindings.iter().find_map(|b| b["ControllerButton"]["id"].as_u64())
+        };
+        let (b, a, south, west) = (6, 7, Some(0), Some(2));
+        assert_eq!((button(a), button(b)), (south, west));
     }
 
     #[test]
@@ -316,34 +239,20 @@ mod tests {
         let mut config = config();
         assert!(config["input"]["controller_assignment"][0].is_string());
 
-        patch_config(&mut config, &settings(Layout::Positional, 2)).unwrap();
+        patch_config(&mut config, &settings(2)).unwrap();
         assert_eq!(config["input"]["controller_enabled"], json!([true, true, false, false]));
         assert!(config["input"]["controller_assignment"][0].is_string());
 
         // No controller: the keyboard plays on port 1, without the old assignment
-        patch_config(&mut config, &settings(Layout::Positional, 0)).unwrap();
+        patch_config(&mut config, &settings(0)).unwrap();
         assert_eq!(config["input"]["controller_enabled"], json!([true, false, false, false]));
         assert!(config["input"]["controller_assignment"][0].is_null());
     }
 
     #[test]
-    fn an_unexpected_default_profile_keeps_gopher64_s_layout() {
-        let mut config = config();
-        config["input"]["input_profiles"]["default"]["inputs"][A_INPUT][1] =
-            json!({"ControllerButton": {"id": EAST}});
-        let applied = patch_config(&mut config, &settings(Layout::Nintendo, 1)).unwrap();
-        assert_eq!(applied, Layout::Positional);
-        assert!(config["input"]["input_profiles"].get(NINTENDO_PROFILE).is_none());
-        assert_eq!(config["input"]["input_profile_binding"], json!(vec!["default"; 4]));
-    }
-
-    #[test]
     fn a_config_without_its_sections_is_refused() {
         let mut empty = json!({});
-        assert_eq!(
-            patch_config(&mut empty, &settings(Layout::Positional, 1)),
-            Err(PatchError::Missing("video"))
-        );
+        assert_eq!(patch_config(&mut empty, &settings(1)), Err(PatchError::Missing("video")));
     }
 
     #[test]
