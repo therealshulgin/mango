@@ -1,4 +1,4 @@
-import { FOCUSABLE } from "./dialog";
+import { FOCUSABLE, moveFocus } from "./dialog";
 import { follow } from "./follow";
 
 /**
@@ -169,6 +169,17 @@ export function moveInGrid(root: HTMLElement, direction: NavDirection): boolean 
   mark(box);
   el.focus({ preventScroll: true });
   follow(box);
+  return true;
+}
+
+/**
+ * Moves the player to the previous or next control of a window, with the ring: the browser shows
+ * none of its own there once the mouse was used.
+ */
+export function moveInWindow(root: HTMLElement, delta: number): boolean {
+  if (!moveFocus(root, delta)) return false;
+  byMouse = false;
+  mark(document.activeElement as HTMLElement);
   return true;
 }
 

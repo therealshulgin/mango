@@ -68,6 +68,7 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
       </div>
       <div className="flex gap-2">
         {[
+          { id: "auto", label: t(lang, "set.layoutAuto") },
           { id: "nintendo", label: t(lang, "set.layoutNintendo") },
           { id: "xbox", label: t(lang, "set.layoutXbox") },
         ].map((opt) => (

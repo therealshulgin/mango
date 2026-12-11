@@ -147,7 +147,7 @@ pub fn default_config() -> MangoConfig {
         default_install_dir: default_install_dir().to_string_lossy().to_string(),
         theme: "dark".to_string(),
         sounds_enabled: true,
-        controller_layout: "nintendo".to_string(),
+        controller_layout: "auto".to_string(),
         steamgriddb_api_key: String::new(),
         minimize_on_launch: false,
         view_mode: "carousel".to_string(),

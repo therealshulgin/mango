@@ -7,7 +7,7 @@ export const DEFAULT_CONFIG: MangoConfig = {
   default_install_dir: "",
   theme: "dark",
   sounds_enabled: true,
-  controller_layout: "nintendo",
+  controller_layout: "auto",
   steamgriddb_api_key: "",
   minimize_on_launch: false,
   view_mode: "carousel",

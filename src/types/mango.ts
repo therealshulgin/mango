@@ -65,7 +65,7 @@ export interface MangoConfig {
   default_install_dir: string;
   theme: "dark" | "light" | string;
   sounds_enabled: boolean;
-  controller_layout: "nintendo" | "xbox" | string;
+  controller_layout: "auto" | "nintendo" | "xbox" | string;
   steamgriddb_api_key: string;
   minimize_on_launch: boolean;
   view_mode: "carousel" | "grid" | string;

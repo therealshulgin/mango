@@ -27,6 +27,7 @@ import { api, baseName, isWebUrl } from "./lib/api";
 import { gameKey, groupCatalog, installedGame } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { follow } from "./lib/follow";
+import { confirmsOnRight } from "./lib/gamepad";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import { cartridgeId, countByPlatform, type PlatformFilterValue } from "./lib/platforms";
@@ -751,7 +752,7 @@ export default function App() {
               detailGame.adapter === "emulated"
                 ? t(
                     lang,
-                    config.controller_layout === "nintendo"
+                    confirmsOnRight(config.controller_layout, padName)
                       ? "drawer.quitNintendo"
                       : "drawer.quitOther"
                   )

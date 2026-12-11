@@ -60,6 +60,20 @@ fn screen_height(app: &AppHandle) -> u32 {
         .unwrap_or(1080)
 }
 
+/// The buttons of the "controller layout" setting. Left to Mango, the first player's controller
+/// tells: gopher64 calls Nintendo's own by that name ("Nintendo Switch Pro Controller").
+fn layout_for(setting: &str, controllers: &[gopher64::Controller]) -> gopher64::Layout {
+    let nintendo = match setting {
+        "auto" => controllers.first().is_some_and(|c| c.name.contains("Nintendo")),
+        chosen => chosen == "nintendo",
+    };
+    if nintendo {
+        gopher64::Layout::Nintendo
+    } else {
+        gopher64::Layout::Positional
+    }
+}
+
 /// Gets an emulated game ready: engine installed, controllers given to the players, settings
 /// written. Returns the entry with the program and arguments to start.
 pub async fn prepare_launch(
@@ -93,11 +107,7 @@ pub async fn prepare_launch(
         upscale: display.upscale,
         widescreen: display.widescreen,
         vsync: display.vsync,
-        layout: if config.controller_layout == "nintendo" {
-            gopher64::Layout::Nintendo
-        } else {
-            gopher64::Layout::Positional
-        },
+        layout: layout_for(&config.controller_layout, &controllers),
         players: plan.len(),
     };
     write_engine_config(&engine::config_path(pin), &settings)?;
@@ -139,6 +149,18 @@ mod tests {
         let d = display_for(&GlobalGraphicsConfig::default(), 2160);
         assert_eq!(d, Display { fullscreen: true, widescreen: false, vsync: true, upscale: 8 });
         assert_eq!(display_for(&GlobalGraphicsConfig::default(), 1080).upscale, 4);
+    }
+
+    #[test]
+    fn the_buttons_follow_the_setting_or_the_first_controller() {
+        let pads = |name: &str| vec![gopher64::Controller { number: 1, name: name.into() }];
+        let (pro, xbox) = (pads("Nintendo Switch Pro Controller"), pads("Xbox Series X Controller"));
+        assert_eq!(layout_for("auto", &pro), gopher64::Layout::Nintendo);
+        assert_eq!(layout_for("auto", &xbox), gopher64::Layout::Positional);
+        assert_eq!(layout_for("auto", &[]), gopher64::Layout::Positional);
+        // Chosen by the player: whatever the controller
+        assert_eq!(layout_for("nintendo", &xbox), gopher64::Layout::Nintendo);
+        assert_eq!(layout_for("xbox", &pro), gopher64::Layout::Positional);
     }
 
     #[test]

@@ -18,20 +18,35 @@ export function focusables(root: HTMLElement): HTMLElement[] {
   );
 }
 
+// The control the player was last on in a window, and its place among the others. A button loses
+// the focus when its own operation disables it, or when its line is deleted: without this, the
+// next press started over from the top of the window
+let last: { root: HTMLElement; el: HTMLElement; at: number } | null = null;
+
+/** Where the player is in `root`: the control with the focus, or the one that just lost it. */
+function placeIn(root: HTMLElement): HTMLElement | null {
+  const active = document.activeElement;
+  const el = active === document.body && last?.root === root ? last.el : active;
+  return el instanceof HTMLElement && el !== root && root.contains(el) ? el : null;
+}
+
 /** Moves focus to the previous/next focusable element inside `root`. */
 export function moveFocus(root: HTMLElement, delta: number): boolean {
   const items = focusables(root);
-  if (items.length === 0) return false;
-  const current = items.indexOf(document.activeElement as HTMLElement);
-  const next =
-    current < 0
-      ? delta > 0
-        ? 0
-        : items.length - 1
-      : Math.min(items.length - 1, Math.max(0, current + delta));
-  if (next === current) return false;
-  items[next].focus();
-  items[next].scrollIntoView({ block: "nearest", inline: "nearest" });
+  const from = placeIn(root);
+  let next = delta > 0 ? items[0] : items.at(-1);
+  if (from) {
+    // In the order of the page: `from` is not among them while it is disabled
+    const side = delta > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+    const ahead = items.filter((el) => from.compareDocumentPosition(el) & side);
+    next = delta > 0 ? ahead[0] : ahead.at(-1);
+  } else if (document.activeElement === document.body && last?.root === root) {
+    // Its line was deleted: the one that took its place
+    next = items[Math.min(Math.max(last.at, 0), items.length - 1)];
+  }
+  if (!next) return false;
+  next.focus();
+  next.scrollIntoView({ block: "nearest", inline: "nearest" });
   return true;
 }
 
@@ -53,8 +68,9 @@ export function nextEnabledIndex(disabled: boolean[], selected: number): number 
  * a drop-down list: A moves it to its next choice instead, as a change of the player's would.
  */
 export function activateFocused(root: HTMLElement): void {
-  const el = document.activeElement as HTMLElement | null;
-  if (!el || el === root || !root.contains(el)) return;
+  const el = placeIn(root);
+  if (!el || el.matches(":disabled")) return;
+  el.focus({ preventScroll: true });
   if (el instanceof HTMLSelectElement) {
     const options = Array.from(el.options);
     const next = nextEnabledIndex(
@@ -109,8 +125,9 @@ export function useDialog(ref: RefObject<HTMLElement | null>) {
 
     const onFocusIn = (e: FocusEvent) => {
       if (topDialog() !== root) return;
-      const target = e.target as Node | null;
-      if (target && !root.contains(target)) root.focus({ preventScroll: true });
+      const target = e.target as HTMLElement;
+      if (!root.contains(target)) root.focus({ preventScroll: true });
+      else if (target !== root) last = { root, el: target, at: focusables(root).indexOf(target) };
     };
 
     document.addEventListener("keydown", onKeyDown);

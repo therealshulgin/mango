@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 
+/**
+ * The controller Mango reads: one whose layout the browser knows. Anything else plugged in (a wheel,
+ * a flight stick, an old joystick) only counts while there is none.
+ */
+function pickPad(): Gamepad | null {
+  const pads = Array.from(navigator.getGamepads?.() ?? []).filter((p) => p?.connected);
+  return pads.find((p) => p?.mapping === "standard") ?? pads[0] ?? null;
+}
+
 export type PadAction =
   | "left"
   | "right"
@@ -12,8 +21,16 @@ export type PadAction =
   | "prevTab"
   | "nextTab";
 
+/**
+ * True when the button on the right confirms, as on a Switch, and not the one at the bottom. Left
+ * to Mango, the controller tells: its name holds the number of its maker, 057e for Nintendo.
+ */
+export function confirmsOnRight(layout: string, padName: string | null): boolean {
+  return layout === "auto" ? /057e/i.test(padName ?? "") : layout === "nintendo";
+}
+
 interface UseGamepadOptions {
-  layout: "nintendo" | "xbox" | string;
+  layout: "auto" | "nintendo" | "xbox" | string;
   onAction: (action: PadAction) => void;
   enabled?: boolean;
 }
@@ -31,6 +48,11 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
     let polling = false;
     const prevButtons: Record<number, boolean> = {};
     const repeatAt: Record<string, number> = {};
+    // Axes seen at rest, for a device of an unknown layout: its pedals stay at one end of theirs,
+    // which would read as a direction held down
+    const rested = new Set<number>();
+    // The press that quit a game may still be down when Mango comes back: it is not for Mango
+    let readFrom = 0;
 
     const resetState = () => {
       for (const k of Object.keys(prevButtons)) delete prevButtons[Number(k)];
@@ -60,26 +82,37 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
       }
     };
 
+    /** Takes the buttons down now as already pressed. */
+    const seed = (pad: Gamepad) =>
+      pad.buttons.forEach((btn, idx) => {
+        prevButtons[idx] = btn?.pressed ?? false;
+      });
+
+    const axis = (pad: Gamepad, idx: number) => {
+      const value = pad.axes[idx] ?? 0;
+      if (Math.abs(value) < 0.3) rested.add(idx);
+      return pad.mapping === "standard" || rested.has(idx) ? value : 0;
+    };
+
     const poll = (now: number) => {
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      const pad = Array.from(pads).find((p) => p && p.connected);
+      const pad = pickPad();
       if (!pad || !enabled) {
         stopPolling();
         if (!pad) setPadName(null);
         return;
       }
 
-      if (document.hasFocus()) {
+      if (document.hasFocus() && now >= readFrom) {
         const b = pad.buttons;
-        const ax = pad.axes[0] ?? 0;
-        const ay = pad.axes[1] ?? 0;
+        const ax = axis(pad, 0);
+        const ay = axis(pad, 1);
 
         triggerWithRepeat("left", (b[14]?.pressed ?? false) || ax < -0.55, now);
         triggerWithRepeat("right", (b[15]?.pressed ?? false) || ax > 0.55, now);
         triggerWithRepeat("up", (b[12]?.pressed ?? false) || ay < -0.55, now);
         triggerWithRepeat("down", (b[13]?.pressed ?? false) || ay > 0.55, now);
 
-        const isNintendo = layoutRef.current === "nintendo";
+        const isNintendo = confirmsOnRight(layoutRef.current, pad.id);
         const confirmIdx = isNintendo ? 1 : 0; // East on Nintendo, South on Xbox
         const backIdx = isNintendo ? 0 : 1;
         const detailsIdx = isNintendo ? 3 : 2; // North/X on Nintendo, West/X on Xbox
@@ -101,6 +134,7 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
         edge(5, "nextTab"); // R / RB
       } else {
         resetState();
+        seed(pad);
       }
 
       rafId = requestAnimationFrame(poll);
@@ -114,14 +148,12 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
     };
 
     const refreshPads = () => {
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      const active = Array.from(pads).find((p) => p && p.connected);
+      const active = pickPad();
       setPadName(active ? active.id : null);
+      rested.clear();
       if (active && enabled) {
         // Seed currently held buttons so connecting/waking doesn't misfire an action
-        active.buttons.forEach((btn, idx) => {
-          prevButtons[idx] = btn?.pressed ?? false;
-        });
+        seed(active);
         startPolling();
       } else {
         stopPolling();
@@ -131,10 +163,14 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
     const handleBlur = () => {
       resetState();
     };
+    const handleFocus = () => {
+      readFrom = performance.now() + 200;
+    };
 
     window.addEventListener("gamepadconnected", refreshPads);
     window.addEventListener("gamepaddisconnected", refreshPads);
     window.addEventListener("blur", handleBlur);
+    window.addEventListener("focus", handleFocus);
     refreshPads();
 
     return () => {
@@ -142,6 +178,7 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
       window.removeEventListener("gamepadconnected", refreshPads);
       window.removeEventListener("gamepaddisconnected", refreshPads);
       window.removeEventListener("blur", handleBlur);
+      window.removeEventListener("focus", handleFocus);
     };
   }, [enabled]);
 

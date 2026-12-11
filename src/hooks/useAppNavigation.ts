@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect } from "react";
 import type { MainTab } from "../components/TopBar";
 import type { CatalogGroup } from "../lib/catalogGroups";
-import { activateFocused, moveFocus, topDialog } from "../lib/dialog";
+import { activateFocused, topDialog } from "../lib/dialog";
 import { useGamepad, type PadAction } from "../lib/gamepad";
-import { focusedTileKey, moveInGrid } from "../lib/gridNav";
+import { focusedTileKey, moveInGrid, moveInWindow } from "../lib/gridNav";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, MangoConfig } from "../types/mango";
 
@@ -139,9 +139,9 @@ export function useAppNavigation({
         const dlg = topDialog();
         if (!dlg) return;
         if (action === "left" || action === "up") {
-          if (moveFocus(dlg, -1)) sounds.tick();
+          if (moveInWindow(dlg, -1)) sounds.tick();
         } else if (action === "right" || action === "down") {
-          if (moveFocus(dlg, 1)) sounds.tick();
+          if (moveInWindow(dlg, 1)) sounds.tick();
         } else if (action === "confirm") {
           activateFocused(dlg);
         }
