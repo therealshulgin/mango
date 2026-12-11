@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-11T12:08:56Z",
+  "updated_at": "2026-12-11T12:36:06Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -750,6 +750,31 @@
         "HDR",
         "High FPS",
         "Ultrawide"
+      ]
+    },
+    {
+      "id": "rekarina",
+      "name": "The Legend of Zelda: Ocarina of Time",
+      "project_name": "Rekarina",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "forgejo:git.rekarina.dev/rekarina/rekarina",
+      "website": "https://git.rekarina.dev/rekarina/rekarina",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Ocarina of Time - Rekarina",
+      "accent_color": "#818CF8",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
+      "tags": [
+        "Aventure",
+        "Ultrawide",
+        "DLSS",
+        "Upscaling"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Ultrawide",
+        "DLSS",
+        "Upscaling"
       ]
     },
     {
@@ -1932,6 +1957,30 @@
       ]
     },
     {
+      "id": "country-box",
+      "name": "Donkey Kong Country: Tropical Freeze & Returns HD",
+      "project_name": "Country-Box",
+      "platform": "Switch",
+      "description": "Un seul lanceur pour les deux jeux.",
+      "repo": "zWalt01/Country-Box",
+      "website": "https://github.com/zWalt01/Country-Box",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Donkey Kong Country - Country-Box",
+      "accent_color": "#10B981",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_DonkeyKongCountryTropicalFreeze_image500w.jpg",
+      "tags": [
+        "Plateforme",
+        "60 FPS",
+        "Upscaling"
+      ],
+      "description_en": "One launcher for both games.",
+      "tags_en": [
+        "Platformer",
+        "60 FPS",
+        "Upscaling"
+      ]
+    },
+    {
       "id": "newsnaprecomp",
       "name": "New Pokémon Snap",
       "project_name": "NewSnap Recomp",
@@ -2125,6 +2174,27 @@
       "tags_en": [
         "Puzzle",
         "Online",
+        "Mods"
+      ]
+    },
+    {
+      "id": "totk-pc-recomp-sloppy-additions",
+      "name": "The Legend of Zelda: Tears of the Kingdom",
+      "project_name": "TotK Sloppy Additions",
+      "platform": "Switch",
+      "description": "",
+      "repo": "EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS",
+      "website": "https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Tears of the Kingdom - TotK Sloppy Additions",
+      "accent_color": "#F97316",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_TloZTearsOfTheKingdom_BASE_image500w.jpg",
+      "tags": [
+        "Aventure",
+        "Mods"
+      ],
+      "tags_en": [
+        "Adventure",
         "Mods"
       ]
     },
@@ -2587,6 +2657,31 @@
       ]
     },
     {
+      "id": "ultra-instinct-tears",
+      "name": "The Legend of Zelda: Tears of the Kingdom",
+      "project_name": "Ultra Instinct Tears",
+      "platform": "Switch",
+      "description": "",
+      "repo": "SuperSenad/Ultra-Instinct-Tears",
+      "website": "https://github.com/SuperSenad/Ultra-Instinct-Tears",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Tears of the Kingdom - Ultra Instinct Tears",
+      "accent_color": "#F97316",
+      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_TloZTearsOfTheKingdom_BASE_image500w.jpg",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
       "id": "open-catbox-project",
       "name": "Umineko no Naku Koro ni Saku: Nekobako to Musou no Koukyoukyoku",
       "project_name": "Umineko no Naku Koro ni Saku (Open Catbox)",
@@ -2604,6 +2699,27 @@
       "tags_en": [
         "Adventure",
         "Mods"
+      ]
+    },
+    {
+      "id": "fastfusion-recomp",
+      "name": "Fast Fusion",
+      "project_name": "FAST Fusion Recomp",
+      "platform": "Switch 2",
+      "description": "",
+      "repo": "hcc35980-ai/FASTFusion-Recomp",
+      "website": "https://github.com/hcc35980-ai/FASTFusion-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Fast Fusion",
+      "accent_color": "#06B6D4",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/fastfusion/1x1_FastFusion_image500w.jpg",
+      "tags": [
+        "Haut FPS",
+        "En ligne"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Online"
       ]
     },
     {
@@ -2835,7 +2951,7 @@
       "name": "Super Mario 64",
       "project_name": "Super Mario 64 Co-op DX",
       "platform": "N64",
-      "description": "",
+      "description": "Multijoueur en ligne, avec des mods.",
       "repo": "coop-deluxe/sm64coopdx",
       "website": "https://github.com/coop-deluxe/sm64coopdx",
       "adapter": "recomp_manifest",
@@ -2843,6 +2959,7 @@
       "accent_color": "#F97316",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Super%20Mario%2064%20(USA).png",
       "tags": [],
+      "description_en": "Online multiplayer, with mods.",
       "tags_en": [],
       "n64_ids": [
         "SM"
@@ -2974,7 +3091,8 @@
       ],
       "n64_ids": [
         "SM"
-      ]
+      ],
+      "recommended": true
     },
     {
       "id": "banjorecomp",
@@ -3726,7 +3844,7 @@
       "name": "Pokémon Stadium",
       "project_name": "SS Anne",
       "platform": "N64",
-      "description": "",
+      "description": "Projet arrêté en août 2026.",
       "repo": "mstan/PokemonStadiumRecomp",
       "website": "https://github.com/mstan/PokemonStadiumRecomp",
       "adapter": "recomp_manifest",
@@ -3736,6 +3854,7 @@
       "tags": [
         "RPG"
       ],
+      "description_en": "No longer maintained since August 2026.",
       "tags_en": [
         "RPG"
       ],
@@ -5591,7 +5710,8 @@
       "tags_en": [],
       "n64_ids": [
         "PO"
-      ]
+      ],
+      "recommended": true
     },
     {
       "id": "40winksrecomp",
@@ -6459,122 +6579,6 @@
       ],
       "n64_ids": [
         "DZ"
-      ]
-    },
-    {
-      "id": "rekarina",
-      "name": "The Legend of Zelda: Ocarina of Time",
-      "project_name": "Rekarina",
-      "platform": "Switch 2",
-      "description": "",
-      "repo": "forgejo:git.rekarina.dev/rekarina/rekarina",
-      "website": "https://git.rekarina.dev/rekarina/rekarina",
-      "adapter": "recomp_manifest",
-      "default_folder_name": "The Legend of Zelda Ocarina of Time - Rekarina",
-      "accent_color": "#818CF8",
-      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
-      "tags": [
-        "Aventure",
-        "Ultrawide",
-        "DLSS",
-        "Upscaling"
-      ],
-      "tags_en": [
-        "Adventure",
-        "Ultrawide",
-        "DLSS",
-        "Upscaling"
-      ]
-    },
-    {
-      "id": "country-box",
-      "name": "Donkey Kong Country: Tropical Freeze & Returns HD",
-      "project_name": "Country-Box",
-      "platform": "Switch",
-      "description": "Un seul lanceur pour les deux jeux.",
-      "repo": "zWalt01/Country-Box",
-      "website": "https://github.com/zWalt01/Country-Box",
-      "adapter": "recomp_manifest",
-      "default_folder_name": "Donkey Kong Country - Country-Box",
-      "accent_color": "#10B981",
-      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_DonkeyKongCountryTropicalFreeze_image500w.jpg",
-      "tags": [
-        "Plateforme",
-        "60 FPS",
-        "Upscaling"
-      ],
-      "description_en": "One launcher for both games.",
-      "tags_en": [
-        "Platformer",
-        "60 FPS",
-        "Upscaling"
-      ]
-    },
-    {
-      "id": "totk-pc-recomp-sloppy-additions",
-      "name": "The Legend of Zelda: Tears of the Kingdom",
-      "project_name": "TotK Sloppy Additions",
-      "platform": "Switch",
-      "description": "",
-      "repo": "EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS",
-      "website": "https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS",
-      "adapter": "recomp_manifest",
-      "default_folder_name": "The Legend of Zelda Tears of the Kingdom - TotK Sloppy Additions",
-      "accent_color": "#F97316",
-      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_TloZTearsOfTheKingdom_BASE_image500w.jpg",
-      "tags": [
-        "Aventure",
-        "Mods"
-      ],
-      "tags_en": [
-        "Adventure",
-        "Mods"
-      ]
-    },
-    {
-      "id": "ultra-instinct-tears",
-      "name": "The Legend of Zelda: Tears of the Kingdom",
-      "project_name": "Ultra Instinct Tears",
-      "platform": "Switch",
-      "description": "",
-      "repo": "SuperSenad/Ultra-Instinct-Tears",
-      "website": "https://github.com/SuperSenad/Ultra-Instinct-Tears",
-      "adapter": "recomp_manifest",
-      "default_folder_name": "The Legend of Zelda Tears of the Kingdom - Ultra Instinct Tears",
-      "accent_color": "#F97316",
-      "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_TloZTearsOfTheKingdom_BASE_image500w.jpg",
-      "tags": [
-        "Aventure",
-        "Haut FPS",
-        "Mods",
-        "Écran large"
-      ],
-      "tags_en": [
-        "Adventure",
-        "High FPS",
-        "Mods",
-        "Widescreen"
-      ]
-    },
-    {
-      "id": "fastfusion-recomp",
-      "name": "Fast Fusion",
-      "project_name": "FAST Fusion Recomp",
-      "platform": "Switch 2",
-      "description": "",
-      "repo": "hcc35980-ai/FASTFusion-Recomp",
-      "website": "https://github.com/hcc35980-ai/FASTFusion-Recomp",
-      "adapter": "recomp_manifest",
-      "default_folder_name": "Fast Fusion",
-      "accent_color": "#06B6D4",
-      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/fastfusion/1x1_FastFusion_image500w.jpg",
-      "tags": [
-        "Haut FPS",
-        "En ligne"
-      ],
-      "tags_en": [
-        "High FPS",
-        "Online"
       ]
     }
   ]
