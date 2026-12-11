@@ -1,4 +1,5 @@
 use super::*;
+use crate::scanner::scan_single_folder;
 use serde_json::json;
 
 /// Release assets as GitHub lists them: `(file name, size in MB)`.
@@ -337,6 +338,49 @@ fn a_game_starts_the_release_just_installed_or_updated() {
     let mut library = vec![picked.clone()];
     assert_eq!(started(&upsert_installed(&mut library, new.clone())), "mine");
     assert_eq!(started(&merge_release(new, picked, false)), "mine");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_update_of_a_release_mango_installed_starts_its_new_program() {
+    // Found by Mango's marker, a release without a manifest passed for one that tells its program:
+    // the update recorded the new version and went on starting the old program, picked among the
+    // files of both releases
+    let root = std::env::temp_dir().join(format!("mango-marked-{}", uuid::Uuid::new_v4()));
+    let dir = root.join("Splatoon 3");
+    let old = GameEntry { manual: false, ..bare_entry(&dir, "Kalamar_0.4.0_x64-setup.exe", "v0.4.0") };
+    let new = bare_entry(&dir, "Kalamar_0.5.0_x64-setup.exe", "v0.5.0");
+    fs::write(dir.join(INSTALL_MARKER), "CyriacFR/Kalamar").unwrap();
+    let fresh = entry_after_update(&old, release_scan(&dir), "v0.5.0", Some(PathBuf::from(&new.exe_path)));
+    let updated = merge_release(fresh, old.clone(), named_after_version(&old.exe_path));
+    assert_eq!(fs::read_to_string(&updated.exe_path).unwrap(), "v0.5.0");
+    assert_eq!(updated.installed_version.as_deref(), Some("v0.5.0"));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn of_programs_named_after_their_version_the_newest_starts() {
+    // Each update leaves its program beside the previous one's: the shortest name, then the first
+    // in alphabetical order, was an old one, and 0.10 comes after 0.9
+    let root = std::env::temp_dir().join(format!("mango-versions-{}", uuid::Uuid::new_v4()));
+    for (case, names, newest) in [
+        ("a", &["Kalamar_0.4.0_x64-setup.exe", "Kalamar_0.5.0_x64-setup.exe"][..], "Kalamar_0.5.0_x64-setup.exe"),
+        (
+            "b",
+            &["Kalamar_0.9.0_x64-setup.exe", "Kalamar_0.10.0_x64-setup.exe", "Kalamar_0.10.1_x64-setup.exe"][..],
+            "Kalamar_0.10.1_x64-setup.exe",
+        ),
+        // Another program keeps its rank: only the same name with another version counts
+        ("c", &["Kalamar.exe", "Kalamar_0.5.0_x64-setup.exe"][..], "Kalamar.exe"),
+    ] {
+        let dir = root.join(case);
+        fs::create_dir_all(&dir).unwrap();
+        for name in names {
+            fs::write(dir.join(name), b"MZ").unwrap();
+        }
+        let picked = find_fallback_exe(&dir, &["Kalamar", "Splatoon 3"]).unwrap();
+        assert_eq!(picked.file_name().unwrap().to_string_lossy(), newest, "{case}");
+    }
     let _ = fs::remove_dir_all(&root);
 }
 

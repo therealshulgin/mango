@@ -57,6 +57,7 @@ pub(super) fn walk_detect_recursive(
     out: &mut Vec<GameEntry>,
     seen_ids: &mut HashSet<String>,
     walked: &mut HashMap<PathBuf, usize>,
+    held: &HashSet<String>,
 ) {
     // Junctions and symbolic links are followed (a game moved to another disk stays found), but
     // a folder reached again, through a loop or two links, is walked again only when more levels
@@ -67,7 +68,14 @@ pub(super) fn walk_detect_recursive(
     if walked.get(&real).is_some_and(|&levels| levels >= levels_left) {
         return;
     }
-    if let Some(found) = detect_known_folder(dir) {
+    // Mango's marker brings back a game the library lost. One it holds keeps its entry, and the
+    // program its last update chose among the files of two releases
+    let found = if held.contains(&path_key(dir)) {
+        detect_described_folder(dir)
+    } else {
+        detect_known_folder(dir)
+    };
+    if let Some(found) = found {
         // Found once, whatever path leads to it
         walked.insert(real, usize::MAX);
         if seen_ids.insert(found.id.clone()) {
@@ -90,7 +98,7 @@ pub(super) fn walk_detect_recursive(
         if !p.is_dir() || should_skip_dir(&p) {
             continue;
         }
-        walk_detect_recursive(&p, depth + 1, max_depth, out, seen_ids, walked);
+        walk_detect_recursive(&p, depth + 1, max_depth, out, seen_ids, walked, held);
     }
 }
 
@@ -113,6 +121,12 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
             .or_default()
             .push(g.id.clone());
     }
+    // Their folders, but for games added by hand: another program of the folder
+    let held: HashSet<String> = existing
+        .iter()
+        .filter(|g| !g.id.starts_with("manual-"))
+        .map(|g| path_key(Path::new(&g.install_dir)))
+        .collect();
     let mut existing_by_id: HashMap<String, GameEntry> = existing
         .into_iter()
         .map(|g| (g.id.clone(), g))
@@ -127,7 +141,7 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         if !root.is_dir() {
             continue;
         }
-        walk_detect_recursive(root, 0, 4, &mut fresh_found, &mut seen_ids, &mut walked);
+        walk_detect_recursive(root, 0, 4, &mut fresh_found, &mut seen_ids, &mut walked, &held);
     }
 
     let mut results = Vec::new();
@@ -454,7 +468,7 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
 
     for root in likely_folders(|_| false) {
         let mut found = Vec::new();
-        walk_detect_recursive(&root, 0, 4, &mut found, &mut seen_game_ids, &mut walked_dirs);
+        walk_detect_recursive(&root, 0, 4, &mut found, &mut seen_game_ids, &mut walked_dirs, &HashSet::new());
         for g in found {
             // Group by parent directory of each detected game folder (e.g. D:\Games\Recomps)
             let folder = Path::new(&g.install_dir);
@@ -478,7 +492,7 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
 /// What a scan would find in one folder, the player's choice: its recomps, if any.
 pub fn recomps_in(folder: &Path) -> DiscoveredFolder {
     let mut found = Vec::new();
-    walk_detect_recursive(folder, 0, 4, &mut found, &mut HashSet::new(), &mut HashMap::new());
+    walk_detect_recursive(folder, 0, 4, &mut found, &mut HashSet::new(), &mut HashMap::new(), &HashSet::new());
     discovered(folder, found.into_iter().map(|g| g.name).collect())
 }
 

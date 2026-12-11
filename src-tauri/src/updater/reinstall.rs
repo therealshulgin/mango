@@ -71,7 +71,7 @@ pub(super) async fn reinstall_game_inner(
     let release_files = unpack_release(app, &game.id, &game.name, &release, &install_dir, &repo).await?;
     let version = release.info.latest_version.clone();
 
-    let fresh = match scan_single_folder(&install_dir) {
+    let fresh = match release_scan(&install_dir) {
         Some(found) => found,
         None => {
             // Without a manifest only the release knows its version, and its program may have a

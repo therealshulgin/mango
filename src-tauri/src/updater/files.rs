@@ -408,6 +408,37 @@ pub(super) fn named_after_version(exe_path: &str) -> bool {
         .any(|w| w[0].is_ascii_digit() && w[1] == b'.' && w[2].is_ascii_digit())
 }
 
+/// `kalamar_0.5.0_x64-setup.exe`: `kalamar_#_x64-setup.exe` and `[0, 5, 0]`, the first numbers
+/// joined by dots in a program's name, and the name around them.
+fn version_in_name(name: &str) -> Option<(String, Vec<u64>)> {
+    let bytes = name.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if !bytes[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mut parts = Vec::new();
+        loop {
+            let from = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            parts.push(name[from..i].parse::<u64>().ok()?);
+            if i + 1 < bytes.len() && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        if parts.len() >= 2 {
+            return Some((format!("{}#{}", &name[..start], &name[i..]), parts));
+        }
+    }
+    None
+}
+
 /// Picks the program to start for a release with no `recomplauncher.json` and no known layout:
 /// a top-level `.exe`, preferably named after the project or the game (`hints`), else a
 /// launcher; an updater only as a last resort, never an uninstaller or a runtime helper.
@@ -475,6 +506,18 @@ pub(crate) fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
         })
         .filter(|(name, _)| !HELPERS.iter().any(|h| name.starts_with(h)))
         .collect();
+    // Each update of a program named after its version leaves the previous one beside it: of one
+    // name, only the newest counts
+    let mut newest: HashMap<String, Vec<u64>> = HashMap::new();
+    for (name, _) in &exes {
+        if let Some((family, version)) = version_in_name(name) {
+            let best = newest.entry(family).or_default();
+            if version > *best {
+                *best = version;
+            }
+        }
+    }
+    exes.retain(|(name, _)| version_in_name(name).is_none_or(|(family, version)| newest[&family] == version));
     exes.sort();
     // Best rank wins; on a tie the shortest name (the default build, not `pd.jpn.x86_64.exe`
     // next to `pd.x86_64.exe`), then the first in alphabetical order.

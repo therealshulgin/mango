@@ -1100,3 +1100,23 @@ fn a_project_mango_installed_is_found_again_by_its_marker() {
     fs::write(game.join(crate::updater::INSTALL_MARKER), "someone/unknown-port").unwrap();
     assert!(scan_single_folder(&game).is_none());
 }
+
+#[test]
+fn a_game_the_library_holds_keeps_its_program() {
+    // Mango's marker brings back a game the library lost. For one it has, it picked again, among
+    // the files of the folder, a program which may be the previous release's
+    let tmp = TempDir::new();
+    let game = tmp.0.join("Banjo-Tooie");
+    fs::create_dir_all(&game).unwrap();
+    for exe in ["BanjoTooieRecompiled.exe", "BanjoTooieRecompiled-Next.exe"] {
+        fs::write(game.join(exe), b"MZ").unwrap();
+    }
+    fs::write(game.join(crate::updater::INSTALL_MARKER), "Vidanox/BanjoTooieRecompiled").unwrap();
+    let mut installed = scan_single_folder(&game).unwrap();
+    installed.id = "cat-banjotooierecompiled".into();
+    // The program its last release brought, as the update recorded it
+    installed.exe_path = game.join("BanjoTooieRecompiled-Next.exe").to_string_lossy().into();
+    let lib = scan_and_merge(&[tmp.0.to_string_lossy().to_string()], &[installed]);
+    assert_eq!(lib.len(), 1);
+    assert!(lib[0].exe_path.ends_with("BanjoTooieRecompiled-Next.exe"), "{}", lib[0].exe_path);
+}

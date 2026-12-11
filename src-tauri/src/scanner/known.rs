@@ -60,6 +60,15 @@ fn detect_installed_project(dir: &Path) -> Option<GameEntry> {
 }
 
 pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
+    detect_folder(dir, true)
+}
+
+/// What a folder tells of itself, by its manifest or a form known here, without Mango's marker.
+pub(super) fn detect_described_folder(dir: &Path) -> Option<GameEntry> {
+    detect_folder(dir, false)
+}
+
+fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
     if let Some(entry) = detect_manifest_game(dir) {
         return Some(entry);
     }
@@ -288,8 +297,10 @@ pub(super) fn detect_known_folder(dir: &Path) -> Option<GameEntry> {
 
     // A catalog project Mango installed, with neither a manifest nor a form known above (most N64
     // recomps and ports): a library started anew lost it, though it was on the disk
-    if let Some(entry) = detect_installed_project(dir) {
-        return Some(entry);
+    if by_marker {
+        if let Some(entry) = detect_installed_project(dir) {
+            return Some(entry);
+        }
     }
 
     // Generic heuristic: single non-uninstaller .exe alongside exefs/ or romfs/

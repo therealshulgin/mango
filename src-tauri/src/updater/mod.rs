@@ -4,7 +4,7 @@ use crate::launcher::AppState;
 use crate::models::{AdapterKind, CatalogItem, GameEntry, ProgressEvent, UpdateInfo};
 use crate::scanner::{
     files_missing, fill_templates, game_folder, is_allowed_game_path, is_own_folder, merge_one,
-    path_key, path_within, prepared_by_the_player, refresh_presence, scan_single_folder,
+    path_key, path_within, prepared_by_the_player, refresh_presence, scan_described_folder,
 };
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -162,6 +162,14 @@ fn ensure_game_not_running(app: &AppHandle, game_id: &str) -> Result<(), String>
         return Err("GAME_RUNNING".into());
     }
     Ok(())
+}
+
+/// The game a release just laid in `dir` tells of itself, by its manifest or a known form, as an
+/// install, an update, a reinstall or a preparation finds it: nothing for a release without
+/// either, whose version and program only the release knows. Mango's marker would pick the
+/// program among the files there, the previous release's included.
+pub(super) fn release_scan(dir: &Path) -> Option<GameEntry> {
+    scan_described_folder(dir)
 }
 
 /// Merges a game a release was just laid for into its library entry. `merge_one` keeps the program

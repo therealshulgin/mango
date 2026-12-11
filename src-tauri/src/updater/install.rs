@@ -134,7 +134,7 @@ pub(super) async fn install_catalog_project_inner(
         unpack_release(app, &item.id, &item.name, &release, &target_dir, &item.repo).await?;
     let info = &release.info;
 
-    let mut entry = match scan_single_folder(&target_dir) {
+    let mut entry = match release_scan(&target_dir) {
         Some(found) => found,
         None => {
             // Never register a game Mango cannot start: a release with nothing to run (source

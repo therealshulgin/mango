@@ -134,7 +134,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     let replaced = renamed_program.is_some() && named_after_version(&game.exe_path);
     let fresh = entry_after_update(
         &game,
-        scan_single_folder(&install_dir),
+        release_scan(&install_dir),
         &info.latest_version,
         renamed_program,
     );

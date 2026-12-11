@@ -143,3 +143,9 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
 pub fn scan_single_folder(dir: &Path) -> Option<GameEntry> {
     detect_known_folder(dir)
 }
+
+/// The game `dir` tells of itself, by its manifest or a form Mango knows. Mango's install marker
+/// is left out: it names the project, not which of the programs there is its own.
+pub fn scan_described_folder(dir: &Path) -> Option<GameEntry> {
+    detect_described_folder(dir)
+}
