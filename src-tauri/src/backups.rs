@@ -1,4 +1,5 @@
 use crate::config::backups_dir;
+use crate::guards::{held_open, retrying};
 use crate::models::{AdapterKind, GameEntry, SaveBackupInfo};
 use chrono::{DateTime, Local, Utc};
 use std::fs;
@@ -435,10 +436,8 @@ fn restore_rom_saves(
     hash: &str,
 ) -> Result<Vec<SaveBackupInfo>, String> {
     fs::create_dir_all(saves_dir).map_err(|e| e.to_string())?;
-    let staging = saves_dir.join(format!(
-        ".restore-staging-{}",
-        uuid::Uuid::new_v4().simple()
-    ));
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let staging = saves_dir.join(format!(".restore-staging-{nonce}"));
     if let Err(e) = extract_backup_to_staging(zip_path, &staging) {
         remove_dir_clean(&staging);
         return Err(e);
@@ -458,19 +457,42 @@ fn restore_rom_saves(
             return Err(format!("RESTORE_SAFETY_BACKUP_FAILED|{}", e));
         }
     }
-    let result = (|| -> Result<(), String> {
-        for path in &current {
-            fs::remove_file(path).map_err(|e| format!("SAVES_IN_USE|{e}"))?;
-        }
-        for path in &restored {
-            let name = path.file_name().ok_or("BACKUP_UNREADABLE")?;
-            fs::copy(path, saves_dir.join(name)).map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    })();
+    let aside = saves_dir.join(format!(".restore-old-{nonce}"));
+    let swapped = swap_files(&current, &restored, saves_dir, &aside);
     remove_dir_clean(&staging);
-    result?;
+    swapped.map_err(|e| {
+        let code = if held_open(&e) { "SAVES_IN_USE" } else { "SAVES_RESTORE_FAILED" };
+        format!("{code}|{e}")
+    })?;
     Ok(list_save_backups(game))
+}
+
+/// Puts the files of `new` in `dir`, in the place of the `current` ones: all of them, or none. On
+/// one disk each file only changes name, which needs no room. Whatever stops it, the current ones
+/// go back from `aside`, where they waited.
+fn swap_files(
+    current: &[PathBuf],
+    new: &[PathBuf],
+    dir: &Path,
+    aside: &Path,
+) -> std::io::Result<()> {
+    fs::create_dir(aside)?;
+    let mut moved: Vec<(&PathBuf, PathBuf)> = Vec::new();
+    let moves = current.iter().map(|f| (f, aside)).chain(new.iter().map(|f| (f, dir)));
+    for (from, folder) in moves {
+        let to = folder.join(from.file_name().unwrap_or_default());
+        if let Err(e) = retrying(|| fs::rename(from, &to)) {
+            for (was, is) in moved.iter().rev() {
+                let _ = fs::rename(is, was);
+            }
+            // Only when it is empty: a save that could not go back stays there
+            let _ = fs::remove_dir(aside);
+            return Err(e);
+        }
+        moved.push((from, to));
+    }
+    remove_dir_clean(aside);
+    Ok(())
 }
 
 pub fn delete_save_backup(
@@ -550,6 +572,95 @@ mod tests {
         assert_eq!(refused, "BACKUP_OTHER_ROM");
         assert_eq!(fs::read(&mine).unwrap(), b"now");
         assert_eq!(fs::read_dir(&saves).unwrap().count(), 1, "nothing left behind");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A backup of Super Mario 64 made earlier: its cartridge save and its memory card.
+    fn earlier_backup(dir: &Path) -> PathBuf {
+        let archive = dir.join("backup.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        for ext in ["eep", "mpk"] {
+            let name = format!("SUPER MARIO 64-{SHA}.{ext}");
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut zip, b"earlier").unwrap();
+        }
+        zip.finish().unwrap();
+        archive
+    }
+
+    #[test]
+    fn a_restore_that_fails_leaves_the_current_saves() {
+        // The disk full, a file held by another program: the saves had been deleted before the
+        // others were copied, and the player was left with a part of each
+        let dir = std::env::temp_dir().join(format!("mango-restore-{}", uuid::Uuid::new_v4()));
+        let saves = dir.join("saves");
+        fs::create_dir_all(&saves).unwrap();
+        let archive = earlier_backup(&dir);
+        let save = |ext: &str| saves.join(format!("SUPER MARIO 64-{SHA}.{ext}"));
+        let game = emulated(&saves, Some(SHA));
+        let restore = || restore_rom_saves(&game, &archive, &saves, SHA);
+
+        // The second file cannot take its place: a folder is there
+        fs::write(save("eep"), b"now").unwrap();
+        fs::create_dir(save("mpk")).unwrap();
+        assert!(restore().is_err());
+        assert_eq!(fs::read(save("eep")).unwrap(), b"now");
+        assert_eq!(fs::read_dir(&saves).unwrap().count(), 2, "nothing left behind");
+
+        // The second file is held, by the emulator for instance
+        fs::remove_dir(save("mpk")).unwrap();
+        fs::write(save("mpk"), b"now").unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = fs::OpenOptions::new().read(true).share_mode(1).open(save("mpk")).unwrap();
+            assert!(restore().unwrap_err().starts_with("SAVES_IN_USE|"));
+            drop(held);
+            for ext in ["eep", "mpk"] {
+                assert_eq!(fs::read(save(ext)).unwrap(), b"now", "{ext}");
+            }
+            assert_eq!(fs::read_dir(&saves).unwrap().count(), 2, "nothing left behind");
+        }
+
+        // Nothing in the way any more
+        restore().unwrap();
+        for ext in ["eep", "mpk"] {
+            assert_eq!(fs::read(save(ext)).unwrap(), b"earlier", "{ext}");
+        }
+        assert_eq!(fs::read_dir(&saves).unwrap().count(), 2, "nothing left behind");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_recomp_s_saves_are_restored_whole_or_not_at_all() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("mango-restore-{}", uuid::Uuid::new_v4()));
+        let saves = dir.join("save");
+        fs::create_dir_all(saves.join("slots")).unwrap();
+        let (one, two) = (saves.join("slots").join("1.sav"), saves.join("2.sav"));
+        fs::write(&one, b"earlier").unwrap();
+        let mut game = emulated(&saves, None);
+        game.adapter = AdapterKind::RecompManifest;
+        game.rom = None;
+        game.id = format!("game-{}", uuid::Uuid::new_v4().simple());
+        let backup = PathBuf::from(create_save_backup(&game, None, false).unwrap().path);
+        fs::write(&one, b"now").unwrap();
+        fs::write(&two, b"now").unwrap();
+
+        // Held by the game
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(&two).unwrap();
+        let refused = restore_save_backup(&game, &backup).unwrap_err();
+        assert!(refused.starts_with("SAVES_IN_USE|"), "{refused}");
+        drop(held);
+        assert_eq!((fs::read(&one).unwrap(), fs::read(&two).unwrap()), (b"now".into(), b"now".into()));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "nothing left behind");
+
+        restore_save_backup(&game, &backup).unwrap();
+        assert_eq!(fs::read(&one).unwrap(), b"earlier");
+        assert!(!two.exists());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "nothing left behind");
+        let _ = fs::remove_dir_all(game_backups_dir(&game.id));
         let _ = fs::remove_dir_all(&dir);
     }
 

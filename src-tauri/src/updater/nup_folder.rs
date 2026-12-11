@@ -3,6 +3,7 @@
 //! ships (`tools\nx2\nup.py`, run by its own Python, as its builder runs it), then reused.
 
 use super::*;
+use crate::guards::retrying;
 use crate::nup::{self, NupTitle, SplitPackage};
 
 /// Left in a folder Mango extracted: what it was made from, or `partial` while it is being made.
@@ -135,24 +136,6 @@ pub(super) fn merge_step(from: &Path, folder: &Path, step: Step) -> std::io::Res
     retrying(|| fs::remove_dir_all(from))
 }
 
-/// Retries a rename or a delete that Windows blocks for a moment when an antivirus, the indexer
-/// or a backup has just opened a freshly extracted file (`ERROR_ACCESS_DENIED`,
-/// `ERROR_SHARING_VIOLATION`: os errors 5, 32, 33), as `ini_editor::write_atomic` does. Without
-/// it, a background scanner reading the extracted files made the whole extraction fail with no
-/// retry, each attempt starting over and leaving a `.part` (R2-EXEC-08).
-fn retrying(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
-    for attempt in 0..6 {
-        match op() {
-            Ok(()) => return Ok(()),
-            Err(e) if matches!(e.raw_os_error(), Some(5) | Some(32) | Some(33)) && attempt < 5 => {
-                std::thread::sleep(std::time::Duration::from_millis(150 * (attempt + 1)));
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(())
-}
-
 fn count_files(dir: &Path) -> usize {
     walkdir::WalkDir::new(dir)
         .follow_links(false)
@@ -275,7 +258,7 @@ pub(super) async fn whole_game_folder(
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::retrying;
+    use crate::guards::retrying;
     use std::fs;
     use std::os::windows::fs::OpenOptionsExt;
     use std::time::Duration;

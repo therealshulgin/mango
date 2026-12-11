@@ -1,3 +1,4 @@
+use crate::guards::{held_open, retrying};
 use crate::ini_editor;
 use crate::models::{AdapterKind, GameEntry, ModItem, ModListResponse};
 use crate::scanner::path_within;
@@ -125,6 +126,48 @@ fn remove_dir_clean(dir: &Path) -> Result<(), String> {
         }
     }
     fs::remove_dir_all(dir).map_err(|e| format!("DELETE_FAILED|{}|{}", dir.display(), e))
+}
+
+/// Why a mod's folder could not be moved.
+fn not_moved(dir: &Path, e: std::io::Error) -> String {
+    let code = if held_open(&e) { "FILE_IN_USE" } else { "FILE_WRITE_FAILED" };
+    format!("{code}|{}|{e}", dir.display())
+}
+
+/// A name beside a mod's folder, out of the list of mods.
+fn aside(dir: &Path) -> PathBuf {
+    dir.with_file_name(format!(".mango-old-{}", uuid::Uuid::new_v4()))
+}
+
+/// Deletes a mod, or nothing of it: Windows does not move a folder while the game has one of its
+/// files open, and only one that was moved is deleted.
+fn delete_mod_dir(dir: &Path) -> Result<(), String> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    let old = aside(dir);
+    fs::rename(dir, &old).map_err(|e| not_moved(dir, e))?;
+    remove_dir_clean(&old)
+}
+
+/// Puts `ready`, a whole folder of the same disk, in the place of the mod `target`. The one there
+/// before is only deleted then, and goes back if this fails.
+fn replace_mod(ready: &Path, target: &Path) -> Result<(), String> {
+    let old = aside(target);
+    let replaces = target.exists();
+    if replaces {
+        fs::rename(target, &old).map_err(|e| not_moved(target, e))?;
+    }
+    if let Err(e) = retrying(|| fs::rename(ready, target)) {
+        if replaces {
+            let _ = fs::rename(&old, target);
+        }
+        return Err(not_moved(target, e));
+    }
+    if replaces {
+        let _ = remove_dir_clean(&old);
+    }
+    Ok(())
 }
 
 fn dir_stats(dir: &Path) -> (u64, usize) {
@@ -363,10 +406,7 @@ pub fn set_mod_enabled(
             }
         } else if active_path.is_dir() {
             fs::create_dir_all(&disabled_dir).map_err(|e| e.to_string())?;
-            if disabled_path.exists() {
-                remove_dir_clean(&disabled_path)?;
-            }
-            fs::rename(&active_path, &disabled_path)
+            replace_mod(&active_path, &disabled_path)
                 .map_err(|e| format!("MOD_DISABLE_FAILED|{}", e))?;
         }
     }
@@ -418,11 +458,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 fn purge_disabled_duplicate(mods_dir: &Path, mod_name: &str) -> Result<(), String> {
-    let disabled_dup = mods_dir.join(".disabled").join(mod_name);
-    if disabled_dup.exists() {
-        remove_dir_clean(&disabled_dup)?;
-    }
-    Ok(())
+    delete_mod_dir(&mods_dir.join(".disabled").join(mod_name))
 }
 
 pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListResponse, String> {
@@ -456,11 +492,15 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
             return Err("MOD_INTO_ITSELF".into());
         }
 
-        if target.exists() {
-            remove_dir_clean(&target)?;
+        // Copied whole first: the mod there before leaves for one that is ready
+        let ready = mods_dir.join(format!(".mango-tmp-{}", uuid::Uuid::new_v4()));
+        let placed =
+            copy_dir_recursive(source, &ready).and_then(|()| replace_mod(&ready, &target));
+        if placed.is_err() {
+            let _ = remove_dir_clean(&ready);
         }
+        placed?;
         purge_disabled_duplicate(&mods_dir, &folder_name)?;
-        copy_dir_recursive(source, &target)?;
         return list_game_mods(game);
     }
 
@@ -483,7 +523,7 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
         let tmp_dir = mods_dir.join(format!(".mango-tmp-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
 
-        let extract_result = (|| -> Result<PathBuf, String> {
+        let extract_result = (|| -> Result<(), String> {
             let mut file = fs::File::open(source).map_err(|e| e.to_string())?;
             // Counted from its end before the zip crate builds a record for each entry it
             // declares, as for releases (NET-11)
@@ -553,26 +593,13 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
                     let inner_name = normalize_install_mod_name(raw_inner, &game.adapter)
                         .unwrap_or_else(|_| stem.clone());
                     let target = mods_dir.join(&inner_name);
-                    if target.exists() {
-                        remove_dir_clean(&target)?;
-                    }
-                    purge_disabled_duplicate(&mods_dir, &inner_name)?;
-                    if fs::rename(&top_entries[0], &target).is_err() {
-                        copy_dir_recursive(&top_entries[0], &target)?;
-                    }
-                    return Ok(target);
+                    replace_mod(&top_entries[0], &target)?;
+                    return purge_disabled_duplicate(&mods_dir, &inner_name);
                 }
             }
 
-            let target = mods_dir.join(&stem);
-            if target.exists() {
-                remove_dir_clean(&target)?;
-            }
-            purge_disabled_duplicate(&mods_dir, &stem)?;
-            if fs::rename(&tmp_dir, &target).is_err() {
-                copy_dir_recursive(&tmp_dir, &target)?;
-            }
-            Ok(target)
+            replace_mod(&tmp_dir, &mods_dir.join(&stem))?;
+            purge_disabled_duplicate(&mods_dir, &stem)
         })();
 
         if tmp_dir.exists() {
@@ -592,10 +619,10 @@ pub fn delete_game_mod(game: &GameEntry, mod_name: &str) -> Result<ModListRespon
     let active_path = mods_dir.join(mod_name);
     let disabled_path = mods_dir.join(".disabled").join(mod_name);
     if active_path.is_dir() {
-        remove_dir_clean(&active_path)?;
+        delete_mod_dir(&active_path)?;
     }
     if disabled_path.is_dir() {
-        remove_dir_clean(&disabled_path)?;
+        delete_mod_dir(&disabled_path)?;
     }
 
     // Prune deleted mod from INI lists if applicable
@@ -672,6 +699,73 @@ mod tests {
         install_mod_from_path(&game, &download).unwrap();
         assert!(mods_dir.join("CoolMod").join("v2.txt").is_file());
         assert!(!disabled.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// CoolMod as it is installed, and its next version elsewhere: a folder, and a ZIP of it.
+    fn cool_mod(root: &Path, mods_dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
+        let installed = mods_dir.join("CoolMod");
+        fs::create_dir_all(installed.join("romfs")).unwrap();
+        fs::write(installed.join("a.txt"), b"v1").unwrap();
+        fs::write(installed.join("romfs").join("z.bin"), b"v1").unwrap();
+        let next = root.join("Downloads").join("CoolMod");
+        fs::create_dir_all(&next).unwrap();
+        fs::write(next.join("a.txt"), b"v2").unwrap();
+        fs::write(next.join("b.txt"), b"v2").unwrap();
+        let archive = root.join("CoolMod.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        for file in ["CoolMod/a.txt", "CoolMod/b.txt"] {
+            zip.start_file(file, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut zip, b"v2").unwrap();
+        }
+        zip.finish().unwrap();
+        (installed, next, archive)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_mod_is_replaced_or_deleted_whole_or_not_at_all() {
+        // With one of its files held by the game, or one of the new ones that could not be read
+        // (the disk full, a drive unplugged), it was left half deleted
+        use std::os::windows::fs::OpenOptionsExt;
+        let hold = |file: PathBuf, share: u32| {
+            fs::OpenOptions::new().read(true).share_mode(share).open(file).unwrap()
+        };
+        let root = temp_root();
+        let (game, mods_dir) = game_in(&root);
+        let (installed, next, archive) = cool_mod(&root, &mods_dir);
+        let read = |file: &str| fs::read(installed.join(file)).unwrap_or_default();
+        let untouched = |what: &str| {
+            assert_eq!((read("a.txt"), read("romfs/z.bin")), (b"v1".into(), b"v1".into()), "{what}");
+            assert_eq!(fs::read_dir(&mods_dir).unwrap().count(), 1, "{what} leaves nothing behind");
+        };
+
+        let held = hold(installed.join("romfs").join("z.bin"), 1);
+        for (what, result) in [
+            ("a folder", install_mod_from_path(&game, &next)),
+            ("a ZIP", install_mod_from_path(&game, &archive)),
+            ("deleting", delete_game_mod(&game, "CoolMod")),
+        ] {
+            let said = result.map(|_| ()).unwrap_err();
+            assert!(said.starts_with("FILE_IN_USE|"), "{what}: {said}");
+            untouched(what);
+        }
+        drop(held);
+
+        let unreadable = hold(next.join("b.txt"), 0);
+        assert!(install_mod_from_path(&game, &next).is_err());
+        untouched("a folder that cannot be read");
+        drop(unreadable);
+
+        // Nothing in the way any more: the next version, without the files of the one before
+        for source in [&next, &archive] {
+            install_mod_from_path(&game, source).unwrap();
+            assert_eq!((read("a.txt"), read("b.txt")), (b"v2".into(), b"v2".into()));
+            assert!(!installed.join("romfs").exists());
+            assert_eq!(fs::read_dir(&mods_dir).unwrap().count(), 1);
+        }
+        delete_game_mod(&game, "CoolMod").unwrap();
+        assert_eq!(fs::read_dir(&mods_dir).unwrap().count(), 0);
         let _ = fs::remove_dir_all(&root);
     }
 

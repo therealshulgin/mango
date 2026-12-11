@@ -12,6 +12,25 @@ use tauri::{AppHandle, Manager};
 
 pub(crate) const NETWORK_CONCURRENCY: usize = 4;
 
+/// True when Windows refuses a file or a folder because a program has it open.
+pub(crate) fn held_open(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5 | 32 | 33)) // access denied, sharing or lock violation
+}
+
+/// Retries a rename or a delete that Windows blocks for a moment, when an antivirus, the indexer or
+/// a backup has just opened a freshly extracted file. Without it, an antivirus reading the files
+/// made a whole extraction fail, and each attempt start over.
+pub(crate) fn retrying(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match op() {
+            Err(e) if held_open(&e) && tries < 5 => tries += 1,
+            done => return done,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150 * tries));
+    }
+}
+
 pub(crate) static BUSY_GAMES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 pub(crate) fn busy_set() -> &'static Mutex<HashSet<String>> {
