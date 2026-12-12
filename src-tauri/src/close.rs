@@ -44,7 +44,7 @@ pub fn ask_to_close(pid: u32) -> bool {
 }
 
 /// A recomp may log in a console beside its window.
-fn is_console(window: HWND) -> bool {
+pub(crate) fn is_console(window: HWND) -> bool {
     let mut name = [0u16; 32];
     // SAFETY: a buffer given with its length; the name is cut to it
     let len = unsafe { GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) };
@@ -53,7 +53,7 @@ fn is_console(window: HWND) -> bool {
 
 /// `root` and the programs it started, theirs included. Windows gives the number of a program that
 /// ended to another one: a child is always younger than its parent.
-fn with_children(root: u32) -> HashSet<u32> {
+pub(crate) fn with_children(root: u32) -> HashSet<u32> {
     let parents = parents();
     let mut tree = HashSet::from([root]);
     let mut left = vec![root];

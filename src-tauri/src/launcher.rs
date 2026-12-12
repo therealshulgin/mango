@@ -454,6 +454,11 @@ pub async fn launch_game_process(
         }
         Err(e) => return Err(format!("{} : {}", game.name, e)),
     };
+    // Its window may open behind Mango if the player touched the mouse meanwhile
+    #[cfg(windows)]
+    if pid != 0 {
+        crate::front::hand_over(pid);
+    }
 
     let now_iso = Utc::now().to_rfc3339();
     let game_id = game.id.clone();

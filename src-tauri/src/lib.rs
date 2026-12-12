@@ -9,6 +9,8 @@ mod diagnostics;
 mod drives;
 mod dumps;
 mod emulation;
+#[cfg(windows)]
+mod front;
 mod graphics;
 mod guards;
 mod ini_editor;
