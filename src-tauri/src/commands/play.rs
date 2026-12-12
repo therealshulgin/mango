@@ -56,21 +56,25 @@ pub async fn launch_game(
         );
     }
 
-    // A project the catalog knows: its ROM beside its exe, its controller picked. Without its ROM,
-    // the project's own screen opens to ask for it
+    // A project the catalog knows: the program that plays it, its ROM beside its exe, its
+    // controller picked. Without its ROM, the project's own screen opens to ask for it
     let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
-    let ready = match &item {
+    if let Some(program) = item.as_ref().and_then(|item| crate::recomp_setup::program(&game, item)) {
+        game.exe_path = program.to_string_lossy().into_owned();
+    }
+    let prepared = match &item {
         Some(item) => crate::recomp_setup::prepare(&app, &game, item, &config).await,
-        None => true,
+        None => crate::recomp_setup::Prepared::nothing(),
     };
+    game.launch_env.extend(prepared.env);
 
     // Past the project's own screen, unless the player asks for it from the game's sheet
+    let direct_now = prepared.ready && config.direct_play && !project_screen.unwrap_or(false);
+    if direct_now {
+        game.launch_env.extend(prepared.direct_env);
+    }
     let direct = launcher::direct_args(&game);
-    if ready
-        && config.direct_play
-        && !project_screen.unwrap_or(false)
-        && direct.first().is_some_and(|first| !game.launch_args.contains(first))
-    {
+    if direct_now && direct.first().is_some_and(|first| !game.launch_args.contains(first)) {
         game.launch_args.extend(direct);
     }
 

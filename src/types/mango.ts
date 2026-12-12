@@ -261,8 +261,10 @@ export interface CatalogItem {
   play_args?: string[];
   /** The player's own ROM the project looks for beside its exe: Mango finds it and puts it there. */
   rom?: { name: string; file: string; crc32: string; sha256?: string };
-  /** How the project picks its controller, when Mango does it for the player: "snesrecomp". */
-  controller?: string;
+  /** How Mango sets the project up beyond its ROM: "snesrecomp", "dkc", "sdl2"... */
+  setup?: string;
+  /** The program that plays the game, when the one Mango would pick is not it. */
+  exe?: string;
   /** The version of its game Mango puts forward, instead of the one `groupCatalog` would choose. */
   recommended?: boolean;
   /** Brought by the catalog the player added, not by Mango's own. */

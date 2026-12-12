@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-12T20:15:41Z",
+  "updated_at": "2026-12-12T20:38:22Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -6741,7 +6741,7 @@
         "crc32": "ded53c64",
         "sha256": "b8f70a6e7fb93819f79693578887e2c11e196bdf1ac6ddc7cb924b1ad0be2d32"
       },
-      "controller": "snesrecomp"
+      "setup": "snesrecomp"
     },
     {
       "id": "supermarioworldrecomp",
@@ -6776,7 +6776,7 @@
         "crc32": "b19ed489",
         "sha256": "0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b"
       },
-      "controller": "snesrecomp"
+      "setup": "snesrecomp"
     },
     {
       "id": "supermetroidrecomp",
@@ -6809,7 +6809,7 @@
         "crc32": "d63ed5f8",
         "sha256": "12b77c4bc9c1832cee8881244659065ee1d84c70c3d29e6eaf92e6798cc2ca72"
       },
-      "controller": "snesrecomp"
+      "setup": "snesrecomp"
     },
     {
       "id": "fzerosnesrecomp",
@@ -6844,7 +6844,7 @@
         "crc32": "aa0e31de",
         "sha256": "bf16c3c867c58e2ab061c70de9295b6930d63f29f81cc986f5ecae03e0ad18d2"
       },
-      "controller": "snesrecomp"
+      "setup": "snesrecomp"
     },
     {
       "id": "dkc2recomp",
@@ -6867,7 +6867,15 @@
         "Local co-op",
         "Widescreen"
       ],
-      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Donkey%20Kong%20Country%202%20-%20Diddy's%20Kong%20Quest%20(USA)%20(En%2CFr).png"
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Donkey%20Kong%20Country%202%20-%20Diddy's%20Kong%20Quest%20(USA)%20(En%2CFr).png",
+      "setup": "dkc",
+      "exe": "DKC2RecompSDL.exe",
+      "rom": {
+        "name": "Donkey Kong Country 2 - Diddy's Kong Quest (USA) (En,Fr)",
+        "file": "dkc2.sfc",
+        "crc32": "006364db",
+        "sha256": "35421a9af9dd011b40b91f792192af9f99c93201d8d394026bdfb42cbf2d8633"
+      }
     },
     {
       "id": "dkc3recomp",
@@ -6888,7 +6896,14 @@
         "Platformer",
         "Widescreen"
       ],
-      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Donkey%20Kong%20Country%203%20-%20Dixie%20Kong's%20Double%20Trouble!%20(USA)%20(En%2CFr).png"
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Donkey%20Kong%20Country%203%20-%20Dixie%20Kong's%20Double%20Trouble!%20(USA)%20(En%2CFr).png",
+      "setup": "dkc",
+      "rom": {
+        "name": "Donkey Kong Country 3 - Dixie Kong's Double Trouble! (USA) (En,Fr)",
+        "file": "dkc3.sfc",
+        "crc32": "448eec19",
+        "sha256": "2277a2d8dddb01fe5cb0ae9a0fa225d42b3a11adccaeafa18e3c339b3794a32b"
+      }
     },
     {
       "id": "ar-recomp",
@@ -6946,7 +6961,7 @@
         "crc32": "947b0355",
         "sha256": "f3246755f608a1e1dc9c848b61da3b824c7853b29b3be40df6fc7f2793a887ed"
       },
-      "controller": "snesrecomp"
+      "setup": "snesrecomp"
     },
     {
       "id": "topgear-pc",
@@ -6969,7 +6984,14 @@
         "Racing",
         "High FPS",
         "Widescreen"
-      ]
+      ],
+      "exe": "topgear.exe",
+      "rom": {
+        "name": "Top Gear (USA)",
+        "file": "topgear.sfc",
+        "crc32": "d34c49b7",
+        "sha256": "ca9889f17f184b3d99a2eaaa82af73e366f03ed00313fdd369e5e023b208e788"
+      }
     },
     {
       "id": "belthasarproject",
@@ -7013,7 +7035,14 @@
       "tags_en": [
         "RPG",
         "Widescreen"
-      ]
+      ],
+      "setup": "phasedistorter",
+      "rom": {
+        "name": "EarthBound (USA)",
+        "file": "EarthBound (USA).sfc",
+        "crc32": "dc9bb451",
+        "sha256": "a8fe2226728002786d68c27ddddf0b90a894db52e4dfe268fdf72a68cae5f02e"
+      }
     },
     {
       "id": "zeldaalttpsnesrecomp",
@@ -7044,7 +7073,7 @@
         "crc32": "777aac2f",
         "sha256": "66871d66be19ad2c34c927d6b14cd8eb6fc3181965b6e517cb361f7316009cfb"
       },
-      "controller": "snesrecomp"
+      "setup": "snesrecomp"
     },
     {
       "id": "supermariorpgrecomp",
@@ -7077,7 +7106,7 @@
         "crc32": "1b8a0625",
         "sha256": "740646f3535bfb365ca44e70d46ab433467b142bd84010393070bd0b141af853"
       },
-      "controller": "snesrecomp"
+      "setup": "snesrecomp"
     },
     {
       "id": "fzerorecomp",
@@ -7098,7 +7127,14 @@
       "tags_en": [
         "Racing",
         "Widescreen"
-      ]
+      ],
+      "setup": "fzerorecomp",
+      "rom": {
+        "name": "F-Zero (USA)",
+        "file": "fzero.sfc",
+        "crc32": "aa0e31de",
+        "sha256": "bf16c3c867c58e2ab061c70de9295b6930d63f29f81cc986f5ecae03e0ad18d2"
+      }
     },
     {
       "id": "zombies-ate-my-neighbors-pc-port",
@@ -7119,7 +7155,15 @@
       "tags_en": [
         "Action",
         "Widescreen"
-      ]
+      ],
+      "setup": "sdl2",
+      "exe": "zamn.exe",
+      "rom": {
+        "name": "Zombies Ate My Neighbors (USA)",
+        "file": "Zombies Ate My Neighbors (USA).sfc",
+        "crc32": "7cfc0c7c",
+        "sha256": "b27e2e957fa760f4f483e2af30e03062034a6c0066984f2e284cc2cb430b2059"
+      }
     }
   ]
 }

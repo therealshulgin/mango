@@ -419,10 +419,14 @@ pub struct CatalogItem {
     /// folders and puts it there. SNES recomps take one dump of their game and no other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rom: Option<RomWanted>,
-    /// How the project picks its controller, when Mango does it for the player: "snesrecomp",
-    /// the shared launcher of the SNES recomps, which starts on the keyboard.
+    /// What Mango knows of how the project is set up beyond its ROM, a profile of `recomp_setup`:
+    /// "snesrecomp" for the launcher RetroPortingToolKit's SNES recomps share, "dkc", "sdl2"...
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub controller: Option<String>,
+    pub setup: Option<String>,
+    /// The program that plays the game, when the one Mango would pick is not it: a launcher, or a
+    /// build that ignores some controllers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<String>,
     /// The version of its game Mango puts forward, where the one it would choose by itself does
     /// not suit: a mod rather than the game, a project given up. One per game at most.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

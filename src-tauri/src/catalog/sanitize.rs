@@ -130,7 +130,8 @@ fn sanitize_remote_item(mut item: CatalogItem) -> Option<CatalogItem> {
         .collect();
     item.play_args = plain_args(item.play_args);
     item.rom = item.rom.filter(crate::recomp_setup::is_sound);
-    item.controller = item.controller.filter(|c| c == crate::recomp_setup::SNESRECOMP);
+    item.setup = item.setup.filter(|s| crate::recomp_setup::Setup::named(s).is_some());
+    item.exe = item.exe.filter(|e| crate::recomp_setup::is_plain_exe_name(e));
     Some(item)
 }
 
