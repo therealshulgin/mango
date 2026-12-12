@@ -10,6 +10,7 @@ pub mod ares;
 pub mod engine;
 pub mod gopher64;
 pub mod library;
+pub mod quit_combo;
 pub mod rom;
 pub mod sdl;
 pub mod snes;

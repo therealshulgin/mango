@@ -34,7 +34,13 @@ pub async fn launch_game(
     // An emulated game: the engine gets the controllers and Mango's settings, then plays the ROM
     if emulation::library::is_emulated(&game) {
         let game = emulation::prepare_launch(&app, game, &config).await?;
-        return launcher::launch_game_process(app, game, minimize).await;
+        // ares quits with Home or Escape: Minus and Plus together are Mango's to watch
+        let watch = (game.platform == emulation::library::SNES.platform).then(|| game.id.clone());
+        launcher::launch_game_process(app.clone(), game, minimize).await?;
+        if let Some(id) = watch {
+            emulation::quit_combo::watch(app, id);
+        }
+        return Ok(());
     }
 
     // Apply Mango global graphics overrides automatically right before launching
