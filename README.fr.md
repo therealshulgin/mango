@@ -4,7 +4,7 @@
 
 # Mango
 
-**Un lanceur léger, rapide et élégant - inspiré de la Nintendo Switch 2 - pour gérer, configurer, modder et mettre à jour vos recompilations statiques Nintendo Switch, Switch 2 & Nintendo 64 sur PC, et jouer à vos jeux Nintendo 64 en émulation.**
+**Un lanceur léger, rapide et élégant - inspiré de la Nintendo Switch 2 - pour gérer, configurer, modder et mettre à jour vos recompilations statiques Nintendo Switch, Switch 2, Nintendo 64 & Super Nintendo sur PC, et jouer à vos jeux Nintendo 64 et Super Nintendo en émulation.**
 
 [![Version](https://img.shields.io/badge/version-0.7.0-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Plateforme](https://img.shields.io/badge/plateforme-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
@@ -32,6 +32,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 ## Fonctionnalités
 
 ### Bibliothèque Console & Détection Multi-Disques
+- **Seulement les consoles que vous jouez** - La Switch et la Switch 2 par défaut. La Nintendo 64 et la Super Nintendo, leurs recomp' et leur émulation, s'activent dans **Consoles**, dans les paramètres, et chaque console peut se désactiver.
 - **Carrousel Switch 2 & Vue Grille** - Thèmes sombre et clair, sons d'interface Switch désactivables, navigation clavier et manette, interface bilingue **Français / Anglais**.
 - **Premier lancement guidé** - Trois écrans préparent Mango : le dossier d'installation, avec la place libre sur chaque disque, vos dossiers de dumps et les recomp' déjà installés. Mango trouve ces deux derniers sur vos disques, et une manette suffit pour tout parcourir.
 - **Scanner récursif universel** - Ajoutez un ou plusieurs dossiers sur n'importe quel disque (ou cliquez sur **Détecter sur les disques**) : Mango repère automatiquement vos recomp', leurs versions, exécutables, sauvegardes, mods et fichiers `.ini`.
@@ -48,10 +49,11 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 - **Gestionnaire de Mods (par jeu)** - Activez/désactivez chaque mod en un clic, réordonnez la priorité de chargement (synchronisée directement avec `totk.ini` et `dkb.ini`, ou via `.disabled/` pour les autres recomp'), et installez vos mods depuis un `.zip` ou un dossier.
 - **Sauvegardes & Protection auto** - Créez des instantanés `.zip` horodatés avec note libre, restaurez en 1 clic en toute sécurité (backup `pre-restore` automatique), et profitez d'un **backup `pre-update` automatique** avant chaque mise à jour.
 
-### Jeux Nintendo 64 émulés
-- **Un seul interrupteur** - Activez **Jeux N64 émulés** dans les paramètres : les ROM N64 de vos dossiers de dumps rejoignent la bibliothèque, avec des titres propres et leurs boîtes d'origine, et Mango installe l'émulateur **gopher64** pour vous. Il télécharge une version épinglée et testée depuis les releases officielles de gopher64, vérifie son empreinte SHA-256 et sa signature, et la range dans son propre dossier portable. Les sauvegardes d'un gopher64 déjà utilisé sont recopiées.
+### Jeux Nintendo 64 & Super Nintendo émulés
+- **Un seul interrupteur** - Activez l'**Émulation** de la Nintendo 64 dans **Consoles**, dans les paramètres : les ROM N64 de vos dossiers de dumps rejoignent la bibliothèque, avec des titres propres et leurs boîtes d'origine, et Mango installe l'émulateur **gopher64** pour vous. Il télécharge une version épinglée et testée depuis les releases officielles de gopher64, vérifie son empreinte SHA-256 et sa signature, et la range dans son propre dossier portable. Les sauvegardes d'un gopher64 déjà utilisé sont recopiées.
 - **Jamais montré, simplement joué** - Un jeu s'ouvre directement en plein écran. Les manettes branchées, manettes Switch comprises, vont aux joueurs 1 à 4, avec A et B à la place qu'ils ont sur la manette N64. Les réglages graphiques globaux s'appliquent (mode d'affichage, 16:9, synchro verticale) et la résolution interne suit l'écran. Quitter le jeu (- et +, ou Échap) ramène à Mango, temps de jeu compté.
-- **Recomp' et émulation côte à côte** - Un jeu émulé reste visible à côté de son recomp', avec sa pastille **Émulation**, et sa fiche mène au recomp' quand le catalogue en a un, retrouvé par le code de cartouche dans toutes les régions. L'onglet N64 se filtre en **Tous / Recomp' / Émulation**.
+- **La Super Nintendo avec ares** - Son interrupteur **Émulation** fait entrer dans la bibliothèque les ROM SNES de vos dossiers de dumps, `.sfc`, `.smc` ou compressées en `.zip`, avec leurs boîtes d'origine, et Mango installe l'émulateur **ares** : une version épinglée depuis ses releases officielles, vérifiée par son empreinte SHA-256, sans ses 5 000 shaders. Les manettes branchées sont liées par position (B en bas sur une manette Switch), la première aussi au clavier. Un jeu s'ouvre directement en plein écran ; Home, Guide ou Échap ramène à Mango. Chaque jeu garde ses sauvegardes dans son propre dossier, sauvegardé comme celui d'un recomp'.
+- **Recomp' et émulation côte à côte** - Un jeu émulé reste visible à côté de son recomp', avec sa pastille **Émulation**, et sa fiche mène au recomp' quand le catalogue en a un, retrouvé par le code de cartouche dans toutes les régions. Les onglets N64 et SNES se filtrent en **Tous / Recomp' / Émulation**.
 - **Sauvegardes par jeu** - Les sauvegardes d'un jeu émulé ne contiennent que les siennes, jamais celles des autres ROM rangées à côté.
 - Un seul émulateur par console, choisi par Mango : ni plugins, ni réglages par jeu. Mango ne fournit aucune ROM : utilisez les dumps de vos propres cartouches.
 
@@ -59,7 +61,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 - **Assistant de préparation (Prepare Wizard)** - Les recomp' téléchargés mais pas encore compilés affichent un badge **À préparer** avec un assistant visuel pour sélectionner vos dumps, mises à jour, DLC, clés et options de compilation (DLSS, FSR 4…) avec progression en direct. Indiquez où sont rangés vos dumps (plusieurs dossiers, sous-dossiers compris) et Mango trouve et remplit lui-même les bons fichiers : `.nup`, XCI/NSP, jeux extraits, ROM N64 (vérifiées par leur identifiant de cartouche et leur CRC connu) et `prod.keys`, repris aussi de Ryujinx, de Lichii ou des émulateurs dérivés de yuzu. Un recomp' installé depuis le catalogue qui doit encore être préparé ouvre aussitôt l'assistant, ses fichiers déjà trouvés. Un `.nup` Switch 2 Edition découpé en plusieurs titres (jeu, mise à jour, DLC) est d'abord extrait en un dossier de jeu complet, avec l'outil du recomp' lui-même.
 - **Centre de Mises à jour** - Vérifie les releases GitHub & Forgejo de vos jeux et exécute les pipelines de mise à jour un par un ou tous ensemble tout en préservant vos sauvegardes, mods et dumps. Les releases GitHub sont lues sur leurs pages publiques : vérifications, installations et mises à jour n'entament pas le quota de l'API GitHub (60 requêtes par heure sans compte).
 - **Mango se met à jour tout seul** - Une nouvelle version de Mango est téléchargée, vérifiée par sa signature et mise en place d'elle-même. Elle démarre au lancement suivant, ou tout de suite avec **Redémarrer**. Réglage désactivé, la barre du haut la propose et un clic l'installe.
-- **Un catalogue toujours à jour** - Parcourez **294 recomp' et portages open-source Switch, Switch 2 & Nintendo 64**, groupés par console, avec leurs jaquettes officielles ou leurs boîtes d'origine, et installez-les en un clic. La liste est lue dans ce dépôt : les nouveaux projets arrivent sans mettre à jour Mango, et la dernière liste lue reste disponible hors ligne. Un jeu proposé par plusieurs projets (Ocarina of Time, Super Mario 64…) a une seule tuile et une fiche pour choisir sa version, la recommandée en premier. Mango vérifie que chaque projet est toujours en ligne (dépôts disparus et projets sans version signalés) et choisit la bonne version Windows de chaque release. Un autre `catalog.json` public peut s'ajouter dans les paramètres : ses projets rejoignent ceux de Mango.
+- **Un catalogue toujours à jour** - Parcourez **309 recomp' et portages open-source Switch, Switch 2, Nintendo 64 & Super Nintendo**, groupés par console, avec leurs jaquettes officielles ou leurs boîtes d'origine, et installez-les en un clic. La liste est lue dans ce dépôt : les nouveaux projets arrivent sans mettre à jour Mango, et la dernière liste lue reste disponible hors ligne. Un jeu proposé par plusieurs projets (Ocarina of Time, Super Mario 64…) a une seule tuile et une fiche pour choisir sa version, la recommandée en premier. Mango vérifie que chaque projet est toujours en ligne (dépôts disparus et projets sans version signalés) et choisit la bonne version Windows de chaque release. Un autre `catalog.json` public peut s'ajouter dans les paramètres : ses projets rejoignent ceux de Mango.
 
 ### Jaquettes officielles & Diagnostics
 - **Jaquettes Nintendo eShop sans clé API** - Récupère automatiquement les jaquettes officielles 1:1 Switch & Switch 2 **sans aucune clé API**, complété par **SteamGridDB** (optionnel), l'import local et la création de raccourcis Bureau avec icône `.ico` HD multi-tailles.
@@ -73,7 +75,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 1. **Téléchargez** la dernière version de `Mango.exe` dans [Releases](https://github.com/therealshulgin/mango/releases) (ou [compilez depuis les sources](#compiler-depuis-les-sources)).
 2. **Lancez `Mango.exe`**. La première fois, trois écrans préparent tout :
    - le **dossier d'installation** des recomp' du catalogue, avec la place libre sur chaque disque ;
-   - vos **dossiers de dumps**, trouvés sur vos disques, et l'interrupteur **Jeux N64 émulés** pour jouer à leurs ROM N64 ;
+   - vos **dossiers de dumps**, trouvés sur vos disques, et les interrupteurs **Jeux N64 émulés** et **Jeux SNES émulés** pour jouer à leurs ROM ;
    - les **recomp' déjà installés**, trouvés eux aussi sur vos disques.
 
    Tout se modifie ensuite dans **Paramètres** (roue crantée en haut à droite), avec les réglages globaux de l'onglet **Graphismes & DLSS**.
@@ -85,7 +87,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ## Recompilations prises en charge
 
-Le catalogue ([`catalog.json`](catalog.json)) recense **294 projets (32 Switch 2, 105 Switch, 157 Nintendo 64)**, tous vérifiés avec les règles d'installation de Mango ; [`tools/catalog`](tools/catalog/README.md) explique comment il est tenu à jour. Mango inclut des adaptateurs dédiés pour les principaux projets, prend automatiquement en charge **tout projet muni d'un manifeste `recomplauncher.json`**, et permet l'ajout manuel de n'importe quel exécutable :
+Le catalogue ([`catalog.json`](catalog.json)) recense **309 projets (32 Switch 2, 105 Switch, 157 Nintendo 64, 15 Super Nintendo)**, tous vérifiés avec les règles d'installation de Mango ; [`tools/catalog`](tools/catalog/README.md) explique comment il est tenu à jour. Mango inclut des adaptateurs dédiés pour les principaux projets, prend automatiquement en charge **tout projet muni d'un manifeste `recomplauncher.json`**, et permet l'ajout manuel de n'importe quel exécutable :
 
 | Projet / Jeu | Plateforme | `.ini` & Global | Mods | Backups Saves | MAJ Auto |
 |---|:---:|:---:|:---:|:---:|:---:|
@@ -128,7 +130,7 @@ L'exécutable compilé est généré dans `src-tauri/target/release/mango.exe`.
 
 Mango est distribué sous licence **GNU General Public License v3.0 (GPL-3.0)** - voir le fichier [LICENSE](LICENSE) pour plus de détails.
 
-L'émulation N64 utilise [gopher64](https://github.com/gopher64/gopher64) (GPL-3.0), téléchargé depuis ses releases officielles quand l'émulation est activée, jamais livré avec Mango.
+L'émulation N64 utilise [gopher64](https://github.com/gopher64/gopher64) (GPL-3.0) et l'émulation SNES [ares](https://github.com/ares-emulator/ares) (ISC), chacun téléchargé depuis ses releases officielles quand son émulation est activée, jamais livré avec Mango.
 
 ---
 
