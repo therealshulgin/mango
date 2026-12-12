@@ -4,12 +4,13 @@
 //! invisibly. The game starts in one click, straight in full screen; the controllers work
 //! without setup, Switch ones included; quitting the game hands back to Mango. For the N64,
 //! the engine is gopher64 (GPL-3.0), for the SNES ares (ISC), each downloaded from its own
-//! releases, never bundled.
+//! releases, never bundled. ares has no build for Linux: there, Mango emulates the N64 alone.
 
 pub mod ares;
 pub mod engine;
 pub mod gopher64;
 pub mod library;
+#[cfg(windows)]
 pub mod quit_combo;
 pub mod rom;
 pub mod sdl;
@@ -28,7 +29,7 @@ static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
     match console {
         library::PLATFORM => Some(&engine::GOPHER64),
-        "SNES" => Some(&engine::ARES),
+        "SNES" if cfg!(windows) => Some(&engine::ARES),
         _ => None,
     }
 }

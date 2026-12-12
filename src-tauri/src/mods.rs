@@ -703,6 +703,7 @@ mod tests {
     }
 
     /// CoolMod as it is installed, and its next version elsewhere: a folder, and a ZIP of it.
+    #[cfg(windows)]
     fn cool_mod(root: &Path, mods_dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
         let installed = mods_dir.join("CoolMod");
         fs::create_dir_all(installed.join("romfs")).unwrap();

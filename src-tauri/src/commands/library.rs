@@ -335,6 +335,7 @@ pub async fn discover_recomp_folders(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system::test_kit::{exe, PROGRAM};
 
     #[test]
     fn a_game_taken_out_of_the_library_stays_out() {
@@ -342,7 +343,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mango-remove-{}", uuid::Uuid::new_v4()));
         let game_dir = dir.join("Donkey Kong Bananza");
         std::fs::create_dir_all(&game_dir).unwrap();
-        std::fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+        std::fs::write(game_dir.join(exe("dkb")), PROGRAM).unwrap();
         let scan_dirs = vec![dir.to_string_lossy().to_string()];
         let state = |lib: &[GameEntry]| -> Vec<(bool, u64)> {
             lib.iter().map(|g| (g.hidden, g.playtime_seconds)).collect()
@@ -361,7 +362,7 @@ mod tests {
         let mut lib = vec![shown.clone()];
         take_out(&mut lib, &shown.id, &[]);
         assert!(lib.is_empty());
-        std::fs::remove_file(game_dir.join("dkb.exe")).unwrap();
+        std::fs::remove_file(game_dir.join(exe("dkb"))).unwrap();
         let mut lib = vec![shown.clone()];
         take_out(&mut lib, &shown.id, &scan_dirs);
         assert!(lib.is_empty());
@@ -393,7 +394,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mango-manual-{}", uuid::Uuid::new_v4()));
         let game_dir = dir.join("Donkey Kong Bananza");
         std::fs::create_dir_all(&game_dir).unwrap();
-        std::fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+        std::fs::write(game_dir.join(exe("dkb")), PROGRAM).unwrap();
         let cover = dir.join("cover.png");
         std::fs::write(&cover, b"png").unwrap();
 

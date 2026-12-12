@@ -278,7 +278,7 @@ fn feed_entries_give_tags_and_dates() {
 
 #[test]
 fn feed_entries_give_the_release_s_title() {
-    // A release found on the public pages was named after its tag (HANDOVER-15)
+    // A release found on the public pages was named after its tag
     let xml = "<feed><title>Release notes from r</title><entry>\n\
         <updated>2026-11-29T20:23:17Z</updated>\n\
         <link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/o/r/releases/tag/v2\"/>\n\
@@ -434,19 +434,14 @@ async fn live_official_catalog_is_published() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// Every catalog project resolves to a Windows build with Mango's rules, a GitHub one from its
-/// public release pages alone, as Mango installs it without the API quota:
-/// `cargo test --lib -- --ignored --nocapture live_catalog`
-#[tokio::test]
-#[ignore]
-async fn live_catalog_every_project_is_installable() {
-    let items = builtin_catalog();
-    let results: Vec<(String, Result<(String, String), String>)> = stream::iter(items.iter())
+/// The build of `os` of each of these projects, a GitHub one's from its public release pages alone.
+async fn builds_for(os: crate::system::Os, items: &[CatalogItem]) -> Vec<(String, Result<(String, String), String>)> {
+    stream::iter(items.iter())
         .map(|item| async move {
             let found = if item.repo.starts_with("forgejo:") {
                 crate::updater::fetch_latest_release(&item.repo, None).await
             } else {
-                crate::updater::release_from_pages(&item.repo, None)
+                crate::updater::release_on_pages(os, &item.repo, None)
                     .await
                     .ok_or_else(|| "nothing found on the release pages".to_string())
             };
@@ -455,7 +450,16 @@ async fn live_catalog_every_project_is_installable() {
         })
         .buffer_unordered(6)
         .collect()
-        .await;
+        .await
+}
+
+/// Every catalog project resolves to a Windows build with Mango's rules, as Mango installs it
+/// without the API quota: `cargo test --lib -- --ignored --nocapture live_catalog`
+#[cfg(windows)]
+#[tokio::test]
+#[ignore]
+async fn live_catalog_every_project_is_installable() {
+    let results = builds_for(crate::system::Os::Windows, &builtin_catalog()).await;
     let mut failures = Vec::new();
     for (id, result) in &results {
         match result {

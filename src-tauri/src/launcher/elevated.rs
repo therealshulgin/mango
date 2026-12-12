@@ -1,48 +1,15 @@
-use crate::config::{app_data_dir, save_library};
-use crate::models::{AdapterKind, GameEntry, GameStatusEvent};
-use chrono::Utc;
+//! Windows games that ask for an administrator: started, and ended, through the prompt Windows
+//! shows for it (UAC), their play time counted all the same.
+
+use super::{lock_recover, stop::stop_failure, AppState};
+use crate::config::app_data_dir;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
-
-pub struct RunningProcess {
-    pub pid: u32,
-    pub started_at: Instant,
-    pub elevated: bool,
-    /// When the game was asked to close: asked again later, it is forced to.
-    pub asked_to_close: Option<Instant>,
-}
-
-pub struct AppState {
-    pub config: Mutex<crate::models::MangoConfig>,
-    pub library: Mutex<Vec<GameEntry>>,
-    pub running: Arc<Mutex<HashMap<String, RunningProcess>>>,
-}
-
-fn lock_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Removes an uncommitted launch reservation from `state.running` if spawning or UAC fails/cancels.
-struct LaunchReservation {
-    running: Arc<Mutex<HashMap<String, RunningProcess>>>,
-    game_id: String,
-    committed: bool,
-}
-
-impl Drop for LaunchReservation {
-    fn drop(&mut self) {
-        if !self.committed {
-            lock_recover(&self.running).remove(&self.game_id);
-        }
-    }
-}
 
 /// Cleans up temporary UAC specification files on drop.
 struct TempFilesGuard(Vec<PathBuf>);
@@ -57,8 +24,7 @@ impl Drop for TempFilesGuard {
 
 /// Quotes a single Windows command-line argument following `CommandLineToArgvW` rules
 /// (doubling consecutive backslashes before `"` and before the closing `"`).
-#[allow(dead_code)]
-pub fn quote_windows_arg(arg: &str) -> String {
+fn quote_windows_arg(arg: &str) -> String {
     if !arg.is_empty() && !arg.chars().any(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '"')) {
         return arg.to_string();
     }
@@ -212,10 +178,13 @@ try {
   exit 1223
 }"#;
 
+/// The error Windows gives for a program that asks for an administrator.
+pub(super) const NEEDS_ELEVATION: i32 = 740;
+
 /// Launches an executable requiring Windows elevation (`os error 740`) via `RunAs`,
 /// waits for UAC confirmation (up to 120s), captures the real game PID, and stays alive
 /// asynchronously until the elevated game exits so playtime tracking works.
-async fn spawn_elevated_windows(
+pub(super) async fn spawn_elevated(
     exe_path: &Path,
     work_dir: &Path,
     launch_args: &[String],
@@ -298,10 +267,7 @@ async fn spawn_elevated_windows(
         .env("MANGO_RUNNER_FILE", runner_path.as_os_str());
     }
 
-    #[cfg(windows)]
-    {
-        ps.creation_flags(0x08000000);
-    }
+    ps.creation_flags(0x08000000);
 
     let mut child = ps
         .spawn()
@@ -360,306 +326,25 @@ async fn spawn_elevated_windows(
     }
 }
 
-fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a Path {
-    if let Some(parent) = exe_path.parent().filter(|p| !p.as_os_str().is_empty() && p.is_dir()) {
-        return parent;
-    }
-    let data = Path::new(&game.data_dir);
-    if !data.as_os_str().is_empty() && data.is_dir() {
-        return data;
-    }
-    let install = Path::new(&game.install_dir);
-    if !install.as_os_str().is_empty() && install.is_dir() {
-        return install;
-    }
-    Path::new(".")
-}
-
-/// What starts `game` past its project's own screen: LASRecomp's `--play`, or the command the
-/// catalog checked for its project (`--game dk64` skips an N64 recomp's menu). Nothing for an
-/// emulated game, which gopher64 opens straight away.
-pub fn direct_args(game: &GameEntry) -> Vec<String> {
-    match game.adapter {
-        AdapterKind::Emulated => Vec::new(),
-        AdapterKind::LasRecomp => vec!["--play".into()],
-        _ => game
-            .repo
-            .as_deref()
-            .and_then(crate::catalog::find_by_repo)
-            .map(|item| item.play_args)
-            .unwrap_or_default(),
-    }
-}
-
-pub async fn launch_game_process(
-    app: AppHandle,
-    game: GameEntry,
-    minimize: bool,
-) -> Result<(), String> {
-    let exe_path = Path::new(&game.exe_path);
-    if !exe_path.is_file() {
-        return Err(format!("EXE_NOT_FOUND|{}", game.exe_path));
-    }
-
-    let state = app.state::<AppState>();
-    let mut reservation = {
-        let mut running = lock_recover(&state.running);
-        if running.contains_key(&game.id) {
-            return Err("ALREADY_RUNNING".into());
-        }
-        running.insert(
-            game.id.clone(),
-            RunningProcess {
-                pid: 0,
-                started_at: Instant::now(),
-                elevated: false,
-                asked_to_close: None,
-            },
-        );
-        LaunchReservation {
-            running: Arc::clone(&state.running),
-            game_id: game.id.clone(),
-            committed: false,
-        }
-    };
-
-    let work_dir = resolve_working_directory(exe_path, &game);
-    let is_batch = exe_path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.eq_ignore_ascii_case("cmd") || s.eq_ignore_ascii_case("bat"))
-        .unwrap_or(false);
-
-    let mut cmd = Command::new(exe_path);
-    cmd.current_dir(work_dir);
-    cmd.args(&game.launch_args);
-    for (k, v) in &game.launch_env {
-        cmd.env(k, v);
-    }
-    #[cfg(windows)]
-    if is_batch {
-        cmd.creation_flags(0x08000000);
-    }
-
-    let (mut child, pid, elevated) = match cmd.spawn() {
-        Ok(c) => {
-            let p = c.id().unwrap_or(0);
-            (c, p, false)
-        }
-        Err(e) if e.raw_os_error() == Some(740) => {
-            let (c, p) =
-                spawn_elevated_windows(exe_path, work_dir, &game.launch_args, &game.launch_env)
-                    .await?;
-            (c, p, true)
-        }
-        Err(e) => return Err(format!("{} : {}", game.name, e)),
-    };
-    // Its window may open behind Mango if the player touched the mouse meanwhile
-    #[cfg(windows)]
-    if pid != 0 {
-        crate::front::hand_over(pid);
-    }
-
-    let now_iso = Utc::now().to_rfc3339();
-    let game_id = game.id.clone();
-
-    let current_playtime = {
-        let mut lib = lock_recover(&state.library);
-        let mut pt = game.playtime_seconds;
-        if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
-            entry.last_played = Some(now_iso.clone());
-            pt = entry.playtime_seconds;
-        }
-        let _ = save_library(&lib);
-        pt
-    };
-
-    {
-        let mut running = lock_recover(&state.running);
-        running.insert(
-            game_id.clone(),
-            RunningProcess {
-                pid,
-                started_at: Instant::now(),
-                elevated,
-                asked_to_close: None,
-            },
-        );
-        reservation.committed = true;
-    }
-
-    let _ = app.emit(
-        "game-status",
-        GameStatusEvent {
-            game_id: game_id.clone(),
-            running: true,
-            playtime_seconds: current_playtime,
-            last_played: Some(now_iso),
-        },
-    );
-
-    if minimize {
-        if let Some(win) = app.get_webview_window("main") {
-            let _ = win.minimize();
-        }
-    }
-
-    let app_clone = app.clone();
-    let gid = game_id.clone();
-    tokio::spawn(async move {
-        let _ = child.wait().await;
-        let state = app_clone.state::<AppState>();
-        let elapsed = {
-            let mut running = lock_recover(&state.running);
-            running
-                .remove(&gid)
-                .map(|r| r.started_at.elapsed().as_secs())
-                .unwrap_or(0)
-        };
-
-        let (total_playtime, last_played) = {
-            let mut lib = lock_recover(&state.library);
-            let mut pt = 0u64;
-            let mut lp = None;
-            if let Some(entry) = lib.iter_mut().find(|g| g.id == gid) {
-                entry.playtime_seconds = entry.playtime_seconds.saturating_add(elapsed);
-                pt = entry.playtime_seconds;
-                lp = entry.last_played.clone();
-            }
-            let _ = save_library(&lib);
-            (pt, lp)
-        };
-
-        let _ = app_clone.emit(
-            "game-status",
-            GameStatusEvent {
-                game_id: gid,
-                running: false,
-                playtime_seconds: total_playtime,
-                last_played,
-            },
-        );
-
-        // Avoid stealing focus back from a real game window if `exe_path` was a fast-exiting bootstrapper
-        if minimize && elapsed >= 5 {
-            if let Some(win) = app_clone.get_webview_window("main") {
-                let _ = win.unminimize();
-                let _ = win.set_focus();
-            }
-        }
-    });
-
-    Ok(())
-}
-
-/// Ends a game and the programs it started, without asking them.
-async fn force_to_close(pid: u32) -> Result<std::process::Output, std::io::Error> {
-    let mut tk = Command::new("taskkill.exe");
-    tk.kill_on_drop(true).args(["/PID", &pid.to_string(), "/T", "/F"]);
-    #[cfg(windows)]
-    {
-        tk.creation_flags(0x08000000);
-    }
-    tk.output().await
-}
-
-/// How long a game asked to close has to write its save, before it is forced to: 1.5 s cut a save
-/// short on a slow disk, and lost it (R2-EXEC-07).
-const CLOSE_GRACE: Duration = Duration::from_secs(15);
-
-/// Asked to close again after this long (the interface has said by then that the game is closing),
-/// it is forced to at once. Sooner, it is a double click.
-const FORCE_AFTER: Duration = Duration::from_millis(1500);
-
-pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let target = {
-        let mut running = lock_recover(&state.running);
-        running.get_mut(game_id).map(|r| {
-            let asked = r.asked_to_close;
-            if r.pid != 0 && !r.elevated && asked.is_none() {
-                r.asked_to_close = Some(Instant::now());
-            }
-            (r.pid, r.elevated, asked)
-        })
-    };
-    let Some((pid, elevated, asked)) = target else {
-        return Err("NOT_RUNNING".into());
-    };
-    if pid == 0 {
-        return Err("GAME_STARTING".into());
-    }
-    if asked.is_some_and(|at| at.elapsed() < FORCE_AFTER) {
+/// Ends a game started as administrator, through another prompt.
+pub(super) async fn kill_elevated(state: &AppState, game_id: &str, pid: u32) -> Result<(), String> {
+    let mut ps = Command::new("powershell.exe");
+    ps.kill_on_drop(true)
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", PS_ELEVATED_TASKKILL])
+        .env("MANGO_KILL_PID", pid.to_string())
+        .creation_flags(0x08000000);
+    let out = ps.output().await.map_err(|e| format!("STOP_FAILED|{}", e))?;
+    if out.status.success() || !lock_recover(&state.running).contains_key(game_id) {
         return Ok(());
     }
-
-    // 1. Asked as by its own cross, so that it writes its save and its settings
-    #[cfg(windows)]
-    if !elevated && asked.is_none() && crate::close::ask_to_close(pid) {
-        let until = Instant::now() + CLOSE_GRACE;
-        while Instant::now() < until {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            if !lock_recover(&state.running).contains_key(game_id) {
-                return Ok(());
-            }
-        }
+    if out.status.code() == Some(1223) {
+        return Err("UAC_CANCELLED".into());
     }
-
-    // 2. Forced termination (`/T /F`)
-    let forced = force_to_close(pid).await;
-    let succeeded = forced
-        .as_ref()
-        .map(|o| o.status.success() || o.status.code() == Some(128))
-        .unwrap_or(false);
-    if succeeded || !lock_recover(&state.running).contains_key(game_id) {
-        return Ok(());
-    }
-
-    // 3. Elevated fallback via static PowerShell (`-Verb RunAs`) when stopping an elevated game
-    if elevated {
-        let mut ps = Command::new("powershell.exe");
-        ps.kill_on_drop(true)
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                PS_ELEVATED_TASKKILL,
-            ])
-            .env("MANGO_KILL_PID", pid.to_string());
-        #[cfg(windows)]
-        {
-            ps.creation_flags(0x08000000);
-        }
-        let out = ps
-            .output()
-            .await
-            .map_err(|e| format!("STOP_FAILED|{}", e))?;
-        if out.status.success() || !lock_recover(&state.running).contains_key(game_id) {
-            return Ok(());
-        }
-        if out.status.code() == Some(1223) {
-            return Err("UAC_CANCELLED".into());
-        }
-        return Err(stop_failure(&out.stderr));
-    }
-
-    Err(forced.map_or_else(|_| "STOP_REFUSED".to_string(), |o| stop_failure(&o.stderr)))
+    Err(stop_failure(&out.stderr))
 }
 
-/// Why a game could not be stopped: what the system said, on one line, or nothing to add.
-fn stop_failure(stderr: &[u8]) -> String {
-    let said = String::from_utf8_lossy(stderr).trim().replace(['\r', '\n'], " ");
-    if said.is_empty() {
-        "STOP_REFUSED".into()
-    } else {
-        format!("STOP_FAILED|{}", said)
-    }
-}
-
-#[cfg(all(test, windows))]
-mod elevation_tests {
+#[cfg(test)]
+mod tests {
     use super::*;
     use std::os::windows::process::CommandExt;
 
@@ -733,25 +418,5 @@ mod elevation_tests {
             "pid {pid:?}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-    }
-
-    #[test]
-    fn a_game_starts_past_its_project_s_screen_where_mango_knows_how() {
-        let game = |adapter: &str, repo: Option<&str>| -> GameEntry {
-            serde_json::from_value(serde_json::json!({
-                "id": "game-1", "name": "Game", "platform": "N64", "adapter": adapter,
-                "install_dir": "", "data_dir": "", "exe_path": "", "launch_args": [], "repo": repo,
-                "launch_env": {}, "accent_color": "#E4000F", "playtime_seconds": 0,
-                "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
-            }))
-            .unwrap()
-        };
-        // Checked in the project's code: its menu is skipped once its ROM was chosen there
-        assert_eq!(direct_args(&game("recomp_manifest", Some("Vidanox/BanjoTooieRecompiled"))), ["--game", "bt"]);
-        assert_eq!(direct_args(&game("las_recomp", None)), ["--play"]);
-        // Not known how, or nothing to skip
-        assert!(direct_args(&game("recomp_manifest", Some("Zelda64Recomp/Zelda64Recomp"))).is_empty());
-        assert!(direct_args(&game("recomp_manifest", Some("someone/unknown"))).is_empty());
-        assert!(direct_args(&game("emulated", None)).is_empty());
     }
 }

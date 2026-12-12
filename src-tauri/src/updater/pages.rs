@@ -4,6 +4,7 @@
 //! one of them. Forgejo projects keep their API, which has no such quota.
 
 use super::*;
+use crate::system::Os;
 use crate::catalog::{
     interpret_latest_redirect, parse_release_feed, percent_decode, read_body_prefix, FeedRelease,
     LatestRelease,
@@ -13,7 +14,7 @@ use crate::catalog::{
 const MAX_ASSETS_PAGE_BYTES: usize = 2 * 1024 * 1024;
 /// Enough of a releases feed for its recent entries; the rest is release notes.
 const FEED_BYTES: usize = 256 * 1024;
-/// Recent releases looked at when the latest stable one has no Windows build.
+/// Recent releases looked at when the latest stable one has no build for this system.
 const RECENT_RELEASES: usize = 6;
 
 /// A tag in a github.com address: `v1.0+build7` becomes `v1.0%2Bbuild7`. `/`, which GitHub keeps
@@ -70,9 +71,10 @@ pub(crate) fn parse_expanded_assets(html: &str) -> Vec<Value> {
         .collect()
 }
 
-/// The Windows build among the files of one release, read on its `expanded_assets` page.
-/// `None` when the page cannot be read, `Some(None)` when the release has no Windows build.
-async fn windows_asset_on_page(
+/// The build for `os` among the files of one release, read on its `expanded_assets` page.
+/// `None` when the page cannot be read, `Some(None)` when the release has no such build.
+async fn asset_on_page(
+    os: Os,
     client: &reqwest::Client,
     base: &str,
     tag: &str,
@@ -84,14 +86,19 @@ async fn windows_asset_on_page(
         return None;
     }
     let body = crate::net::read_body_limited(resp, MAX_ASSETS_PAGE_BYTES).await.ok()?;
-    Some(pick_windows_asset(&parse_expanded_assets(&String::from_utf8_lossy(&body))))
+    Some(pick_asset(os, &parse_expanded_assets(&String::from_utf8_lossy(&body))))
 }
 
 /// The release Mango installs for a GitHub project, found on its public pages like the API would
-/// find it: its latest stable release when it has a Windows build, else the newest recent release
-/// that has one. `None` for a Forgejo project, and whenever the pages do not tell (unreachable,
-/// changed, no Windows build among the recent releases): the API decides then.
-pub(crate) async fn release_from_pages(
+/// find it: its latest stable release when it has a build for this system, else the newest recent
+/// release that has one. `None` for a Forgejo project, and whenever the pages do not tell
+/// (unreachable, changed, no such build among the recent releases): the API decides then.
+pub(crate) async fn release_from_pages(repo: &str, current_version: Option<&str>) -> Option<UpdateInfo> {
+    release_on_pages(Os::HERE, repo, current_version).await
+}
+
+pub(crate) async fn release_on_pages(
+    os: Os,
     repo: &str,
     current_version: Option<&str>,
 ) -> Option<UpdateInfo> {
@@ -156,12 +163,12 @@ pub(crate) async fn release_from_pages(
     };
 
     if let Some(tag) = &stable {
-        if let Some(asset) = windows_asset_on_page(&client, &base, tag).await? {
+        if let Some(asset) = asset_on_page(os, &client, &base, tag).await? {
             return Some(found(tag, asset, false, None));
         }
     }
 
-    // No stable release, or none with a Windows build: the recent ones, newest first
+    // No stable release, or none with such a build: the recent ones, newest first
     let feed_url = format!("{}/releases.atom", base);
     let validated = crate::net::validate_public_https_url(&feed_url).await.ok()?;
     let resp = client.get(validated).send().await.ok()?;
@@ -177,7 +184,7 @@ pub(crate) async fn release_from_pages(
         if Some(i) == stable_at {
             continue;
         }
-        if let Some(asset) = windows_asset_on_page(&client, &base, &release.tag).await? {
+        if let Some(asset) = asset_on_page(os, &client, &base, &release.tag).await? {
             // Newer than the latest stable release, or without any: a prerelease
             let prerelease = stable_at.map_or(true, |at| i < at);
             return Some(found(&release.tag, asset, prerelease, Some(release)));

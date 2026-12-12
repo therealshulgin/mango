@@ -71,6 +71,7 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   RELEASE_REPO_NOT_FOUND: ["err.releaseRepoNotFound", "repo"],
   RELEASE_NONE: ["err.releaseNone", "repo"],
   RELEASE_NO_WINDOWS: ["err.releaseNoWindows", "repo"],
+  RELEASE_NO_LINUX: ["err.releaseNoLinux", "repo"],
   RELEASE_HTTP: ["err.releaseHttp", "repo", "status"],
   GITHUB_RATE_LIMIT: ["err.githubRateLimit", "minutes"],
   NETWORK_FAILED: ["err.networkFailed", "detail"],

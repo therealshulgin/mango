@@ -1,7 +1,7 @@
 mod artwork;
 mod backups;
 mod catalog;
-#[cfg(windows)]
+#[cfg_attr(not(windows), path = "close_linux.rs")]
 mod close;
 mod commands;
 mod config;
@@ -24,6 +24,7 @@ mod recomp_setup;
 mod runtimes;
 mod scanner;
 mod self_update;
+mod system;
 mod updater;
 #[cfg(test)]
 mod wording_tests;

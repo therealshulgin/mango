@@ -144,6 +144,7 @@ fn group(found: &[Found], roots: &[PathBuf]) -> Vec<DumpFolder> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system::test_kit::{exe, native, PROGRAM};
 
     struct Disk(PathBuf);
 
@@ -153,13 +154,17 @@ mod tests {
         fn with(files: &[&str]) -> Self {
             let root = std::env::temp_dir().join(format!("mango-setup-{}", uuid::Uuid::new_v4()));
             for file in files {
-                let path = root.join(file);
+                let path = root.join(native(file));
                 if file.ends_with('\\') {
                     std::fs::create_dir_all(path.join("exefs")).unwrap();
                     std::fs::create_dir_all(path.join("romfs")).unwrap();
                 } else {
                     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                    std::fs::write(&path, vec![0u8; 0x1000]).unwrap();
+                    let mut data = vec![0u8; 0x1000];
+                    if path.file_stem().is_some_and(|stem| stem == "dkb") {
+                        data[..PROGRAM.len()].copy_from_slice(PROGRAM);
+                    }
+                    std::fs::write(&path, data).unwrap();
                 }
             }
             Disk(root)
@@ -167,12 +172,12 @@ mod tests {
 
         /// What is offered for the folder `root` of this disk: each folder, relative, and its dumps.
         fn offered(&self, root: &str) -> Vec<(String, DumpFolder)> {
-            let roots = [self.0.join(root)];
+            let roots = [self.0.join(native(root))];
             group(&dumps_below(&roots, &DISCOVERY), &roots)
                 .into_iter()
                 .map(|f| {
                     let rel = Path::new(&f.path).strip_prefix(&self.0).unwrap();
-                    (rel.to_string_lossy().to_string(), DumpFolder { path: String::new(), ..f })
+                    (rel.to_string_lossy().replace('/', "\\"), DumpFolder { path: String::new(), ..f })
                 })
                 .collect()
         }
@@ -247,7 +252,7 @@ mod tests {
     #[test]
     fn what_an_installed_game_holds_is_not_offered() {
         let disk = Disk::with(&[
-            r"Games\Donkey Kong Bananza\dkb.exe",
+            &format!(r"Games\Donkey Kong Bananza\{}", exe("dkb")),
             r"Games\Donkey Kong Bananza\extracted\",
             r"Games\Donkey Kong Bananza\cache\game.nup",
             r"Games\Ocarina of Time\_Fritchii\_game\game.nup",
@@ -268,7 +273,7 @@ mod tests {
             r"Empty\notes.txt",
         ]);
         // Too small to be a ROM
-        std::fs::write(disk.0.join(r"My files\tiny.z64"), b"no").unwrap();
+        std::fs::write(disk.0.join(native(r"My files\tiny.z64")), b"no").unwrap();
         let found = dumps_in(&disk.0.join("My files"));
         assert_eq!(found.path, disk.0.join("My files").to_string_lossy());
         assert_eq!((found.nup, found.n64_roms, found.keys), (1, 1, true));

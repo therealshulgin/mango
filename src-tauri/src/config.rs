@@ -110,9 +110,23 @@ fn system_language() -> &'static str {
     language_for(unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() })
 }
 
+/// The interface language of a first launch, after the player's locale: the first of these that
+/// is set decides, as for any program.
 #[cfg(not(windows))]
 fn system_language() -> &'static str {
-    "fr"
+    let set = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    language_of_locale(&["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(set).unwrap_or_default())
+}
+
+/// French for a French locale (`fr_FR.UTF-8`, `fr_CA`), English for any other.
+#[cfg(not(windows))]
+fn language_of_locale(locale: &str) -> &'static str {
+    let language = locale.split(['_', '.', '@']).next().unwrap_or("");
+    if language.eq_ignore_ascii_case("fr") {
+        "fr"
+    } else {
+        "en"
+    }
 }
 
 /// French for a French Windows (a `LANGID`: its low 10 bits are the language, the others the
@@ -134,8 +148,8 @@ pub fn default_config() -> MangoConfig {
 
     // Auto-seed RecompLauncher's standard folder if the user already has recomps installed there
     if let Some(local) = dirs::data_local_dir() {
-        for rel in ["RecompLauncher\\games", "RecompLauncher\\ports"] {
-            let candidate = local.join(rel);
+        for rel in ["games", "ports"] {
+            let candidate = local.join("RecompLauncher").join(rel);
             if candidate.is_dir() {
                 scan_dirs.push(candidate.to_string_lossy().to_string());
             }
@@ -455,6 +469,17 @@ mod tests {
         save_text(&missing, "{}").unwrap();
         assert_eq!(copies_aside(&dir).len(), 1);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_first_launch_speaks_the_language_of_the_session() {
+        for locale in ["fr_FR.UTF-8", "fr_CA", "fr"] {
+            assert_eq!(language_of_locale(locale), "fr", "{locale}");
+        }
+        for locale in ["en_US.UTF-8", "de_DE@euro", "C.UTF-8", "fro", ""] {
+            assert_eq!(language_of_locale(locale), "en", "{locale}");
+        }
     }
 
     #[cfg(windows)]

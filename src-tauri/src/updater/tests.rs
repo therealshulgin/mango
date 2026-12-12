@@ -1,5 +1,7 @@
 use super::*;
 use crate::scanner::scan_single_folder;
+use crate::system::test_kit::{exe, PROGRAM};
+use crate::system::Os;
 use serde_json::json;
 
 /// Release assets as GitHub lists them: `(file name, size in MB)`.
@@ -16,10 +18,107 @@ fn assets(list: &[(&str, u64)]) -> Vec<Value> {
 }
 
 fn pick(list: &[(&str, u64)], avx2: bool) -> Option<String> {
-    pick_windows_asset_for(&assets(list), avx2).map(|a| a.name)
+    pick_asset_for(Os::Windows, &assets(list), avx2, false).map(|a| a.name)
+}
+
+fn pick_linux(list: &[(&str, u64)], avx2: bool, steam_os: bool) -> Option<String> {
+    pick_asset_for(Os::Linux, &assets(list), avx2, steam_os).map(|a| a.name)
 }
 
 // The cases below are real releases of catalog projects (December 2026).
+
+#[test]
+fn the_linux_build_is_told_from_all_the_others() {
+    let cases: [(&[(&str, u64)], &str); 8] = [
+        // An AppImage brings its libraries: before the archives, and never the one for another processor
+        (
+            &[
+                ("RecompModTool-linux-x64-v1.0.3.tar.xz", 0),
+                ("RogueSquadron64Recomp-linux-x64-v1.0.3.tar.xz", 8),
+                ("RogueSquadron64Recomp-v1.0.3-aarch64.AppImage", 11),
+                ("RogueSquadron64Recomp-v1.0.3-armhf.AppImage", 11),
+                ("RogueSquadron64Recomp-v1.0.3-i686.AppImage", 12),
+                ("RogueSquadron64Recomp-v1.0.3-x86_64.AppImage", 11),
+                ("RogueSquadron64Recomp-v1.0.3-x86_64.flatpak", 7),
+                ("RogueSquadron64Recomp-windows-x64-v1.0.3.zip", 24),
+            ],
+            "RogueSquadron64Recomp-v1.0.3-x86_64.AppImage",
+        ),
+        // The plainest name is the default one, not the biggest file
+        (
+            &[("BattleShip-JP-x86_64.AppImage", 16), ("BattleShip-x86_64.AppImage", 14), ("BattleShip-windows.zip", 8)],
+            "BattleShip-x86_64.AppImage",
+        ),
+        (
+            &[
+                ("BM64Recompiled-AppImage-ARM64-Release.zip", 41),
+                ("BM64Recompiled-AppImage-X64-Release.zip", 42),
+                ("BM64Recompiled-Flatpak-X64-Release.zip", 10),
+                ("BM64Recompiled-Linux-X64-Release.zip", 15),
+                ("BM64Recompiled-Windows-RelWithDebInfo.zip", 24),
+            ],
+            "BM64Recompiled-AppImage-X64-Release.zip",
+        ),
+        (
+            &[
+                ("Zelda64Recompiled-v1.2.2-Linux-ARM64.zip", 18),
+                ("Zelda64Recompiled-v1.2.2-Linux-Flatpak-X64.zip", 12),
+                ("Zelda64Recompiled-v1.2.2-Linux-X64.zip", 18),
+                ("Zelda64Recompiled-v1.2.2-Windows.zip", 28),
+            ],
+            "Zelda64Recompiled-v1.2.2-Linux-X64.zip",
+        ),
+        (
+            &[
+                ("pd-i686-linux.tar.gz", 20),
+                ("pd-x86_64-linux.tar.gz", 21),
+                ("pd-x86_64-osx.tar.xz", 2),
+                ("pd-x86_64-windows.zip", 24),
+            ],
+            "pd-x86_64-linux.tar.gz",
+        ),
+        (
+            &[
+                ("Pilotwings64Recomp-0.1.1-linux-x86_64-debug-symbols.tar.gz", 28),
+                ("Pilotwings64Recomp-0.1.1-linux-x86_64.tar.gz", 6),
+            ],
+            "Pilotwings64Recomp-0.1.1-linux-x86_64.tar.gz",
+        ),
+        (
+            &[
+                ("EmblemWeave-v0.1.46-linux-x64-launcher.tar.gz", 58),
+                ("EmblemWeave-v0.1.46-shader-translator-linux-x64.tar.gz", 33),
+            ],
+            "EmblemWeave-v0.1.46-linux-x64-launcher.tar.gz",
+        ),
+        (&[("SoH-Dewey-Charlie.appimage", 27), ("SoH-Dewey-Charlie-Win64.zip", 40)], "SoH-Dewey-Charlie.appimage"),
+    ];
+    for (release, expected) in cases {
+        assert_eq!(pick_linux(release, true, false).as_deref(), Some(expected));
+    }
+    // A Flatpak, a package of one distribution or nothing at all: no build Mango can keep
+    for release in [
+        &[("BlastCorpsRecompiled-1.1.1-Flatpak-X64-Release.zip", 13), ("BlastCorpsRecompiled-1.1.1-macOS-Release.zip", 24)][..],
+        &[("OpenCatbox-amd64.deb", 18), ("OpenCatbox-x86_64.rpm", 18), ("power-dozer-v0.85-linux-x86_64.run", 20)],
+        &[("SHA256SUMS-linux.txt", 0), ("Game-linux-x64.tar.gz.sha256", 0), ("XC2-package-dist-0.3.6.zip", 233)],
+    ] {
+        assert_eq!(pick_linux(release, true, false), None, "{release:?}");
+    }
+}
+
+#[test]
+fn a_steam_deck_gets_the_build_made_for_it() {
+    let release = [("TroubleMakers-SteamDeck-x86_64.AppImage", 9), ("TroubleMakers-x86_64.AppImage", 9)];
+    assert_eq!(pick_linux(&release, true, false).as_deref(), Some("TroubleMakers-x86_64.AppImage"));
+    assert_eq!(pick_linux(&release, true, true).as_deref(), Some("TroubleMakers-SteamDeck-x86_64.AppImage"));
+    // The only Linux one: it plays on the others too
+    let release = [("GoldenEye64Recomp-v1.6.0-Linux-x86_64-SteamDeck.tar.gz", 13)];
+    assert!(pick_linux(&release, true, false).is_some());
+    // For a processor without AVX2
+    let release = [("mkw-recomp-0.1.25-x86_64-noavx2.AppImage", 232), ("mkw-recomp-0.1.25-x86_64.AppImage", 232)];
+    assert_eq!(pick_linux(&release, true, false).as_deref(), Some("mkw-recomp-0.1.25-x86_64.AppImage"));
+    assert_eq!(pick_linux(&release, false, false).as_deref(), Some("mkw-recomp-0.1.25-x86_64-noavx2.AppImage"));
+}
 
 #[test]
 fn source_archive_is_never_installed() {
@@ -142,17 +241,20 @@ fn release_without_windows_build_gives_nothing() {
     assert_eq!(pick(&release, true), None);
 }
 
-/// Creates `files` in a fresh temp folder and returns the program Mango would start.
+/// Creates `files` in a fresh temp folder and returns the program Mango would start. The programs
+/// (`.exe`) go by their name on this system.
 fn fallback_in(files: &[&str], hints: &[&str]) -> Option<String> {
     let dir = std::env::temp_dir().join(format!("mango-test-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&dir).unwrap();
     for name in files {
-        fs::write(dir.join(name), b"").unwrap();
+        match name.strip_suffix(".exe") {
+            Some(program) => fs::write(dir.join(exe(program)), PROGRAM).unwrap(),
+            None => fs::write(dir.join(name), b"").unwrap(),
+        }
     }
-    let picked = find_fallback_exe(&dir, hints)
-        .map(|p| p.file_name().unwrap().to_string_lossy().to_string());
+    let picked = find_fallback_exe(&dir, hints).map(|p| p.file_name().unwrap().to_string_lossy().to_string());
     let _ = fs::remove_dir_all(&dir);
-    picked
+    picked.map(|name| if name.ends_with(".exe") { name } else { format!("{name}.exe") })
 }
 
 #[test]
@@ -224,12 +326,9 @@ fn catalog_installs_never_go_over_another_program() {
     // Known to the library under the same repo: a reinstall
     let game = root.join("Game");
     fs::create_dir_all(&game).unwrap();
-    fs::write(game.join("game.exe"), b"MZ").unwrap();
-    fs::write(
-        game.join("recomplauncher.json"),
-        r#"{"name":"Game","repo":"someone/proj","start":{"program":["game.exe"]}}"#,
-    )
-    .unwrap();
+    fs::write(game.join(exe("game")), PROGRAM).unwrap();
+    let manifest = json!({ "name": "Game", "repo": "someone/proj", "start": { "program": [exe("game")] } });
+    fs::write(game.join("recomplauncher.json"), manifest.to_string()).unwrap();
     let entry = scan_single_folder(&game).unwrap();
     assert!(may_install_into(&game, "Someone/Proj", std::slice::from_ref(&entry)));
     assert!(!may_install_into(&game, "other/proj", std::slice::from_ref(&entry)));
@@ -243,12 +342,9 @@ fn a_catalog_install_updates_the_entry_already_in_its_folder() {
     let root = std::env::temp_dir().join(format!("mango-upsert-{}", uuid::Uuid::new_v4()));
     let dir = root.join("Game");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("game.exe"), b"MZ").unwrap();
-    fs::write(
-        dir.join("recomplauncher.json"),
-        r#"{"name":"Game","repo":"someone/proj","start":{"program":["game.exe"]}}"#,
-    )
-    .unwrap();
+    fs::write(dir.join(exe("game")), PROGRAM).unwrap();
+    let manifest = json!({ "name": "Game", "repo": "someone/proj", "start": { "program": [exe("game")] } });
+    fs::write(dir.join("recomplauncher.json"), manifest.to_string()).unwrap();
     let mut found = scan_single_folder(&dir).unwrap();
     found.playtime_seconds = 5_400;
     found.hidden = true;
@@ -259,7 +355,7 @@ fn a_catalog_install_updates_the_entry_already_in_its_folder() {
 
     let mut installed = found.clone();
     installed.id = "cat-proj".into();
-    installed.install_dir.push('\\');
+    installed.install_dir.push(std::path::MAIN_SEPARATOR);
     installed.playtime_seconds = 0;
     installed.installed_version = Some("v2".into());
     let kept = upsert_installed(&mut library, installed.clone());
@@ -326,7 +422,8 @@ fn a_game_starts_the_release_just_installed_or_updated() {
     let dir = root.join("Kalamar");
     let old = bare_entry(&dir, "Kalamar_0.4.0_x64-setup.exe", "v0.4.0");
     let new = bare_entry(&dir, "Kalamar_0.5.0_x64-setup.exe", "v0.5.0");
-    assert!(named_after_version(&old.exe_path) && !named_after_version("C:\\v1.2\\sm64.exe"));
+    let unversioned = root.join("v1.2").join("sm64.exe");
+    assert!(named_after_version(&old.exe_path) && !named_after_version(&unversioned.to_string_lossy()));
     let fresh = entry_after_update(&old, None, "v0.5.0", Some(PathBuf::from(&new.exe_path)));
     assert_eq!(started(&merge_release(fresh, old.clone(), true)), "v0.5.0", "updated");
     let mut library = vec![old.clone()];
@@ -376,7 +473,7 @@ fn of_programs_named_after_their_version_the_newest_starts() {
         let dir = root.join(case);
         fs::create_dir_all(&dir).unwrap();
         for name in names {
-            fs::write(dir.join(name), b"MZ").unwrap();
+            fs::write(dir.join(name), PROGRAM).unwrap();
         }
         let picked = find_fallback_exe(&dir, &["Kalamar", "Splatoon 3"]).unwrap();
         assert_eq!(picked.file_name().unwrap().to_string_lossy(), newest, "{case}");
@@ -490,7 +587,7 @@ fn the_files_of_a_release_are_read_on_its_public_page() {
     assert_eq!(assets[2]["name"], "HeyListen-v0.4.4-Windows-x64.zip");
     assert_eq!(assets[2]["size"], 466 * 1_048_576);
     assert_eq!(assets[3]["size"], 160 * 1024);
-    let picked = pick_windows_asset_for(&assets, true).expect("the Windows build");
+    let picked = pick_asset_for(Os::Windows, &assets, true, false).expect("the Windows build");
     assert_eq!(picked.name, "HeyListen-v0.4.4-Windows-x64.zip");
     assert_eq!(
         picked.url,
@@ -511,7 +608,7 @@ fn the_files_of_a_release_are_read_on_its_public_page() {
 
     // A page GitHub changed or cut short gives nothing to install: the API decides then
     assert!(parse_expanded_assets("<html><body>Not Found</body></html>").is_empty());
-    assert!(pick_windows_asset_for(&parse_expanded_assets(&html[..200]), true).is_none());
+    assert!(pick_asset_for(Os::Windows, &parse_expanded_assets(&html[..200]), true, false).is_none());
 }
 
 /// The end record of a zip that declares `entries` entries, its directory at `directory`.
@@ -732,16 +829,15 @@ fn an_update_leaves_a_recomp_the_player_prepares_to_prepare() {
     let root = std::env::temp_dir().join(format!("mango-update-{}", uuid::Uuid::new_v4()));
     let dir = root.join("Game");
     fs::create_dir_all(&dir).unwrap();
-    for file in ["game.exe", "setup.exe", "built.txt"] {
-        fs::write(dir.join(file), b"MZ").unwrap();
+    for file in [exe("game"), exe("setup"), "built.txt".into()] {
+        fs::write(dir.join(file), PROGRAM).unwrap();
     }
     // No version in the release's files: only its tag tells it
-    fs::write(
-        dir.join("recomplauncher.json"),
-        r#"{"name":"Game","repo":"someone/game-recomp","start":{"program":["game.exe"]},
-            "prepare":{"program":["setup.exe"],"done":["{install}/built.txt"]}}"#,
-    )
-    .unwrap();
+    let manifest = json!({
+        "name": "Game", "repo": "someone/game-recomp", "start": { "program": [exe("game")] },
+        "prepare": { "program": [exe("setup")], "done": ["{install}/built.txt"] },
+    });
+    fs::write(dir.join("recomplauncher.json"), manifest.to_string()).unwrap();
     let mut game = scan_single_folder(&dir).unwrap();
     assert!(game.installed_version.is_none() && !game.needs_prepare);
     // As installed and prepared from the catalog
@@ -766,16 +862,16 @@ fn an_update_leaves_a_recomp_the_player_prepares_to_prepare() {
     let kept = merge_one(fresh, Some(unknown));
     assert!(merge_one(scan_single_folder(&dir).unwrap(), Some(kept)).needs_prepare);
 
-    // TotK and DKB rebuild themselves with the setup they keep
+    // TotK and DKB rebuild themselves on Windows, with the setup they keep
     let mut totk = game.clone();
     totk.adapter = AdapterKind::TotkRecomp;
-    assert!(!entry_after_update(&totk, Some(totk.clone()), "v2", None).needs_prepare);
+    assert_eq!(entry_after_update(&totk, Some(totk.clone()), "v2", None).needs_prepare, cfg!(not(windows)));
 
     // A release without a manifest: its tag, and its program when it renamed it
     let mut bare = game.clone();
     bare.prepare_program = None;
-    bare.exe_path = dir.join("old.exe").to_string_lossy().to_string();
-    let renamed = dir.join("game.exe");
+    bare.exe_path = dir.join(exe("old")).to_string_lossy().to_string();
+    let renamed = dir.join(exe("game"));
     let fresh = entry_after_update(&bare, None, "v3", Some(renamed.clone()));
     assert_eq!(fresh.installed_version.as_deref(), Some("v3"));
     assert_eq!(fresh.exe_path, renamed.to_string_lossy());
@@ -784,7 +880,6 @@ fn an_update_leaves_a_recomp_the_player_prepares_to_prepare() {
 }
 
 /// A game folder and a release to lay over it, under a new temporary folder.
-#[cfg(windows)]
 fn game_and_release(game_files: &[(&str, &str)], release_files: &[(&str, &str)]) -> (PathBuf, PathBuf, PathBuf) {
     let root = std::env::temp_dir().join(format!("mango-overlay-{}", uuid::Uuid::new_v4()));
     let (game, release) = (root.join("Game"), root.join("release"));
@@ -799,7 +894,6 @@ fn game_and_release(game_files: &[(&str, &str)], release_files: &[(&str, &str)])
     (root, game, release)
 }
 
-#[cfg(windows)]
 #[tokio::test]
 async fn a_program_the_builder_left_running_is_not_waited_for() {
     // It holds the builder's output open: the preparation stayed "in progress" until it ended
@@ -811,6 +905,7 @@ async fn a_program_the_builder_left_running_is_not_waited_for() {
     assert_eq!(drained(tokio::spawn(async { vec!["last line"] }), soon).await, ["last line"]);
 }
 
+#[cfg(windows)]
 #[test]
 fn an_update_cut_short_leaves_the_game_as_it_was() {
     use std::os::windows::fs::OpenOptionsExt;
@@ -904,9 +999,9 @@ fn a_game_whose_update_was_cut_short_is_offered_it_again() {
             fs::create_dir_all(base.join("tools")).unwrap();
             fs::write(base.join(tells), v).unwrap();
             let prepare = if tells == "recomplauncher.json" { json!({ "version": v }) } else { json!({}) };
-            let manifest = json!({ "repo": "someone/game", "start": { "program": ["game.exe"] }, "prepare": prepare });
+            let manifest = json!({ "repo": "someone/game", "start": { "program": [exe("game")] }, "prepare": prepare });
             fs::write(base.join("recomplauncher.json"), manifest.to_string()).unwrap();
-            for file in ["game.exe", "zlib.dll"] {
+            for file in [exe("game"), "zlib.dll".into()] {
                 fs::write(base.join(file), v).unwrap();
             }
         }
@@ -914,7 +1009,7 @@ fn a_game_whose_update_was_cut_short_is_offered_it_again() {
         fs::remove_file(dir.join("zlib.dll")).unwrap();
         fs::create_dir(dir.join("zlib.dll")).unwrap();
         assert!(overlay_release(&release, &dir, &mut OverlayJournal::default()).is_err());
-        assert_eq!(fs::read_to_string(dir.join("game.exe")).unwrap(), "1.1");
+        assert_eq!(fs::read_to_string(dir.join(exe("game"))).unwrap(), "1.1");
         let cut = scan_single_folder(&dir).unwrap().installed_version;
         assert!(is_newer(cut.as_deref(), "v1.1"), "{tells} says {cut:?}");
 

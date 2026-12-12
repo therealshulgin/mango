@@ -1,7 +1,8 @@
-//! Which release to install: versions, the Windows build among its files, and reading the
+//! Which release to install: versions, the build for this system among its files, and reading the
 //! GitHub / Forgejo release APIs.
 
 use super::*;
+use crate::system::{self, Os};
 
 /// How many recent releases are read when a project has no usable "latest" release.
 pub(super) const RELEASE_PAGE: usize = 30;
@@ -204,6 +205,21 @@ pub(crate) struct ReleaseAsset {
     pub(crate) name: String,
 }
 
+/// The words of a file's name, in lowercase: `Game-linux-x64.zip` is `game`, `linux`, `x64`, `zip`.
+fn words_of(lowercase: &str) -> Vec<&str> {
+    lowercase.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect()
+}
+
+/// Builds for CPUs without AVX2 run slower: only worth it on such a CPU.
+fn avx_score(lowercase: &str, cpu_has_avx2: bool) -> i32 {
+    let without = ["noavx", "no-avx", "no_avx", "non-avx"].iter().any(|m| lowercase.contains(m));
+    match (without, cpu_has_avx2) {
+        (false, _) => 0,
+        (true, true) => -40,
+        (true, false) => 40,
+    }
+}
+
 /// Ranks a release file as the Windows build of the game. `None` when it can never be one:
 /// another OS, source code, debug symbols, a Steam Deck plugin, checksums or an ARM build.
 pub(super) fn score_windows_asset(name: &str, cpu_has_avx2: bool) -> Option<i32> {
@@ -218,10 +234,7 @@ pub(super) fn score_windows_asset(name: &str, cpu_has_avx2: bool) -> Option<i32>
     {
         return None;
     }
-    let tokens: Vec<&str> = lc
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|t| !t.is_empty())
-        .collect();
+    let tokens = words_of(&lc);
     let has = |words: &[&str]| tokens.iter().any(|t| words.contains(t));
     if has(&["src", "source", "sources", "symbols", "pdb", "dbgsym", "decky"]) {
         return None;
@@ -248,14 +261,55 @@ pub(super) fn score_windows_asset(name: &str, cpu_has_avx2: bool) -> Option<i32>
     if has(&["update", "updater", "patch", "hotfix", "debug", "dbg"]) {
         score -= 60;
     }
-    // Builds for CPUs without AVX2 run slower: only pick one on such a CPU.
-    if ["noavx", "no-avx", "no_avx", "non-avx"]
-        .iter()
-        .any(|m| lc.contains(m))
+    Some(score + avx_score(&lc, cpu_has_avx2))
+}
+
+/// The archives a Linux build comes in.
+pub(super) const LINUX_ARCHIVES: [&str; 4] = [".tar.gz", ".tgz", ".tar.xz", ".zip"];
+
+/// Ranks a release file as the Linux build of the game: an AppImage, which brings its own
+/// libraries and works on any distribution, else an archive that says it is for Linux. `None` for
+/// what can never be one, a package of a distribution or a Flatpak included: Mango keeps each
+/// game in a folder of its own.
+pub(super) fn score_linux_asset(name: &str, cpu_has_avx2: bool, steam_os: bool) -> Option<i32> {
+    let lc = name.to_lowercase();
+    let holds = |words: &[&str]| words.iter().any(|w| lc.contains(w));
+    let appimage = lc.ends_with(".appimage");
+    let archive = LINUX_ARCHIVES.iter().any(|ext| lc.ends_with(ext));
+    let deck = holds(&["steamdeck", "steam-deck", "steam_deck", "steamos"]);
+    if !(appimage || archive && (deck || holds(&["linux", "appimage"])))
+        || holds(&["windows", "win32", "win64", "macos", "darwin", "android", "flatpak"])
     {
-        score += if cpu_has_avx2 { -40 } else { 40 };
+        return None;
     }
-    Some(score)
+    let tokens = words_of(&lc);
+    let has = |words: &[&str]| tokens.iter().any(|t| words.contains(t));
+    if has(&["src", "source", "sources", "symbols", "dbgsym", "decky"]) {
+        return None;
+    }
+    // Another processor's build: "x86" without its 64 is the 32-bit one
+    let in_64_bits = holds(&["x86_64", "x86-64", "x64", "amd64"]);
+    let in_32_bits = has(&["i386", "i486", "i586", "i686", "ia32"]) || has(&["x86"]) && !in_64_bits;
+    if cfg!(target_arch = "x86_64") && (in_32_bits || has(&["arm64", "aarch64", "armhf", "armv7", "armv7l", "arm"])) {
+        return None;
+    }
+
+    // An archive that holds an AppImage says so (`BM64Recompiled-AppImage-X64-Release.zip`)
+    let mut score = match (appimage, holds(&["appimage"])) {
+        (true, _) => 150,
+        (false, true) => 130,
+        (false, false) => 100,
+    };
+    if in_64_bits {
+        score += 25;
+    }
+    if deck {
+        score += if steam_os { 40 } else { -40 };
+    }
+    if has(&["update", "updater", "patch", "hotfix", "debug", "dbg"]) {
+        score -= 60;
+    }
+    Some(score + avx_score(&lc, cpu_has_avx2))
 }
 
 pub(super) fn cpu_has_avx2() -> bool {
@@ -269,12 +323,18 @@ pub(super) fn cpu_has_avx2() -> bool {
     }
 }
 
-pub(super) fn pick_windows_asset(assets: &[Value]) -> Option<ReleaseAsset> {
-    pick_windows_asset_for(assets, cpu_has_avx2())
+/// The build for `os` among the files of a release.
+pub(super) fn pick_asset(os: Os, assets: &[Value]) -> Option<ReleaseAsset> {
+    pick_asset_for(os, assets, cpu_has_avx2(), system::is_steam_os())
 }
 
-pub(crate) fn pick_windows_asset_for(assets: &[Value], cpu_has_avx2: bool) -> Option<ReleaseAsset> {
-    let mut best: Option<(i32, u64, ReleaseAsset)> = None;
+pub(crate) fn pick_asset_for(
+    os: Os,
+    assets: &[Value],
+    cpu_has_avx2: bool,
+    steam_os: bool,
+) -> Option<ReleaseAsset> {
+    let mut best: Option<((i32, i64, u64), ReleaseAsset)> = None;
     for a in assets {
         let Some(raw_name) = a.get("name").and_then(|v| v.as_str()) else {
             continue;
@@ -288,23 +348,33 @@ pub(crate) fn pick_windows_asset_for(assets: &[Value], cpu_has_avx2: bool) -> Op
         if !url.starts_with("https://") {
             continue;
         }
-        let Some(score) = score_windows_asset(&name, cpu_has_avx2) else {
+        let score = match os {
+            Os::Windows => score_windows_asset(&name, cpu_has_avx2),
+            Os::Linux => score_linux_asset(&name, cpu_has_avx2, steam_os),
+        };
+        let Some(score) = score else {
             continue;
         };
-        // On equal scores the bigger file is the full build, not a stub or a partial package.
+        // On equal scores the bigger file is the full build, not a stub or a partial package. An
+        // AppImage is always whole: the default one has the plainest name, and not
+        // `BattleShip-JP-x86_64.AppImage` beside `BattleShip-x86_64.AppImage`
         let size = a.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-        if best.as_ref().map(|(s, sz, _)| (score, size) > (*s, *sz)).unwrap_or(true) {
-            best = Some((
-                score,
-                size,
-                ReleaseAsset {
-                    url: url.to_string(),
-                    name,
-                },
-            ));
+        let whole = name.to_lowercase().ends_with(".appimage");
+        let plainness = if whole { -(name.len() as i64) } else { 0 };
+        let rank = (score, plainness, size);
+        if best.as_ref().is_none_or(|(best, _)| rank > *best) {
+            best = Some((rank, ReleaseAsset { url: url.to_string(), name }));
         }
     }
-    best.map(|(_, _, asset)| asset)
+    best.map(|(_, asset)| asset)
+}
+
+/// The releases of `repo` have nothing for this system.
+pub(super) fn no_build(repo: &str) -> String {
+    match Os::HERE {
+        Os::Windows => format!("RELEASE_NO_WINDOWS|{}", repo),
+        Os::Linux => format!("RELEASE_NO_LINUX|{}", repo),
+    }
 }
 
 pub(super) fn release_assets(release: &Value) -> &[Value] {
@@ -373,8 +443,8 @@ pub(super) async fn get_release_json(
         .map_err(|e| e.to_string())
 }
 
-/// Finds the release to install: the project's latest stable release when it has a Windows
-/// build, otherwise its newest release of any kind that has one (some projects only publish
+/// Finds the release to install: the project's latest stable release when it has a build for this
+/// system, otherwise its newest release of any kind that has one (some projects only publish
 /// alpha prereleases, for which GitHub has no "latest" release and answers 404).
 /// A GitHub project is looked up on its public release pages first: the API, limited to 60
 /// requests an hour without an account, is only asked when they do not tell.
@@ -392,7 +462,7 @@ pub async fn fetch_latest_release(
 
     let mut chosen = get_release_json(&client, &endpoints.latest, repo)
         .await?
-        .and_then(|rel| pick_windows_asset(release_assets(&rel)).map(|asset| (rel, asset)));
+        .and_then(|rel| pick_asset(Os::HERE, release_assets(&rel)).map(|asset| (rel, asset)));
 
     if chosen.is_none() {
         let list = get_release_json(&client, &endpoints.list, repo)
@@ -411,10 +481,10 @@ pub async fn fetch_latest_release(
         releases.sort_by_key(|r| std::cmp::Reverse(release_timestamp(r)));
         chosen = releases
             .into_iter()
-            .find_map(|rel| pick_windows_asset(release_assets(&rel)).map(|asset| (rel, asset)));
+            .find_map(|rel| pick_asset(Os::HERE, release_assets(&rel)).map(|asset| (rel, asset)));
     }
     let Some((json, asset)) = chosen else {
-        return Err(format!("RELEASE_NO_WINDOWS|{}", repo));
+        return Err(no_build(repo));
     };
 
     // Both end up in the interface and in library.json: bounded

@@ -384,16 +384,16 @@ pub(crate) fn likely_folders(also: fn(&str) -> bool) -> Vec<PathBuf> {
     let mut candidate_roots: Vec<PathBuf> = Vec::new();
 
     if let Some(local) = dirs::data_local_dir() {
-        for rel in ["RecompLauncher\\games", "RecompLauncher\\ports", "RecompLauncher"] {
-            let p = local.join(rel);
+        for rel in ["RecompLauncher/games", "RecompLauncher/ports", "RecompLauncher"] {
+            let p = local.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
             if p.is_dir() {
                 candidate_roots.push(p);
             }
         }
     }
     if let Some(home) = dirs::home_dir() {
-        for rel in ["Games", "Emulation", "Recomp", "Recomps", "Desktop\\Games"] {
-            let p = home.join(rel);
+        for rel in ["Games", "Emulation", "Recomp", "Recomps", "Desktop/Games"] {
+            let p = home.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
             if p.is_dir() {
                 candidate_roots.push(p);
             }

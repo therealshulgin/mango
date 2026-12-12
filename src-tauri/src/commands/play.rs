@@ -34,13 +34,15 @@ pub async fn launch_game(
     // An emulated game: the engine gets the controllers and Mango's settings, then plays the ROM
     if emulation::library::is_emulated(&game) {
         let game = emulation::prepare_launch(&app, game, &config).await?;
-        // ares quits with Home or Escape: Minus and Plus together are Mango's to watch
-        let watch = (game.platform == emulation::library::SNES.platform).then(|| game.id.clone());
-        launcher::launch_game_process(app.clone(), game, minimize).await?;
-        if let Some(id) = watch {
+        // ares, on Windows, quits with Home or Escape: Minus and Plus together are Mango's to watch
+        #[cfg(windows)]
+        if game.platform == emulation::library::SNES.platform {
+            let id = game.id.clone();
+            launcher::launch_game_process(app.clone(), game, minimize).await?;
             emulation::quit_combo::watch(app, id);
+            return Ok(());
         }
-        return Ok(());
+        return launcher::launch_game_process(app, game, minimize).await;
     }
 
     // Apply Mango global graphics overrides automatically right before launching
@@ -95,11 +97,7 @@ pub fn open_folder(state: State<AppState>, path: String) -> Result<(), String> {
     if !target.is_dir() {
         return Err("PATH_NOT_ALLOWED".into());
     }
-    std::process::Command::new("explorer.exe")
-        .arg(&target)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    crate::system::open_folder(&target).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

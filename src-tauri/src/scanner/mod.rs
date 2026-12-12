@@ -5,7 +5,9 @@ use crate::models::{
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::path::{Component, Path, PathBuf, Prefix};
+#[cfg(windows)]
+use std::path::Prefix;
+use std::path::{Component, Path, PathBuf};
 
 mod paths;
 mod naming;
@@ -38,14 +40,15 @@ pub use self::paths::path_within;
 pub use self::presence::{files_missing, refresh_presence};
 
 /// A recomp whose preparation builds it from the player's files (dump, keys, options) for one
-/// release: a new release is prepared again, by the player in the prepare wizard. TotK and DKB
-/// rebuild themselves after an update, with the setup they keep.
+/// release: a new release is prepared again, by the player in the prepare wizard. On Windows, TotK
+/// and DKB rebuild themselves after an update, with the setup they keep.
 pub fn prepared_by_the_player(game: &GameEntry) -> bool {
     game.prepare_program.is_some()
-        && matches!(
-            game.adapter,
-            AdapterKind::MkwRecomp | AdapterKind::OdysseyRecomp | AdapterKind::RecompManifest
-        )
+        && match game.adapter {
+            AdapterKind::MkwRecomp | AdapterKind::OdysseyRecomp | AdapterKind::RecompManifest => true,
+            AdapterKind::TotkRecomp | AdapterKind::DkbRecomp => cfg!(not(windows)),
+            _ => false,
+        }
 }
 
 /// The `icon.png` a project leaves in its folder, which the scan takes for a cover: not the box of a

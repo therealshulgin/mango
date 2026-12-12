@@ -10,7 +10,6 @@ use std::borrow::Cow;
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 mod boxes;
 mod icon;
@@ -71,7 +70,7 @@ fn save_cover_as_is(game_id: &str, bytes: &[u8], img: &DynamicImage) -> Result<P
 }
 
 /// What a cover's file holds, and its extension. A PNG or JPEG is kept as it came, downloaded or
-/// picked on the disk: re-encoding it as PNG made it 2 to 5 times heavier (HANDOVER-20), and a
+/// picked on the disk: re-encoding it as PNG made it 2 to 5 times heavier, and a
 /// photo too heavy for its icon to be read back ("Image file too large"). Other formats become
 /// PNG.
 fn cover_contents<'a>(

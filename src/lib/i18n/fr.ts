@@ -589,6 +589,7 @@ export const fr = {
     "Projet introuvable ({repo}) : son dépôt a été supprimé, renommé ou rendu privé.",
   "err.releaseNone": "{repo} n'a encore publié aucune version téléchargeable.",
   "err.releaseNoWindows": "Aucune version Windows dans les releases de {repo}.",
+  "err.releaseNoLinux": "Aucune version Linux dans les releases de {repo}.",
   "err.githubRateLimit":
     "Limite de requêtes GitHub atteinte. Réessayer dans {minutes} min.",
   "err.installNoExe":
@@ -615,10 +616,10 @@ export const fr = {
   "err.downloadTooLarge": "Téléchargement refusé : fichier trop volumineux.",
   "err.downloadStalled": "Téléchargement interrompu : le réseau ne répond plus.",
   "err.downloadInterrupted": "Téléchargement interrompu : {detail}",
-  "err.zipInvalid": "Archive ZIP illisible.",
-  "err.zipUnreadable": "Archive ZIP illisible : {detail}",
-  "err.zipTooManyFiles": "Archive ZIP refusée : plus de {max} fichiers.",
-  "err.zipTooLarge": "Archive ZIP refusée : trop volumineuse une fois décompressée.",
+  "err.zipInvalid": "Archive illisible.",
+  "err.zipUnreadable": "Archive illisible : {detail}",
+  "err.zipTooManyFiles": "Archive refusée : plus de {max} fichiers.",
+  "err.zipTooLarge": "Archive refusée : trop volumineuse une fois décompressée.",
   "err.copyFailed": "Copie impossible vers {path} : {detail}",
   "err.installNoParent": "Aucun dossier d'installation choisi.",
   "err.installPathRefused": "Dossier d'installation refusé.",

@@ -179,7 +179,7 @@ fn pick_best_sgdb_game<'a>(query: &str, candidates: &'a [SteamGridGame]) -> Opti
 
 /// True when an eShop title names the game called `name`: the same words, or the words of the
 /// one whole and in order within the other's (an edition, a subtitle), two words at least. A
-/// game whose name the eShop does not know got the first box it answered with (HANDOVER-15).
+/// game whose name the eShop does not know got the first box it answered with.
 fn same_game_title(title: &str, name: &str) -> bool {
     let (title, name) = (normalize_title_for_match(title), normalize_title_for_match(name));
     if title.is_empty() || name.is_empty() {
@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn an_eshop_box_is_taken_for_the_same_game_only() {
-        // HANDOVER-15: test entries ("Jeu sur disque externe", "Port maison") got unrelated boxes
+        // Test entries ("Jeu sur disque externe", "Port maison") got unrelated boxes
         let wonder = "Super Mario Bros.\u{2122} Wonder \u{2013} Nintendo Switch 2 Edition + Meetup";
         let totk = "The Legend of Zelda: Tears of the Kingdom";
         for (title, name) in [

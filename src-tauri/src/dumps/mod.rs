@@ -196,7 +196,7 @@ fn find_candidates_in(
     // A CRC reads a whole file: none is computed past the time the walk has (DATA-07)
     let deadline = Instant::now() + WIZARD.time;
     // The game's own folder, or one holding it, is never its dump: Wonder installed inside its
-    // extracted dump got that folder offered, and its builder refused it (HANDOVER-16)
+    // extracted dump got that folder offered, and its builder refused it
     let roots = distinct_roots(dump_dirs);
     let found: Vec<Found> = walk(&roots, &extensions, &file_names, want_folders, &WIZARD, |_| false)
         .into_iter()

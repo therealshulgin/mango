@@ -146,6 +146,19 @@ pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
     most.ok_or_else(|| "ZIP_INVALID".to_string())
 }
 
+/// A release that is its program alone, laid as it is: a Windows `.exe`.
+pub(super) fn is_lone_program(name: &str) -> bool {
+    name.to_lowercase().ends_with(".exe")
+}
+
+/// Unpacks a release into `into` and returns the folder of its files.
+pub(super) fn unpack_files(release: &Path, into: &Path) -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    return extract_zip_clean(release, into);
+    #[cfg(not(windows))]
+    super::linux_release::unpack(release, into)
+}
+
 /// Unpacks a `.zip` archive into `extract_dir` and returns the effective release root
 /// (auto-unwrapping a single top-level directory such as `TotK-Setup-0.5.2-windows/`).
 pub(super) fn extract_zip_clean(zip_path: &Path, extract_dir: &Path) -> Result<PathBuf, String> {
@@ -165,15 +178,21 @@ pub(super) fn extract_zip_clean(zip_path: &Path, extract_dir: &Path) -> Result<P
         return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_RELEASE_ZIP_FILES));
     }
 
+    #[cfg(not(windows))]
+    let mut links = super::linux_release::Links::default();
     let mut total_written: u64 = 0;
     for i in 0..archive.len() {
         let entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        if entry.is_symlink() {
-            continue;
-        }
         let Some(rel) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
             continue;
         };
+        if entry.is_symlink() {
+            #[cfg(not(windows))]
+            links.read(rel, &mut { entry });
+            continue;
+        }
+        #[cfg(not(windows))]
+        let mode = entry.unix_mode();
         let out_path = extract_dir.join(rel);
         if entry.is_dir() {
             fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
@@ -189,10 +208,20 @@ pub(super) fn extract_zip_clean(zip_path: &Path, extract_dir: &Path) -> Result<P
             if total_written > MAX_RELEASE_ZIP_BYTES {
                 return Err("ZIP_TOO_LARGE".into());
             }
+            #[cfg(not(windows))]
+            super::linux_release::set_mode(&out_path, mode);
         }
     }
+    #[cfg(not(windows))]
+    {
+        links.make(extract_dir);
+        super::linux_release::give_rights(extract_dir);
+    }
+    release_root(extract_dir)
+}
 
-    // Check if zip has a single top-level directory
+/// The folder of a release's files in its unpacked archive: the only one there, or the archive's.
+pub(super) fn release_root(extract_dir: &Path) -> Result<PathBuf, String> {
     let top_entries: Vec<PathBuf> = fs::read_dir(extract_dir)
         .map_err(|e| e.to_string())?
         .flatten()
@@ -294,11 +323,29 @@ impl OverlayJournal {
 
     /// Copies `src` to `target`, the file there moved aside first.
     pub(super) fn copy_file(&mut self, src: &Path, target: &Path) -> Result<(), String> {
+        self.set_aside(target)?;
         let failed = |e: std::io::Error| format!("COPY_FAILED|{}|{}", target.display(), e);
-        let previous = if target.is_file() {
+        fs::copy(src, target).map(|_| ()).map_err(failed)
+    }
+
+    /// Copies the link `src` to `target`, what is there moved aside first.
+    #[cfg(not(windows))]
+    fn copy_link(&mut self, src: &Path, target: &Path) -> Result<(), String> {
+        let failed = |e: std::io::Error| format!("COPY_FAILED|{}|{}", target.display(), e);
+        let to = fs::read_link(src).map_err(failed)?;
+        self.set_aside(target)?;
+        std::os::unix::fs::symlink(to, target).map_err(failed)
+    }
+
+    /// Moves the file at `target` aside, if there is one: it goes once the release is kept, and
+    /// comes back if it is undone.
+    pub(super) fn set_aside(&mut self, target: &Path) -> Result<(), String> {
+        let failed = |e: std::io::Error| format!("COPY_FAILED|{}|{}", target.display(), e);
+        // On Linux, a link is moved itself, wherever it leads
+        let previous = if target.is_file() || cfg!(not(windows)) && target.is_symlink() {
             if let Ok(meta) = fs::metadata(target) {
                 let mut perms = meta.permissions();
-                if perms.readonly() {
+                if cfg!(windows) && perms.readonly() {
                     perms.set_readonly(false);
                     let _ = fs::set_permissions(target, perms);
                 }
@@ -312,7 +359,7 @@ impl OverlayJournal {
             None
         };
         self.files.push((target.to_path_buf(), previous));
-        fs::copy(src, target).map(|_| ()).map_err(failed)
+        Ok(())
     }
 
     /// Puts the folder back as it was: the files written removed, the previous ones moved back,
@@ -343,8 +390,9 @@ impl OverlayJournal {
 /// The files a scan reads a game's version in. They are laid last: a game whose update was cut
 /// short (Mango closed, a power cut) still shows the version it had, and is offered it again.
 fn tells_version(rel: &Path) -> bool {
-    const FILES: &[&str] = &["recomplauncher.json", "version", "version.txt", "tools\\version.txt"];
-    FILES.contains(&path_key(rel).as_str())
+    const FILES: &[&str] = &["recomplauncher.json", "version", "version.txt", "tools/version.txt"];
+    let name = rel.to_string_lossy().replace('\\', "/").to_lowercase();
+    FILES.contains(&name.as_str())
 }
 
 /// Copies all files from `src_root` into `dst_root`, preserving user game/save/config directories
@@ -362,6 +410,8 @@ pub(super) fn overlay_release(
         .map(|entries| {
             entries
                 .flatten()
+                // A folder: a Linux program may be called `game` too
+                .filter(|e| e.path().is_dir())
                 .map(|e| e.file_name().to_string_lossy().to_lowercase())
                 .filter(|name| is_player_folder(name))
                 .collect()
@@ -371,10 +421,11 @@ pub(super) fn overlay_release(
     let mut last = Vec::new();
     for entry in walkdir::WalkDir::new(src_root)
         .follow_links(false)
+        .sort_by_file_name()
         .into_iter()
         .flatten()
     {
-        if entry.path_is_symlink() {
+        if cfg!(windows) && entry.path_is_symlink() {
             continue;
         }
         let rel = match entry.path().strip_prefix(src_root) {
@@ -388,6 +439,14 @@ pub(super) fn overlay_release(
             }
         }
         let target = dst_root.join(rel);
+        #[cfg(not(windows))]
+        if entry.path_is_symlink() {
+            if let Some(p) = target.parent() {
+                journal.create_dir(p)?;
+            }
+            journal.copy_link(entry.path(), &target)?;
+            continue;
+        }
         if entry.file_type().is_dir() {
             journal.create_dir(&target)?;
         } else if entry.file_type().is_file() {
@@ -450,8 +509,30 @@ fn version_in_name(name: &str) -> Option<(String, Vec<u64>)> {
     None
 }
 
+/// A script a Linux project starts its program with, for its own libraries or its folder:
+/// `Run.sh`, `Play ClayFighter 64.sh`, `launch.sh`.
+#[cfg(not(windows))]
+fn is_start_script(name: &str) -> bool {
+    name.ends_with(".sh") && ["run", "play", "launch", "start"].iter().any(|word| name.starts_with(word))
+}
+
+/// The programs of a folder a player could start, with their names in lowercase: on Linux, those
+/// with the right to be, when any has it.
+fn programs_in(dir: &Path) -> Vec<(String, PathBuf)> {
+    let files = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+    let programs: Vec<(String, PathBuf)> = files
+        .filter(|p| crate::system::is_program(p))
+        .map(|p| (p.file_name().unwrap_or_default().to_string_lossy().to_lowercase(), p))
+        .collect();
+    #[cfg(not(windows))]
+    if programs.iter().any(|(_, p)| crate::system::may_run(p)) {
+        return programs.into_iter().filter(|(_, p)| crate::system::may_run(p)).collect();
+    }
+    programs
+}
+
 /// Picks the program to start for a release with no `recomplauncher.json` and no known layout:
-/// a top-level `.exe`, preferably named after the project or the game (`hints`), else a
+/// a top-level program, preferably named after the project or the game (`hints`), else a
 /// launcher; an updater only as a last resort, never an uninstaller or a runtime helper.
 /// `None` when there is no such program.
 pub(crate) fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
@@ -466,6 +547,13 @@ pub(crate) fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
         "unitycrashhandler",
         "python",
         "ffmpeg",
+        // What Linux projects ship beside their program
+        #[cfg(not(windows))]
+        "install",
+        #[cfg(not(windows))]
+        "add-to-steam",
+        #[cfg(not(windows))]
+        "build-",
     ];
     let simplify = |s: &str| {
         s.chars()
@@ -478,8 +566,19 @@ pub(crate) fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
         .map(|h| simplify(h))
         .filter(|k| k.len() >= 3)
         .collect();
+    let mut exes = programs_in(dir);
+    #[cfg(not(windows))]
+    let names: Vec<String> = exes.iter().map(|(name, _)| name.clone()).collect();
+    // A Linux program says what it is made for: `pd.x86_64`, `Rocket-R-linux-x86_64.AppImage`
+    let bare = |name: &str| {
+        let name = name.trim_end_matches(".exe").trim_end_matches(".appimage").trim_end_matches(".sh");
+        match cfg!(windows) {
+            true => name.to_string(),
+            false => ["x86_64", "x64", "linux"].iter().fold(name.to_string(), |n, word| n.replace(word, "")),
+        }
+    };
     let rank = |name: &str| {
-        let stem = simplify(name.trim_end_matches(".exe"));
+        let stem = simplify(&bare(name));
         let mut score = 0;
         if keys.iter().any(|k| stem == *k) {
             score += 4;
@@ -494,29 +593,16 @@ pub(crate) fn find_fallback_exe(dir: &Path, hints: &[&str]) -> Option<PathBuf> {
         if name.contains("update") || name.contains("uninstall") {
             score -= 3;
         }
+        // The script that starts the program, rather than the program itself
+        #[cfg(not(windows))]
+        if is_start_script(name) {
+            score += 6;
+        } else if name.ends_with(".sh") && names.iter().any(|other| other != name && bare(other) == bare(name)) {
+            score += 1;
+        }
         score
     };
-    let mut exes: Vec<(String, PathBuf)> = fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.is_file()
-                && p.extension()
-                    .and_then(|e| e.to_str())
-                    .map(|s| s.eq_ignore_ascii_case("exe"))
-                    .unwrap_or(false)
-        })
-        .map(|p| {
-            let name = p
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_lowercase();
-            (name, p)
-        })
-        .filter(|(name, _)| !HELPERS.iter().any(|h| name.starts_with(h)))
-        .collect();
+    exes.retain(|(name, _)| !HELPERS.iter().any(|h| name.starts_with(h)));
     // Each update of a program named after its version leaves the previous one beside it: of one
     // name, only the newest counts
     let mut newest: HashMap<String, Vec<u64>> = HashMap::new();

@@ -21,6 +21,8 @@ mod names;
 mod release;
 mod pages;
 mod files;
+#[cfg(not(windows))]
+mod linux_release;
 mod prepare;
 mod install;
 mod update;
@@ -28,6 +30,8 @@ mod reinstall;
 mod nup_folder;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, not(windows)))]
+mod linux_tests;
 
 #[allow(unused_imports)]
 use self::names::*;
@@ -61,9 +65,9 @@ pub use self::release::fetch_latest_release;
 pub use self::update::run_game_update;
 pub(crate) use self::release::is_newer;
 #[cfg(test)]
-pub(crate) use self::pages::release_from_pages;
+pub(crate) use self::pages::release_on_pages;
 #[cfg(test)]
-pub(crate) use self::release::pick_windows_asset_for;
+pub(crate) use self::release::pick_asset_for;
 pub(crate) use self::release::up_to_date_info;
 
 /// Always removes a temporary `staging/<id>` folder when dropped (success, error, or cancellation).

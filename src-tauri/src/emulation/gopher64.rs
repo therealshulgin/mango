@@ -1,6 +1,6 @@
 //! Driving gopher64 without ever showing it: controllers, settings and the launch command.
 //!
-//! Checked on gopher64 1.2.4 (2026-12-10, HANDOVER-18):
+//! Checked on gopher64 1.2.4 (2026-12-10):
 //! - `--list-controllers` prints `Controller N: <name>`, line 0 being `None`;
 //! - `--assign-controller N --port P` stores the controller as a HID path in `config.json`,
 //!   which changes with the USB port or Bluetooth, so it is redone at every launch; a stale
@@ -124,6 +124,7 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 /// Runs one of gopher64's command-line tools, hidden, and returns what it printed.
 async fn run(exe: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new(exe);
+    crate::system::own_env(cmd.as_std_mut());
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

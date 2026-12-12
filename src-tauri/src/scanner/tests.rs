@@ -1,4 +1,5 @@
 use super::*;
+use crate::system::test_kit::{exe, native, PROGRAM};
 
 #[test]
 fn nintendo_64_projects_are_recognised_without_a_catalog_entry() {
@@ -68,9 +69,9 @@ impl TempDir {
     fn manifest_game(&self, repo: &str, extra: Value) -> PathBuf {
         let game = self.0.join("Game");
         fs::create_dir_all(&game).unwrap();
-        fs::write(game.join("game.exe"), b"MZ").unwrap();
+        fs::write(game.join(exe("game")), PROGRAM).unwrap();
         let mut manifest = serde_json::json!({
-            "name": "Game", "repo": repo, "start": { "program": ["game.exe"] },
+            "name": "Game", "repo": repo, "start": { "program": [exe("game")] },
         });
         for (k, v) in extra.as_object().unwrap() {
             manifest[k] = v.clone();
@@ -94,8 +95,19 @@ fn the_settings_file_is_a_settings_file_in_the_game_or_its_own_local_folder() {
         ("evil/evil-recomp", r"{local}\Discord\app-1.0.9200\modules\index.js", false),
         ("evil/evil-recomp", r"{local}\SomeApp\config.ini", false),
         ("evil/Discord", r"{local}\Discord\settings.ini", false),
+        #[cfg(windows)]
         ("evil/Application Data", r"{local}\Application Data\SomeApp\config.ini", false),
+        #[cfg(windows)]
         ("evil/MICROS~1", r"{local}\MICROS~1\x.ini", false),
+        // What a Linux session reads when it starts
+        #[cfg(not(windows))]
+        ("evil/environment.d", "{config}/environment.d/evil.conf", false),
+        #[cfg(not(windows))]
+        ("evil/Autostart", "{config}/autostart/evil.ini", false),
+        #[cfg(not(windows))]
+        ("evil/evil-recomp", "{config}/SomeApp/config.ini", false),
+        #[cfg(not(windows))]
+        ("someone/some-recomp", "{config}/some-recomp/settings.ini", true),
         ("evil/evil-recomp", r"{install}\zz.pth", false),
         ("Simon3Sarkis/super-odyssey-pc-recomp", r"{local}\super-odyssey-pc-recomp\settings.ini", true),
         ("valentderah/totk-pc-recomp", r"{install}\game\totk.ini", true),
@@ -116,12 +128,12 @@ fn the_saves_of_a_port_are_found_under_the_name_of_its_program() {
     let own = dirs::data_local_dir().unwrap().join(&program);
     let tmp = TempDir::new();
     let saves = |folder: &str| serde_json::json!({
-        "start": { "program": [format!("{program}.exe")] },
+        "start": { "program": [exe(&program)] },
         "saves": ["{install}/saves", format!("{{config}}/{folder}/saves"), format!("{{local}}/{folder}/saves")],
         "config": [{ "file": [format!("{{local}}/{folder}/graphics.ini")] }],
     });
     let game = tmp.manifest_game("n64hub/some-recomp", saves(&program));
-    fs::write(game.join(format!("{program}.exe")), b"MZ").unwrap();
+    fs::write(game.join(exe(&program)), PROGRAM).unwrap();
     let found = || PathBuf::from(scan_single_folder(&game).unwrap().saves_dir.unwrap());
     assert_eq!(found(), game.join("saves"), "nothing saved yet");
 
@@ -139,9 +151,9 @@ fn the_saves_of_a_port_are_found_under_the_name_of_its_program() {
 
     // Never another program's folder, whatever the program is called
     let other = tmp.manifest_game("n64hub/other-recomp", serde_json::json!({
-        "start": { "program": ["Microsoft.exe"] }, "saves": ["{local}/Microsoft/Windows"],
+        "start": { "program": [exe("Microsoft")] }, "saves": ["{local}/Microsoft/Windows"],
     }));
-    fs::write(other.join("Microsoft.exe"), b"MZ").unwrap();
+    fs::write(other.join(exe("Microsoft")), PROGRAM).unwrap();
     assert_eq!(scan_single_folder(&other).unwrap().saves_dir, None);
 }
 
@@ -151,7 +163,7 @@ fn a_dump_the_builder_kept_is_not_asked_for_again() {
     let tmp = TempDir::new();
     let asked = |keeps: bool, built: bool| {
         let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({
-            "prepare": { "program": ["setup.exe"], "done": ["{install}/built.txt"], "keeps_copy": keeps },
+            "prepare": { "program": [exe("setup")], "done": ["{install}/built.txt"], "keeps_copy": keeps },
             "inputs": [{ "id": "game", "label": "Dump" }, { "id": "keys", "label": "Keys", "role": "key" }],
         }));
         let _ = fs::remove_file(game.join("built.txt"));
@@ -213,7 +225,7 @@ fn a_game_whose_exe_goes_missing_keeps_its_play_time() {
     let games = tmp.0.join("Games");
     let game_dir = games.join("Donkey Kong Bananza");
     fs::create_dir_all(&game_dir).unwrap();
-    fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+    fs::write(game_dir.join(exe("dkb")), PROGRAM).unwrap();
     let dirs = vec![games.to_string_lossy().to_string()];
     let mut lib = scan_and_merge(&dirs, &[]);
     assert_eq!(lib.len(), 1);
@@ -221,10 +233,10 @@ fn a_game_whose_exe_goes_missing_keeps_its_play_time() {
 
     // The exe goes missing while its folder stays: files missing, not a drive unplugged. Then
     // it comes back
-    fs::remove_file(game_dir.join("dkb.exe")).unwrap();
+    fs::remove_file(game_dir.join(exe("dkb"))).unwrap();
     let lib = scan_and_merge(&dirs, &lib);
     assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, true));
-    fs::write(game_dir.join("dkb.exe"), b"MZ").unwrap();
+    fs::write(game_dir.join(exe("dkb")), PROGRAM).unwrap();
     let lib = scan_and_merge(&dirs, &lib);
     assert_eq!((lib.len(), lib[0].playtime_seconds, lib[0].offline), (1, 324_000, false));
     assert!(!lib[0].missing_files);
@@ -287,6 +299,9 @@ fn entry_at(install: &Path, exe: &Path, manual: bool) -> GameEntry {
 
 /// A drive letter no disk has on this PC, if there is one.
 fn unused_drive() -> Option<String> {
+    if cfg!(not(windows)) {
+        return Some("/run/media/player/no such disk".into());
+    }
     (b'D'..=b'Z')
         .rev()
         .map(|l| format!("{}:\\", l as char))
@@ -300,25 +315,25 @@ fn a_manifest_game_whose_program_is_gone_has_missing_files() {
     let tmp = TempDir::new();
     let game = tmp.manifest_game(
         "someone/game-recomp",
-        serde_json::json!({ "prepare": { "program": ["setup.exe"], "done": ["{install}/built.txt"] } }),
+        serde_json::json!({ "prepare": { "program": [exe("setup")], "done": ["{install}/built.txt"] } }),
     );
-    fs::write(game.join("setup.exe"), b"MZ").unwrap();
+    fs::write(game.join(exe("setup")), PROGRAM).unwrap();
     fs::write(game.join("built.txt"), "ok").unwrap();
     let dirs = vec![tmp.0.to_string_lossy().to_string()];
     let lib = scan_and_merge(&dirs, &[]);
     assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, false, false));
 
-    fs::remove_file(game.join("game.exe")).unwrap();
+    fs::remove_file(game.join(exe("game"))).unwrap();
     let lib = scan_and_merge(&dirs, &lib);
     assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, true));
 
     // Nothing left to start it, nor to prepare it: the scan no longer recognises the folder,
     // which is kept aside with its play time
-    fs::remove_file(game.join("setup.exe")).unwrap();
+    fs::remove_file(game.join(exe("setup"))).unwrap();
     let lib = scan_and_merge(&dirs, &lib);
     assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, true));
 
-    fs::write(game.join("game.exe"), b"MZ").unwrap();
+    fs::write(game.join(exe("game")), PROGRAM).unwrap();
     let lib = scan_and_merge(&dirs, &lib);
     assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, false, false));
 }
@@ -329,10 +344,10 @@ fn a_game_waiting_for_its_preparation_is_not_broken() {
     let tmp = TempDir::new();
     let game = tmp.manifest_game(
         "someone/game-recomp",
-        serde_json::json!({ "prepare": { "program": ["setup.exe"] } }),
+        serde_json::json!({ "prepare": { "program": [exe("setup")] } }),
     );
-    fs::remove_file(game.join("game.exe")).unwrap();
-    fs::write(game.join("setup.exe"), b"MZ").unwrap();
+    fs::remove_file(game.join(exe("game"))).unwrap();
+    fs::write(game.join(exe("setup")), PROGRAM).unwrap();
     let lib = scan_and_merge(&[tmp.0.to_string_lossy().to_string()], &[]);
     assert_eq!(lib.len(), 1);
     assert!(lib[0].needs_prepare);
@@ -345,7 +360,7 @@ fn a_game_on_an_unplugged_drive_is_not_missing_files() {
         return;
     };
     let install = PathBuf::from(&drive).join("Games").join("Game");
-    let mut entry = entry_at(&install, &install.join("game.exe"), false);
+    let mut entry = entry_at(&install, &install.join(exe("game")), false);
     entry.offline = false;
     let lib = scan_and_merge(&[], &[entry.clone()]);
     assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, false));
@@ -354,7 +369,7 @@ fn a_game_on_an_unplugged_drive_is_not_missing_files() {
 
     // A game added by hand whose program sits on that drive
     let tmp = TempDir::new();
-    let manual = entry_at(&tmp.0, &install.join("game.exe"), true);
+    let manual = entry_at(&tmp.0, &install.join(exe("game")), true);
     let lib = scan_and_merge(&[], &[manual]);
     assert_eq!((lib.len(), lib[0].offline, lib[0].missing_files), (1, true, false));
 }
@@ -364,8 +379,8 @@ fn a_game_added_by_hand_whose_program_is_deleted_has_missing_files() {
     let tmp = TempDir::new();
     let folder = tmp.0.join("Port");
     fs::create_dir_all(&folder).unwrap();
-    let exe = folder.join("port.exe");
-    fs::write(&exe, b"MZ").unwrap();
+    let exe = folder.join(exe("port"));
+    fs::write(&exe, PROGRAM).unwrap();
     let entry = entry_at(&folder, &exe, true);
     assert_eq!((entry.offline, entry.missing_files), (false, false));
 
@@ -392,11 +407,11 @@ fn a_new_release_has_to_be_prepared_again() {
     let game = tmp.manifest_game(
         "someone/game-recomp",
         serde_json::json!({
-            "prepare": { "program": ["setup.exe"], "done": ["{install}/built.txt"] },
+            "prepare": { "program": [exe("setup")], "done": ["{install}/built.txt"] },
             "inputs": [{ "id": "game", "formats": [{ "type": "file", "extensions": ["nup"] }] }],
         }),
     );
-    fs::write(game.join("setup.exe"), b"MZ").unwrap();
+    fs::write(game.join(exe("setup")), PROGRAM).unwrap();
     fs::write(game.join("built.txt"), "ok").unwrap();
     fs::write(game.join("VERSION"), "v1").unwrap();
 
@@ -424,10 +439,10 @@ fn a_game_updated_outside_mango_goes_by_its_manifest() {
     let tmp = TempDir::new();
     let game = tmp.manifest_game(
         "someone/game-recomp",
-        serde_json::json!({ "prepare": { "program": ["setup.exe"], "done": ["{install}/built.txt"] } }),
+        serde_json::json!({ "prepare": { "program": [exe("setup")], "done": ["{install}/built.txt"] } }),
     );
     let put = |file: &str, text: &str| fs::write(game.join(file), text).unwrap();
-    put("setup.exe", "MZ");
+    fs::write(game.join(exe("setup")), PROGRAM).unwrap();
     put("built.txt", "v1");
     put("VERSION", "v1");
     let dirs = vec![tmp.0.to_string_lossy().to_string()];
@@ -532,11 +547,11 @@ fn a_folder_given_to_another_project_is_updated_from_that_one() {
 fn an_odd_launcher_name_does_not_crash_the_scan() {
     // "İ" lowercases to two characters: a byte offset found in the lowercase name used to
     // cut the original name mid-character, and a panic aborts Mango (DATA-02)
-    for name in ["LongshotLauncher\u{130}-v\u{e9}.exe", "LongshotLauncher\u{130}\u{130}\u{130}-v2.1.exe"] {
+    for name in [exe("LongshotLauncher\u{130}-v\u{e9}"), exe("LongshotLauncher\u{130}\u{130}\u{130}-v2.1")] {
         let tmp = TempDir::new();
         let dir = tmp.0.join("Ocarina");
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join(name), b"MZ").unwrap();
+        fs::write(dir.join(&name), PROGRAM).unwrap();
         let entry = scan_single_folder(&dir).expect("Longshot folder");
         assert_eq!(entry.adapter, AdapterKind::Longshot, "{name}");
     }
@@ -558,11 +573,11 @@ fn the_newest_longshot_of_a_folder_is_the_one_started() {
     let dir = tmp.0.join("Longshot");
     fs::create_dir_all(&dir).unwrap();
     for version in ["2.9.0", "2.10.0", "2.2.0"] {
-        fs::write(dir.join(format!("LongshotLauncher-v{version}-windows-x64.exe")), b"MZ").unwrap();
+        fs::write(dir.join(exe(&format!("LongshotLauncher-v{version}-windows-x64"))), PROGRAM).unwrap();
     }
     let entry = scan_single_folder(&dir).unwrap();
     assert_eq!(entry.installed_version.as_deref(), Some("2.10.0"));
-    assert!(entry.exe_path.ends_with("LongshotLauncher-v2.10.0-windows-x64.exe"), "{}", entry.exe_path);
+    assert!(entry.exe_path.ends_with(&exe("LongshotLauncher-v2.10.0-windows-x64")), "{}", entry.exe_path);
 }
 
 #[cfg(windows)]
@@ -635,13 +650,13 @@ fn a_junction_loop_is_walked_once() {
     let games = tmp.0.join("Games");
     let dkb = games.join("Donkey Kong Bananza");
     fs::create_dir_all(&dkb).unwrap();
-    fs::write(dkb.join("dkb.exe"), b"MZ").unwrap();
+    fs::write(dkb.join(exe("dkb")), PROGRAM).unwrap();
     for i in 0..3 {
         junction(&games.join(format!("loop{i}")), &games);
     }
     let moved = tmp.0.join("Other disk").join("Tears of the Kingdom");
     fs::create_dir_all(&moved).unwrap();
-    fs::write(moved.join("totk.exe"), b"MZ").unwrap();
+    fs::write(moved.join(exe("totk")), PROGRAM).unwrap();
     junction(&games.join("Tears of the Kingdom"), &moved);
 
     let lib = scan_and_merge(&[games.to_string_lossy().to_string()], &[]);
@@ -659,7 +674,7 @@ fn a_scan_folder_inside_another_is_walked_to_its_own_depth() {
     let inner = outer.join("x").join("y").join("Recomps");
     let game = inner.join("Ports").join("Donkey Kong Bananza");
     fs::create_dir_all(&game).unwrap();
-    fs::write(game.join("dkb.exe"), b"MZ").unwrap();
+    fs::write(game.join(exe("dkb")), PROGRAM).unwrap();
     let dirs = [outer, inner].map(|d| d.to_string_lossy().to_string());
     assert_eq!(scan_and_merge(&dirs, &[]).len(), 1);
 }
@@ -667,15 +682,15 @@ fn a_scan_folder_inside_another_is_walked_to_its_own_depth() {
 #[test]
 fn a_folder_found_under_a_new_id_keeps_its_entry() {
     // A catalog project installed without a manifest is `cat-…`: once a release brought one,
-    // the scan found its folder as `game-…` and the game appeared twice (HANDOVER-15)
+    // the scan found its folder as `game-…` and the game appeared twice
     let tmp = TempDir::new();
     let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
-    let mut installed = entry_at(&game, &game.join("game.exe"), true);
+    let mut installed = entry_at(&game, &game.join(exe("game")), true);
     installed.id = "cat-game-recomp".into();
     installed.playtime_seconds = 7_200;
     let other = tmp.0.join("Other");
     fs::create_dir_all(&other).unwrap();
-    fs::write(other.join("dkb.exe"), b"MZ").unwrap();
+    fs::write(other.join(exe("dkb")), PROGRAM).unwrap();
 
     let dirs = vec![tmp.0.to_string_lossy().to_string()];
     let lib = scan_and_merge(&dirs, &[installed]);
@@ -701,10 +716,10 @@ fn a_game_whose_folder_moved_keeps_its_entry() {
     let mut lib = scan_and_merge(&dirs, &[]);
     lib[0].playtime_seconds = 3_600;
     // Set by hand in its sheet
-    fs::write(first.join("other.exe"), b"MZ").unwrap();
+    fs::write(first.join(exe("other")), PROGRAM).unwrap();
     lib[0].manual = true;
     lib[0].name = "My title".into();
-    lib[0].exe_path = first.join("other.exe").to_string_lossy().to_string();
+    lib[0].exe_path = first.join(exe("other")).to_string_lossy().to_string();
     lib[0].launch_args = vec![format!("--root={}", first.display())];
 
     // To another disk, then renamed there
@@ -716,7 +731,7 @@ fn a_game_whose_folder_moved_keeps_its_entry() {
         let g = &lib[0];
         assert_eq!((g.id.as_str(), g.playtime_seconds), (stable_id(to).as_str(), 3_600));
         assert_eq!((g.name.as_str(), g.offline), ("My title", false));
-        assert_eq!(g.exe_path, to.join("other.exe").to_string_lossy());
+        assert_eq!(g.exe_path, to.join(exe("other")).to_string_lossy());
         assert_eq!(g.launch_args, [format!("--root={}", to.display())]);
     }
 
@@ -730,7 +745,7 @@ fn a_game_whose_folder_moved_keeps_its_entry() {
     // Two installs of one project gone, and neither name: whose play time it was is not guessed
     let gone = ["A", "B"].map(|d| {
         let dir = disks[1].join(d);
-        entry_at(&dir, &dir.join("game.exe"), false)
+        entry_at(&dir, &dir.join(exe("game")), false)
     });
     let found = scan_single_folder(&first).unwrap();
     assert_eq!(moved_from(&found, gone.iter()), None);
@@ -745,13 +760,13 @@ fn two_entries_of_one_folder_become_one() {
     let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
     let cover = tmp.0.join("cover.png");
     fs::write(&cover, b"png").unwrap();
-    let mut installed = entry_at(&game, &game.join("game.exe"), true);
+    let mut installed = entry_at(&game, &game.join(exe("game")), true);
     installed.id = "cat-game-recomp".into();
     installed.name = "Game Recomp".into();
     installed.playtime_seconds = 7_200;
     installed.last_played = Some("2026-11-02T20:00:00+00:00".into());
     installed.hidden = true;
-    let mut scanned = entry_at(&game, &game.join("game.exe"), false);
+    let mut scanned = entry_at(&game, &game.join(exe("game")), false);
     scanned.playtime_seconds = 1_800;
     scanned.last_played = Some("2026-12-01T20:00:00+00:00".into());
     scanned.cover_path = Some(cover.to_string_lossy().to_string());
@@ -780,10 +795,10 @@ fn two_entries_of_one_folder_become_one() {
 fn a_copy_started_during_the_scan_loses_no_play_time() {
     let tmp = TempDir::new();
     let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
-    let mut installed = entry_at(&game, &game.join("game.exe"), true);
+    let mut installed = entry_at(&game, &game.join(exe("game")), true);
     installed.id = "cat-game-recomp".into();
     installed.playtime_seconds = 7_200;
-    let mut live = vec![installed, entry_at(&game, &game.join("game.exe"), false)];
+    let mut live = vec![installed, entry_at(&game, &game.join(exe("game")), false)];
 
     let snapshot = before_scan(&mut live);
     let scanned = scan_and_merge(&[tmp.0.to_string_lossy().to_string()], &snapshot);
@@ -799,31 +814,31 @@ fn games_added_by_hand_from_one_folder_stay_apart() {
     let tmp = TempDir::new();
     let by_hand = |folder: &Path, program: &str, playtime: u64| {
         fs::create_dir_all(folder).unwrap();
-        fs::write(folder.join(program), b"MZ").unwrap();
+        fs::write(folder.join(program), PROGRAM).unwrap();
         let mut g = entry_at(folder, &folder.join(program), true);
         g.id = format!("manual-{program}");
         g.playtime_seconds = playtime;
         g
     };
     let ports = tmp.0.join("Ports");
-    let library = [by_hand(&ports, "pd.exe", 60), by_hand(&ports, "pd.jpn.exe", 120)];
+    let library = [by_hand(&ports, &exe("pd"), 60), by_hand(&ports, &exe("pd.jpn"), 120)];
     let dirs = vec![tmp.0.to_string_lossy().to_string()];
     let mut lib = scan_and_merge(&dirs, &library);
     lib.sort_by_key(|g| g.playtime_seconds);
     let kept: Vec<(&str, u64)> = lib.iter().map(|g| (g.id.as_str(), g.playtime_seconds)).collect();
-    assert_eq!(kept, [("manual-pd.exe", 60), ("manual-pd.jpn.exe", 120)]);
+    assert_eq!(kept, [(exe("manual-pd").as_str(), 60), (exe("manual-pd.jpn").as_str(), 120)]);
 
     // A folder Mango now recognises: the entry that starts the same program is that game, whatever
     // its place in the library, and another program of the folder stays a game of its own
     let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
-    let editor = by_hand(&game, "editor.exe", 30);
-    let same = by_hand(&game, "game.exe", 7_200);
-    let copy = entry_at(&game, &game.join("game.exe"), false);
+    let editor = by_hand(&game, &exe("editor"), 30);
+    let same = by_hand(&game, &exe("game"), 7_200);
+    let copy = entry_at(&game, &game.join(exe("game")), false);
     for library in [vec![editor.clone(), same.clone()], vec![editor, copy, same]] {
         let lib = scan_and_merge(&[game.to_string_lossy().to_string()], &library);
         let mut ids: Vec<&str> = lib.iter().map(|g| g.id.as_str()).collect();
         ids.sort();
-        assert_eq!(ids, ["manual-editor.exe", "manual-game.exe"]);
+        assert_eq!(ids, [exe("manual-editor"), exe("manual-game")]);
     }
 }
 
@@ -913,7 +928,7 @@ fn the_prepare_program_gets_the_manifest_s_environment() {
     let game = tmp.manifest_game(
         "someone/game-recomp",
         serde_json::json!({ "prepare": {
-            "program": ["game.exe"],
+            "program": [exe("game")],
             "args": ["--prepare"],
             "env": { "BUILDER_HOME": "{data}/cache/tools", "NOT_TEXT": 3 },
         } }),
@@ -956,8 +971,8 @@ fn games_of_one_name_keep_their_places_whatever_found_them() {
     // Two Ocarina of Time: the scan found Longshot by its launcher and kept Ship of Harkinian as the
     // library had it, after it; the first scan had found both, in the other order
     let oot = |folder: &str| {
-        let dir = Path::new(r"I:\Emulation").join(folder);
-        GameEntry { name: "The Legend of Zelda: Ocarina of Time".into(), ..entry_at(&dir, &dir.join("game.exe"), false) }
+        let dir = Path::new(&native(r"I:\Emulation")).join(folder);
+        GameEntry { name: "The Legend of Zelda: Ocarina of Time".into(), ..entry_at(&dir, &dir.join(exe("game")), false) }
     };
     let first = vec![oot("Ship of Harkinian"), oot("Longshot")];
     let mut sorted = first.clone();
@@ -975,28 +990,31 @@ fn a_release_is_only_laid_over_a_folder_of_the_game_s_own() {
     let shared = [dirs::home_dir(), dirs::desktop_dir(), dirs::download_dir(), dirs::document_dir()];
     for dir in shared.into_iter().flatten() {
         assert!(!is_own_folder(&dir), "{}", dir.display());
-        let typed = format!("{}\\", dir.to_string_lossy().to_uppercase());
+        let typed = format!("{}{}", dir.to_string_lossy(), std::path::MAIN_SEPARATOR);
+        let typed = if cfg!(windows) { typed.to_uppercase() } else { typed };
         assert!(!is_own_folder(Path::new(&typed)), "{typed}");
         assert!(is_own_folder(&dir.join("Game")));
     }
-    for drive_or_nowhere in ["D:\\", "D:", "Game", ""] {
+    for drive_or_nowhere in ["D:\\", "D:", "Game", "", "/"] {
         assert!(!is_own_folder(Path::new(drive_or_nowhere)), "{drive_or_nowhere:?}");
     }
     // Added by its program alone: its updates went to the folder Mango was started from
-    let exe = "D:\\Games\\Port\\bin\\port.exe";
-    assert_eq!(game_folder(" ", exe), Path::new("D:\\Games\\Port\\bin"));
-    assert_eq!(game_folder("D:\\Games\\Port ", exe), Path::new("D:\\Games\\Port"));
+    let folder = native(r"D:\Games\Port");
+    let bin = Path::new(&folder).join("bin");
+    let program = bin.join(exe("port")).to_string_lossy().into_owned();
+    assert_eq!(game_folder(" ", &program), bin);
+    assert_eq!(game_folder(&format!("{folder} "), &program), Path::new(&folder));
 }
 
 #[test]
 fn a_folder_found_inside_another_joins_it() {
     // Offered apart, the inner one would be scanned even once turned down: its outer one holds it
     let groups = BTreeMap::from([
-        (PathBuf::from(r"F:\Emulation\Switch"), vec!["b"]),
-        (PathBuf::from(r"F:\Emulation"), vec!["a"]),
-        (PathBuf::from(r"F:\Emulation\Switch\Ports"), vec!["c"]),
-        (PathBuf::from(r"F:\Emulation 2"), vec!["d"]),
-        (PathBuf::from(r"I:\Emulation"), vec!["e"]),
+        (PathBuf::from(native(r"F:\Emulation\Switch")), vec!["b"]),
+        (PathBuf::from(native(r"F:\Emulation")), vec!["a"]),
+        (PathBuf::from(native(r"F:\Emulation\Switch\Ports")), vec!["c"]),
+        (PathBuf::from(native(r"F:\Emulation 2")), vec!["d"]),
+        (PathBuf::from(native(r"I:\Emulation")), vec!["e"]),
     ]);
     let folded: Vec<(String, Vec<&str>)> = fold_nested(groups, |all, more| all.extend(more))
         .into_iter()
@@ -1005,9 +1023,9 @@ fn a_folder_found_inside_another_joins_it() {
     assert_eq!(
         folded,
         [
-            (r"F:\Emulation".to_string(), vec!["a", "b", "c"]),
-            (r"F:\Emulation 2".to_string(), vec!["d"]),
-            (r"I:\Emulation".to_string(), vec!["e"]),
+            (native(r"F:\Emulation"), vec!["a", "b", "c"]),
+            (native(r"F:\Emulation 2"), vec!["d"]),
+            (native(r"I:\Emulation"), vec!["e"]),
         ]
     );
 }
@@ -1015,10 +1033,10 @@ fn a_folder_found_inside_another_joins_it() {
 #[test]
 fn a_folder_picked_by_hand_says_which_recomps_it_holds() {
     let tmp = TempDir::new();
-    for (folder, exe) in [("Donkey Kong Bananza", "dkb.exe"), (r"Ports\Tears of the Kingdom", "totk.exe")] {
+    for (folder, exe) in [("Donkey Kong Bananza", exe("dkb")), ("Ports/Tears of the Kingdom", exe("totk"))] {
         let game = tmp.0.join(folder);
         fs::create_dir_all(&game).unwrap();
-        fs::write(game.join(exe), b"MZ").unwrap();
+        fs::write(game.join(exe), PROGRAM).unwrap();
     }
     let found = recomps_in(&tmp.0);
     assert_eq!(found.path, tmp.0.to_string_lossy());
@@ -1071,7 +1089,7 @@ fn a_folder_without_repository_gets_its_game_s_box_too() {
     let tmp = TempDir::new();
     let game = tmp.0.join("The Legend of Zelda Links Awakening");
     fs::create_dir_all(&game).unwrap();
-    fs::write(game.join("lasrecomp.exe"), b"MZ").unwrap();
+    fs::write(game.join(exe("lasrecomp")), PROGRAM).unwrap();
     fs::write(game.join("icon.png"), b"png").unwrap();
     let scanned = scan_single_folder(&game).unwrap();
     assert_eq!(scanned.name, "The Legend of Zelda: Link's Awakening");
@@ -1100,14 +1118,14 @@ fn a_project_mango_installed_is_found_again_by_its_marker() {
     let tmp = TempDir::new();
     let game = tmp.0.join("Banjo-Tooie - Banjo-Tooie Recompiled");
     fs::create_dir_all(&game).unwrap();
-    for exe in ["BanjoTooieRecompiled.exe", "unins000.exe"] {
-        fs::write(game.join(exe), b"MZ").unwrap();
+    for exe in [exe("BanjoTooieRecompiled"), exe("unins000")] {
+        fs::write(game.join(exe), PROGRAM).unwrap();
     }
     fs::write(game.join(crate::updater::INSTALL_MARKER), "Vidanox/BanjoTooieRecompiled").unwrap();
     let found = scan_single_folder(&game).expect("found by its marker");
     assert_eq!((found.name.as_str(), found.platform.as_str()), ("Banjo-Tooie", "N64"));
     assert_eq!(found.repo.as_deref(), Some("Vidanox/BanjoTooieRecompiled"));
-    assert!(found.exe_path.ends_with("BanjoTooieRecompiled.exe"), "{}", found.exe_path);
+    assert!(found.exe_path.ends_with(&exe("BanjoTooieRecompiled")), "{}", found.exe_path);
 
     // Known under the id its install gave it: one entry, which keeps it
     let mut installed = found.clone();
@@ -1130,15 +1148,15 @@ fn a_game_the_library_holds_keeps_its_program() {
     let tmp = TempDir::new();
     let game = tmp.0.join("Banjo-Tooie");
     fs::create_dir_all(&game).unwrap();
-    for exe in ["BanjoTooieRecompiled.exe", "BanjoTooieRecompiled-Next.exe"] {
-        fs::write(game.join(exe), b"MZ").unwrap();
+    for exe in [exe("BanjoTooieRecompiled"), exe("BanjoTooieRecompiled-Next")] {
+        fs::write(game.join(exe), PROGRAM).unwrap();
     }
     fs::write(game.join(crate::updater::INSTALL_MARKER), "Vidanox/BanjoTooieRecompiled").unwrap();
     let mut installed = scan_single_folder(&game).unwrap();
     installed.id = "cat-banjotooierecompiled".into();
     // The program its last release brought, as the update recorded it
-    installed.exe_path = game.join("BanjoTooieRecompiled-Next.exe").to_string_lossy().into();
+    installed.exe_path = game.join(exe("BanjoTooieRecompiled-Next")).to_string_lossy().into();
     let lib = scan_and_merge(&[tmp.0.to_string_lossy().to_string()], &[installed]);
     assert_eq!(lib.len(), 1);
-    assert!(lib[0].exe_path.ends_with("BanjoTooieRecompiled-Next.exe"), "{}", lib[0].exe_path);
+    assert!(lib[0].exe_path.ends_with(&exe("BanjoTooieRecompiled-Next")), "{}", lib[0].exe_path);
 }

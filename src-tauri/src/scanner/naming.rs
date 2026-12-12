@@ -3,10 +3,8 @@
 use super::*;
 
 pub(super) fn stable_id(dir: &Path) -> String {
-    let lowered = dir
-        .to_string_lossy()
-        .to_lowercase()
-        .replace('\\', "/");
+    let text = dir.to_string_lossy();
+    let lowered = if cfg!(windows) { text.to_lowercase().replace('\\', "/") } else { text.into_owned() };
     let norm = lowered.trim_end_matches('/');
     // Simple deterministic FNV-1a 64-bit hex ID so rescans preserve playtime & artwork
     let mut hash: u64 = 0xcbf29ce484222325;

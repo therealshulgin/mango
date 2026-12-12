@@ -43,7 +43,8 @@ pub const SNES: Console = Console {
     files: snes_files,
 };
 
-pub const CONSOLES: [&Console; 2] = [&N64, &SNES];
+/// The consoles this system has an engine for.
+pub const CONSOLES: &[&Console] = if cfg!(windows) { &[&N64, &SNES] } else { &[&N64] };
 
 /// What the library takes from a ROM's header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,7 +135,7 @@ pub fn is_emulated(game: &GameEntry) -> bool {
 /// each console whose emulation is on.
 pub fn scan_with_roms(config: &MangoConfig, existing: &[GameEntry]) -> Vec<GameEntry> {
     let mut library = crate::scanner::scan_and_merge(&config.scan_dirs, existing);
-    let emulated: Vec<&Console> = CONSOLES.into_iter().filter(|c| config.emulates(c.platform)).collect();
+    let emulated: Vec<&Console> = CONSOLES.iter().copied().filter(|c| config.emulates(c.platform)).collect();
     if emulated.is_empty() {
         return library;
     }
@@ -327,13 +328,19 @@ fn leave_with_their_folder(library: &mut Vec<GameEntry>, dump_dirs: &[String]) {
     });
 }
 
+/// The disk of a ROM is there: on Windows its letter, on Linux the folder it is mounted on.
 fn drive_present(path: &Path) -> bool {
+    #[cfg(not(windows))]
+    if let Some(folder) = crate::drives::mount_folder(path) {
+        return folder.is_dir();
+    }
     path.ancestors().last().is_some_and(|root| root.exists())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system::test_kit::native;
 
     fn header(crc1: u32, code: &str) -> RomHeader {
         RomHeader {
@@ -346,14 +353,14 @@ mod tests {
 
     #[test]
     fn a_rom_becomes_an_n64_game_with_a_readable_name() {
-        let path = Path::new(r"F:\ROMS N64\Legend of Zelda, The - Ocarina of Time (Europe) (En,Fr,De).n64");
-        let entry = entry_for(path, &header(0xEC70_83B8, "NZLP"), r"C:\engine\gopher64.exe");
+        let path = native(r"F:\ROMS N64\Legend of Zelda, The - Ocarina of Time (Europe) (En,Fr,De).n64");
+        let entry = entry_for(Path::new(&path), &header(0xEC70_83B8, "NZLP"), &native(r"C:\engine\gopher64.exe"));
         assert_eq!(entry.id, "n64-ec7083b812345678");
         assert_eq!(entry.name, "The Legend of Zelda: Ocarina of Time");
         assert_eq!(entry.platform, "N64");
         assert_eq!(entry.adapter, AdapterKind::Emulated);
-        assert_eq!(entry.install_dir, r"F:\ROMS N64");
-        assert_eq!(entry.launch_args.last().map(String::as_str), Some(path.to_str().unwrap()));
+        assert_eq!(entry.install_dir, native(r"F:\ROMS N64"));
+        assert_eq!(entry.launch_args.last(), Some(&path));
         assert_eq!(entry.rom.unwrap().game_code, "NZLP");
     }
 
@@ -414,7 +421,11 @@ mod tests {
         let Some(free) = ('D'..='Z').rev().find(|l| !Path::new(&format!("{l}:\\")).exists()) else {
             return;
         };
-        let unplugged = PathBuf::from(format!(r"{free}:\ROMS\Unplugged (Europe).z64"));
+        let unplugged = match cfg!(windows) {
+            true => format!(r"{free}:\ROMS\Unplugged (Europe).z64"),
+            false => "/run/media/player/no such disk/ROMS/Unplugged (Europe).z64".to_string(),
+        };
+        let unplugged = PathBuf::from(unplugged);
         let mut library = vec![
             entry_for(&gone, &header(1, "NAAP"), engine),
             entry_for(&unplugged, &header(2, "NBBP"), engine),
@@ -466,14 +477,15 @@ mod tests {
 
     #[test]
     fn a_dump_folder_taken_out_takes_its_roms_with_it() {
-        let rom = |dir: &str, n: u32| entry_for(&Path::new(dir).join(format!("{n}.z64")), &header(n, "NGMP"), "");
+        let rom = |dir: &str, n: u32| entry_for(&Path::new(&native(dir)).join(format!("{n}.z64")), &header(n, "NGMP"), "");
         let mut recomp = rom(r"D:\Out", 5);
         recomp.adapter = AdapterKind::RecompManifest;
         recomp.rom = None;
         let mut library = vec![rom(r"D:\Out", 1), rom(r"D:\Out\sub", 2), rom(r"D:\In", 3), rom(r"D:\Out", 4), recomp];
         library[1].playtime_seconds = 60;
         library[3].hidden = true;
-        leave_with_their_folder(&mut library, &[r"d:\in\".to_string()]);
+        // Whatever its case on Windows
+        leave_with_their_folder(&mut library, &[native(if cfg!(windows) { r"d:\in\" } else { r"D:\In\" })]);
         let names: Vec<&str> = library.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["2", "3", "5"]);
     }

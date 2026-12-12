@@ -10,6 +10,10 @@ pub struct Instance {
     /// it: each one opens then.
     #[cfg(windows)]
     event: isize,
+    /// A socket both know by its name, without a file: it goes with the process, whatever ends
+    /// it. `None` when the system refused it: each one opens then.
+    #[cfg(not(windows))]
+    socket: Option<std::os::unix::net::UnixListener>,
 }
 
 #[cfg(windows)]
@@ -58,14 +62,41 @@ impl Instance {
 
 #[cfg(not(windows))]
 impl Instance {
-    pub fn claim(_data_dir: &Path) -> Option<Self> {
-        Some(Instance {})
+    /// `None` when a Mango is already open on this data folder.
+    pub fn claim(data_dir: &Path) -> Option<Self> {
+        use sha2::{Digest, Sha256};
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
+
+        // One name per folder, whatever path leads to it: a digest, as names are short
+        let dir = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+        let digest = Sha256::digest(dir.as_os_str().as_bytes());
+        let name: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
+        let Ok(address) = SocketAddr::from_abstract_name(format!("mango-{name}")) else {
+            return Some(Instance { socket: None });
+        };
+        match UnixListener::bind_addr(&address) {
+            Ok(socket) => Some(Instance { socket: Some(socket) }),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                // To be connected to is to be called
+                let _ = UnixStream::connect_addr(&address);
+                None
+            }
+            Err(_) => Some(Instance { socket: None }),
+        }
     }
 
-    pub fn on_call(self, _show: impl Fn() + Send + 'static) {}
+    /// Runs `show` each time another Mango is started on this data folder.
+    pub fn on_call(self, show: impl Fn() + Send + 'static) {
+        let Some(socket) = self.socket else {
+            return;
+        };
+        std::thread::spawn(move || socket.incoming().flatten().for_each(|_| show()));
+    }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
@@ -85,7 +116,8 @@ mod tests {
         first.on_call(move || call.send(()).unwrap());
         assert!(calls.recv_timeout(Duration::from_secs(5)).is_ok());
         // The same folder under another path
-        assert!(Instance::claim(&portable.join("..").join("DATA")).is_none());
+        let same = if cfg!(windows) { "DATA" } else { "data" };
+        assert!(Instance::claim(&portable.join("..").join(same)).is_none());
         assert!(calls.recv_timeout(Duration::from_secs(5)).is_ok());
 
         // A portable copy, with its own data, opens beside it

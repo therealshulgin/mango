@@ -76,8 +76,8 @@ pub fn is_plain_exe_name(file: &str) -> bool {
 /// The program `item` names, in the folder of `game`'s exe, when it is there.
 pub fn program(game: &GameEntry, item: &CatalogItem) -> Option<PathBuf> {
     let name = item.exe.as_deref().filter(|e| is_plain_exe_name(e))?;
-    let path = Path::new(&game.exe_path).parent()?.join(name);
-    path.is_file().then_some(path)
+    let path = Path::new(&game.exe_path).parent()?.join(crate::system::program_name(name));
+    crate::system::is_program(&path).then_some(path)
 }
 
 const ROM_EXTENSIONS: [&str; 2] = ["sfc", "smc"];
@@ -380,7 +380,7 @@ async fn give_player_one(setup: Setup, dir: &Path) {
     match setup {
         Setup::SnesRecomp => snesrecomp_controller(dir).await,
         Setup::Dkc | Setup::FZeroRecomp => {
-            let plugged = tokio::task::spawn_blocking(crate::emulation::quit_combo::plugged).await.unwrap_or(false);
+            let plugged = tokio::task::spawn_blocking(crate::system::controller_plugged).await.unwrap_or(false);
             if !plugged {
                 return;
             }
@@ -412,16 +412,17 @@ fn name_rom_in_cfg(dir: &Path, rom: &Path) {
     }
 }
 
-/// Where Phase Distorter keeps the EarthBound it imported.
+/// Where Phase Distorter keeps the EarthBound it imported: in the player's data folder, as SDL
+/// names it.
 fn earthbound_pack() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|appdata| {
-        PathBuf::from(appdata).join("ebsrc").join("EarthBoundCpp").join("earthbound.ebpak")
-    })
+    let data = if cfg!(windows) { std::env::var_os("APPDATA").map(PathBuf::from) } else { dirs::data_dir() };
+    data.map(|data| data.join("ebsrc").join("EarthBoundCpp").join("earthbound.ebpak"))
 }
 
 /// Phase Distorter imports its ROM without a window, then leaves: `--import-rom <rom> --import-only`.
 async fn import_rom(exe: &Path, rom: &Path) -> bool {
     let mut command = tokio::process::Command::new(exe);
+    crate::system::own_env(command.as_std_mut());
     command
         .arg("--import-rom")
         .arg(rom)

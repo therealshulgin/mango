@@ -1,0 +1,271 @@
+//! Starting a game and following it until it ends.
+
+#[cfg(windows)]
+mod elevated;
+mod stop;
+
+pub use self::stop::stop_game_process;
+use crate::config::save_library;
+use crate::models::{AdapterKind, GameEntry, GameStatusEvent};
+use crate::system;
+use chrono::Utc;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::process::{Child, Command};
+
+pub struct RunningProcess {
+    pub pid: u32,
+    pub started_at: Instant,
+    pub elevated: bool,
+    /// When the game was asked to close: asked again later, it is forced to.
+    pub asked_to_close: Option<Instant>,
+}
+
+pub struct AppState {
+    pub config: Mutex<crate::models::MangoConfig>,
+    pub library: Mutex<Vec<GameEntry>>,
+    pub running: Arc<Mutex<HashMap<String, RunningProcess>>>,
+}
+
+fn lock_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Removes an uncommitted launch reservation from `state.running` if spawning or UAC fails/cancels.
+struct LaunchReservation {
+    running: Arc<Mutex<HashMap<String, RunningProcess>>>,
+    game_id: String,
+    committed: bool,
+}
+
+impl Drop for LaunchReservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            lock_recover(&self.running).remove(&self.game_id);
+        }
+    }
+}
+
+fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a Path {
+    if let Some(parent) = exe_path.parent().filter(|p| !p.as_os_str().is_empty() && p.is_dir()) {
+        return parent;
+    }
+    let data = Path::new(&game.data_dir);
+    if !data.as_os_str().is_empty() && data.is_dir() {
+        return data;
+    }
+    let install = Path::new(&game.install_dir);
+    if !install.as_os_str().is_empty() && install.is_dir() {
+        return install;
+    }
+    Path::new(".")
+}
+
+/// What starts `game` past its project's own screen: LASRecomp's `--play`, or the command the
+/// catalog checked for its project (`--game dk64` skips an N64 recomp's menu). Nothing for an
+/// emulated game, which gopher64 opens straight away.
+pub fn direct_args(game: &GameEntry) -> Vec<String> {
+    match game.adapter {
+        AdapterKind::Emulated => Vec::new(),
+        AdapterKind::LasRecomp => vec!["--play".into()],
+        _ => game
+            .repo
+            .as_deref()
+            .and_then(crate::catalog::find_by_repo)
+            .map(|item| item.play_args)
+            .unwrap_or_default(),
+    }
+}
+
+/// Starts the game's program: it, its number, and whether Windows asked for an administrator.
+async fn start(game: &GameEntry) -> Result<(Child, u32, bool), String> {
+    let exe_path = Path::new(&game.exe_path);
+    let work_dir = resolve_working_directory(exe_path, game);
+    system::let_run(exe_path);
+    let mut cmd = Command::new(exe_path);
+    system::own_env(cmd.as_std_mut());
+    cmd.current_dir(work_dir).args(&game.launch_args).envs(&game.launch_env);
+    #[cfg(windows)]
+    if exe_path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")) {
+        cmd.creation_flags(0x08000000);
+    }
+    // A group of its own: what the game starts is found again, even once its parent has ended
+    #[cfg(not(windows))]
+    cmd.process_group(0);
+    #[cfg(not(windows))]
+    if system::must_unpack_itself(exe_path) {
+        cmd.env("APPIMAGE_EXTRACT_AND_RUN", "1");
+    }
+    match cmd.spawn() {
+        Ok(child) => {
+            let pid = child.id().unwrap_or(0);
+            Ok((child, pid, false))
+        }
+        #[cfg(windows)]
+        Err(e) if e.raw_os_error() == Some(elevated::NEEDS_ELEVATION) => {
+            let (child, pid) =
+                elevated::spawn_elevated(exe_path, work_dir, &game.launch_args, &game.launch_env).await?;
+            Ok((child, pid, true))
+        }
+        Err(e) => Err(format!("{} : {}", game.name, e)),
+    }
+}
+
+pub async fn launch_game_process(
+    app: AppHandle,
+    game: GameEntry,
+    minimize: bool,
+) -> Result<(), String> {
+    let exe_path = Path::new(&game.exe_path);
+    if !exe_path.is_file() {
+        return Err(format!("EXE_NOT_FOUND|{}", game.exe_path));
+    }
+
+    let state = app.state::<AppState>();
+    let mut reservation = {
+        let mut running = lock_recover(&state.running);
+        if running.contains_key(&game.id) {
+            return Err("ALREADY_RUNNING".into());
+        }
+        running.insert(
+            game.id.clone(),
+            RunningProcess {
+                pid: 0,
+                started_at: Instant::now(),
+                elevated: false,
+                asked_to_close: None,
+            },
+        );
+        LaunchReservation {
+            running: Arc::clone(&state.running),
+            game_id: game.id.clone(),
+            committed: false,
+        }
+    };
+
+    let (mut child, pid, elevated) = start(&game).await?;
+    // Its window may open behind Mango if the player touched the mouse meanwhile
+    #[cfg(windows)]
+    if pid != 0 {
+        crate::front::hand_over(pid);
+    }
+
+    let now_iso = Utc::now().to_rfc3339();
+    let game_id = game.id.clone();
+
+    let current_playtime = {
+        let mut lib = lock_recover(&state.library);
+        let mut pt = game.playtime_seconds;
+        if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
+            entry.last_played = Some(now_iso.clone());
+            pt = entry.playtime_seconds;
+        }
+        let _ = save_library(&lib);
+        pt
+    };
+
+    {
+        let mut running = lock_recover(&state.running);
+        running.insert(
+            game_id.clone(),
+            RunningProcess {
+                pid,
+                started_at: Instant::now(),
+                elevated,
+                asked_to_close: None,
+            },
+        );
+        reservation.committed = true;
+    }
+
+    let _ = app.emit(
+        "game-status",
+        GameStatusEvent {
+            game_id: game_id.clone(),
+            running: true,
+            playtime_seconds: current_playtime,
+            last_played: Some(now_iso),
+        },
+    );
+
+    if minimize {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.minimize();
+        }
+    }
+
+    let app_clone = app.clone();
+    let gid = game_id.clone();
+    tokio::spawn(async move {
+        let _ = child.wait().await;
+        let state = app_clone.state::<AppState>();
+        let elapsed = {
+            let mut running = lock_recover(&state.running);
+            running
+                .remove(&gid)
+                .map(|r| r.started_at.elapsed().as_secs())
+                .unwrap_or(0)
+        };
+
+        let (total_playtime, last_played) = {
+            let mut lib = lock_recover(&state.library);
+            let mut pt = 0u64;
+            let mut lp = None;
+            if let Some(entry) = lib.iter_mut().find(|g| g.id == gid) {
+                entry.playtime_seconds = entry.playtime_seconds.saturating_add(elapsed);
+                pt = entry.playtime_seconds;
+                lp = entry.last_played.clone();
+            }
+            let _ = save_library(&lib);
+            (pt, lp)
+        };
+
+        let _ = app_clone.emit(
+            "game-status",
+            GameStatusEvent {
+                game_id: gid,
+                running: false,
+                playtime_seconds: total_playtime,
+                last_played,
+            },
+        );
+
+        // Avoid stealing focus back from a real game window if `exe_path` was a fast-exiting bootstrapper
+        if minimize && elapsed >= 5 {
+            if let Some(win) = app_clone.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+        }
+    });
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_game_starts_past_its_project_s_screen_where_mango_knows_how() {
+        let game = |adapter: &str, repo: Option<&str>| -> GameEntry {
+            serde_json::from_value(serde_json::json!({
+                "id": "game-1", "name": "Game", "platform": "N64", "adapter": adapter,
+                "install_dir": "", "data_dir": "", "exe_path": "", "launch_args": [], "repo": repo,
+                "launch_env": {}, "accent_color": "#E4000F", "playtime_seconds": 0,
+                "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+            }))
+            .unwrap()
+        };
+        // Checked in the project's code: its menu is skipped once its ROM was chosen there
+        assert_eq!(direct_args(&game("recomp_manifest", Some("Vidanox/BanjoTooieRecompiled"))), ["--game", "bt"]);
+        assert_eq!(direct_args(&game("las_recomp", None)), ["--play"]);
+        // Not known how, or nothing to skip
+        assert!(direct_args(&game("recomp_manifest", Some("Zelda64Recomp/Zelda64Recomp"))).is_empty());
+        assert!(direct_args(&game("recomp_manifest", Some("someone/unknown"))).is_empty());
+        assert!(direct_args(&game("emulated", None)).is_empty());
+    }
+}

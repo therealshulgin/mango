@@ -224,7 +224,7 @@ pub(super) struct DownloadedRelease {
     _staging_guard: StagingGuard,
 }
 
-/// Finds the release of `repo` Mango installs and downloads its Windows build into staging,
+/// Finds the release of `repo` Mango installs and downloads its build for this system into staging,
 /// reporting progress under `op_id`.
 pub(super) async fn download_release(
     app: &AppHandle,
@@ -239,7 +239,7 @@ pub(super) async fn download_release(
     let download_url = info
         .download_url
         .clone()
-        .ok_or_else(|| format!("RELEASE_NO_WINDOWS|{}", repo))?;
+        .ok_or_else(|| no_build(repo))?;
     let raw_asset = info
         .asset_name
         .clone()
@@ -291,7 +291,7 @@ pub(super) async fn unpack_release(
     fs::create_dir_all(target_dir).map_err(|e| e.to_string())?;
     let _ = fs::write(target_dir.join(INSTALL_MARKER), repo);
 
-    if !release.asset_name.to_lowercase().ends_with(".zip") {
+    if is_lone_program(&release.asset_name) {
         // A lone program, the only file of the staging folder
         fs::copy(&release.archive_path, target_dir.join(&release.asset_name))
             .map_err(|e| e.to_string())?;
@@ -300,7 +300,7 @@ pub(super) async fn unpack_release(
     emit_progress(app, op_id, title, "extract", 0.78, ProgressText::key("progress.extractInstall"), None, false);
     let ap = release.archive_path.clone();
     let ed = release.staging_root.join("unpacked");
-    let unpacked_root = tokio::task::spawn_blocking(move || extract_zip_clean(&ap, &ed))
+    let unpacked_root = tokio::task::spawn_blocking(move || unpack_files(&ap, &ed))
         .await
         .map_err(|e| e.to_string())??;
 

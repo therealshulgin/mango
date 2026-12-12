@@ -4,6 +4,7 @@
 use super::*;
 
 /// Returns `false` only when the drive letter or UNC share hosting `path_str` is unreachable.
+#[cfg(windows)]
 pub(super) fn drive_root_exists(path_str: &str) -> bool {
     match Path::new(path_str).components().next() {
         Some(Component::Prefix(p)) => match p.kind() {
@@ -24,6 +25,13 @@ pub(super) fn drive_root_exists(path_str: &str) -> bool {
     }
 }
 
+/// Returns `false` only when the external disk hosting `path_str` is not there: its folder goes
+/// with it (`/run/media/player/Games`).
+#[cfg(not(windows))]
+pub(super) fn drive_root_exists(path_str: &str) -> bool {
+    crate::drives::mount_folder(Path::new(path_str)).is_none_or(|folder| folder.is_dir())
+}
+
 /// Resolves `.` and `..` components without touching the disk.
 pub(super) fn normalize_lexical(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
@@ -39,13 +47,16 @@ pub(super) fn normalize_lexical(p: &Path) -> PathBuf {
     out
 }
 
-/// How a folder is compared: lexically, case-insensitively, without a trailing separator.
+/// How a folder is compared: lexically, without a trailing separator, and whatever its case on
+/// Windows, where `Games` and `games` are one folder.
 pub(crate) fn path_key(p: &Path) -> String {
-    normalize_lexical(p)
-        .to_string_lossy()
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_lowercase()
+    let path = normalize_lexical(p);
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    } else {
+        text.trim_end_matches('/').to_string()
+    }
 }
 
 /// The folder of a game: the one it was added with, else the one its program is in.
@@ -65,15 +76,19 @@ pub(crate) fn is_own_folder(dir: &Path) -> bool {
         && !shared.iter().flatten().any(|d| path_key(d) == path_key(dir))
 }
 
-/// True when `child` lies strictly inside `root` (lexical, case-insensitive comparison).
+/// True when `child` lies strictly inside `root` (lexical comparison, as `path_key` makes it).
 pub fn path_within(child: &Path, root: &Path) -> bool {
     let c = path_key(child);
     let r = path_key(root);
-    !r.is_empty() && c.len() > r.len() && c.starts_with(&r) && c.as_bytes()[r.len()] == b'\\'
+    !r.is_empty()
+        && c.len() > r.len()
+        && c.starts_with(&r)
+        && c.as_bytes()[r.len()] == std::path::MAIN_SEPARATOR as u8
 }
 
 /// First-level folders of `%LOCALAPPDATA%` that belong to Windows or to other programs. A recomp
 /// keeps its files in a folder of its own there (`{local}\heylisten\...`), never in one of these.
+#[cfg(windows)]
 pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
     "microsoft", "packages", "programs", "temp", "google", "mozilla", "discord", "nvidia",
     "nvidia corporation", "amd", "intel", "steam", "comms", "connecteddevicesplatform",
@@ -83,25 +98,45 @@ pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
     "application data", "history", "temporary internet files",
 ];
 
-/// `%LOCALAPPDATA%` and the first folder below it that `path` lies in (lowercase), if any.
+/// First-level folders of `~/.local/share` and `~/.config` that belong to the desktop or to other
+/// programs (lowercase): what some hold is started with the session, or by a terminal.
+#[cfg(not(windows))]
+pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
+    "applications", "autostart", "autostart-scripts", "bash-completion", "chromium", "containers", "dbus-1",
+    "dconf", "discord", "environment.d", "evolution", "fish", "flatpak", "fontconfig", "fonts", "gnome-shell",
+    "google-chrome", "gtk-2.0", "gtk-3.0", "gtk-4.0", "gvfs-metadata", "heroic", "hypr", "i3", "icons", "ibus",
+    "kde", "kdedefaults", "keyrings", "kio", "knewstuff3", "konsole", "kwalletd", "kwin", "lutris", "mango",
+    "mangohud", "menus", "mime", "mozilla", "nautilus", "nautilus-python", "nvim", "pipewire", "plasma",
+    "plasma-workspace", "pulse", "recomplauncher", "steam", "sway", "systemd", "themes", "trash", "vim",
+    "vulkan", "waybar", "wireplumber", "xdg-desktop-portal", "xorg", "zsh",
+];
+
+/// Where programs keep their files in the player's home: `%LOCALAPPDATA%`, or `~/.local/share`
+/// and `~/.config`, which a manifest calls `{local}` and `{config}`.
+fn app_roots() -> Vec<PathBuf> {
+    let config = if cfg!(windows) { None } else { dirs::config_dir() };
+    dirs::data_local_dir().into_iter().chain(config).collect()
+}
+
+/// The folder of `app_roots` `path` lies in and the first one below it, if any. Its name is in
+/// lowercase on Windows.
 pub(super) fn local_app_folder(path: &Path) -> Option<(PathBuf, String)> {
-    let local = dirs::data_local_dir()?;
-    if !path_within(path, &local) {
-        return None;
-    }
-    // `path_within` checked that the key goes on after the root with a backslash
-    let (key, root) = (path_key(path), path_key(&local));
-    let first = key[root.len() + 1..].split('\\').next().unwrap_or("").to_string();
-    Some((local, first))
+    let root = app_roots().into_iter().find(|root| path_within(path, root))?;
+    // `path_within` checked that the key goes on after the root with a separator
+    let (key, start) = (path_key(path), path_key(&root).len() + 1);
+    let first = key[start..].split(std::path::MAIN_SEPARATOR).next().unwrap_or("").to_string();
+    Some((root, first))
+}
+
+fn is_shared(first: &str) -> bool {
+    SHARED_LOCAL_DIRS.contains(&first.to_lowercase().as_str())
 }
 
 /// True when a path stays inside the game folder, or inside a folder of `%LOCALAPPDATA%` that is
 /// not one of Windows' or another program's. Second barrier before running a prepare program:
 /// the scanner itself only keeps what `is_allowed_manifest_path` accepts.
 pub fn is_allowed_game_path(path: &Path, install: &Path) -> bool {
-    path_within(path, install)
-        || local_app_folder(path)
-            .is_some_and(|(_, first)| !SHARED_LOCAL_DIRS.contains(&first.as_str()))
+    path_within(path, install) || local_app_folder(path).is_some_and(|(_, first)| !is_shared(&first))
 }
 
 /// Where a manifest may point Mango: inside the game folder, or inside the project's own
@@ -115,10 +150,10 @@ pub(super) fn is_allowed_manifest_path(path: &Path, install: &Path, repo: Option
     let Some((local, first)) = local_app_folder(path) else {
         return false;
     };
-    let project = repo.and_then(|r| r.rsplit('/').next()).map(|p| p.trim().to_lowercase());
-    project.as_deref() == Some(first.as_str())
+    let project = repo.and_then(|r| r.rsplit('/').next()).map(str::trim);
+    project.is_some_and(|project| project.to_lowercase() == first.to_lowercase())
         && crate::catalog::is_safe_folder_name(&first)
-        && !SHARED_LOCAL_DIRS.contains(&first.as_str())
+        && !is_shared(&first)
         && is_itself_on_disk(&local, &first)
         && stays_in_root_on_disk(path, &local.join(&first))
 }
@@ -132,7 +167,7 @@ pub(super) fn is_itself_on_disk(local: &Path, first: &str) -> bool {
     else {
         return false;
     };
-    real.file_name().is_some_and(|name| name.to_string_lossy().to_lowercase() == first)
+    real.file_name().is_some_and(|name| name.to_string_lossy().to_lowercase() == first.to_lowercase())
         || !crate::guards::path_starts_with_ci(&real, &real_local)
 }
 
@@ -146,12 +181,14 @@ pub(super) fn stays_in_root_on_disk(path: &Path, root: &Path) -> bool {
     }
 }
 
+/// A manifest's path or argument, its separators as this system writes them.
 pub(super) fn expand_template(raw: &str, install: &Path, data: &Path) -> String {
-    fill_templates(raw, install, data).replace('/', "\\")
+    let other = if cfg!(windows) { '/' } else { '\\' };
+    fill_templates(raw, install, data).replace(other, std::path::MAIN_SEPARATOR_STR)
 }
 
 /// The folders a manifest names by a template: `{local}` and `{config}` are the player's
-/// `%LOCALAPPDATA%` and `%APPDATA%`.
+/// `%LOCALAPPDATA%` and `%APPDATA%`, or `~/.local/share` and `~/.config`.
 pub(crate) fn fill_templates(raw: &str, install: &Path, data: &Path) -> String {
     let known = |dir: Option<PathBuf>| {
         dir.unwrap_or_else(|| PathBuf::from(".")).to_string_lossy().to_string()

@@ -589,6 +589,7 @@ export const en: Record<keyof typeof fr, string> = {
     "Project not found ({repo}): its repository was deleted, renamed or made private.",
   "err.releaseNone": "{repo} has not published a downloadable version yet.",
   "err.releaseNoWindows": "No Windows build in the releases of {repo}.",
+  "err.releaseNoLinux": "No Linux build in the releases of {repo}.",
   "err.githubRateLimit":
     "GitHub request limit reached. Try again in {minutes} min.",
   "err.installNoExe":
@@ -615,10 +616,10 @@ export const en: Record<keyof typeof fr, string> = {
   "err.downloadTooLarge": "Download refused: the file is too large.",
   "err.downloadStalled": "Download interrupted: the network stopped responding.",
   "err.downloadInterrupted": "Download interrupted: {detail}",
-  "err.zipInvalid": "Unreadable ZIP archive.",
-  "err.zipUnreadable": "Unreadable ZIP archive: {detail}",
-  "err.zipTooManyFiles": "ZIP archive refused: more than {max} files.",
-  "err.zipTooLarge": "ZIP archive refused: too large once extracted.",
+  "err.zipInvalid": "Unreadable archive.",
+  "err.zipUnreadable": "Unreadable archive: {detail}",
+  "err.zipTooManyFiles": "Archive refused: more than {max} files.",
+  "err.zipTooLarge": "Archive refused: too large once extracted.",
   "err.copyFailed": "Could not copy to {path}: {detail}",
   "err.installNoParent": "No install folder chosen.",
   "err.installPathRefused": "Install folder refused.",

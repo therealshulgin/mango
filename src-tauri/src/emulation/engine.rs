@@ -41,7 +41,8 @@ pub struct Archive {
     pub skip: &'static [&'static str],
 }
 
-/// gopher64 1.2.4 for Windows x64, tested with Mango on 2026-12-10 (HANDOVER-18).
+/// gopher64 1.2.4 for Windows x64, tested with Mango on 2026-12-10.
+#[cfg(windows)]
 pub const GOPHER64: EnginePin = EnginePin {
     id: "gopher64",
     name: "gopher64",
@@ -54,8 +55,24 @@ pub const GOPHER64: EnginePin = EnginePin {
     archive: None,
 };
 
+/// The same gopher64 for Linux x64. Linux programs carry no signature: its SHA-256 is the one its
+/// release page gives.
+#[cfg(not(windows))]
+pub const GOPHER64: EnginePin = EnginePin {
+    id: "gopher64",
+    name: "gopher64",
+    version: "1.2.4",
+    file_name: "gopher64",
+    url: "https://github.com/gopher64/gopher64/releases/download/v1.2.4/gopher64-linux-x86_64",
+    size: 60_960_792,
+    sha256: "D8D342936D5178EC9ECCF7E9D793AE11B8FAE57C9B98481D65CC3542901D9AB3",
+    signer: None,
+    archive: None,
+};
+
 /// ares v148 for Windows x64, tested with Mango on 2026-12-12: the SNES engine. Its builds are not
 /// signed, its zip is pinned by its SHA-256. Its shaders, 5,000 files Mango never uses, stay out.
+/// ares publishes no build for Linux.
 pub const ARES: EnginePin = EnginePin {
     id: "ares",
     name: "ares",
@@ -263,6 +280,7 @@ async fn install_from(
     if fs::rename(&part, &exe).is_err() {
         fs::copy(&part, &exe).map_err(|e| e.to_string())?;
     }
+    crate::system::let_run(&exe);
     write_portable_marker(pin)?;
     let imported = import_previous_saves(dirs::config_dir().map(|d| d.join(pin.id)), &data_dir(pin));
     let done = match imported {
@@ -460,8 +478,10 @@ mod tests {
         };
         let path = PathBuf::from(path);
         assert_eq!(check_download(&path, &GOPHER64), Ok(()));
-        assert!(runtimes::is_signed_by(&path, GOPHER64.signer.unwrap()));
-        assert!(!runtimes::is_signed_by(&path, "Someone Else"));
+        if let Some(signer) = GOPHER64.signer {
+            assert!(runtimes::is_signed_by(&path, signer));
+            assert!(!runtimes::is_signed_by(&path, "Someone Else"));
+        }
     }
 
     /// Before a release: the pinned build is still published, at its pinned size.

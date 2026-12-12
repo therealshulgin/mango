@@ -262,28 +262,29 @@ fn regions_of(name: &str) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system::test_kit::native;
 
     #[test]
     fn a_hack_without_its_own_box_takes_its_games() {
-        let zelda = fallback_box_urls(r"F:\SNES\Legend of Zelda, The - Godess of Wisdom (E).zip", "SNES", Some("THE LEGEND OF ZELDA"));
+        let zelda = fallback_box_urls(&native(r"F:\SNES\Legend of Zelda, The - Godess of Wisdom (E).zip"), "SNES", Some("THE LEGEND OF ZELDA"));
         assert!(zelda.first().is_some_and(|u| u.contains("A%20Link%20to%20the%20Past") || u.contains("A Link to the Past")), "{zelda:?}");
         // Its header says another name: the start of its file name tells the game
-        let parallel = fallback_box_urls(r"F:\SNES\Legend of Zelda, The - Parallel Worlds.zip", "SNES", Some("ZELDA PARALLEL REMODE"));
+        let parallel = fallback_box_urls(&native(r"F:\SNES\Legend of Zelda, The - Parallel Worlds.zip"), "SNES", Some("ZELDA PARALLEL REMODE"));
         assert!(parallel.first().is_some_and(|u| u.contains("Link")), "{parallel:?}");
-        let crystals = fallback_box_urls(r"F:\SNES\Final Fantasy III - The Eternal Crystals v10.8.3 by MetroidQuest (Hack).zip", "SNES", Some("FINAL FANTASY 3"));
+        let crystals = fallback_box_urls(&native(r"F:\SNES\Final Fantasy III - The Eternal Crystals v10.8.3 by MetroidQuest (Hack).zip"), "SNES", Some("FINAL FANTASY 3"));
         assert!(crystals.first().is_some_and(|u| u.contains("Final%20Fantasy%20III") || u.contains("Final Fantasy III")), "{crystals:?}");
-        let metroid = fallback_box_urls(r"F:\SNES\Metroid Super Zero Mission.zip", "SNES", Some("Super Metroid"));
+        let metroid = fallback_box_urls(&native(r"F:\SNES\Metroid Super Zero Mission.zip"), "SNES", Some("Super Metroid"));
         assert!(metroid.first().is_some_and(|u| u.contains("Super%20Metroid") || u.contains("Super Metroid")), "{metroid:?}");
         // The game's own box before a re-release's, and more than one to try
         assert!(!metroid[0].contains("Virtual") && metroid.len() > 1, "{metroid:?}");
         // A prototype of a game libretro has no box for keeps none
-        assert!(fallback_box_urls(r"F:\SNES\Spot Goes to Hollywood (USA) (Proto) (1995-08-05).zip", "SNES", Some("SPOT GOES TO HOLLYWD")).is_empty());
-        assert!(fallback_box_urls(r"F:\SNES\Hyper Street Kart..zip", "SNES", None).is_empty());
+        assert!(fallback_box_urls(&native(r"F:\SNES\Spot Goes to Hollywood (USA) (Proto) (1995-08-05).zip"), "SNES", Some("SPOT GOES TO HOLLYWD")).is_empty());
+        assert!(fallback_box_urls(&native(r"F:\SNES\Hyper Street Kart..zip"), "SNES", None).is_empty());
     }
 
     /// The name of the box `box_urls` tries right after the ROM's own name.
     fn first_found(rom: &str) -> Option<String> {
-        let urls = box_urls(&format!(r"F:\ROMS N64\{rom}.n64"), "N64", None);
+        let urls = box_urls(&native(&format!(r"F:\ROMS N64\{rom}.n64")), "N64", None);
         let next = urls.get(1)?;
         let encoded = next.rsplit('/').next()?.trim_end_matches(".png");
         listed("N64")
@@ -293,10 +294,10 @@ mod tests {
 
     #[test]
     fn a_rom_named_as_no_intro_does_is_asked_for_first() {
-        let urls = box_urls(r"F:\ROMS N64\Super Mario 64 (Europe) (En,Fr,De).n64", "N64", None);
+        let urls = box_urls(&native(r"F:\ROMS N64\Super Mario 64 (Europe) (En,Fr,De).n64"), "N64", None);
         assert_eq!(urls[0], format!("{N64_BOXES}Super%20Mario%2064%20%28Europe%29%20%28En%2CFr%2CDe%29.png"));
         // A 64DD disk's own name, in its list
-        let urls = box_urls(r"C:\SimCity 64 (Japan).n64", "N64", None);
+        let urls = box_urls(&native(r"C:\SimCity 64 (Japan).n64"), "N64", None);
         assert_eq!(urls[0], format!("{DISK_BOXES}SimCity%2064%20%28Japan%29.png"));
     }
 
@@ -329,28 +330,28 @@ mod tests {
     #[test]
     fn another_game_s_box_is_never_taken() {
         // A sequel is not its first game, a studio not its neighbour
-        let urls = box_urls(r"C:\Kyojin no Doshin - Kaiho Sensen Chibikkochikko dai Shugo! (JP).n64", "N64", None);
+        let urls = box_urls(&native(r"C:\Kyojin no Doshin - Kaiho Sensen Chibikkochikko dai Shugo! (JP).n64"), "N64", None);
         assert!(!urls.iter().any(|u| u.ends_with("/Kyojin%20no%20Doshin%20%28Japan%29.png")), "{urls:?}");
-        let urls = box_urls(r"C:\Mario Artist - Paint Studio (Japan).n64", "N64", None);
+        let urls = box_urls(&native(r"C:\Mario Artist - Paint Studio (Japan).n64"), "N64", None);
         assert!(!urls.iter().any(|u| u.contains("Talent") || u.contains("Polygon")), "{urls:?}");
         // Nothing alike: the ROM's own name only
-        assert_eq!(box_urls(r"C:\Zzyzx Unknown Homebrew (Europe).n64", "N64", None).len(), 1);
+        assert_eq!(box_urls(&native(r"C:\Zzyzx Unknown Homebrew (Europe).n64"), "N64", None).len(), 1);
         // An SNES ROM, zipped: its own box first, from the SNES collection, then the USA one
-        let urls = box_urls(r"F:\SNES\Super Metroid (Europe) (En,Fr,De).zip", "SNES", None);
+        let urls = box_urls(&native(r"F:\SNES\Super Metroid (Europe) (En,Fr,De).zip"), "SNES", None);
         assert_eq!(urls[0], format!("{SNES_BOXES}Super%20Metroid%20%28Europe%29%20%28En%2CFr%2CDe%29.png"));
         assert!(urls[1].starts_with(SNES_BOXES) && urls[1].contains("Super%20Metroid"), "{urls:?}");
         // Never an N64 box for an SNES game
-        assert!(box_urls(r"F:\SNES\Super Mario 64 (Europe).zip", "SNES", None).iter().all(|u| u.starts_with(SNES_BOXES)));
+        assert!(box_urls(&native(r"F:\SNES\Super Mario 64 (Europe).zip"), "SNES", None).iter().all(|u| u.starts_with(SNES_BOXES)));
     }
 
     #[test]
     fn the_catalog_s_box_for_the_cartridge_comes_after_the_same_title() {
         let catalog = "https://example.org/catalog-box.png".to_string();
-        let urls = box_urls(r"C:\Daikatana (Europe) (En,Fr,De).n64", "N64", Some(catalog.clone()));
+        let urls = box_urls(&native(r"C:\Daikatana (Europe) (En,Fr,De).n64"), "N64", Some(catalog.clone()));
         // No box of this very title: the catalog's, before the one holding the title
         assert_eq!(urls[1], catalog);
         assert!(urls[2].contains("John%20Romero"));
-        let urls = box_urls(r"C:\Quake 64 (Europe).n64", "N64", Some(catalog.clone()));
+        let urls = box_urls(&native(r"C:\Quake 64 (Europe).n64"), "N64", Some(catalog.clone()));
         assert!(urls[1].ends_with("/Quake%20%28Europe%29.png"), "{urls:?}");
         assert!(urls.contains(&catalog));
     }

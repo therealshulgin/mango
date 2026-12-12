@@ -1,4 +1,5 @@
 use super::*;
+use crate::system::test_kit::{exe, native, PROGRAM};
 
 struct TempDir(PathBuf);
 
@@ -9,13 +10,13 @@ impl TempDir {
         TempDir(p)
     }
     fn file(&self, rel: &str, data: &[u8]) -> PathBuf {
-        let p = self.0.join(rel);
+        let p = self.0.join(native(rel));
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, data).unwrap();
         p
     }
     fn dir(&self, rel: &str) -> PathBuf {
-        let p = self.0.join(rel);
+        let p = self.0.join(native(rel));
         std::fs::create_dir_all(&p).unwrap();
         p
     }
@@ -459,7 +460,7 @@ fn a_dump_listed_without_its_size_is_checked_on_files_that_fit_only() {
 
 #[test]
 fn the_game_s_own_folder_is_never_its_dump() {
-    // HANDOVER-16: Wonder installed inside its extracted dump got that folder offered, and its
+    // Wonder installed inside its extracted dump got that folder offered, and its
     // builder refused it ("Keep the dump, output and build cache in separate folders")
     let manifest: &[u8] =
         br#"{"format": 1, "game": {"kind": "folder", "check": {"file": "exefs/main"}}}"#;
@@ -518,7 +519,7 @@ fn the_library_looks_for_roms_in_folders_of_roms() {
     let shelf = tmp.file(r"ROMs\Nintendo\N64\Europe\Mario\mario.z64", &rom);
     // Five folders down at most, and never in an installed game: its ROM is its own
     tmp.file(r"a\b\c\d\e\f\deep.z64", &rom);
-    tmp.file(r"Ports\Bananza\dkb.exe", b"MZ");
+    tmp.file(&format!(r"Ports\Bananza\{}", exe("dkb")), PROGRAM);
     tmp.file(r"Ports\Bananza\data\game.z64", &rom);
     assert_eq!(n64_roms(&[tmp.path()]), [shelf]);
 }

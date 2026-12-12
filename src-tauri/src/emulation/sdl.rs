@@ -1,10 +1,12 @@
 //! The controllers as ares sees them. ares reads them through its own SDL3.dll and names each one
 //! by its SDL GUID; before a game, Mango asks the same DLL for each controller's GUID and the
 //! layout SDL knows of it, then binds the buttons by their place. Nothing is asked of the player.
+//! The SNES recomps that come with an SDL 3 of their own are asked the same way.
 //!
-//! The DLL is loaded in a short-lived copy of Mango (`--sdl-pads <dll>`), never in Mango itself:
-//! what SDL starts to read the controllers ends with that process.
+//! The library is loaded in a short-lived copy of Mango (`--sdl-pads <library>`), never in Mango
+//! itself: what SDL starts to read the controllers ends with that process.
 
+use std::ffi::{c_void, CStr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -55,10 +57,21 @@ pub fn probe_arg() -> Option<PathBuf> {
     args.windows(2).find(|pair| pair[0] == PROBE).map(|pair| PathBuf::from(&pair[1]))
 }
 
+/// The SDL 3 a program comes with: beside its exe, or in the folder Linux projects keep theirs in.
+fn sdl_of(dir: &Path) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return Some(dir.join("SDL3.dll"));
+    }
+    ["lib/libSDL3.so.0", "libSDL3.so.0", "lib/libSDL3.so", "libSDL3.so"]
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|library| library.is_file())
+}
+
 /// The controllers plugged in now, as ares will see them, from the SDL3.dll next to its exe.
 pub async fn pads(engine_dir: &Path) -> Result<Vec<Pad>, String> {
     let exe = std::env::current_exe().map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
-    let dll = engine_dir.join("SDL3.dll");
+    let dll = sdl_of(engine_dir).ok_or("EMU_ENGINE_FAILED|SDL")?;
     let mut command = tokio::process::Command::new(exe);
     command
         .arg(PROBE)
@@ -77,7 +90,6 @@ pub async fn pads(engine_dir: &Path) -> Result<Vec<Pad>, String> {
 }
 
 /// The probe itself: loads `dll`, lists the controllers as ares does, prints one line each.
-#[cfg(windows)]
 pub fn print_pads(dll: &Path) {
     use std::io::Write;
     let lines = probe(dll).unwrap_or_default();
@@ -88,16 +100,51 @@ pub fn print_pads(dll: &Path) {
     let _ = out.flush();
 }
 
-#[cfg(not(windows))]
-pub fn print_pads(_dll: &Path) {}
+/// A library opened for the probe, which ends right after: it is never closed.
+#[cfg(windows)]
+struct Library(windows_sys::Win32::Foundation::HMODULE);
 
 #[cfg(windows)]
+impl Library {
+    fn open(path: &Path) -> Option<Self> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
+        let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: a zero-terminated path, alive for the call
+        let module = unsafe { LoadLibraryExW(path.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH) };
+        (!module.is_null()).then_some(Library(module))
+    }
+
+    fn symbol(&self, name: &CStr) -> Option<*const c_void> {
+        use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
+        // SAFETY: an open library and a zero-terminated name
+        unsafe { GetProcAddress(self.0, name.as_ptr().cast()) }.map(|found| found as *const c_void)
+    }
+}
+
+/// A library opened for the probe, which ends right after: it is never closed.
+#[cfg(not(windows))]
+struct Library(*mut c_void);
+
+#[cfg(not(windows))]
+impl Library {
+    fn open(path: &Path) -> Option<Self> {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+        // SAFETY: a zero-terminated path, alive for the call
+        let library = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        (!library.is_null()).then_some(Library(library))
+    }
+
+    fn symbol(&self, name: &CStr) -> Option<*const c_void> {
+        // SAFETY: an open library and a zero-terminated name
+        let found = unsafe { libc::dlsym(self.0, name.as_ptr()) };
+        (!found.is_null()).then_some(found.cast_const())
+    }
+}
+
 fn probe(dll: &Path) -> Option<Vec<(String, String)>> {
-    use std::ffi::{c_char, c_int, c_void, CStr};
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::System::LibraryLoader::{
-        GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH,
-    };
+    use std::ffi::{c_char, c_int};
 
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -106,30 +153,24 @@ fn probe(dll: &Path) -> Option<Vec<(String, String)>> {
     const INIT_GAMEPAD: u32 = 0x2000;
     const INIT_EVENTS: u32 = 0x4000;
 
-    let path: Vec<u16> = dll.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: a zero-terminated path, alive for the call. The probe ends right after: the DLL is
-    // never unloaded
-    let module = unsafe { LoadLibraryExW(path.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH) };
-    if module.is_null() {
-        return None;
-    }
+    let library = Library::open(dll)?;
     macro_rules! function {
         ($name:literal, $kind:ty) => {{
-            // SAFETY: a zero-terminated name; the type is SDL 3's own for this function
-            let found = unsafe { GetProcAddress(module, concat!($name, "\0").as_ptr()) }?;
-            unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, $kind>(found) }
+            let found = library.symbol($name)?;
+            // SAFETY: the type is SDL 3's own for this function
+            unsafe { std::mem::transmute::<*const c_void, $kind>(found) }
         }};
     }
-    let init = function!("SDL_Init", unsafe extern "C" fn(u32) -> bool);
-    let pump = function!("SDL_PumpEvents", unsafe extern "C" fn());
-    let joysticks = function!("SDL_GetJoysticks", unsafe extern "C" fn(*mut c_int) -> *mut u32);
-    let guid_for = function!("SDL_GetJoystickGUIDForID", unsafe extern "C" fn(u32) -> Guid);
-    let guid_text = function!("SDL_GUIDToString", unsafe extern "C" fn(Guid, *mut c_char, c_int));
-    let vendor = function!("SDL_GetJoystickVendorForID", unsafe extern "C" fn(u32) -> u16);
-    let product = function!("SDL_GetJoystickProductForID", unsafe extern "C" fn(u32) -> u16);
-    let mapping_for = function!("SDL_GetGamepadMappingForGUID", unsafe extern "C" fn(Guid) -> *mut c_char);
-    let free = function!("SDL_free", unsafe extern "C" fn(*mut c_void));
-    let quit = function!("SDL_Quit", unsafe extern "C" fn());
+    let init = function!(c"SDL_Init", unsafe extern "C" fn(u32) -> bool);
+    let pump = function!(c"SDL_PumpEvents", unsafe extern "C" fn());
+    let joysticks = function!(c"SDL_GetJoysticks", unsafe extern "C" fn(*mut c_int) -> *mut u32);
+    let guid_for = function!(c"SDL_GetJoystickGUIDForID", unsafe extern "C" fn(u32) -> Guid);
+    let guid_text = function!(c"SDL_GUIDToString", unsafe extern "C" fn(Guid, *mut c_char, c_int));
+    let vendor = function!(c"SDL_GetJoystickVendorForID", unsafe extern "C" fn(u32) -> u16);
+    let product = function!(c"SDL_GetJoystickProductForID", unsafe extern "C" fn(u32) -> u16);
+    let mapping_for = function!(c"SDL_GetGamepadMappingForGUID", unsafe extern "C" fn(Guid) -> *mut c_char);
+    let free = function!(c"SDL_free", unsafe extern "C" fn(*mut c_void));
+    let quit = function!(c"SDL_Quit", unsafe extern "C" fn());
 
     // SAFETY: SDL 3's documented calls, each pointer it returns read then given back to SDL_free
     unsafe {
@@ -174,11 +215,6 @@ fn probe(dll: &Path) -> Option<Vec<(String, String)>> {
         quit();
         Some(found)
     }
-}
-
-#[cfg(not(windows))]
-fn probe(_dll: &Path) -> Option<Vec<(String, String)>> {
-    None
 }
 
 #[cfg(test)]

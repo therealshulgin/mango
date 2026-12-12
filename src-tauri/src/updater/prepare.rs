@@ -103,7 +103,13 @@ pub(super) async fn run_prepare_stream(
 
     // Invoke `Command::new(program)` directly even for `.cmd`/`.bat` so Rust's native Windows
     // batch-argument escaping (`cmd.exe /d /s /c` with outer quotes & metacharacter protection) applies.
+    crate::system::let_run(program);
     let mut cmd = Command::new(program);
+    crate::system::own_env(cmd.as_std_mut());
+    #[cfg(not(windows))]
+    if crate::system::must_unpack_itself(program) {
+        cmd.env("APPIMAGE_EXTRACT_AND_RUN", "1");
+    }
     cmd.args(args)
         // The manifest's `prepare.env`, without names Windows would refuse
         .envs(env.iter().filter(|(k, _)| {

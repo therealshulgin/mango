@@ -91,7 +91,6 @@ impl Combo {
 }
 
 /// While `game_id` runs, stops it when Minus and Plus are held together.
-#[cfg(windows)]
 pub fn watch(app: tauri::AppHandle, game_id: String) {
     use crate::guards::lock_recover;
     use crate::launcher::AppState;
@@ -127,21 +126,11 @@ pub fn watch(app: tauri::AppHandle, game_id: String) {
     });
 }
 
-#[cfg(not(windows))]
-pub fn watch(_app: tauri::AppHandle, _game_id: String) {}
-
 /// Whether a controller Mango can read is plugged in: an Xbox pad, a Nintendo or a PlayStation one.
-#[cfg(windows)]
 pub fn plugged() -> bool {
     windows::plugged()
 }
 
-#[cfg(not(windows))]
-pub fn plugged() -> bool {
-    false
-}
-
-#[cfg(windows)]
 mod windows {
     use super::{family, report_buttons, xinput_buttons, Family};
     use std::collections::HashMap;

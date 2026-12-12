@@ -106,7 +106,11 @@ pub(crate) fn resolve_canonical_or_missing(path: &Path) -> Option<PathBuf> {
     Some(resolved)
 }
 
+/// Whether `candidate` is `root` or lies in it, whatever the case on Windows.
 pub(crate) fn path_starts_with_ci(candidate: &Path, root: &Path) -> bool {
+    if cfg!(not(windows)) {
+        return candidate.starts_with(root);
+    }
     let mut cand_it = candidate.components();
     for root_comp in root.components() {
         let Some(cand_comp) = cand_it.next() else {

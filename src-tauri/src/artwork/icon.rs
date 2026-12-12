@@ -1,4 +1,4 @@
-//! The HD Windows icon made from a cover.
+//! The HD icon made from a cover: an `.ico` for Windows, a `.png` for Linux.
 
 use super::*;
 
@@ -44,34 +44,51 @@ fn apply_rounded_corners(img: &mut RgbaImage, radius_ratio: f32) {
     }
 }
 
-/// Center-crops any image to a square and produces a high-DPI multi-resolution Windows `.ico`
-/// (256, 128, 64, 48, 32, 16 px PNG-in-ICO frames).
-pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> Result<PathBuf, String> {
-    ensure_safe_game_id(game_id)?;
+/// The middle square of a cover.
+fn square_of(src_image_path: &Path) -> Result<DynamicImage, String> {
     let img = open_image_robust(src_image_path)?;
     let (w, h) = img.dimensions();
     let side = w.min(h);
     if side == 0 {
         return Err("IMAGE_EMPTY".into());
     }
-    let x0 = (w - side) / 2;
-    let y0 = (h - side) / 2;
-    let cropped = img.crop_imm(x0, y0, side, side);
+    Ok(img.crop_imm((w - side) / 2, (h - side) / 2, side, side))
+}
+
+/// `square` as a PNG of `size` pixels.
+fn png_frame(square: &DynamicImage, size: u32, rounded: bool) -> Result<Vec<u8>, String> {
+    let mut rgba = square.resize_exact(size, size, FilterType::Lanczos3).to_rgba8();
+    if rounded {
+        apply_rounded_corners(&mut rgba, 0.16);
+    }
+    let mut buf = Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(rgba)
+        .write_to(&mut buf, ImageFormat::Png)
+        .map_err(|e| format!("IMAGE_ENCODE_FAILED|{}", e))?;
+    Ok(buf.into_inner())
+}
+
+/// The icon of a game's desktop entry, made from its cover.
+#[cfg(not(windows))]
+pub fn generate_icon(src_image_path: &Path, game_id: &str, rounded: bool) -> Result<PathBuf, String> {
+    ensure_safe_game_id(game_id)?;
+    let png = png_frame(&square_of(src_image_path)?, 256, rounded)?;
+    let out_path = icons_dir().join(format!("{}.png", game_id));
+    crate::config::write_atomic(&out_path, &png)?;
+    Ok(out_path)
+}
+
+/// Center-crops any image to a square and produces a high-DPI multi-resolution Windows `.ico`
+/// (256, 128, 64, 48, 32, 16 px PNG-in-ICO frames).
+pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> Result<PathBuf, String> {
+    ensure_safe_game_id(game_id)?;
+    let cropped = square_of(src_image_path)?;
 
     let sizes: [u32; 6] = [256, 128, 64, 48, 32, 16];
     let mut png_frames: Vec<(u32, Vec<u8>)> = Vec::with_capacity(sizes.len());
 
     for sz in sizes {
-        let resized = cropped.resize_exact(sz, sz, FilterType::Lanczos3);
-        let mut rgba = resized.to_rgba8();
-        if rounded {
-            apply_rounded_corners(&mut rgba, 0.16);
-        }
-        let mut buf = Cursor::new(Vec::new());
-        DynamicImage::ImageRgba8(rgba)
-            .write_to(&mut buf, ImageFormat::Png)
-            .map_err(|e| format!("IMAGE_ENCODE_FAILED|{}", e))?;
-        png_frames.push((sz, buf.into_inner()));
+        png_frames.push((sz, png_frame(&cropped, sz, rounded)?));
     }
 
     // Build standard ICO binary header + directory + PNG payloads

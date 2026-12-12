@@ -1,6 +1,7 @@
 //! Games described by a recomplauncher.json manifest.
 
 use super::*;
+use crate::system::{is_program, starts};
 
 pub(super) fn find_default_logs_dir(dir: &Path, data: &Path) -> Option<String> {
     for cand in [data.join("logs"), dir.join("logs")] {
@@ -9,11 +10,6 @@ pub(super) fn find_default_logs_dir(dir: &Path, data: &Path) -> Option<String> {
         }
     }
     None
-}
-
-pub(super) fn is_windows_program(name: &str) -> bool {
-    let lc = name.to_lowercase();
-    lc.ends_with(".exe") || lc.ends_with(".cmd") || lc.ends_with(".bat")
 }
 
 pub(super) fn parse_settings_schema(manifest: &Value) -> Vec<SettingDef> {
@@ -164,6 +160,23 @@ pub(super) fn read_version_from_log(log_path: &Path) -> Option<String> {
     None
 }
 
+/// Where a program the manifest names is. A Linux project names its AppImage without the version
+/// its file may carry (`HeyListen.AppImage` for `HeyListen-v0.4.4-Linux-x64.AppImage`): when it is
+/// not there, the AppImage of the game folder is meant, if there is only one.
+fn manifest_program(raw: &str, dir: &Path, data: &Path, repo: Option<&str>) -> Option<PathBuf> {
+    let named = resolve_manifest_path(raw, dir, data, repo)?;
+    let is_appimage = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("appimage"));
+    if cfg!(windows) || named.is_file() || !is_appimage(&named) {
+        return Some(named);
+    }
+    let there = fs::read_dir(named.parent()?).ok()?.flatten().map(|e| e.path());
+    let mut there = there.filter(|p| is_appimage(p) && p.is_file());
+    match (there.next(), there.next()) {
+        (Some(only), None) => Some(only),
+        _ => Some(named),
+    }
+}
+
 pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     let manifest_path = dir.join("recomplauncher.json");
     let text = read_text_capped(&manifest_path, MAX_MANIFEST_BYTES)?;
@@ -224,13 +237,13 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     let mut launch_env: HashMap<String, String> = HashMap::new();
 
     // Prefer direct game binary for TotK & DKB when built so launching is instant without setup wrapper flashing
-    if adapter == AdapterKind::TotkRecomp && data_dir.join("totk.exe").is_file() {
+    if adapter == AdapterKind::TotkRecomp && is_program(&data_dir.join("totk.exe")) {
         exe_path = Some(data_dir.join("totk.exe"));
-    } else if adapter == AdapterKind::DkbRecomp && data_dir.join("dkb.exe").is_file() {
+    } else if adapter == AdapterKind::DkbRecomp && is_program(&data_dir.join("dkb.exe")) {
         exe_path = Some(data_dir.join("dkb.exe"));
     }
 
-    // First declared Windows start program, kept even if it is not built yet
+    // First declared start program for this system, kept even if it is not built yet
     let mut declared_start: Option<PathBuf> = None;
     if let Some(start) = manifest.get("start") {
         if exe_path.is_none() {
@@ -239,11 +252,10 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                     let Some(p) = prog.as_str() else {
                         continue;
                     };
-                    if !is_windows_program(p) {
+                    if !starts(p) {
                         continue;
                     }
-                    let Some(candidate) = resolve_manifest_path(p, dir, &data_dir, repo.as_deref())
-                    else {
+                    let Some(candidate) = manifest_program(p, dir, &data_dir, repo.as_deref()) else {
                         continue;
                     };
                     if candidate.is_file() {
@@ -392,8 +404,8 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .map(|arr| {
             arr.iter()
                 .filter_map(|x| x.as_str())
-                .filter(|s| is_windows_program(s))
-                .filter_map(|s| resolve_manifest_path(s, dir, &data_dir, repo.as_deref()))
+                .filter(|s| starts(s))
+                .filter_map(|s| manifest_program(s, dir, &data_dir, repo.as_deref()))
                 .collect()
         })
         .unwrap_or_default();
@@ -546,7 +558,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         });
     }
 
-    // Parse optional prepare flags (DLSS, FSR 4, telemetry, etc.) filtering to Windows-compatible ones
+    // Parse optional prepare flags (DLSS, FSR 4, telemetry, etc.), those of this system only
     let mut prepare_options: Vec<PrepareOptionSpec> = Vec::new();
     if let Some(opts) = manifest
         .get("prepare")
@@ -555,11 +567,8 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     {
         for opt in opts {
             if let Some(os_arr) = opt.get("os").and_then(|v| v.as_array()) {
-                let win_ok = os_arr
-                    .iter()
-                    .filter_map(|v| v.as_str())
-                    .any(|s| s.eq_ignore_ascii_case("windows"));
-                if !win_ok {
+                let here = |v: &Value| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(crate::system::NAME));
+                if !os_arr.iter().any(here) {
                     continue;
                 }
             }
@@ -605,7 +614,13 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     }
 
     // Determine accurately whether the game still needs initial preparation (zero false positives on repacks/manual builds)
+    let built_as_told = || match prepare_done.is_empty() {
+        true => exe_path.is_file(),
+        false => prepare_done.iter().all(|p| Path::new(p).exists()),
+    };
     let already_built = match adapter {
+        // What the builders below leave has another name on Linux: their manifest tells
+        _ if cfg!(not(windows)) => built_as_told(),
         AdapterKind::TotkRecomp => data_dir.join("totk.exe").is_file(),
         AdapterKind::DkbRecomp => data_dir.join("dkb.exe").is_file(),
         AdapterKind::MkwRecomp => {
@@ -619,8 +634,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                 || data_dir.join("extracted").join("odyssey_game.dll").is_file()
                 || data_dir.join("setup-done.txt").is_file()
         }
-        _ if prepare_done.is_empty() => exe_path.is_file(),
-        _ => prepare_done.iter().all(|p| Path::new(p).exists()),
+        _ => built_as_told(),
     };
     let needs_prepare = prepare_program.is_some() && !already_built;
 

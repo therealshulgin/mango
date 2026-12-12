@@ -29,7 +29,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     let download_url = info
         .download_url
         .clone()
-        .ok_or_else(|| format!("RELEASE_NO_WINDOWS|{}", repo))?;
+        .ok_or_else(|| no_build(repo))?;
     let raw_asset = info
         .asset_name
         .clone()
@@ -73,7 +73,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     // Every file written into the game folder from here, so that a failure puts the previous
     // release back (NET-03)
     let mut journal = OverlayJournal::default();
-    if asset_name.to_lowercase().ends_with(".zip") {
+    if !is_lone_program(&asset_name) {
         emit_progress(
             app,
             &game.id,
@@ -87,7 +87,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         let extract_dir = staging_root.join("unpacked");
         let ap = archive_path.clone();
         let ed = extract_dir.clone();
-        let unpacked_root = tokio::task::spawn_blocking(move || extract_zip_clean(&ap, &ed))
+        let unpacked_root = tokio::task::spawn_blocking(move || unpack_files(&ap, &ed))
             .await
             .map_err(|e| e.to_string())??;
 
@@ -112,8 +112,19 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         if !still_shipped {
             renamed_program = find_fallback_exe(&unpacked_root, &[game.name.as_str()])
                 .and_then(|p| p.file_name().map(|f| install_dir.join(f)));
+            // An AppImage is hundreds of megabytes, named after its version: the new one takes
+            // the place of the old one, which is not left beside it
+            #[cfg(not(windows))]
+            if let Some(old) = old_program.as_deref().filter(|p| linux_release::is_appimage(p)) {
+                if renamed_program.as_deref().is_some_and(linux_release::is_appimage) {
+                    if let Err(e) = journal.set_aside(&install_dir.join(old)) {
+                        undo_overlay(journal).await;
+                        return Err(e);
+                    }
+                }
+            }
         }
-    } else if asset_name.to_lowercase().ends_with(".exe") {
+    } else {
         let target = install_dir.join(&asset_name);
         if let Err(e) = journal.copy_file(&archive_path, &target) {
             undo_overlay(journal).await;
@@ -159,7 +170,7 @@ async fn undo_overlay(journal: OverlayJournal) {
     let _ = tokio::task::spawn_blocking(move || journal.rollback()).await;
 }
 
-/// TotK and DKB rebuild themselves after an update, with the setup they keep (their dump, in
+/// TotK and DKB rebuild themselves after an update on Windows, with the setup they keep (their dump, in
 /// `totk-install.json` and `dkb-install.json`). The other recomps the player prepares are left to
 /// prepare (entry_after_update).
 async fn rebuild_after_update(
@@ -168,6 +179,8 @@ async fn rebuild_after_update(
     install_dir: &Path,
 ) -> Result<(), String> {
     match game.adapter {
+        // Their Windows setup alone does: on Linux, the player prepares them like any other
+        _ if cfg!(not(windows)) => {}
         AdapterKind::TotkRecomp => {
             let cmd_path = install_dir.join("recomplauncher.cmd");
             if cmd_path.is_file() && install_dir.join("game").join("totk-install.json").is_file() {

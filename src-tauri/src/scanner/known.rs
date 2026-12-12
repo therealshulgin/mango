@@ -2,6 +2,7 @@
 //! project Mango installed, and the generic exefs / romfs layout.
 
 use super::*;
+use crate::system::{is_program, program_name};
 
 /// `LongshotLauncher-v2.1.0-windows-x64.exe`: the version in its name, if it has one.
 fn longshot_version(exe: &Path) -> Option<String> {
@@ -83,7 +84,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
     let longshot_exe: Option<PathBuf> = ["LongshotLauncher.exe", "Longshot.exe"]
         .iter()
         .map(|n| dir.join(n))
-        .find(|p| p.is_file())
+        .find(|p| is_program(p))
         .or_else(|| {
             let mut matches: Vec<PathBuf> = fs::read_dir(dir)
                 .ok()?
@@ -98,7 +99,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
                         .unwrap_or_default()
                         .to_string_lossy()
                         .to_lowercase();
-                    lc.starts_with("longshotlauncher") && lc.ends_with(".exe")
+                    lc.starts_with("longshotlauncher") && is_program(p)
                 })
                 .collect();
             // The newest: each release adds its own beside the others, and 2.10 comes after 2.9
@@ -159,8 +160,8 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
     }
 
     // LASRecomp (Link's Awakening Switch)
-    let las_exe = dir.join("lasrecomp.exe");
-    if las_exe.is_file() {
+    let las_exe = dir.join(program_name("lasrecomp.exe"));
+    if is_program(&las_exe) {
         let (cover_path, icon_path) = find_local_image(dir, dir);
         return Some(GameEntry {
             id: stable_id(dir),
@@ -204,8 +205,8 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
     }
 
     // Standalone/flat TotK Recomp
-    let totk_exe = dir.join("totk.exe");
-    if totk_exe.is_file() {
+    let totk_exe = dir.join(program_name("totk.exe"));
+    if is_program(&totk_exe) {
         let (cover_path, icon_path) = find_local_image(dir, dir);
         let version = read_version_from_log(&dir.join("logs").join("totk.log"));
         return Some(GameEntry {
@@ -250,8 +251,8 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
     }
 
     // Standalone/flat DKB Recomp
-    let dkb_exe = dir.join("dkb.exe");
-    if dkb_exe.is_file() {
+    let dkb_exe = dir.join(program_name("dkb.exe"));
+    if is_program(&dkb_exe) {
         let (cover_path, icon_path) = find_local_image(dir, dir);
         let version = read_version_from_log(&dir.join("logs").join("dkb.log"));
         return Some(GameEntry {
@@ -303,7 +304,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
         }
     }
 
-    // Generic heuristic: single non-uninstaller .exe alongside exefs/ or romfs/
+    // Generic heuristic: single non-uninstaller program alongside exefs/ or romfs/
     if dir.join("exefs").is_dir() || dir.join("romfs").is_dir() {
         if let Ok(entries) = fs::read_dir(dir) {
             let mut exes: Vec<PathBuf> = entries
@@ -318,7 +319,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
                         .unwrap_or_default()
                         .to_string_lossy()
                         .to_lowercase();
-                    n.ends_with(".exe")
+                    is_program(p)
                         && !["unins", "vc_redist", "vcredist", "dxsetup"]
                             .iter()
                             .any(|x| n.starts_with(x))
