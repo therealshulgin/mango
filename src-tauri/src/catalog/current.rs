@@ -106,8 +106,23 @@ fn presented_anew(known: &CatalogItem, item: CatalogItem) -> CatalogItem {
         rom: known.rom.clone(),
         setup: known.setup.clone(),
         exe: known.exe.clone(),
+        // A list that says nothing of Linux is not one that withdraws it
+        linux: item.linux.or(known.linux),
         ..item
     }
+}
+
+/// The projects to choose from on `os`. On Linux, those that publish a build for it, and those of
+/// the player's own catalog, whatever it says of them.
+pub(super) fn offered_on(os: Os, catalog: &CatalogResponse) -> CatalogResponse {
+    let here = |item: &CatalogItem| os == Os::Windows || item.linux == Some(true) || item.added;
+    CatalogResponse { items: catalog.items.iter().filter(|i| here(i)).cloned().collect(), ..catalog.clone() }
+}
+
+/// The catalog as the interface shows it on this system. The whole of it stays `current`: a game
+/// is known by it even where its project could not be installed.
+pub fn offered() -> CatalogResponse {
+    offered_on(Os::HERE, &current())
 }
 
 /// A catalog the player added, on top of Mango's: it may present a project anew and bring others,

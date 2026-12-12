@@ -6,6 +6,7 @@
 //   node tools/catalog.mjs order <list> [--write]    the most downloaded first, as players see them
 //   node tools/catalog.mjs recommend <id> [--write]  puts this version of its game forward
 //                                         [--off]    ... or no longer
+//   node tools/catalog.mjs linux [id...] [--write]   projects that have a Linux build, or no longer
 //   node tools/catalog.mjs codes <folder> [--write]  N64 cartridge IDs, read in ROM headers
 //   node tools/catalog.mjs boxes [--write]           libretro's N64 and 64DD boxes, for emulated games
 //
@@ -39,10 +40,14 @@ async function each(items, work) {
   return results;
 }
 
-async function check(only) {
-  const listed = load().items;
+/** The projects with these `id`s, or all of them. */
+function chosen(listed, only) {
   only.filter((id) => !listed.some((i) => i.id === id)).forEach((id) => console.log(`${"not listed".padEnd(18)} ${id}`));
-  const items = listed.filter((i) => only.length === 0 || only.includes(i.id));
+  return listed.filter((i) => only.length === 0 || only.includes(i.id));
+}
+
+async function check(only) {
+  const items = chosen(load().items, only);
   const probes = await each(items, (item) => probe(item.repo));
   const tally = {};
   probes.forEach((found, i) => {
@@ -51,6 +56,27 @@ async function check(only) {
     if (found.moved) console.log(`${"moved".padEnd(18)} ${items[i].id}  ${items[i].repo} -> ${found.moved}`);
   });
   console.log(Object.entries(tally).map(([outcome, n]) => `${n} ${outcome}`).join(", "));
+}
+
+/** Marks the projects a Linux player can install. `false` stays until it is taken away by hand. */
+async function linux(only) {
+  const catalog = load();
+  const items = chosen(catalog.items, only);
+  const probes = await each(items, (item) => probe(item.repo, "linux"));
+  let changed = 0;
+  probes.forEach((found, i) => {
+    const item = items[i];
+    const there = found.outcome === "ok";
+    if (found.outcome === "unknown") console.log(`?  ${item.id}  ${found.error}`);
+    else if (there && item.linux === false) console.log(`=  ${item.id}  set aside, though ${found.tag} has ${found.file.name}`);
+    else if (there !== Boolean(item.linux)) {
+      item.linux = there;
+      changed++;
+      console.log(there ? `+  ${item.id}  ${found.tag}  ${found.file.name}` : `-  ${item.id}  ${found.outcome}`);
+    }
+  });
+  console.log(`${changed} to change, ${catalog.items.filter((i) => i.linux).length} projects for Linux out of ${catalog.items.length}`);
+  if (changed > 0 && write) save(catalog);
 }
 
 async function readList(source) {
@@ -84,7 +110,8 @@ async function fromList(source) {
     }
     const { tags, tags_en, n64_ids, ...entry } = entryFor(project, catalog.items);
     const cover = await coverFor(entry.name, entry.platform, catalog.items);
-    const complete = { ...entry, ...(cover ? { cover_url: cover } : {}), tags, tags_en, ...(n64_ids ? { n64_ids } : {}) };
+    const forLinux = (await probe(project.repo, "linux")).outcome === "ok";
+    const complete = { ...entry, ...(cover ? { cover_url: cover } : {}), tags, tags_en, ...(n64_ids ? { n64_ids } : {}), ...(forLinux ? { linux: true } : {}) };
     place(complete, catalog.items, downloads);
     added++;
     const known = [project.downloads && `${project.downloads} downloads`, project.first && `first seen ${project.first}`, !cover && "no cover found"];
@@ -196,6 +223,7 @@ if (command === "check") await check(args);
 else if (command === "new" && args[0]) await fromList(args[0]);
 else if (command === "order" && args[0]) await order(args[0]);
 else if (command === "recommend" && args[0]) recommend(args[0]);
+else if (command === "linux") await linux(args);
 else if (command === "codes" && args[0]) codes(args[0]);
 else if (command === "boxes") await boxes();
 else {

@@ -20,6 +20,7 @@ only, and never downloads a release: the list of the files in its archive is eno
 | `node tools/catalog.mjs new <list>` | Find the projects of a list, an https address or a file, that are not in the catalog yet, and tell which ones Mango can install. |
 | `node tools/catalog.mjs order <list>` | Put the projects in today's order, the most downloaded first. |
 | `node tools/catalog.mjs recommend <id>` | Put this version of its game forward. With `--off`, leave the choice to Mango again. |
+| `node tools/catalog.mjs linux` | Find the projects that publish a Linux build Mango can install, or no longer do. With a few `id`s, only those. |
 | `node tools/catalog.mjs codes <folder>` | Read the cartridge IDs in the headers of N64 ROMs, and give them to the projects of these games. |
 | `node tools/catalog.mjs boxes` | List the boxes libretro has for the N64, the 64DD and the SNES, in `src-tauri/src/artwork/n64-boxes.txt` and `snes-boxes.txt`: Mango finds an emulated game's box there, by its title. Ships with the next version. |
 
@@ -63,6 +64,7 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `description`, `description_en` | One short sentence in French and in English, or nothing. |
 | `tags`, `tags_en` | The genre, then at most three things the project adds. |
 | `recommended` | `true` on the version of a game to put forward, one at most. |
+| `linux` | `true` when the project publishes a Linux build: on Linux, Mango offers no other. `false` sets one aside whose build Mango cannot start, such as a kit to compile: the tool leaves it so. |
 | `n64_ids` | The two letters in the header of the cartridge, such as `["ZL"]`: what tells Mango that a ROM is this game. |
 | `play_args` | What starts the game past the project's own screen, such as `["--game", "dk64"]` for an N64 recomp's menu. Only checked commands: Mango adds them while « Lancer directement le jeu » is on. Plain words only, four at most. |
 | `rom` | The one dump of its game a SNES recomp is built from: `name` as No-Intro gives it, `file` the name the project looks for beside its exe, `crc32` without a copier header, and `sha256` when the project checks it. Mango finds it in the player's dump folders and puts it there before the game starts. Without it, the game starts on the project's own screen. |

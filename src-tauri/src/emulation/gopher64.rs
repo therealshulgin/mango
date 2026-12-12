@@ -140,6 +140,10 @@ async fn run(exe: &Path, args: &[&str]) -> Result<String, String> {
         .map_err(|_| "EMU_ENGINE_FAILED|timeout".to_string())?
         .map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
     if !out.status.success() {
+        #[cfg(not(windows))]
+        if let Some(why) = crate::launcher::output::not_loaded(&String::from_utf8_lossy(&out.stderr)) {
+            return Err(why);
+        }
         return Err(format!(
             "EMU_ENGINE_FAILED|{} {}",
             args.first().copied().unwrap_or_default(),

@@ -34,11 +34,25 @@ pub(super) fn failure(game_id: &str, status: &std::io::Result<ExitStatus>, playe
     Some(reason(&said, status.code()))
 }
 
-fn reason(said: &str, code: Option<i32>) -> String {
+/// Why the system could not even load a program, from what its loader said: a library it has not, or
+/// a program made on a more recent system.
+pub fn not_loaded(said: &str) -> Option<String> {
     // "./Game: error while loading shared libraries: libSDL2-2.0.so.0: cannot open shared object file"
     let missing = said.lines().find_map(|line| line.split_once("error while loading shared libraries: "));
     if let Some((_, rest)) = missing {
-        return format!("LIBRARY_MISSING|{}", rest.split(':').next().unwrap_or(rest).trim());
+        return Some(format!("LIBRARY_MISSING|{}", rest.split(':').next().unwrap_or(rest).trim()));
+    }
+    // "./Game: /lib/libc.so.6: version `GLIBC_2.38' not found (required by ./Game)"
+    let wanted = said.lines().filter_map(|line| line.split_once(": version `")?.1.split_once("' not found")).map(|(v, _)| v);
+    let numbers = |version: &str| -> Vec<u32> { version.split(['_', '.']).filter_map(|n| n.parse().ok()).collect() };
+    // The C library names the system's age better than the others
+    let latest = wanted.max_by_key(|version| (version.starts_with("GLIBC_"), numbers(version)))?;
+    Some(format!("SYSTEM_TOO_OLD|{}", latest.replacen("GLIBCXX_", "libstdc++ ", 1).replacen("GLIBC_", "glibc ", 1)))
+}
+
+fn reason(said: &str, code: Option<i32>) -> String {
+    if let Some(not_loaded) = not_loaded(said) {
+        return not_loaded;
     }
     match said.lines().rev().map(str::trim).find(|line| !line.is_empty()) {
         Some(line) => format!("GAME_FAILED|{}", line.chars().take(200).collect::<String>()),
@@ -66,6 +80,11 @@ mod tests {
     fn a_game_that_never_started_says_why() {
         let loader = "./SuperMetroid: error while loading shared libraries: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory\n";
         assert_eq!(reason(loader, Some(127)), "LIBRARY_MISSING|libSDL2-2.0.so.0");
+        let built_later = "./g: /lib/x86_64-linux-gnu/libstdc++.so.6: version `GLIBCXX_3.4.31' not found (required by ./g)\n\
+                           ./g: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by ./g)\n\
+                           ./g: /lib/x86_64-linux-gnu/libc.so.6: weak version `GLIBC_2.9' not found (required by ./g)\n";
+        assert_eq!(reason(built_later, Some(1)), "SYSTEM_TOO_OLD|glibc 2.38");
+        assert_eq!(reason(built_later.lines().next().unwrap(), Some(1)), "SYSTEM_TOO_OLD|libstdc++ 3.4.31");
         assert_eq!(reason("loading\nno Vulkan device found\n\n", Some(1)), "GAME_FAILED|no Vulkan device found");
         assert_eq!(reason("", Some(3)), "GAME_FAILED|3");
         assert_eq!(reason("", None), "GAME_FAILED|?");

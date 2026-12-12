@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-12T20:38:22Z",
+  "updated_at": "2026-12-12T23:40:32Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -25,7 +25,8 @@
         "Vulkan",
         "DLSS",
         "Auto-Update"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "savagewindrecomp",
@@ -50,7 +51,8 @@
         "High FPS",
         "60 FPS",
         "Widescreen"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mkw-recomp",
@@ -74,7 +76,8 @@
         "Racing",
         "5K",
         "Auto-Update"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "recompia",
@@ -96,7 +99,8 @@
       "tags_en": [
         "Pokémon",
         "Cozy"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "dkb-recomp",
@@ -120,7 +124,8 @@
         "DLSS",
         "Frame Gen",
         "Auto-Update"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "heylisten",
@@ -144,7 +149,8 @@
         "DLSS",
         "Frame Gen",
         "Auto-Update"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "longshot",
@@ -166,7 +172,8 @@
       "tags_en": [
         "Ray Tracing",
         "Zelda"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mhgurecomp",
@@ -191,7 +198,8 @@
         "High FPS",
         "60 FPS",
         "Online"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "fefw-recomp",
@@ -211,7 +219,8 @@
       "description_en": "Native PC port of Fire Emblem: Fortune's Weave via static recompilation and Vulkan backend.",
       "tags_en": [
         "Tactical RPG"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "odyssey-recomp",
@@ -235,7 +244,8 @@
         "Mario",
         "144 FPS",
         "Auto-Update"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "opensmash-ultimate",
@@ -249,7 +259,8 @@
       "default_folder_name": "Super Smash Bros. Ultimate - Open Smash-Ultimate",
       "accent_color": "#A78BFA",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperSmashBrosUltimate_02_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "pokez-arecomp",
@@ -263,7 +274,8 @@
       "default_folder_name": "Pokémon Legends Z-A - ZA Recomp",
       "accent_color": "#22C58B",
       "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_games/pokemonlegendsza/1x1_NSwitch2_PokemonLegendsZA_KV_GB_en_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "witch-time",
@@ -286,7 +298,8 @@
         "4K",
         "120 FPS",
         "Ultrawide"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "lasrecomp",
@@ -310,7 +323,8 @@
       ],
       "play_args": [
         "--play"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "gu-native",
@@ -352,7 +366,8 @@
       "default_folder_name": "Astral Chain - Astral Chain Recomp",
       "accent_color": "#A78BFA",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_AstralChain_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "ssbu-recomp",
@@ -396,7 +411,8 @@
         "4K",
         "High FPS",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mk8-online",
@@ -415,7 +431,8 @@
       ],
       "tags_en": [
         "Racing"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "metroid-dread-recomp",
@@ -434,7 +451,8 @@
       ],
       "tags_en": [
         "Action"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "fe3h-recomp-2",
@@ -471,7 +489,8 @@
       "default_folder_name": "Animal Crossing New Horizons - ACNHRecomp",
       "accent_color": "#0EA5E9",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_AnimalCrossingNewHorizons_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "primerecomp",
@@ -496,7 +515,8 @@
         "4K",
         "High FPS",
         "Widescreen"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "hotel-luigi",
@@ -521,7 +541,8 @@
         "HDR",
         "High FPS",
         "60 FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "ultratears",
@@ -540,7 +561,8 @@
       ],
       "tags_en": [
         "Adventure"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "space-animals",
@@ -562,7 +584,8 @@
       "tags_en": [
         "Action",
         "Vulkan"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "xc2-ns2-recomp",
@@ -605,7 +628,8 @@
         "Action",
         "4K",
         "High FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "xcx-recomp",
@@ -624,7 +648,8 @@
       ],
       "tags_en": [
         "RPG"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "monado-fix-portable",
@@ -638,7 +663,8 @@
       "default_folder_name": "Xenoblade Chronicles Definitive Edition",
       "accent_color": "#84CC16",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_XenobladeChroniclesDefinitiveEdition_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "xc2-recomp-2",
@@ -652,7 +678,8 @@
       "default_folder_name": "Xenoblade Chronicles 2 - XC2 Recomp",
       "accent_color": "#38BDF8",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_XenobladeChronicles2_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "odysseyrecomp",
@@ -666,7 +693,8 @@
       "default_folder_name": "Super Mario Odyssey - Odyssey Recomp",
       "accent_color": "#A78BFA",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_SuperMarioOdyssey_Alt01_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "xc3-recomp",
@@ -680,7 +708,8 @@
       "default_folder_name": "Xenoblade Chronicles 3",
       "accent_color": "#60A5FA",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_XenobladeChronicles3_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "letsgo-recomp",
@@ -728,7 +757,8 @@
         "Platformer",
         "Local co-op",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "super3d",
@@ -753,7 +783,8 @@
         "HDR",
         "High FPS",
         "Ultrawide"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "rekarina",
@@ -778,7 +809,8 @@
         "Ultrawide",
         "DLSS",
         "Upscaling"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "emblemweave",
@@ -799,7 +831,8 @@
       "tags_en": [
         "RPG",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "racing-8-dx-recomp",
@@ -824,7 +857,8 @@
         "Frame Gen",
         "Upscaling",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "switch2-recomp",
@@ -877,7 +911,8 @@
         "HDR",
         "60 FPS",
         "Ultrawide"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "karpur",
@@ -900,7 +935,8 @@
         "4K",
         "60 FPS",
         "DLSS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "ssbu-arena",
@@ -937,7 +973,8 @@
         "Shooter",
         "60 FPS",
         "Upscaling"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "oot2026-pc-recomp",
@@ -983,7 +1020,8 @@
       "tags_en": [
         "Platformer",
         "60 FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "ageofcalamityrecomp",
@@ -1008,7 +1046,8 @@
         "HDR",
         "High FPS",
         "60 FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "skywardrecomp",
@@ -1033,7 +1072,8 @@
         "120 FPS",
         "High FPS",
         "60 FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "obeliskchamber",
@@ -1056,7 +1096,8 @@
         "RPG",
         "High FPS",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "pokinative",
@@ -1081,7 +1122,8 @@
         "60 FPS",
         "Upscaling",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "hwder",
@@ -1106,7 +1148,8 @@
         "4K",
         "High FPS",
         "Local co-op"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "wondershot",
@@ -1128,7 +1171,8 @@
       "tags_en": [
         "Mario",
         "Platformer"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "retri",
@@ -1153,7 +1197,8 @@
         "60 FPS",
         "Ultrawide",
         "Upscaling"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "swsh-recomp",
@@ -1192,7 +1237,8 @@
         "4K",
         "High FPS",
         "Upscaling"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "orbitalspcrecomp",
@@ -1217,7 +1263,8 @@
         "Ultrawide",
         "Upscaling",
         "Multiplayer"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "pokel-arecomp",
@@ -1242,7 +1289,8 @@
         "HDR",
         "60 FPS",
         "Ultrawide"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mlbts-native",
@@ -1292,7 +1340,8 @@
       "adapter": "recomp_manifest",
       "default_folder_name": "Yo-kai Watch 4++",
       "accent_color": "#A78BFA",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "brothership-recomp",
@@ -1306,7 +1355,8 @@
       "default_folder_name": "Mario & Luigi Brothership",
       "accent_color": "#F472B6",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_MarioLuigiBrothership_Base_GB_en_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "mtf-recomp",
@@ -1328,7 +1378,8 @@
       "tags_en": [
         "Sports",
         "HDR"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "hwaoi-recomp",
@@ -1350,7 +1401,8 @@
       "tags_en": [
         "Zelda",
         "Action"
-      ]
+      ],
+      "linux": false
     },
     {
       "id": "b3-express",
@@ -1392,7 +1444,8 @@
         "Action",
         "HDR",
         "Upscaling"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "kirby-forgotten-land-recompiled",
@@ -1411,7 +1464,8 @@
       ],
       "tags_en": [
         "Platformer"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mkdd-nx",
@@ -1434,7 +1488,8 @@
         "60 FPS",
         "Multiplayer",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "pla-recomp-2",
@@ -1459,7 +1514,8 @@
         "High FPS",
         "Upscaling",
         "Online"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "pokev-recomp",
@@ -1484,7 +1540,8 @@
         "HDR",
         "60 FPS",
         "Upscaling"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "3dnew-world",
@@ -1509,7 +1566,8 @@
         "High FPS",
         "Online",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "moon-river",
@@ -1534,7 +1592,8 @@
         "HDR",
         "High FPS",
         "60 FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "strahlender-xnu",
@@ -1548,7 +1607,8 @@
       "default_folder_name": "Pokémon Brilliant Diamond - Strahlender XNU",
       "accent_color": "#10B981",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/SQ_NSwitch_PokemonDiamond_enGB_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "power-moon-recomp-k10",
@@ -1573,7 +1633,8 @@
         "High FPS",
         "Upscaling",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "metroid-prime-4-recomp",
@@ -1658,7 +1719,8 @@
       "default_folder_name": "The Legend of Zelda Ocarina of Time - TOoT R",
       "accent_color": "#FB7185",
       "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "catherinefullbody",
@@ -1681,7 +1743,8 @@
         "Platformer",
         "High FPS",
         "Online"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "yatmb",
@@ -1706,7 +1769,8 @@
         "High FPS",
         "Online",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "tera-recomp",
@@ -1720,7 +1784,8 @@
       "default_folder_name": "Pokémon Scarlet and Violet - Tera Recomp",
       "accent_color": "#22C58B",
       "cover_url": "https://www.nintendo.com/eu/media/images/11_square_images/games_18/nintendo_switch_5/1x1_NSwitch_PokemonScarletViolet_Scarlet_enGB_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "powerfulmoon",
@@ -1745,7 +1810,8 @@
         "High FPS",
         "Online",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "bros35",
@@ -1766,7 +1832,8 @@
       "tags_en": [
         "Platformer",
         "Online"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "plarecomp",
@@ -1805,7 +1872,8 @@
         "HDR",
         "High FPS",
         "Ultrawide"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "zonith",
@@ -1828,7 +1896,8 @@
         "Puzzle",
         "High FPS",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "lm2-recomp",
@@ -1874,7 +1943,8 @@
         "Ray Tracing",
         "High FPS",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "marvel-ultimate-alliance-3-recomp",
@@ -1913,7 +1983,8 @@
       "default_folder_name": "Metroid Prime 4 Beyond - mp4-recomp",
       "accent_color": "#E11D48",
       "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/metroid_prime_4_nintendo_switch_2_edition/1x1_NSwitch_MetroidPrime4Beyond_image500w.jpg",
-      "tags": []
+      "tags": [],
+      "linux": true
     },
     {
       "id": "openjamboree",
@@ -1957,7 +2028,8 @@
         "HDR",
         "60 FPS",
         "Ultrawide"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "country-box",
@@ -1981,7 +2053,8 @@
         "Platformer",
         "60 FPS",
         "Upscaling"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "newsnaprecomp",
@@ -2049,7 +2122,8 @@
         "HDR",
         "High FPS",
         "60 FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "swsh-recomp-2",
@@ -2093,7 +2167,8 @@
       "tags_en": [
         "RPG",
         "High FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "fefw-recomp-2",
@@ -2132,7 +2207,8 @@
         "4K",
         "High FPS",
         "60 FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "origamikingrecomp",
@@ -2199,7 +2275,8 @@
       "tags_en": [
         "Adventure",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "dreamstarrecomp",
@@ -2224,7 +2301,8 @@
         "HDR",
         "High FPS",
         "60 FPS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "astralchain-pc",
@@ -2289,7 +2367,8 @@
       "tags_en": [
         "Puzzle",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "cruisn-blast-recomp",
@@ -2307,7 +2386,8 @@
       ],
       "tags_en": [
         "Racing"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "zelda-inside-the-dream",
@@ -2328,7 +2408,8 @@
       "tags_en": [
         "Puzzle",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "cadence-pc-recomp",
@@ -2390,7 +2471,8 @@
         "Puzzle",
         "High FPS",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "kirbyrecomp",
@@ -2436,7 +2518,8 @@
         "RPG",
         "High FPS",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "knife",
@@ -2457,7 +2540,8 @@
       "tags_en": [
         "Adventure",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "arms-rearmed",
@@ -2517,7 +2601,8 @@
         "High FPS",
         "Online",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "dekuforge",
@@ -2702,7 +2787,8 @@
       "tags_en": [
         "Adventure",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "fastfusion-recomp",
@@ -2838,7 +2924,8 @@
       "tags_en": [
         "Platformer",
         "Widescreen"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "supertreasure",
@@ -2859,7 +2946,8 @@
       "tags_en": [
         "Platformer",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "goodjobrecomp",
@@ -2878,7 +2966,8 @@
       ],
       "tags_en": [
         "Puzzle"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "horizons",
@@ -2903,7 +2992,8 @@
         "Ultrawide",
         "Upscaling",
         "Online"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "lza-recomp",
@@ -2923,7 +3013,8 @@
       "description_en": "Native PC recompilation of Pokémon Legends: Z-A with update and DLC support.",
       "tags_en": [
         "Pokémon"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "hookshot",
@@ -2943,7 +3034,8 @@
       "tags_en": [
         "Adventure"
       ],
-      "description_en": "Native PC recompilation of Ocarina of Time (Switch 2), the project Longshot comes from."
+      "description_en": "Native PC recompilation of Ocarina of Time (Switch 2), the project Longshot comes from.",
+      "linux": true
     },
     {
       "id": "projectrelink",
@@ -2987,7 +3079,8 @@
       ],
       "n64_ids": [
         "ZL"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "sm64coopdx",
@@ -3006,7 +3099,8 @@
       "tags_en": [],
       "n64_ids": [
         "SM"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "2ship2harkinian",
@@ -3030,7 +3124,8 @@
       ],
       "n64_ids": [
         "ZS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "zelda64recomp",
@@ -3058,7 +3153,8 @@
       ],
       "n64_ids": [
         "ZS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "spaghettikart",
@@ -3082,7 +3178,8 @@
       ],
       "n64_ids": [
         "KT"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "starship",
@@ -3110,7 +3207,8 @@
       ],
       "n64_ids": [
         "FX"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "ghostship",
@@ -3135,7 +3233,8 @@
       "n64_ids": [
         "SM"
       ],
-      "recommended": true
+      "recommended": true,
+      "linux": true
     },
     {
       "id": "banjorecomp",
@@ -3163,7 +3262,8 @@
       ],
       "n64_ids": [
         "BK"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "battleship",
@@ -3191,7 +3291,8 @@
       ],
       "n64_ids": [
         "AL"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "donkey-kong-64-recompiled",
@@ -3221,7 +3322,8 @@
       "play_args": [
         "--game",
         "dk64"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "paperboat",
@@ -3245,7 +3347,8 @@
       ],
       "n64_ids": [
         "MQ"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "lighthouse",
@@ -3267,7 +3370,8 @@
       ],
       "n64_ids": [
         "BK"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "dkr-r",
@@ -3295,7 +3399,8 @@
       ],
       "n64_ids": [
         "DY"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "starfox64recomp",
@@ -3323,7 +3428,8 @@
       ],
       "n64_ids": [
         "FX"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mariokart64recomp",
@@ -3345,7 +3451,8 @@
       ],
       "n64_ids": [
         "KT"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "conkerbfdreloaded",
@@ -3373,7 +3480,8 @@
       ],
       "n64_ids": [
         "FU"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "project-midas",
@@ -3395,7 +3503,8 @@
       ],
       "n64_ids": [
         "GE"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "goemon64recomp",
@@ -3423,7 +3532,8 @@
       ],
       "n64_ids": [
         "G5"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "perfect-dark",
@@ -3451,7 +3561,8 @@
       ],
       "n64_ids": [
         "PD"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "bm64recomp",
@@ -3479,7 +3590,8 @@
       ],
       "n64_ids": [
         "BM"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "g-diffuser",
@@ -3507,7 +3619,8 @@
       ],
       "n64_ids": [
         "FZ"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "dino-recomp",
@@ -3527,7 +3640,8 @@
       "tags_en": [
         "Adventure",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "cbfd-recompiled",
@@ -3549,7 +3663,8 @@
       ],
       "n64_ids": [
         "FU"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "perfect-dark-dabs-mod",
@@ -3575,7 +3690,8 @@
       ],
       "n64_ids": [
         "PD"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "goldenballoon",
@@ -3593,7 +3709,8 @@
       "tags_en": [],
       "n64_ids": [
         "DY"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "snap64recomp",
@@ -3621,7 +3738,8 @@
       ],
       "n64_ids": [
         "PF"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "megaman64recompiled",
@@ -3640,7 +3758,8 @@
       ],
       "tags_en": [
         "Action"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "rush2recompiled",
@@ -3668,7 +3787,8 @@
       ],
       "n64_ids": [
         "R2"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "battleship-remix",
@@ -3693,7 +3813,8 @@
         "Multiplayer",
         "Mods",
         "Widescreen"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "cvlod-recomp",
@@ -3717,7 +3838,8 @@
       ],
       "n64_ids": [
         "D4"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "goldeneye-pc-port",
@@ -3743,7 +3865,8 @@
       ],
       "n64_ids": [
         "GE"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mario-party-3-recomp",
@@ -3767,7 +3890,8 @@
       ],
       "n64_ids": [
         "MV"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "super-mario-64-recomp",
@@ -3785,7 +3909,8 @@
       "tags_en": [],
       "n64_ids": [
         "SM"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "bmherorecomp",
@@ -3813,7 +3938,8 @@
       ],
       "n64_ids": [
         "BD"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "srw64-recomp",
@@ -3836,7 +3962,8 @@
         "RPG",
         "Widescreen",
         "Fan translation"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mario-party-2-recomp",
@@ -3860,7 +3987,8 @@
       ],
       "n64_ids": [
         "MW"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mario-party-recomp",
@@ -3884,7 +4012,8 @@
       ],
       "n64_ids": [
         "LB"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "pokemonstadiumrecomp",
@@ -3930,7 +4059,8 @@
         "High FPS",
         "Mods",
         "Widescreen"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "drmario64-recomp-plus",
@@ -3979,7 +4109,8 @@
       ],
       "n64_ids": [
         "RU"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "wave-race-64-recomp",
@@ -4035,7 +4166,8 @@
       ],
       "n64_ids": [
         "RO"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "automobililamborghini-recomp",
@@ -4061,7 +4193,8 @@
       ],
       "n64_ids": [
         "LC"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "infinite-mario-64-ever",
@@ -4079,7 +4212,8 @@
       "tags_en": [],
       "n64_ids": [
         "SM"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "snprecomp",
@@ -4108,7 +4242,8 @@
       "play_args": [
         "--game",
         "snp"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "sote-recomp",
@@ -4132,7 +4267,8 @@
       ],
       "n64_ids": [
         "SW"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "quest64-recomp",
@@ -4185,7 +4321,8 @@
       ],
       "n64_ids": [
         "K2"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "trouble-makers-pc-recomp",
@@ -4213,7 +4350,8 @@
       ],
       "n64_ids": [
         "TM"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "twipe-00sheven",
@@ -4236,7 +4374,8 @@
         "Shooter",
         "High FPS",
         "Widescreen"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "jetforcegemini-recomp",
@@ -4312,7 +4451,8 @@
       "play_args": [
         "--game",
         "yoshisstory"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "aerogauge-recomp",
@@ -4338,7 +4478,8 @@
       ],
       "n64_ids": [
         "AG"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "banjotooierecompiled",
@@ -4360,7 +4501,8 @@
       "play_args": [
         "--game",
         "bt"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "wwfnomercyrecomp",
@@ -4406,7 +4548,8 @@
       "tags_en": [],
       "n64_ids": [
         "PW"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "sssv-recomp",
@@ -4434,7 +4577,8 @@
       ],
       "n64_ids": [
         "SV"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "chameleontwist1-jp-recomp",
@@ -4534,7 +4678,8 @@
       "play_args": [
         "--game",
         "pilotwings64"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "jetforcegemini-recompiled",
@@ -4556,7 +4701,8 @@
       ],
       "n64_ids": [
         "JF"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "comboship",
@@ -4575,7 +4721,8 @@
       ],
       "tags_en": [
         "Adventure"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "beetle-adventure-racing-recomp",
@@ -4623,7 +4770,8 @@
       ],
       "n64_ids": [
         "Y2"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "blastcorps-recomp",
@@ -4673,7 +4821,8 @@
       ],
       "n64_ids": [
         "SK"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "wave-race-64-recomp-2",
@@ -4699,7 +4848,8 @@
       "play_args": [
         "--game",
         "wr64"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "1080-snowboarding-decomp",
@@ -4727,7 +4877,8 @@
       ],
       "n64_ids": [
         "TE"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "turok-2-recomp",
@@ -4753,7 +4904,8 @@
       ],
       "n64_ids": [
         "T2"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "ogre-battle-64-recomp",
@@ -4772,7 +4924,8 @@
       ],
       "tags_en": [
         "RPG"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "wcwnworevengerecomp",
@@ -4822,7 +4975,8 @@
       ],
       "n64_ids": [
         "MF"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "perfect-dark-recomp",
@@ -4840,7 +4994,8 @@
       "tags_en": [],
       "n64_ids": [
         "PD"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "wcwvsnwoworldtourrecomp",
@@ -4898,7 +5053,8 @@
       "play_args": [
         "--game",
         "trw"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "f-zero-x-recomp",
@@ -4916,7 +5072,8 @@
       "tags_en": [],
       "n64_ids": [
         "FZ"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "wwfwrestlemania2000recomp",
@@ -4972,7 +5129,8 @@
       ],
       "n64_ids": [
         "RS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "doom64-ex-plus-enhanced",
@@ -5018,7 +5176,8 @@
       ],
       "n64_ids": [
         "MQ"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "turok-recomp",
@@ -5044,7 +5203,8 @@
       ],
       "n64_ids": [
         "TU"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "cv64recomp",
@@ -5091,7 +5251,8 @@
       "play_args": [
         "--game",
         "btga"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "rocket-r",
@@ -5117,7 +5278,8 @@
       ],
       "n64_ids": [
         "SU"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "donald-duck-goin-quackers-recomp",
@@ -5132,7 +5294,8 @@
       "accent_color": "#F97316",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Donald%20Duck%20-%20Goin'%20Quackers%20(USA)%20(En%2CFr%2CDe%2CEs%2CIt).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "linux": true
     },
     {
       "id": "newblitz",
@@ -5157,7 +5320,8 @@
         "60 FPS",
         "Multiplayer",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "turok-3-recomp",
@@ -5183,7 +5347,8 @@
       ],
       "n64_ids": [
         "TK"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mariotennisrecomp",
@@ -5247,7 +5412,8 @@
       ],
       "n64_ids": [
         "WO"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "project-midas-2",
@@ -5291,7 +5457,8 @@
       ],
       "n64_ids": [
         "HV"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "aidynrechronicled",
@@ -5319,7 +5486,8 @@
       ],
       "n64_ids": [
         "AY"
-      ]
+      ],
+      "linux": false
     },
     {
       "id": "glover-r",
@@ -5345,7 +5513,8 @@
       ],
       "n64_ids": [
         "GV"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "vpw2recomp",
@@ -5394,7 +5563,8 @@
       ],
       "n64_ids": [
         "TP"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "btrecomp",
@@ -5421,7 +5591,8 @@
       "play_args": [
         "--game",
         "btx"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "power-dozer",
@@ -5449,7 +5620,8 @@
       ],
       "n64_ids": [
         "BC"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "spaceranger",
@@ -5497,7 +5669,8 @@
         "4K",
         "High FPS",
         "Widescreen"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "vpw64recomp",
@@ -5548,7 +5721,8 @@
       ],
       "n64_ids": [
         "IS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "goldeneye64recomp",
@@ -5566,7 +5740,8 @@
       "tags_en": [],
       "n64_ids": [
         "GE"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "thps3-64recomp",
@@ -5607,7 +5782,8 @@
       "tags_en": [],
       "n64_ids": [
         "AL"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "body-harvest-recomp",
@@ -5633,7 +5809,8 @@
       "play_args": [
         "--game",
         "bh"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "thps2-64recomp",
@@ -5700,7 +5877,8 @@
       "tags_en": [],
       "n64_ids": [
         "SQ"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "pommy-recomp",
@@ -5719,7 +5897,8 @@
       "play_args": [
         "--game",
         "bm64u2"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "thps1-64recomp",
@@ -5768,7 +5947,8 @@
         "Platformer",
         "Widescreen",
         "Fan translation"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "ggarecomp",
@@ -5783,7 +5963,8 @@
       "accent_color": "#F97316",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/Goemon's%20Great%20Adventure%20(USA).png",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "linux": true
     },
     {
       "id": "stadion",
@@ -5802,7 +5983,8 @@
       "n64_ids": [
         "PO"
       ],
-      "recommended": true
+      "recommended": true,
+      "linux": true
     },
     {
       "id": "40winksrecomp",
@@ -5828,7 +6010,8 @@
       "play_args": [
         "--game",
         "40winks"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "bzrecomp",
@@ -5855,7 +6038,8 @@
       "play_args": [
         "--game",
         "bz"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "battletanx-global-assault-pc-port",
@@ -5915,7 +6099,8 @@
       "tags_en": [],
       "n64_ids": [
         "IS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "dora64-3",
@@ -5940,7 +6125,8 @@
         "60 FPS",
         "Widescreen",
         "Fan translation"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "hangtimerecomp",
@@ -5966,7 +6152,8 @@
       ],
       "n64_ids": [
         "XG"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "sssv-recomp-2",
@@ -5984,7 +6171,8 @@
       "tags_en": [],
       "n64_ids": [
         "SV"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "conker64-recompiled",
@@ -6113,7 +6301,8 @@
       ],
       "tags_en": [
         "RPG"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "rampage",
@@ -6131,7 +6320,8 @@
       "tags_en": [],
       "n64_ids": [
         "RP"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "roguesquadronrecomp",
@@ -6179,7 +6369,8 @@
       ],
       "n64_ids": [
         "NS"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "banjorecomp3d",
@@ -6201,7 +6392,8 @@
       "play_args": [
         "--game",
         "bk"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "conkers-bfd-recomp",
@@ -6233,7 +6425,8 @@
       "play_args": [
         "--game",
         "conker"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "robotron64recompiled",
@@ -6265,7 +6458,8 @@
       "play_args": [
         "--game",
         "robotron64"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "hybrid-heaven-recomp",
@@ -6291,7 +6485,8 @@
       "play_args": [
         "--game",
         "hh"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "wave-race-64-vr",
@@ -6345,7 +6540,8 @@
       "play_args": [
         "--game",
         "mnsg"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "gga64recomp",
@@ -6378,7 +6574,8 @@
       "tags_en": [],
       "n64_ids": [
         "BH"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "magicalblocks",
@@ -6475,7 +6672,8 @@
       ],
       "n64_ids": [
         "KT"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "dino-recomp-3d",
@@ -6489,7 +6687,8 @@
       "default_folder_name": "Dinosaur Planet - Dinosaur Planet Recompiled 3D",
       "accent_color": "#0050B5",
       "tags": [],
-      "tags_en": []
+      "tags_en": [],
+      "linux": true
     },
     {
       "id": "ogre-battle-64-recomp-windows",
@@ -6526,7 +6725,8 @@
       "play_args": [
         "--game",
         "dk64"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "wetrix-recomp",
@@ -6572,7 +6772,8 @@
       "tags_en": [],
       "n64_ids": [
         "HV"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "top-gear-overdrive-n64-native-pc-port",
@@ -6616,7 +6817,8 @@
       "tags_en": [],
       "n64_ids": [
         "SK"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "birdman64vr",
@@ -6706,7 +6908,8 @@
       ],
       "n64_ids": [
         "DZ"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "megamanxsnesrecomp",
@@ -6741,7 +6944,8 @@
         "crc32": "ded53c64",
         "sha256": "b8f70a6e7fb93819f79693578887e2c11e196bdf1ac6ddc7cb924b1ad0be2d32"
       },
-      "setup": "snesrecomp"
+      "setup": "snesrecomp",
+      "linux": true
     },
     {
       "id": "supermarioworldrecomp",
@@ -6776,7 +6980,8 @@
         "crc32": "b19ed489",
         "sha256": "0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b"
       },
-      "setup": "snesrecomp"
+      "setup": "snesrecomp",
+      "linux": true
     },
     {
       "id": "supermetroidrecomp",
@@ -6809,7 +7014,8 @@
         "crc32": "d63ed5f8",
         "sha256": "12b77c4bc9c1832cee8881244659065ee1d84c70c3d29e6eaf92e6798cc2ca72"
       },
-      "setup": "snesrecomp"
+      "setup": "snesrecomp",
+      "linux": true
     },
     {
       "id": "fzerosnesrecomp",
@@ -6928,7 +7134,8 @@
         "Mods",
         "Widescreen",
         "Fan translation"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "megamanx2recomp",
@@ -6991,7 +7198,8 @@
         "file": "topgear.sfc",
         "crc32": "d34c49b7",
         "sha256": "ca9889f17f184b3d99a2eaaa82af73e366f03ed00313fdd369e5e023b208e788"
-      }
+      },
+      "linux": true
     },
     {
       "id": "belthasarproject",
@@ -7014,7 +7222,8 @@
         "Mods",
         "Widescreen"
       ],
-      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Chrono%20Trigger%20(USA).png"
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Chrono%20Trigger%20(USA).png",
+      "linux": true
     },
     {
       "id": "phase-distorter",
@@ -7042,7 +7251,8 @@
         "file": "EarthBound (USA).sfc",
         "crc32": "dc9bb451",
         "sha256": "a8fe2226728002786d68c27ddddf0b90a894db52e4dfe268fdf72a68cae5f02e"
-      }
+      },
+      "linux": true
     },
     {
       "id": "zeldaalttpsnesrecomp",
@@ -7106,7 +7316,8 @@
         "crc32": "1b8a0625",
         "sha256": "740646f3535bfb365ca44e70d46ab433467b142bd84010393070bd0b141af853"
       },
-      "setup": "snesrecomp"
+      "setup": "snesrecomp",
+      "linux": true
     },
     {
       "id": "fzerorecomp",
@@ -7134,7 +7345,8 @@
         "file": "fzero.sfc",
         "crc32": "aa0e31de",
         "sha256": "bf16c3c867c58e2ab061c70de9295b6930d63f29f81cc986f5ecae03e0ad18d2"
-      }
+      },
+      "linux": true
     },
     {
       "id": "zombies-ate-my-neighbors-pc-port",
@@ -7163,7 +7375,8 @@
         "file": "Zombies Ate My Neighbors (USA).sfc",
         "crc32": "7cfc0c7c",
         "sha256": "b27e2e957fa760f4f483e2af30e03062034a6c0066984f2e284cc2cb430b2059"
-      }
+      },
+      "linux": true
     }
   ]
 }

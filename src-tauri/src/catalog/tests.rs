@@ -23,6 +23,7 @@ fn project(id: &str, repo: &str, folder: &str) -> CatalogItem {
         default_folder_name: folder.into(),
         n64_ids: vec!["ZZ".into()],
         cover_url: Some("https://example.org/new.png".into()),
+        linux: None,
         ..builtin_catalog().remove(0)
     }
 }
@@ -348,6 +349,34 @@ fn a_game_has_one_recommended_version_at_most_and_others_to_choose_from() {
 }
 
 #[test]
+fn linux_is_offered_what_has_a_build_for_it() {
+    let mut built = builtin_catalog();
+    built.truncate(3);
+    built[0].linux = Some(true);
+    built[1].linux = None;
+    built[2].linux = Some(true);
+    let catalog = |items| CatalogResponse { items, source: "builtin".into(), updated_at: None, warning: None };
+    let offered = |os, items: Vec<CatalogItem>| -> Vec<String> {
+        offered_on(os, &catalog(items)).items.into_iter().map(|i| i.id).collect()
+    };
+    let ids: Vec<String> = built.iter().map(|i| i.id.clone()).collect();
+    assert_eq!(offered(Os::Windows, built.clone()), ids);
+    assert_eq!(offered(Os::Linux, built.clone()), [ids[0].clone(), ids[2].clone()]);
+
+    // The published list: says nothing, one gets a build, one has no longer
+    let mut published = built.clone();
+    (published[0].linux, published[1].linux, published[2].linux) = (None, Some(true), Some(false));
+    let now = over_builtin(&built, published);
+    assert_eq!(offered(Os::Linux, now), [ids[0].clone(), ids[1].clone()]);
+
+    // The player's own: they know what they added, and it takes nothing away
+    let mut known = built[0].clone();
+    known.linux = None;
+    let merged = merge_catalog(built, vec![known, project("new-game", "someone/new", "A New Game")]);
+    assert_eq!(offered(Os::Linux, merged), [ids[0].clone(), ids[2].clone(), "new-game".into()]);
+}
+
+#[test]
 fn the_published_list_changes_what_is_recommended_and_the_player_s_own_does_not() {
     let picked = |items: &[CatalogItem]| -> Vec<String> {
         items.iter().filter(|i| i.recommended).map(|i| i.id.clone()).collect()
@@ -435,7 +464,7 @@ async fn live_official_catalog_is_published() {
 }
 
 /// The build of `os` of each of these projects, a GitHub one's from its public release pages alone.
-async fn builds_for(os: crate::system::Os, items: &[CatalogItem]) -> Vec<(String, Result<(String, String), String>)> {
+async fn builds_for(os: Os, items: &[CatalogItem]) -> Vec<(String, Result<(String, String), String>)> {
     stream::iter(items.iter())
         .map(|item| async move {
             let found = if item.repo.starts_with("forgejo:") {
@@ -453,21 +482,24 @@ async fn builds_for(os: crate::system::Os, items: &[CatalogItem]) -> Vec<(String
         .await
 }
 
-/// Every catalog project resolves to a Windows build with Mango's rules, as Mango installs it
-/// without the API quota: `cargo test --lib -- --ignored --nocapture live_catalog`
-#[cfg(windows)]
+/// Every project offered on this system resolves to a build for it with Mango's rules, as Mango
+/// installs it without the API quota: `cargo test --lib -- --ignored --nocapture live_catalog`
 #[tokio::test]
 #[ignore]
 async fn live_catalog_every_project_is_installable() {
-    let results = builds_for(crate::system::Os::Windows, &builtin_catalog()).await;
+    let items = builtin_catalog();
+    let offered = |item: &CatalogItem| Os::HERE == Os::Windows || item.linux == Some(true);
+    let results = builds_for(Os::HERE, &items).await;
     let mut failures = Vec::new();
     for (id, result) in &results {
+        let wanted = items.iter().any(|i| i.id == *id && offered(i));
         match result {
-            Ok((tag, asset)) => println!("OK   {:<34} {:<26} {}", id, tag, asset),
-            Err(e) => {
+            Ok((tag, asset)) => println!("{} {:<34} {:<26} {}", if wanted { "OK  " } else { "MORE" }, id, tag, asset),
+            Err(e) if wanted => {
                 println!("FAIL {:<34} {}", id, e);
                 failures.push(id.clone());
             }
+            Err(_) => {}
         }
     }
     println!("{} projects checked, {} failures", results.len(), failures.len());

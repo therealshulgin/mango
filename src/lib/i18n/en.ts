@@ -588,6 +588,7 @@ export const en: Record<keyof typeof fr, string> = {
   "err.exeNotFound": "Program not found: {path}",
   "err.gameFailed": "The game stopped right away: {detail}",
   "err.libraryMissing": "{name} is missing from the system to start this game. Install it with the package manager.",
+  "err.systemTooOld": "A more recent Linux system is needed ({name}).",
   "err.releaseRepoNotFound":
     "Project not found ({repo}): its repository was deleted, renamed or made private.",
   "err.releaseNone": "{repo} has not published a downloadable version yet.",

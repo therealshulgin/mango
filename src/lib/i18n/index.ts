@@ -117,6 +117,7 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   EXE_NOT_FOUND: ["err.exeNotFound", "path"],
   GAME_FAILED: ["err.gameFailed", "detail"],
   LIBRARY_MISSING: ["err.libraryMissing", "name"],
+  SYSTEM_TOO_OLD: ["err.systemTooOld", "name"],
   FILE_NOT_FOUND: ["err.fileNotFound"],
   PATH_INVALID: ["err.pathInvalid", "path"],
   FILE_WRITE_FAILED: ["err.fileWriteFailed", "path", "detail"],

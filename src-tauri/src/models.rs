@@ -434,6 +434,9 @@ pub struct CatalogItem {
     /// not suit: a mod rather than the game, a project given up. One per game at most.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recommended: bool,
+    /// Whether it publishes a Linux build Mango can install. Left out: not that Mango knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux: Option<bool>,
     /// Brought by the catalog the player added, not by Mango's own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub added: bool,

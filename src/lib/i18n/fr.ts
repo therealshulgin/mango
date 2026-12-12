@@ -588,6 +588,7 @@ export const fr = {
   "err.exeNotFound": "Programme introuvable : {path}",
   "err.gameFailed": "Le jeu s'est arrêté aussitôt : {detail}",
   "err.libraryMissing": "Il manque {name} au système pour lancer ce jeu. À installer avec le gestionnaire de paquets.",
+  "err.systemTooOld": "Un système Linux plus récent est nécessaire ({name}).",
   "err.releaseRepoNotFound":
     "Projet introuvable ({repo}) : son dépôt a été supprimé, renommé ou rendu privé.",
   "err.releaseNone": "{repo} n'a encore publié aucune version téléchargeable.",

@@ -5,6 +5,7 @@ use crate::config::{
     added_catalog_cache_path, catalog_cache_path, catalog_status_path, write_atomic,
 };
 use crate::models::{CatalogItem, CatalogItemStatus, CatalogResponse};
+use crate::system::Os;
 use chrono::Utc;
 use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -34,7 +35,7 @@ use self::status::*;
 use self::builtin::*;
 #[allow(unused_imports)]
 use self::current::*;
-pub use self::current::{current, open, refresh};
+pub use self::current::{current, offered, open, refresh};
 pub use self::lookup::{cover_by_n64_id, find_by_name, find_by_repo};
 pub use self::sanitize::{is_safe_folder_name, is_valid_accent, is_valid_repo};
 pub use self::status::check_catalog_status;
