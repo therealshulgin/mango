@@ -65,6 +65,8 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `recommended` | `true` on the version of a game to put forward, one at most. |
 | `n64_ids` | The two letters in the header of the cartridge, such as `["ZL"]`: what tells Mango that a ROM is this game. |
 | `play_args` | What starts the game past the project's own screen, such as `["--game", "dk64"]` for an N64 recomp's menu. Only checked commands: Mango adds them while « Lancer directement le jeu » is on. Plain words only, four at most. |
+| `rom` | The one dump of its game a SNES recomp is built from: `name` as No-Intro gives it, `file` the name the project looks for beside its exe, `crc32` without a copier header, and `sha256` when the project checks it. Mango finds it in the player's dump folders and puts it there before the game starts. Without it, the game starts on the project's own screen. |
+| `controller` | `snesrecomp` for the launcher RetroPortingToolKit's SNES recomps share, which starts on the keyboard: Mango gives player 1 the controller plugged in. |
 
 `updated_at` is a full UTC date that the tool sets. Change it too when editing the file by hand:
 Mango ignores a list older than its own.

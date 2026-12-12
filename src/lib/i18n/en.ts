@@ -342,6 +342,9 @@ export const en: Record<keyof typeof fr, string> = {
   "progress.engineLater": "{engine} {version} will be installed later",
   "progress.engineInstalledOneSave": "{engine} {version} installed · 1 save imported",
   "progress.engineInstalledSaves": "{engine} {version} installed · {count} saves imported",
+  "progress.romSearch": "Looking for the ROM...",
+  "progress.romFound": "ROM found: {rom}",
+  "progress.romMissing": "ROM not found in the dump folders: {rom}",
 
   // Toasts & Errors
   "toast.initError": "Initialization error: {err}",

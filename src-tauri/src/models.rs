@@ -361,6 +361,10 @@ pub struct ProgressEvent {
     pub log_line: Option<String>,
     pub done: bool,
     pub error: Option<String>,
+    /// The end of an operation that leaves the player something to do: a dump to find, an engine
+    /// still to install. Shown apart from a success.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub warning: bool,
 }
 
 /// One cover found by the automatic search, sent as soon as it is saved.
@@ -411,6 +415,14 @@ pub struct CatalogItem {
     /// keeps "start the game directly" on: `--game dk64` skips an N64 recomp's menu.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub play_args: Vec<String>,
+    /// The player's own ROM the project looks for beside its exe: Mango finds it in the dump
+    /// folders and puts it there. SNES recomps take one dump of their game and no other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rom: Option<RomWanted>,
+    /// How the project picks its controller, when Mango does it for the player: "snesrecomp",
+    /// the shared launcher of the SNES recomps, which starts on the keyboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controller: Option<String>,
     /// The version of its game Mango puts forward, where the one it would choose by itself does
     /// not suit: a mod rather than the game, a project given up. One per game at most.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -418,6 +430,20 @@ pub struct CatalogItem {
     /// Brought by the catalog the player added, not by Mango's own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub added: bool,
+}
+
+/// The one dump of its game a recomp is built from.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RomWanted {
+    /// The dump as No-Intro names it, for the player: "Legend of Zelda, The - A Link to the Past (USA)".
+    pub name: String,
+    /// The file name the project looks for beside its exe.
+    pub file: String,
+    /// CRC-32 of the ROM without a copier header, in 8 hexadecimal digits, as No-Intro gives it.
+    pub crc32: String,
+    /// Its SHA-256, when the project checks that too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// The catalog in use (`catalog::current`).

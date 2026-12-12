@@ -118,7 +118,7 @@ fn has_rom_extension(name: &str) -> bool {
 
 /// The SNES ROM in a `.zip`: its only `.sfc` or `.smc` file. `None` for an archive holding none, or
 /// several (a collection, a hack with its original).
-fn zipped_rom<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Option<usize> {
+pub(crate) fn zipped_rom<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Option<usize> {
     let mut roms = (0..archive.len()).filter(|&i| {
         archive
             .name_for_index(i)

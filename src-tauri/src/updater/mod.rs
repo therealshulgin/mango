@@ -112,6 +112,26 @@ pub(crate) fn emit_progress(
     log_line: Option<String>,
     done: bool,
 ) {
+    emit_text(app, game_id, title, stage, progress, text, log_line, done, false);
+}
+
+/// The end of an operation that leaves the player something to do, in Mango's own words.
+pub(crate) fn emit_warning(app: &AppHandle, game_id: &str, title: &str, text: ProgressText) {
+    emit_text(app, game_id, title, "done", 1.0, text, None, true, true);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_text(
+    app: &AppHandle,
+    game_id: &str,
+    title: &str,
+    stage: &str,
+    progress: f64,
+    text: ProgressText,
+    log_line: Option<String>,
+    done: bool,
+    warning: bool,
+) {
     let (message, key, values) = match text {
         ProgressText::Key(key, values) => (String::new(), Some(key.to_string()), values),
         ProgressText::Raw(text) => (text, None, serde_json::Map::new()),
@@ -129,6 +149,7 @@ pub(crate) fn emit_progress(
             log_line,
             done,
             error: None,
+            warning,
         },
     );
 }
@@ -148,6 +169,7 @@ pub(crate) fn emit_failure(app: &AppHandle, game_id: &str, title: &str, error: &
             log_line: None,
             done: true,
             error: Some(error.to_string()),
+            warning: false,
         },
     );
 }

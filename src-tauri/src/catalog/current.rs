@@ -102,6 +102,9 @@ fn presented_anew(known: &CatalogItem, item: CatalogItem) -> CatalogItem {
         adapter: known.adapter.clone(),
         default_folder_name: known.default_folder_name.clone(),
         n64_ids: if item.n64_ids.is_empty() { known.n64_ids.clone() } else { item.n64_ids },
+        // What Mango puts in the game's folder stays Mango's word
+        rom: known.rom.clone(),
+        controller: known.controller.clone(),
         ..item
     }
 }

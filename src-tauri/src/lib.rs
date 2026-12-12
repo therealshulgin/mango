@@ -18,6 +18,7 @@ mod models;
 mod mods;
 pub mod net;
 mod nup;
+mod recomp_setup;
 mod runtimes;
 mod scanner;
 mod self_update;

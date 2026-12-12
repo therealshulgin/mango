@@ -5,7 +5,7 @@
 
 use crate::config::{app_data_dir, engines_dir};
 use crate::runtimes;
-use crate::updater::{download_file, emit_failure, emit_progress, ProgressText};
+use crate::updater::{download_file, emit_failure, emit_progress, emit_warning, ProgressText};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -201,7 +201,7 @@ pub async fn ensure_installed(
     match result {
         Err(_) if earlier => {
             let later = ProgressText::with("progress.engineLater", json!({ "engine": pin.name, "version": pin.version }));
-            emit_progress(app, game_id, title, "done", 1.0, later, None, true);
+            emit_warning(app, game_id, title, later);
             Ok(exe)
         }
         Err(e) => {

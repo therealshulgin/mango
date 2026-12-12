@@ -227,6 +227,8 @@ export interface ProgressEvent {
   log_line?: string | null;
   done: boolean;
   error?: string | null;
+  /** The end of an operation that leaves the player something to do: shown apart from a success. */
+  warning?: boolean;
 }
 
 export interface GameStatusEvent {
@@ -257,6 +259,10 @@ export interface CatalogItem {
   n64_ids?: string[];
   /** What starts the game past its project's own screen, for "start the game directly". */
   play_args?: string[];
+  /** The player's own ROM the project looks for beside its exe: Mango finds it and puts it there. */
+  rom?: { name: string; file: string; crc32: string; sha256?: string };
+  /** How the project picks its controller, when Mango does it for the player: "snesrecomp". */
+  controller?: string;
   /** The version of its game Mango puts forward, instead of the one `groupCatalog` would choose. */
   recommended?: boolean;
   /** Brought by the catalog the player added, not by Mango's own. */

@@ -56,9 +56,18 @@ pub async fn launch_game(
         );
     }
 
+    // A project the catalog knows: its ROM beside its exe, its controller picked. Without its ROM,
+    // the project's own screen opens to ask for it
+    let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
+    let ready = match &item {
+        Some(item) => crate::recomp_setup::prepare(&app, &game, item, &config).await,
+        None => true,
+    };
+
     // Past the project's own screen, unless the player asks for it from the game's sheet
     let direct = launcher::direct_args(&game);
-    if config.direct_play
+    if ready
+        && config.direct_play
         && !project_screen.unwrap_or(false)
         && direct.first().is_some_and(|first| !game.launch_args.contains(first))
     {

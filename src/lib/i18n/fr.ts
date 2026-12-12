@@ -342,6 +342,9 @@ export const fr = {
   "progress.engineLater": "{engine} {version} s'installera plus tard",
   "progress.engineInstalledOneSave": "{engine} {version} installé · 1 sauvegarde importée",
   "progress.engineInstalledSaves": "{engine} {version} installé · {count} sauvegardes importées",
+  "progress.romSearch": "Recherche de la ROM...",
+  "progress.romFound": "ROM trouvée : {rom}",
+  "progress.romMissing": "ROM introuvable dans les dossiers de dumps : {rom}",
 
   // Toasts & Errors
   "toast.initError": "Erreur d'initialisation : {err}",

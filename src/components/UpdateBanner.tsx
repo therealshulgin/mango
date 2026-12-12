@@ -28,6 +28,8 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   const toggleLabel = t(lang, expanded ? "banner.hideLogs" : "banner.showLogs");
   // Worded on each render: a language change shows at once, even on a finished operation
   const text = event.error || progressText(lang, event);
+  // Something left to the player: shown whole, apart from a success
+  const warning = !event.error && event.warning;
 
   return (
     <div
@@ -44,6 +46,8 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
           <div className="flex items-start gap-2.5 min-w-0">
             {event.error ? (
               <AlertCircle className="w-5 h-5 text-[var(--danger)] shrink-0 mt-0.5" />
+            ) : warning ? (
+              <AlertCircle className="w-5 h-5 text-[var(--warning)] shrink-0 mt-0.5" />
             ) : event.done ? (
               <CheckCircle2 className="w-5 h-5 text-[var(--success)] shrink-0 mt-0.5" />
             ) : (
@@ -55,7 +59,9 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
                 className={
                   event.error
                     ? "text-xs break-words whitespace-pre-wrap select-text max-h-24 overflow-y-auto mango-scroll"
-                    : "text-xs truncate"
+                    : warning
+                      ? "text-xs break-words select-text"
+                      : "text-xs truncate"
                 }
                 style={{
                   color: event.error ? "var(--danger)" : "var(--text-secondary)",
@@ -110,7 +116,9 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
                 width: `${pct}%`,
                 background: event.error
                   ? "var(--danger-solid)"
-                  : event.done
+                  : warning
+                    ? "var(--warning-solid)"
+                    : event.done
                     ? "var(--success-solid)"
                     : "linear-gradient(90deg, #38E8FF, #FF6B4A)",
               }}

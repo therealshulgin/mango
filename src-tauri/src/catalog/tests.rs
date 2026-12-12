@@ -303,6 +303,10 @@ fn builtin_catalog_is_valid() {
     assert_eq!(items.len(), raw.items.len(), "invalid items in catalog.json");
     let covers = |list: &[CatalogItem]| list.iter().filter(|i| i.cover_url.is_some()).count();
     assert_eq!(covers(&items), covers(&raw.items), "invalid cover_url in catalog.json");
+    let roms = |list: &[CatalogItem]| list.iter().filter(|i| i.rom.is_some()).count();
+    assert_eq!(roms(&items), roms(&raw.items), "invalid rom in catalog.json");
+    let pads = |list: &[CatalogItem]| list.iter().filter(|i| i.controller.is_some()).count();
+    assert_eq!(pads(&items), pads(&raw.items), "unknown controller in catalog.json");
     // To the second, and not ahead of time: the most recent list wins over the others
     let updated_at = raw.updated_at.expect("updated_at in catalog.json");
     let updated_at = chrono::DateTime::parse_from_rfc3339(&updated_at).expect("a full date");

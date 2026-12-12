@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-12T17:10:08Z",
+  "updated_at": "2026-12-12T20:15:41Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -6691,7 +6691,17 @@
         "Online",
         "Local co-op",
         "Mods"
-      ]
+      ],
+      "play_args": [
+        "--no-launcher"
+      ],
+      "rom": {
+        "name": "Mega Man X (USA) (Rev 1)",
+        "file": "mmx.sfc",
+        "crc32": "ded53c64",
+        "sha256": "b8f70a6e7fb93819f79693578887e2c11e196bdf1ac6ddc7cb924b1ad0be2d32"
+      },
+      "controller": "snesrecomp"
     },
     {
       "id": "supermarioworldrecomp",
@@ -6716,7 +6726,17 @@
         "Local co-op",
         "Mods",
         "Widescreen"
-      ]
+      ],
+      "play_args": [
+        "--no-launcher"
+      ],
+      "rom": {
+        "name": "Super Mario World (USA)",
+        "file": "smw.sfc",
+        "crc32": "b19ed489",
+        "sha256": "0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b"
+      },
+      "controller": "snesrecomp"
     },
     {
       "id": "supermetroidrecomp",
@@ -6739,7 +6759,17 @@
         "Mods",
         "Widescreen"
       ],
-      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Super%20Metroid%20(Japan%2C%20USA)%20(En%2CJa).png"
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Super%20Metroid%20(Japan%2C%20USA)%20(En%2CJa).png",
+      "play_args": [
+        "--no-launcher"
+      ],
+      "rom": {
+        "name": "Super Metroid (Japan, USA) (En,Ja)",
+        "file": "Super Metroid (Japan, USA) (En,Ja).sfc",
+        "crc32": "d63ed5f8",
+        "sha256": "12b77c4bc9c1832cee8881244659065ee1d84c70c3d29e6eaf92e6798cc2ca72"
+      },
+      "controller": "snesrecomp"
     },
     {
       "id": "fzerosnesrecomp",
@@ -6764,7 +6794,17 @@
         "High FPS",
         "Mods",
         "Widescreen"
-      ]
+      ],
+      "play_args": [
+        "--no-launcher"
+      ],
+      "rom": {
+        "name": "F-Zero (USA)",
+        "file": "fzero.sfc",
+        "crc32": "aa0e31de",
+        "sha256": "bf16c3c867c58e2ab061c70de9295b6930d63f29f81cc986f5ecae03e0ad18d2"
+      },
+      "controller": "snesrecomp"
     },
     {
       "id": "dkc2recomp",
@@ -6856,7 +6896,17 @@
         "Action",
         "Mods",
         "Widescreen"
-      ]
+      ],
+      "play_args": [
+        "--no-launcher"
+      ],
+      "rom": {
+        "name": "Mega Man X2 (USA)",
+        "file": "mmx2.sfc",
+        "crc32": "947b0355",
+        "sha256": "f3246755f608a1e1dc9c848b61da3b824c7853b29b3be40df6fc7f2793a887ed"
+      },
+      "controller": "snesrecomp"
     },
     {
       "id": "topgear-pc",
@@ -6944,7 +6994,17 @@
       "tags_en": [
         "Adventure",
         "Widescreen"
-      ]
+      ],
+      "play_args": [
+        "--no-launcher"
+      ],
+      "rom": {
+        "name": "Legend of Zelda, The - A Link to the Past (USA)",
+        "file": "zelda.sfc",
+        "crc32": "777aac2f",
+        "sha256": "66871d66be19ad2c34c927d6b14cd8eb6fc3181965b6e517cb361f7316009cfb"
+      },
+      "controller": "snesrecomp"
     },
     {
       "id": "supermariorpgrecomp",
@@ -6967,7 +7027,17 @@
         "RPG",
         "Mods",
         "Widescreen"
-      ]
+      ],
+      "play_args": [
+        "--no-launcher"
+      ],
+      "rom": {
+        "name": "Super Mario RPG - Legend of the Seven Stars (USA)",
+        "file": "smrpg.sfc",
+        "crc32": "1b8a0625",
+        "sha256": "740646f3535bfb365ca44e70d46ab433467b142bd84010393070bd0b141af853"
+      },
+      "controller": "snesrecomp"
     },
     {
       "id": "fzerorecomp",
