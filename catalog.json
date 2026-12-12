@@ -2926,6 +2926,46 @@
       ]
     },
     {
+      "id": "hookshot",
+      "name": "The Legend of Zelda: Ocarina of Time",
+      "project_name": "Hookshot",
+      "platform": "Switch 2",
+      "description": "Recompilation native PC d'Ocarina of Time (Switch 2), le projet d'où vient Longshot.",
+      "repo": "ItsNotRexed/Hookshot",
+      "website": "https://github.com/ItsNotRexed/Hookshot",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Ocarina of Time - Hookshot",
+      "accent_color": "#F97316",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
+      "tags": [
+        "Aventure"
+      ],
+      "tags_en": [
+        "Adventure"
+      ],
+      "description_en": "Native PC recompilation of Ocarina of Time (Switch 2), the project Longshot comes from."
+    },
+    {
+      "id": "projectrelink",
+      "name": "The Legend of Zelda: Ocarina of Time",
+      "project_name": "Project ReLink",
+      "platform": "Switch 2",
+      "description": "Recompilation PC d'Ocarina of Time (Switch 2) tirée de Longshot.",
+      "repo": "pixl27/ProjectReLink",
+      "website": "https://github.com/pixl27/ProjectReLink",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Ocarina of Time - Project ReLink",
+      "accent_color": "#84CC16",
+      "cover_url": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/thelegendofzeldaocarinaoftime/banners/1x1_NSwitch2_TloZOcarinaOfTime_UK_en_image500w.jpg",
+      "tags": [
+        "Aventure"
+      ],
+      "tags_en": [
+        "Adventure"
+      ],
+      "description_en": "PC recompilation of Ocarina of Time (Switch 2) derived from Longshot."
+    },
+    {
       "id": "shipwright",
       "name": "The Legend of Zelda: Ocarina of Time",
       "project_name": "Ship of Harkinian",
