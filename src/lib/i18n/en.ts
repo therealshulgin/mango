@@ -20,6 +20,11 @@ export const en: Record<keyof typeof fr, string> = {
   "topbar.settingsTitle": "Mango Settings",
   "topbar.langToggleTitle": "Passer l'interface en français",
   "topbar.gamepad": "Controller",
+  "topbar.mangoUpdate": "Mango {version}",
+  "topbar.mangoUpdateTitle": "Update Mango",
+  "topbar.mangoDownloadTitle": "Download the new version",
+  "topbar.mangoRestart": "Restart",
+  "topbar.mangoRestartTitle": "Mango {version} at next start",
 
   // Library / Home
   "home.scanning": "Looking for games...",
@@ -274,6 +279,7 @@ export const en: Record<keyof typeof fr, string> = {
   "set.minimizeOnLaunch": "Minimize Mango on launch",
   "set.showUnprepared": "Show games to prepare",
   "set.directPlay": "Start the game directly",
+  "set.mangoAutoUpdate": "Update Mango automatically",
   "footer.unpreparedHidden": "{count} setup hidden",
   "footer.showUnpreparedToggle": "Show",
   "footer.hideUnpreparedToggle": "Hide setup ({count})",
@@ -339,6 +345,7 @@ export const en: Record<keyof typeof fr, string> = {
   "toast.updated": "{name} updated",
   "toast.updatedPrepare": "{name} updated, preparation required",
   "toast.updateFailed": "Update failed",
+  "toast.mangoUpdateFailed": "Mango could not be updated: {err}",
   "toast.installPrep": "Preparing download...",
   "toast.installed": "{name} added to the library",
   "toast.installedPrepare": "{name} installed, preparation required",

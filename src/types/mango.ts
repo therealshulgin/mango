@@ -81,6 +81,17 @@ export interface MangoConfig {
   n64_emulation: boolean;
   /** The first launch has been through its setup screens. */
   setup_done: boolean;
+  /** A newer Mango is put in place as soon as it is found, and starts at the next launch. */
+  mango_auto_update: boolean;
+}
+
+/** A newer Mango, found at start. */
+export interface MangoUpdate {
+  version: string;
+  /** Mango may write beside its exe; where it may not, the release page is opened instead. */
+  can_install: boolean;
+  /** The new exe is in place, and starts at the next launch. */
+  ready: boolean;
 }
 
 export interface AutoFetchResult {

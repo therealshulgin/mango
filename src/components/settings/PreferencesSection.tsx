@@ -132,6 +132,17 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
         />
       </label>
       <label className="sm:col-span-2 flex items-center justify-between text-xs font-semibold cursor-pointer pt-1 border-t" style={{ borderColor: "var(--border-subtle)" }}>
+        <span>{t(lang, "set.mangoAutoUpdate")}</span>
+        <input
+          type="checkbox"
+          checked={draft.mango_auto_update ?? true}
+          onChange={(e) =>
+            setDraft({ ...draft, mango_auto_update: e.target.checked })
+          }
+          className="accent-[#FF6B4A] w-4 h-4"
+        />
+      </label>
+      <label className="sm:col-span-2 flex items-center justify-between text-xs font-semibold cursor-pointer pt-1 border-t" style={{ borderColor: "var(--border-subtle)" }}>
         <span>{t(lang, "set.showUnprepared")}</span>
         <input
           type="checkbox"

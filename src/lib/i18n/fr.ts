@@ -18,6 +18,11 @@ export const fr = {
   "topbar.settingsTitle": "Paramètres de Mango",
   "topbar.langToggleTitle": "Switch UI to English",
   "topbar.gamepad": "Manette",
+  "topbar.mangoUpdate": "Mango {version}",
+  "topbar.mangoUpdateTitle": "Mettre à jour Mango",
+  "topbar.mangoDownloadTitle": "Télécharger la nouvelle version",
+  "topbar.mangoRestart": "Redémarrer",
+  "topbar.mangoRestartTitle": "Mango {version} au prochain lancement",
 
   // Library / Home
   "home.scanning": "Recherche des jeux...",
@@ -274,6 +279,7 @@ export const fr = {
   "set.minimizeOnLaunch": "Réduire Mango au lancement",
   "set.showUnprepared": "Afficher les jeux à préparer",
   "set.directPlay": "Lancer directement le jeu",
+  "set.mangoAutoUpdate": "Mettre à jour Mango automatiquement",
   "footer.unpreparedHidden": "{count} à préparer masqué(s)",
   "footer.showUnpreparedToggle": "Afficher",
   "footer.hideUnpreparedToggle": "Masquer « À préparer » ({count})",
@@ -339,6 +345,7 @@ export const fr = {
   "toast.updated": "{name} mis à jour",
   "toast.updatedPrepare": "{name} mis à jour, préparation requise",
   "toast.updateFailed": "Échec de la mise à jour",
+  "toast.mangoUpdateFailed": "Mise à jour de Mango impossible : {err}",
   "toast.installPrep": "Préparation du téléchargement...",
   "toast.installed": "{name} ajouté à la bibliothèque",
   "toast.installedPrepare": "{name} installé, préparation requise",

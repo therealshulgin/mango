@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import {
+  Download,
   Gamepad2,
   Grid2x2,
   LayoutList,
   Moon,
   Plus,
   RefreshCw,
+  RotateCw,
   Search,
   Settings,
   Sparkles,
@@ -15,6 +17,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { t, type Lang } from "../lib/i18n";
+import type { MangoUpdate } from "../types/mango";
 import { Brand } from "./Brand";
 
 export type MainTab = "library" | "catalog";
@@ -41,6 +44,10 @@ interface TopBarProps {
   onOpenAdd: () => void;
   onOpenSettings: () => void;
   padName: string | null;
+  /** A newer Mango, found at start. */
+  mangoUpdate: MangoUpdate | null;
+  mangoUpdateBusy: boolean;
+  onMangoUpdate: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -65,6 +72,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAdd,
   onOpenSettings,
   padName,
+  mangoUpdate,
+  mangoUpdateBusy,
+  onMangoUpdate,
 }) => {
   const formatClock = (l: Lang) =>
     new Date().toLocaleTimeString(l === "en" ? "en-US" : "fr-FR", {
@@ -342,6 +352,38 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="h-5 w-px mx-1"
           style={{ background: "var(--border-subtle)" }}
         />
+
+        {mangoUpdate && (
+          <button
+            onClick={onMangoUpdate}
+            disabled={mangoUpdateBusy}
+            title={
+              mangoUpdate.ready
+                ? t(lang, "topbar.mangoRestartTitle", { version: mangoUpdate.version })
+                : mangoUpdate.can_install
+                  ? t(lang, "topbar.mangoUpdateTitle")
+                  : t(lang, "topbar.mangoDownloadTitle")
+            }
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer hover:brightness-110 disabled:cursor-default"
+            style={{
+              background: "rgba(255, 107, 74, 0.14)",
+              color: "var(--accent-text)",
+            }}
+          >
+            {mangoUpdateBusy ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : mangoUpdate.ready ? (
+              <RotateCw className="w-3.5 h-3.5" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {mangoUpdate.ready
+                ? t(lang, "topbar.mangoRestart")
+                : t(lang, "topbar.mangoUpdate", { version: mangoUpdate.version })}
+            </span>
+          </button>
+        )}
 
         {padName && (
           <div

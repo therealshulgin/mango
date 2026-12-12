@@ -18,6 +18,7 @@ export const DEFAULT_CONFIG: MangoConfig = {
   direct_play: true,
   dump_dirs: [],
   n64_emulation: false,
+  mango_auto_update: true,
   // Only config.json can tell a first launch
   setup_done: true,
 };

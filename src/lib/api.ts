@@ -21,6 +21,7 @@ import type {
   GlobalGraphicsConfig,
   InstallDrive,
   MangoConfig,
+  MangoUpdate,
   ModListResponse,
   ProgressEvent,
   RuntimeDeployResult,
@@ -99,6 +100,10 @@ export const api = {
     if (!isWebUrl(url)) throw new Error(`Invalid URL: ${url}`);
     await openUrl(url);
   },
+
+  checkMangoUpdate: () => invoke<MangoUpdate | null>("check_mango_update"),
+  installMangoUpdate: () => invoke<MangoUpdate>("install_mango_update"),
+  restartMango: () => invoke<void>("restart_mango"),
 
   checkGameUpdate: (gameId: string) =>
     invoke<UpdateInfo>("check_game_update", { gameId }),

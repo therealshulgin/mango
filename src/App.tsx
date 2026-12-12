@@ -21,6 +21,7 @@ import { WindowBoundary } from "./components/WindowBoundary";
 import { useAppBootstrap } from "./hooks/useAppBootstrap";
 import { useAppNavigation } from "./hooks/useAppNavigation";
 import { useLibraryActions } from "./hooks/useLibraryActions";
+import { useMangoUpdate } from "./hooks/useMangoUpdate";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
 import { api, baseName, isWebUrl } from "./lib/api";
@@ -465,6 +466,8 @@ export default function App() {
     handleLaunch,
   });
 
+  const mangoUpdate = useMangoUpdate(configLoaded, config.mango_auto_update ?? true, lang, showToast);
+
   // As the updates window counts them: a game taken out of the library is no longer one
   const updateCount = useMemo(
     () => sortByUpdate(library, updates).pending.length,
@@ -548,6 +551,12 @@ export default function App() {
           setSettingsOpen(true);
         }}
         padName={padName}
+        mangoUpdate={mangoUpdate.update}
+        mangoUpdateBusy={mangoUpdate.busy}
+        onMangoUpdate={() => {
+          sounds.confirm();
+          mangoUpdate.onClick();
+        }}
       />
 
       {/* Library: one part per console */}
