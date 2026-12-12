@@ -87,6 +87,24 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
       resetState();
     };
 
+    // A controller the browser stops showing for a moment (Mango behind a game, the game taking
+    // the controller) comes back without a new "connected" event: it is looked for again, every
+    // second while none is seen, and when Mango comes back to the front
+    let retryId = 0;
+    const stopRetry = () => {
+      if (retryId) {
+        window.clearTimeout(retryId);
+        retryId = 0;
+      }
+    };
+    const retryLater = () => {
+      stopRetry();
+      retryId = window.setTimeout(() => {
+        retryId = 0;
+        refreshPads();
+      }, 1000);
+    };
+
     const triggerWithRepeat = (action: PadAction, active: boolean, now: number) => {
       if (!active) {
         delete repeatAt[action];
@@ -118,6 +136,7 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
       if (!pad || !enabled) {
         stopPolling();
         if (!pad) setPadName(null);
+        if (enabled) retryLater();
         return;
       }
 
@@ -172,11 +191,13 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
       setPadName(active ? active.id : null);
       rested.clear();
       if (active && enabled) {
+        stopRetry();
         // Seed currently held buttons so connecting/waking doesn't misfire an action
         seed(active);
         startPolling();
       } else {
         stopPolling();
+        if (enabled) retryLater();
       }
     };
 
@@ -185,16 +206,23 @@ export function useGamepad({ layout, onAction, enabled = true }: UseGamepadOptio
     };
     const handleFocus = () => {
       readFrom = performance.now() + 200;
+      refreshPads();
+    };
+    const handleVisible = () => {
+      if (document.visibilityState === "visible") refreshPads();
     };
 
     window.addEventListener("gamepadconnected", refreshPads);
     window.addEventListener("gamepaddisconnected", refreshPads);
     window.addEventListener("blur", handleBlur);
     window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisible);
     refreshPads();
 
     return () => {
       stopPolling();
+      stopRetry();
+      document.removeEventListener("visibilitychange", handleVisible);
       window.removeEventListener("gamepadconnected", refreshPads);
       window.removeEventListener("gamepaddisconnected", refreshPads);
       window.removeEventListener("blur", handleBlur);
