@@ -1,6 +1,7 @@
 import React, { useCallback } from "react";
 import { api, baseName } from "../lib/api";
 import { formatBackendError, t, tCount, type Lang } from "../lib/i18n";
+import { isConsoleShown } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
 import { sortByUpdate } from "../lib/updates";
 import type {
@@ -69,9 +70,7 @@ export function useLibraryActions({
     try {
       const lib = await api.scanLibrary();
       updateLib(lib);
-      const shown = lib.filter(
-        (g) => !g.hidden && (configRef.current.n64_emulation || g.adapter !== "emulated")
-      );
+      const shown = lib.filter((g) => !g.hidden && isConsoleShown(configRef.current, g));
       showToast(t(lang, "toast.scanDone", { count: shown.length }));
       runAutoFetchArtwork(false, lang, true, "auto");
     } catch (e) {

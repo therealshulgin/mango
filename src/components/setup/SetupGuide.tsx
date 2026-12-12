@@ -9,6 +9,7 @@ import {
   type Lang,
   type TranslationKey,
 } from "../../lib/i18n";
+import { PLATFORMS, recompConsoles, withConsole } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
 import type {
   DiscoveredFolder,
@@ -25,7 +26,7 @@ import { useFolderChoices } from "./useFolderChoices";
 /** What the setup screens settle. */
 export type SetupChoices = Pick<
   MangoConfig,
-  "default_install_dir" | "dump_dirs" | "n64_emulation" | "scan_dirs"
+  "default_install_dir" | "dump_dirs" | "emulated_consoles" | "recomp_consoles" | "scan_dirs"
 >;
 
 interface SetupGuideProps {
@@ -99,7 +100,7 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
   const recomps = useFolderChoices<DiscoveredFolder>();
   const [dumpsSearched, setDumpsSearched] = useState(false);
   const [recompsSearched, setRecompsSearched] = useState(false);
-  const [emulation, setEmulation] = useState(config.n64_emulation);
+  const [emulated, setEmulated] = useState<string[]>(config.emulated_consoles);
 
   // Disks asleep take their time. What Mango finds only joins the screen that shows it, never the
   // choices of a player who went past it
@@ -187,6 +188,11 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
   };
 
   const n64Roms = dumps.kept.reduce((sum, r) => sum + (r.found?.n64_roms ?? 0), 0);
+  const romsFound: Record<string, number> = { N64: n64Roms };
+  const toggleEmulation = (console: string) => {
+    sounds.tick();
+    setEmulated((list) => withConsole(list, console, !list.includes(console)));
+  };
   const last = step === SCREENS.length - 1;
 
   const handleNext = () => {
@@ -205,7 +211,14 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
       default_install_dir: folder,
       dump_dirs: settled(config.dump_dirs, dumps),
       scan_dirs: settled(config.scan_dirs, recomps),
-      n64_emulation: emulation && n64Roms > 0,
+      // The consoles of the recomps found show, beside the Switches
+      recomp_consoles: PLATFORMS.filter(
+        (p) =>
+          recompConsoles(config).includes(p) ||
+          recomps.kept.some((r) => r.found?.platforms?.includes(p))
+      ),
+      // Emulation of a console whose ROMs were found
+      emulated_consoles: emulated.filter((c) => (romsFound[c] ?? 0) > 0),
     });
   };
 
@@ -307,11 +320,8 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
                 <ChoiceRow
                   title={t(lang, "set.n64Emulation")}
                   detail={t(lang, "set.n64EmulationDesc", { engine: "gopher64" })}
-                  on={emulation}
-                  onToggle={() => {
-                    sounds.tick();
-                    setEmulation((on) => !on);
-                  }}
+                  on={emulated.includes("N64")}
+                  onToggle={() => toggleEmulation("N64")}
                 />
               )}
             </FolderStep>

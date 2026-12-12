@@ -38,10 +38,13 @@ pub fn run() {
         return;
     };
     self_update::clean_up();
-    let cfg = config::load_config();
+    let mut cfg = config::load_config();
     // The library as it was left: the window opens at once, and the interface asks for a scan
     // behind it. Disks asleep used to hold the window back for seconds
     let mut library = config::load_library();
+    if config::settle_consoles(&mut cfg, &library) {
+        let _ = config::save_config(&cfg);
+    }
     scanner::sort_library(&mut library);
     catalog::open(&cfg.catalog_url);
 

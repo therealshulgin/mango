@@ -1,21 +1,24 @@
 import React from "react";
 import { t, type Lang } from "../lib/i18n";
-import { PLATFORMS, type PlatformFilterValue } from "../lib/platforms";
+import type { Platform, PlatformFilterValue } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
 
 interface PlatformFilterProps {
   lang: Lang;
   value: PlatformFilterValue;
   onChange: (value: PlatformFilterValue) => void;
+  /** The consoles the settings show. */
+  platforms: readonly Platform[];
   /** Shown next to each label when given. */
   counts?: Record<PlatformFilterValue, number>;
 }
 
-/** Segmented "All / Switch 2 / Switch / N64" control shared by the library and the catalog. */
+/** Segmented "All / Switch 2 / Switch / N64 / SNES" control shared by the library and the catalog. */
 export const PlatformFilter: React.FC<PlatformFilterProps> = ({
   lang,
   value,
   onChange,
+  platforms,
   counts,
 }) => (
   <div
@@ -25,7 +28,7 @@ export const PlatformFilter: React.FC<PlatformFilterProps> = ({
       border: "1px solid var(--border-subtle)",
     }}
   >
-    {(["all", ...PLATFORMS] as PlatformFilterValue[]).map((pf) => {
+    {(["all", ...platforms] as PlatformFilterValue[]).map((pf) => {
       const active = value === pf;
       return (
         <button

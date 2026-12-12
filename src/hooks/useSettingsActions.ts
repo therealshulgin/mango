@@ -2,6 +2,7 @@ import React, { useCallback, useEffect } from "react";
 import type { MainTab } from "../components/TopBar";
 import { api } from "../lib/api";
 import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
+import { isConsoleShown } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
 import type {
   CatalogItemStatus,
@@ -96,9 +97,7 @@ export function useSettingsActions({
       try {
         const refreshed = await api.scanLibrary();
         updateLib(refreshed);
-        const shown = refreshed.filter(
-          (g) => !g.hidden && (config.n64_emulation || g.adapter !== "emulated")
-        );
+        const shown = refreshed.filter((g) => !g.hidden && isConsoleShown(config, g));
         showToast(t(activeLang, "toast.detectedGames", { count: shown.length }));
       } catch (e) {
         showToast(formatBackendError(activeLang, e));
@@ -119,10 +118,10 @@ export function useSettingsActions({
       const catalogUrlChanged =
         (next.catalog_url || "").trim() !== (prev.catalog_url || "").trim();
       // Emulated games come from the dump folders: they follow both settings
-      const emulationTurnedOn = next.n64_emulation && !prev.n64_emulation;
+      const turnedOn = next.emulated_consoles.filter((c) => !prev.emulated_consoles.includes(c));
       const romsChanged =
-        next.n64_emulation !== prev.n64_emulation ||
-        (next.n64_emulation &&
+        JSON.stringify(next.emulated_consoles) !== JSON.stringify(prev.emulated_consoles) ||
+        (next.emulated_consoles.length > 0 &&
           JSON.stringify(next.dump_dirs) !== JSON.stringify(prev.dump_dirs));
       const scans = rescan || romsChanged;
       setConfig(next);
@@ -143,9 +142,9 @@ export function useSettingsActions({
         });
       }
       // Installed now, so the first game starts at once; its progress panel shows the download
-      if (emulationTurnedOn) {
+      for (const console of turnedOn) {
         api
-          .installEmulationEngine()
+          .installEmulationEngine(console)
           .catch((e) => showToast(formatBackendError(nextLang, e)));
       }
 

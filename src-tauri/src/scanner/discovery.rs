@@ -465,7 +465,7 @@ pub(crate) fn fold_nested<T>(
 pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredFolder> {
     let existing: HashSet<String> =
         existing_scan_dirs.iter().map(|s| path_key(Path::new(s))).collect();
-    let mut grouped: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+    let mut grouped: BTreeMap<PathBuf, Vec<(String, String)>> = BTreeMap::new();
     let mut seen_game_ids = HashSet::new();
     let mut walked_dirs = HashMap::new();
 
@@ -476,7 +476,7 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
             // Group by parent directory of each detected game folder (e.g. D:\Games\Recomps)
             let folder = Path::new(&g.install_dir);
             let parent = folder.parent().unwrap_or(folder).to_path_buf();
-            grouped.entry(parent).or_default().push(g.name);
+            grouped.entry(parent).or_default().push((g.name, g.platform));
         }
     }
 
@@ -496,15 +496,23 @@ pub fn discover_recomp_folders(existing_scan_dirs: &[String]) -> Vec<DiscoveredF
 pub fn recomps_in(folder: &Path) -> DiscoveredFolder {
     let mut found = Vec::new();
     walk_detect_recursive(folder, 0, 4, &mut found, &mut HashSet::new(), &mut HashMap::new(), &HashSet::new());
-    discovered(folder, found.into_iter().map(|g| g.name).collect())
+    discovered(folder, found.into_iter().map(|g| (g.name, g.platform)).collect())
 }
 
-fn discovered(path: &Path, mut names: Vec<String>) -> DiscoveredFolder {
+/// A folder and its recomps, each with its console.
+fn discovered(path: &Path, games: Vec<(String, String)>) -> DiscoveredFolder {
+    let platforms = crate::config::CONSOLES
+        .iter()
+        .filter(|console| games.iter().any(|(_, platform)| platform == *console))
+        .map(|console| console.to_string())
+        .collect();
+    let mut names: Vec<String> = games.into_iter().map(|(name, _)| name).collect();
     names.sort();
     DiscoveredFolder {
         path: path.to_string_lossy().to_string(),
         game_count: names.len(),
         sample_games: names.into_iter().take(5).collect(),
         already_added: false,
+        platforms,
     }
 }

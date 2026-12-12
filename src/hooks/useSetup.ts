@@ -39,7 +39,7 @@ export function useSetup({
     sounds.launch();
     setClosed(true);
     // Nothing to play yet: the catalog has it
-    if (library.length === 0 && next.scan_dirs.length === 0 && !next.n64_emulation) {
+    if (library.length === 0 && next.scan_dirs.length === 0 && next.emulated_consoles.length === 0) {
       setActiveTab("catalog");
     }
     persistConfig(next, JSON.stringify(next.scan_dirs) !== JSON.stringify(prev.scan_dirs));

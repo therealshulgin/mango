@@ -19,7 +19,7 @@ pub fn is_emulated(game: &GameEntry) -> bool {
 /// the dump folders.
 pub fn scan_with_roms(config: &MangoConfig, existing: &[GameEntry]) -> Vec<GameEntry> {
     let mut library = crate::scanner::scan_and_merge(&config.scan_dirs, existing);
-    if config.n64_emulation {
+    if config.emulates(PLATFORM) {
         let found = find_roms(&config.dump_dirs);
         let engine_exe = engine::exe_path(&GOPHER64).to_string_lossy().into_owned();
         refresh(&mut library, found, &engine_exe);

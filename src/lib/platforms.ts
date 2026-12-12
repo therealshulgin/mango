@@ -1,5 +1,7 @@
+import type { MangoConfig } from "../types/mango";
+
 /** Consoles Mango knows, newest first: catalog sections and filters follow this order. */
-export const PLATFORMS = ["Switch 2", "Switch", "N64"] as const;
+export const PLATFORMS = ["Switch 2", "Switch", "N64", "SNES"] as const;
 
 export type Platform = (typeof PLATFORMS)[number];
 export type PlatformFilterValue = "all" | Platform;
@@ -9,7 +11,49 @@ export const PLATFORM_TITLES: Record<Platform, string> = {
   "Switch 2": "Nintendo Switch 2",
   Switch: "Nintendo Switch",
   N64: "Nintendo 64",
+  SNES: "Super Nintendo",
 };
+
+/** The consoles a first launch shows; the others are turned on in the settings. */
+export const FIRST_CONSOLES: Platform[] = ["Switch", "Switch 2"];
+
+/** Consoles whose ROMs Mango can play, through its own engine for each. */
+export const EMULATED_PLATFORMS: Platform[] = ["N64"];
+
+/** The engine Mango installs for each console it emulates, credited in the settings. */
+export const EMULATION_ENGINES: Partial<Record<Platform, string>> = { N64: "gopher64" };
+
+type ConsoleChoice = Pick<MangoConfig, "recomp_consoles" | "emulated_consoles">;
+
+/** Consoles whose recomps the settings show. */
+export function recompConsoles(config: ConsoleChoice): string[] {
+  return config.recomp_consoles ?? FIRST_CONSOLES;
+}
+
+/** A game of a console the settings show: its recomps, or its emulation. */
+export function isConsoleShown(
+  config: ConsoleChoice,
+  game: { platform: string; adapter?: string }
+): boolean {
+  return game.adapter === "emulated"
+    ? config.emulated_consoles.includes(game.platform)
+    : recompConsoles(config).includes(game.platform);
+}
+
+/** The consoles the settings show, recomps or emulation, in Mango's order. */
+export function shownPlatforms(config: ConsoleChoice): Platform[] {
+  return PLATFORMS.filter(
+    (p) => recompConsoles(config).includes(p) || config.emulated_consoles.includes(p)
+  );
+}
+
+/** `list` with `console` in or out, in Mango's order. */
+export function withConsole(list: string[], console: string, on: boolean): string[] {
+  const next = new Set(list);
+  if (on) next.add(console);
+  else next.delete(console);
+  return PLATFORMS.filter((p) => next.has(p));
+}
 
 /** Two-letter cartridge ID of an N64 game code ("NSMP" gives "SM"), the same in every region. */
 export function cartridgeId(gameCode?: string | null): string {
@@ -25,6 +69,7 @@ export function countByPlatform(
     "Switch 2": 0,
     Switch: 0,
     N64: 0,
+    SNES: 0,
   };
   for (const item of items) {
     if ((PLATFORMS as readonly string[]).includes(item.platform)) {

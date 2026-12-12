@@ -17,7 +17,8 @@ export const DEFAULT_CONFIG: MangoConfig = {
   show_unprepared: true,
   direct_play: true,
   dump_dirs: [],
-  n64_emulation: false,
+  recomp_consoles: ["Switch", "Switch 2"],
+  emulated_consoles: [],
   mango_auto_update: true,
   // Only config.json can tell a first launch
   setup_done: true,

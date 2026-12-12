@@ -32,7 +32,15 @@ import { skipsProjectScreen } from "./lib/direct";
 import { isNintendoPad } from "./lib/gamepad";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
-import { cartridgeId, countByPlatform, type PlatformFilterValue } from "./lib/platforms";
+import {
+  PLATFORMS,
+  cartridgeId,
+  countByPlatform,
+  isConsoleShown,
+  recompConsoles,
+  shownPlatforms,
+  type PlatformFilterValue,
+} from "./lib/platforms";
 import { sounds } from "./lib/sounds";
 import { sortByUpdate } from "./lib/updates";
 import type {
@@ -277,20 +285,39 @@ export default function App() {
     [config.show_unprepared]
   );
 
+  // The consoles the settings show, and their games
+  const consoles = useMemo(() => shownPlatforms(config), [config]);
+  const consoleGames = useMemo(() => library.filter((g) => isConsoleShown(config, g)), [library, config]);
   // Games the library can show at all (hidden and, if asked, unprepared ones left out). An emulated
   // game stays beside its recomp: it used to vanish when one was installed, though the player had
-  // turned emulation on. Its pill and the N64 tab's filter tell them apart
-  const shownGames = useMemo(
-    () => library.filter((g) => isShown(g) && (g.adapter !== "emulated" || config.n64_emulation)),
-    [library, isShown, config.n64_emulation]
-  );
+  // turned emulation on. Its pill and the console tab's filter tell them apart
+  const shownGames = useMemo(() => consoleGames.filter(isShown), [consoleGames, isShown]);
   const libraryPlatformCounts = useMemo(() => countByPlatform(shownGames), [shownGames]);
   const libraryKindCounts = useMemo(() => {
-    const n64 = shownGames.filter((g) => g.platform === "N64");
-    const emulated = n64.filter((g) => g.adapter === "emulated").length;
-    return { all: n64.length, recomp: n64.length - emulated, emulated };
-  }, [shownGames]);
-  const kindFilterShown = libraryPlatform === "N64" && libraryKindCounts.emulated > 0;
+    const ofConsole = shownGames.filter((g) => g.platform === libraryPlatform);
+    const emulated = ofConsole.filter((g) => g.adapter === "emulated").length;
+    return { all: ofConsole.length, recomp: ofConsole.length - emulated, emulated };
+  }, [shownGames, libraryPlatform]);
+  const kindFilterShown = libraryPlatform !== "all" && libraryKindCounts.emulated > 0;
+  // The catalog of the consoles shown, and of those Mango does not know yet
+  const shownCatalog = useMemo(
+    () =>
+      catalog.filter(
+        (item) =>
+          !(PLATFORMS as readonly string[]).includes(item.platform) ||
+          recompConsoles(config).includes(item.platform)
+      ),
+    [catalog, config]
+  );
+  const catalogConsoles = useMemo(
+    () => PLATFORMS.filter((p) => recompConsoles(config).includes(p)),
+    [config]
+  );
+  // A console turned off takes its tab with it
+  useEffect(() => {
+    if (libraryPlatform !== "all" && !consoles.includes(libraryPlatform)) setLibraryPlatform("all");
+    if (catalogPlatform !== "all" && !catalogConsoles.includes(catalogPlatform)) setCatalogPlatform("all");
+  }, [consoles, catalogConsoles, libraryPlatform, catalogPlatform]);
 
   const visibleGames = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -468,10 +495,11 @@ export default function App() {
 
   const mangoUpdate = useMangoUpdate(configLoaded, config.mango_auto_update ?? true, lang, showToast);
 
-  // As the updates window counts them: a game taken out of the library is no longer one
+  // As the updates window counts them: a game taken out of the library, or of a console turned
+  // off, is no longer one
   const updateCount = useMemo(
-    () => sortByUpdate(library, updates).pending.length,
-    [library, updates]
+    () => sortByUpdate(consoleGames, updates).pending.length,
+    [consoleGames, updates]
   );
 
   const activeGraphicsCount = useMemo(
@@ -565,15 +593,18 @@ export default function App() {
           data-nav-menu="page"
           className="flex flex-col items-center gap-2 pt-4 shrink-0 relative z-10"
         >
-          <PlatformFilter
-            lang={lang}
-            value={libraryPlatform}
-            onChange={(value) => {
-              setLibraryPlatform(value);
-              setSelectedIdx(0);
-            }}
-            counts={libraryPlatformCounts}
-          />
+          {consoles.length > 1 && (
+            <PlatformFilter
+              lang={lang}
+              value={libraryPlatform}
+              onChange={(value) => {
+                setLibraryPlatform(value);
+                setSelectedIdx(0);
+              }}
+              platforms={consoles}
+              counts={libraryPlatformCounts}
+            />
+          )}
           {kindFilterShown && (
             <KindFilter
               lang={lang}
@@ -592,11 +623,12 @@ export default function App() {
       {activeTab === "catalog" ? (
         <CatalogView
           lang={lang}
-          catalog={catalog}
+          catalog={shownCatalog}
           catalogMeta={catalogMeta}
           catalogStatus={catalogStatus}
           platformFilter={catalogPlatform}
           onPlatformFilterChange={setCatalogPlatform}
+          platforms={catalogConsoles}
           refreshingCatalog={refreshingCatalog || checkingCatalogStatus}
           library={library}
           search={search}
@@ -837,7 +869,7 @@ export default function App() {
       {updatesOpen && (
         <UpdatesModal
           lang={lang}
-          library={library}
+          library={consoleGames}
           catalog={catalog}
           updates={updates}
           checking={checkingUpdates}

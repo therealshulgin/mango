@@ -9,6 +9,7 @@ import {
   PLATFORMS,
   PLATFORM_TITLES,
   countByPlatform,
+  type Platform,
   type PlatformFilterValue,
 } from "../lib/platforms";
 import type {
@@ -26,6 +27,8 @@ interface CatalogViewProps {
   catalogStatus: Record<string, CatalogItemStatus>;
   platformFilter: PlatformFilterValue;
   onPlatformFilterChange: (value: PlatformFilterValue) => void;
+  /** The consoles whose recomps the settings show. */
+  platforms: readonly Platform[];
   refreshingCatalog: boolean;
   library: GameEntry[];
   search: string;
@@ -48,6 +51,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   catalogStatus,
   platformFilter,
   onPlatformFilterChange,
+  platforms,
   refreshingCatalog,
   library,
   search,
@@ -265,12 +269,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             </span>
           </button>
 
-          <PlatformFilter
-            lang={lang}
-            value={platformFilter}
-            onChange={onPlatformFilterChange}
-            counts={platformCounts}
-          />
+          {platforms.length > 1 && (
+            <PlatformFilter
+              lang={lang}
+              value={platformFilter}
+              onChange={onPlatformFilterChange}
+              platforms={platforms}
+              counts={platformCounts}
+            />
+          )}
         </div>
       </div>
 
@@ -289,7 +296,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       ) : platformFilter === "all" && !search.trim() ? (
         // Everything: one titled part per console, newest first
         <div className="space-y-10 pb-8">
-          {PLATFORMS.map((pf) => {
+          {platforms.map((pf) => {
             const items = filtered.filter((item) => item.platform === pf);
             if (items.length === 0) return null;
             return (
@@ -300,6 +307,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     <span className="flex gap-0.5" aria-hidden="true">
                       {["#E4000F", "#00953A", "#0050B5", "#FFC20E"].map((c) => (
                         <span key={c} className="w-2 h-2 rounded-[3px]" style={{ background: c }} />
+                      ))}
+                    </span>
+                  ) : pf === "SNES" ? (
+                    // The four buttons of the Super Famicom controller: A, B, X, Y
+                    <span className="flex gap-0.5" aria-hidden="true">
+                      {["#D7202F", "#F5C200", "#1C5FB0", "#16944A"].map((c) => (
+                        <span key={c} className="w-2 h-2 rounded-full" style={{ background: c }} />
                       ))}
                     </span>
                   ) : (

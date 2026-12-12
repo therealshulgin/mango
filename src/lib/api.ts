@@ -87,8 +87,8 @@ export const api = {
     invoke<void>("launch_game", { gameId, projectScreen }),
 
   emulationStatus: () => invoke<EmulationStatus>("emulation_status"),
-  installEmulationEngine: () =>
-    invoke<EmulationStatus>("install_emulation_engine"),
+  installEmulationEngine: (console: string) =>
+    invoke<EmulationStatus>("install_emulation_engine", { console }),
   stopGame: (gameId: string) => invoke<void>("stop_game", { gameId }),
 
   readIni: (path: string) => invoke<Record<string, string>>("read_ini", { path }),

@@ -132,8 +132,16 @@ pub struct MangoConfig {
     /// subfolders to fill in the prepare wizard.
     #[serde(default)]
     pub dump_dirs: Vec<String>,
-    /// The N64 ROMs of the dump folders join the library, played through the emulator.
+    /// Consoles whose recomps Mango shows, in the catalog and the library. `None` in settings
+    /// older than this choice, until `config::settle_consoles` reads it from the library.
     #[serde(default)]
+    pub recomp_consoles: Option<Vec<String>>,
+    /// Consoles whose ROMs, from the dump folders, join the library, played through Mango's engine
+    /// for that console.
+    #[serde(default)]
+    pub emulated_consoles: Vec<String>,
+    /// The N64 emulation switch of older settings, read once by `config::settle_consoles`.
+    #[serde(default, skip_serializing)]
     pub n64_emulation: bool,
     /// The first launch has been through its setup screens. Settings from before they existed
     /// count as set up.
@@ -149,6 +157,13 @@ impl Default for MangoConfig {
     /// instead of failing the whole parse.
     fn default() -> Self {
         crate::config::default_config()
+    }
+}
+
+impl MangoConfig {
+    /// The ROMs of this console, from the dump folders, join the library.
+    pub fn emulates(&self, console: &str) -> bool {
+        self.emulated_consoles.iter().any(|c| c == console)
     }
 }
 
@@ -459,6 +474,9 @@ pub struct DiscoveredFolder {
     pub game_count: usize,
     pub sample_games: Vec<String>,
     pub already_added: bool,
+    /// The consoles of its recomps: the first launch shows them.
+    #[serde(default)]
+    pub platforms: Vec<String>,
 }
 
 /// A folder that holds dumps, and what is in it, subfolders included.

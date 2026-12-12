@@ -15,6 +15,7 @@ import { countActiveGraphicsOverrides } from "../lib/graphics";
 import { GraphicsView } from "./GraphicsView";
 import { ArtworkSection } from "./settings/ArtworkSection";
 import { CatalogUrlSection } from "./settings/CatalogUrlSection";
+import { ConsolesSection } from "./settings/ConsolesSection";
 import { DefaultInstallSection } from "./settings/DefaultInstallSection";
 import { DumpDirsSection } from "./settings/DumpDirsSection";
 import { PreferencesSection } from "./settings/PreferencesSection";
@@ -215,6 +216,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             />
           ) : (
             <>
+              {/* The consoles shown: recomps, and emulation where Mango has an engine */}
+              <ConsolesSection lang={lang} draft={draft} setDraft={setDraft} />
+
               {/* Scan directories + Auto-Discover across drives */}
               <ScanDirsSection
                 lang={lang}
@@ -233,7 +237,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <DumpDirsSection
                 lang={lang}
                 draft={draft}
-                setDraft={setDraft}
                 onAddDumpDir={handleAddDumpDir}
                 onRemoveDumpDir={handleRemoveDumpDir}
               />

@@ -154,6 +154,8 @@ pub fn default_config() -> MangoConfig {
         language: system_language().to_string(),
         global_graphics: GlobalGraphicsConfig::default(),
         dump_dirs: Vec::new(),
+        recomp_consoles: None,
+        emulated_consoles: Vec::new(),
         n64_emulation: false,
         catalog_url: String::new(),
         show_unprepared: true,
@@ -283,6 +285,32 @@ pub fn save_config(cfg: &MangoConfig) -> Result<(), String> {
     save_text(&config_path(), &json)
 }
 
+/// Every console Mango knows, as the catalog and the library name them.
+pub const CONSOLES: [&str; 4] = ["Switch", "Switch 2", "N64", "SNES"];
+/// The consoles a first launch shows. The others are turned on in the settings.
+pub const FIRST_CONSOLES: [&str; 2] = ["Switch", "Switch 2"];
+
+/// Settings older than the choice of consoles keep what they showed: the Switches, each console
+/// whose games the library holds, and the N64, recomps and emulation, if its emulation was on. A
+/// first launch gets the Switches only. True when something was settled, to be saved.
+pub fn settle_consoles(cfg: &mut MangoConfig, library: &[GameEntry]) -> bool {
+    if cfg.recomp_consoles.is_some() {
+        return false;
+    }
+    let mut recomps: Vec<String> = FIRST_CONSOLES.iter().map(|c| c.to_string()).collect();
+    let held = library.iter().map(|g| g.platform.as_str());
+    for platform in held.chain(cfg.n64_emulation.then_some("N64")) {
+        if CONSOLES.contains(&platform) && !recomps.iter().any(|c| c == platform) {
+            recomps.push(platform.to_string());
+        }
+    }
+    if cfg.n64_emulation && !cfg.emulates("N64") {
+        cfg.emulated_consoles.push("N64".into());
+    }
+    cfg.recomp_consoles = Some(recomps);
+    true
+}
+
 /// Loads the library, skipping (but preserving on disk) individual entries that no longer parse.
 pub fn load_library() -> Vec<GameEntry> {
     let path = library_path();
@@ -315,6 +343,41 @@ pub fn save_library(games: &[GameEntry]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_settings_keep_the_consoles_they_showed() {
+        use crate::emulation::{library::entry_for, rom::RomHeader};
+        use crate::models::AdapterKind;
+        let header = RomHeader { internal_name: "GAME".into(), crc1: 1, crc2: 2, game_code: "NGMP".into() };
+        let emulated = entry_for(Path::new(r"D:\ROMS\Game (Europe).z64"), &header, "");
+        let mut recomp = emulated.clone();
+        recomp.adapter = AdapterKind::RecompManifest;
+        recomp.rom = None;
+        let switches_and = |more: &[&str]| -> Option<Vec<String>> {
+            Some(FIRST_CONSOLES.iter().chain(more).map(|c| c.to_string()).collect())
+        };
+
+        // N64 recomps in the library: the N64 stays
+        let mut cfg: MangoConfig = serde_json::from_str(r#"{ "scan_dirs": [] }"#).unwrap();
+        assert!(settle_consoles(&mut cfg, &[recomp.clone()]));
+        assert_eq!(cfg.recomp_consoles, switches_and(&["N64"]));
+        assert!(cfg.emulated_consoles.is_empty());
+        // N64 emulation on, before any recomp: its recomps and its emulation stay
+        let mut cfg: MangoConfig = serde_json::from_str(r#"{ "n64_emulation": true }"#).unwrap();
+        assert!(settle_consoles(&mut cfg, &[]));
+        assert_eq!(cfg.recomp_consoles, switches_and(&["N64"]));
+        assert_eq!(cfg.emulated_consoles, ["N64"]);
+        assert!(!serde_json::to_string(&cfg).unwrap().contains("n64_emulation"), "read once");
+        // Settled once: the player's choice stays
+        cfg.recomp_consoles = Some(vec!["Switch 2".into()]);
+        assert!(!settle_consoles(&mut cfg, &[recomp, emulated]));
+        assert_eq!(cfg.recomp_consoles, Some(vec!["Switch 2".to_string()]));
+        // A first launch: the Switches only
+        let mut cfg = default_config();
+        assert!(settle_consoles(&mut cfg, &[]));
+        assert_eq!(cfg.recomp_consoles, switches_and(&[]));
+        assert!(cfg.emulated_consoles.is_empty());
+    }
 
     #[test]
     fn only_a_first_launch_goes_through_the_setup_screens() {

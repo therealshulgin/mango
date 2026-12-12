@@ -255,6 +255,11 @@ export const fr = {
   "set.dumpDirsTitle": "Dossiers de dumps",
   "set.dumpDirsDesc":
     "Fichiers recherchés ici lors d'une préparation, sous-dossiers compris : ROM, ISO, .nup, XCI/NSP, jeux extraits et prod.keys.",
+  "set.consolesTitle": "Consoles",
+  "set.consolesDesc": "Consoles affichées dans la bibliothèque et le catalogue.",
+  "set.consoleRecomps": "Recomp'",
+  "set.consoleEmulation": "Émulation",
+  "set.emulationDesc": "ROM des dossiers de dumps, lancées avec {engine}.",
   "set.n64Emulation": "Jeux N64 émulés",
   "set.n64EmulationDesc": "ROM N64 de ces dossiers, lancées avec {engine}.",
   "set.noDumpDirs": "Aucun dossier de dumps. Exemple :",

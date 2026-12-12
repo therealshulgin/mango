@@ -77,8 +77,10 @@ export interface MangoConfig {
   direct_play: boolean;
   /** Where the player keeps their dumps, searched (subfolders included) by the prepare wizard. */
   dump_dirs: string[];
-  /** The N64 ROMs of the dump folders join the library, played through the emulator. */
-  n64_emulation: boolean;
+  /** Consoles whose recomps Mango shows: the Switches unless the player chose. */
+  recomp_consoles: string[] | null;
+  /** Consoles whose ROMs, from the dump folders, join the library through Mango's engine. */
+  emulated_consoles: string[];
   /** The first launch has been through its setup screens. */
   setup_done: boolean;
   /** A newer Mango is put in place as soon as it is found, and starts at the next launch. */
@@ -313,6 +315,8 @@ export interface DiscoveredFolder {
   game_count: number;
   sample_games: string[];
   already_added: boolean;
+  /** The consoles of its recomps. */
+  platforms?: string[];
 }
 
 /** A folder that holds dumps, and what is in it, subfolders included. */

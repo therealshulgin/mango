@@ -255,6 +255,11 @@ export const en: Record<keyof typeof fr, string> = {
   "set.dumpDirsTitle": "Dump folders",
   "set.dumpDirsDesc":
     "Files searched here during preparation, subfolders included: ROMs, ISOs, .nup, XCI/NSP, extracted games and prod.keys.",
+  "set.consolesTitle": "Consoles",
+  "set.consolesDesc": "Consoles shown in the library and the catalog.",
+  "set.consoleRecomps": "Recomps",
+  "set.consoleEmulation": "Emulation",
+  "set.emulationDesc": "ROMs of the dump folders, played with {engine}.",
   "set.n64Emulation": "Emulated N64 games",
   "set.n64EmulationDesc": "N64 ROMs from these folders, played with {engine}.",
   "set.noDumpDirs": "No dump folders. Example:",

@@ -2,7 +2,7 @@ import React from "react";
 import { t, type Lang, type TranslationKey } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 
-/** Recomps, emulated games, or both: only the N64 has the two. */
+/** Recomps, emulated games, or both, on a console Mango emulates. */
 export type GameKind = "all" | "recomp" | "emulated";
 
 const KINDS: { kind: GameKind; label: TranslationKey }[] = [
