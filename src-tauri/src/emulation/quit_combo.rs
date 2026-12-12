@@ -17,6 +17,8 @@ const HOLD: Duration = Duration::from_millis(100);
 const POLL: Duration = Duration::from_millis(16);
 /// Controllers plugged in during the game are found again this often.
 const RESCAN: Duration = Duration::from_secs(2);
+/// The game's window gets an empty message this often, which keeps the taskbar behind it.
+const KEEP: Duration = Duration::from_secs(1);
 
 const NINTENDO: u16 = 0x057E;
 /// Switch Joy-Con (L), Joy-Con (R), Pro Controller, Charging Grip, and the SNES, N64 and Mega
@@ -99,10 +101,14 @@ pub fn watch(app: tauri::AppHandle, game_id: String) {
         let mut pads = windows::Pads::default();
         let mut combo = Combo::default();
         let mut scanned: Option<std::time::Instant> = None;
+        let (mut window, mut kept) = (None, None::<std::time::Instant>);
         loop {
-            let running = lock_recover(&app.state::<AppState>().running).contains_key(&game_id);
-            if !running {
+            let Some(pid) = lock_recover(&app.state::<AppState>().running).get(&game_id).map(|r| r.pid) else {
                 break;
+            };
+            if pid != 0 && kept.is_none_or(|at| at.elapsed() >= KEEP) {
+                kept = Some(std::time::Instant::now());
+                crate::front::keep_full_screen(&mut window, pid);
             }
             if scanned.is_none_or(|at| at.elapsed() >= RESCAN) {
                 pads.rescan();

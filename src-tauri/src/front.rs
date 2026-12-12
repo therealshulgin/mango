@@ -12,7 +12,7 @@ use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SetForegroundWindow,
+    IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, WM_NULL,
 };
 
 /// A game may take this long to show its window: an emulator reads its game first.
@@ -79,6 +79,20 @@ fn window_of(game: &HashSet<u32>) -> Option<HWND> {
     // SAFETY: `look` gets back the pointer given here, and nothing keeps it
     unsafe { EnumWindows(Some(look), &mut search as *mut Search as LPARAM) };
     search.best.map(|(_, window)| window)
+}
+
+/// Sends an empty message to the window of the game `pid`, found in `window` from one call to the
+/// next. Windows takes a full-screen game whose window gets no message for a few seconds for one
+/// that is over: every 7 seconds, it put the taskbar over an ares game for a frame. ares reads its
+/// controllers without any message, so it got none while nobody touched the mouse.
+pub fn keep_full_screen(window: &mut Option<HWND>, pid: u32) {
+    // SAFETY: a question about a window that may be gone
+    let known = window.filter(|&w| unsafe { IsWindow(w) } != 0);
+    *window = known.or_else(|| window_of(&with_children(pid)));
+    if let Some(w) = *window {
+        // SAFETY: WM_NULL does nothing in any window
+        unsafe { PostMessageW(w, WM_NULL, 0, 0) };
+    }
 }
 
 /// Once the window of the game `pid` started shows, gives it the front if Mango still has it.
