@@ -6,7 +6,7 @@
 
 **A fast, lightweight, Nintendo Switch 2-inspired library, settings manager & updater for static Nintendo Switch, Switch 2 and Nintendo 64 PC recompilations, and for emulated Nintendo 64 games.**
 
-[![Version](https://img.shields.io/badge/version-0.6.3-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Version](https://img.shields.io/badge/version-0.7.0-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Platform](https://img.shields.io/badge/platform-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-22C58B?style=for-the-badge)](LICENSE)
@@ -58,6 +58,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ### Prepare Wizard, Updates Center & Catalog
 - **Visual Prepare Wizard** - Recomps that are downloaded but not yet compiled show an **Setup / À préparer** badge with a guided wizard to select your local game files, updates, DLC, keys, and build options (DLSS, FSR 4, etc.) while streaming build progress live. Tell Mango where you keep your dumps (several folders, subfolders included) and it finds and fills in the right files itself: `.nup`, XCI/NSP, extracted games, N64 ROMs (checked by their cartridge ID and known-good CRC) and `prod.keys`, also picked up from Ryujinx, Lichii or yuzu-like emulators. A recomp installed from the catalog that still needs preparing opens the wizard straight away, its files already found. A Switch 2 Edition `.nup` split into several titles (game, update, DLC) is first extracted into a whole game folder with the recomp's own tool.
 - **Updates Center** - Tracks GitHub & Forgejo releases across your library and runs headless update pipelines individually or all at once while preserving saves, mods, and dumps. GitHub releases are read on their public pages, so checks, installs and updates don't use up GitHub's API quota (60 requests an hour without an account).
+- **Mango Updates Itself** - A new version of Mango is downloaded, checked against its signature and put in place on its own. It starts at the next launch, or at once with **Restart**. With the setting off, the top bar offers it and one click installs it.
 - **A Catalog That Stays Up to Date** - Browse **294 open-source Switch, Switch 2 & Nintendo 64 recomps and ports**, grouped by console, with their official covers or original boxes and install them in one click. The list is read from this repository: new projects show up without updating Mango, and the last list read is still there offline. A game offered by several projects (Ocarina of Time, Super Mario 64...) gets a single tile and a sheet to choose its version, the recommended one first. Mango checks that each project is still online (deleted repositories and projects without a release are flagged) and picks the right Windows build of every release. Another public `catalog.json` can be added in the settings: its projects join Mango's own.
 
 ### Official Artwork & Diagnostics
