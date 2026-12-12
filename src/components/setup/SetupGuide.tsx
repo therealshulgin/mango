@@ -9,7 +9,7 @@ import {
   type Lang,
   type TranslationKey,
 } from "../../lib/i18n";
-import { PLATFORMS, recompConsoles, withConsole } from "../../lib/platforms";
+import { FIRST_CONSOLES, PLATFORMS, withConsole } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
 import type {
   DiscoveredFolder,
@@ -216,7 +216,7 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
       // The consoles of the recomps found show, beside the Switches
       recomp_consoles: PLATFORMS.filter(
         (p) =>
-          recompConsoles(config).includes(p) ||
+          (config.recomp_consoles ?? FIRST_CONSOLES).includes(p) ||
           recomps.kept.some((r) => r.found?.platforms?.includes(p))
       ),
       // Emulation of a console whose ROMs were found

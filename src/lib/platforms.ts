@@ -25,9 +25,10 @@ export const EMULATION_ENGINES: Partial<Record<Platform, string>> = { N64: "goph
 
 type ConsoleChoice = Pick<MangoConfig, "recomp_consoles" | "emulated_consoles">;
 
-/** Consoles whose recomps the settings show. */
+/** Consoles whose recomps the settings show: all of them for settings older than this choice,
+ * until the first scan settles them. */
 export function recompConsoles(config: ConsoleChoice): string[] {
-  return config.recomp_consoles ?? FIRST_CONSOLES;
+  return config.recomp_consoles ?? [...PLATFORMS];
 }
 
 /** A game of a console the settings show: its recomps, or its emulation. */

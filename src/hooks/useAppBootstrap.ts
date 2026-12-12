@@ -107,6 +107,19 @@ export function useAppBootstrap({
         if (disposed) return;
         if (scanned) updateLib(scanned);
         setScanning(false);
+        // Older settings settle their consoles with this first scan: only those are taken back
+        if (scanned && normalizedCfg.recomp_consoles == null) {
+          const settled = await api.getConfig().catch(() => null);
+          if (!disposed && settled?.recomp_consoles) {
+            const next: MangoConfig = {
+              ...configRef.current,
+              recomp_consoles: settled.recomp_consoles,
+              emulated_consoles: settled.emulated_consoles,
+            };
+            configRef.current = next;
+            setConfig(next);
+          }
+        }
 
         // Silently check updates in the background on startup
         setCheckingUpdates(true);

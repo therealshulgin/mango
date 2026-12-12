@@ -133,7 +133,8 @@ pub struct MangoConfig {
     #[serde(default)]
     pub dump_dirs: Vec<String>,
     /// Consoles whose recomps Mango shows, in the catalog and the library. `None` in settings
-    /// older than this choice, until `config::settle_consoles` reads it from the library.
+    /// older than this choice, until `config::settle_consoles` reads it from the library: every
+    /// console is shown until then, as before.
     #[serde(default)]
     pub recomp_consoles: Option<Vec<String>>,
     /// Consoles whose ROMs, from the dump folders, join the library, played through Mango's engine

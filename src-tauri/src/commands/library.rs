@@ -54,6 +54,13 @@ pub async fn scan_library(
         *lib = merged.clone();
         merged
     };
+    // Older settings that waited for this scan to know their consoles
+    {
+        let mut config = lock_recover(&state.config);
+        if config::settle_consoles(&mut config, &final_lib) {
+            let _ = config::save_config(&config);
+        }
+    }
 
     sync_asset_scope(&app, &final_lib);
     Ok(final_lib)

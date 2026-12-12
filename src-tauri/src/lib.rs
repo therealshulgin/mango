@@ -47,7 +47,8 @@ pub fn run() {
     // The library as it was left: the window opens at once, and the interface asks for a scan
     // behind it. Disks asleep used to hold the window back for seconds
     let mut library = config::load_library();
-    if config::settle_consoles(&mut cfg, &library) {
+    // Settled now from the library, or by the first scan when the library has yet to be found
+    if (!library.is_empty() || cfg.scan_dirs.is_empty()) && config::settle_consoles(&mut cfg, &library) {
         let _ = config::save_config(&cfg);
     }
     scanner::sort_library(&mut library);
