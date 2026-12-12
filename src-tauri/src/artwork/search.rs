@@ -401,6 +401,22 @@ pub async fn auto_fetch_artwork_for_game(
                     Err(e) => last_err = e,
                 }
             }
+            // None by its name: a hack shows the box of the game it changes
+            if game.platform == "SNES" {
+                let path = rom.path.clone();
+                let header = tokio::task::spawn_blocking(move || {
+                    crate::emulation::snes::read_header(std::path::Path::new(&path)).map(|h| h.title)
+                })
+                .await
+                .ok()
+                .flatten();
+                for url in boxes::fallback_box_urls(&rom.path, &game.platform, header.as_deref()) {
+                    match download_artwork(&game.id, &url).await {
+                        Ok(paths) => return Ok(paths),
+                        Err(e) => last_err = e,
+                    }
+                }
+            }
             if provider == "nintendo" {
                 return Err(last_err);
             }

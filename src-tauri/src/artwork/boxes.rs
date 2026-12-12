@@ -201,9 +201,85 @@ pub(super) fn box_urls(rom_path: &str, platform: &str, by_cartridge: Option<Stri
     urls
 }
 
+/// URLs for a ROM no box fits by its name: the game its header names, then the one its file name
+/// starts with ("Legend of Zelda, The - Godess of Wisdom"). A hack keeps the title of the game
+/// it changes, and shows that game's box rather than none.
+pub(super) fn fallback_box_urls(rom_path: &str, platform: &str, header_title: Option<&str>) -> Vec<String> {
+    let Some(stem) = Path::new(rom_path).file_stem().map(|s| s.to_string_lossy().into_owned()) else {
+        return Vec::new();
+    };
+    let region = region_of(&stem);
+    // Every region a name holds counts: "(Japan, USA)" is a USA box too
+    let rank = |name: &str| {
+        regions_of(name)
+            .into_iter()
+            .map(|r| match r {
+                r if Some(r) == region => 0,
+                "USA" => 1,
+                "Europe" => 2,
+                "Japan" => 3,
+                _ => 4,
+            })
+            .min()
+            .unwrap_or(4)
+    };
+    // A re-release's box after the game's own: libretro often has none for it
+    let reissue = |name: &str| ["Virtual Console", "Classic Mini", "Switch Online", "Collection"].iter().any(|t| name.contains(t));
+    let named = title_of(&stem);
+    let series = named.split(" - ").next().filter(|first| first.len() < named.len());
+    let mut urls = Vec::new();
+    for title in header_title.into_iter().chain(series) {
+        let rom = words(title);
+        // A title this short says too little to lend a box
+        if rom.iter().map(String::len).sum::<usize>() < 6 {
+            continue;
+        }
+        let mut fitting: Vec<_> = listed(platform)
+            .filter_map(|(name, kind)| {
+                let (how, apart) = fit(&rom, &words(title_of(name)))?;
+                Some(((how, rank(name), unfinished(name) || reissue(name), apart, name.len()), url(name, kind)))
+            })
+            .collect();
+        fitting.sort();
+        // A few, should the first be missing from libretro
+        urls.extend(fitting.into_iter().take(3).map(|(_, url)| url));
+    }
+    let mut seen = std::collections::HashSet::new();
+    urls.retain(|url| seen.insert(url.clone()));
+    urls
+}
+
+/// Every region a name's tags tell, as `region_of` reads the first.
+fn regions_of(name: &str) -> Vec<&'static str> {
+    name.split('(')
+        .skip(1)
+        .filter_map(|tag| tag.split(')').next())
+        .flat_map(|tag| tag.split(','))
+        .filter_map(|part| region_of(&format!("({})", part.trim())))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hack_without_its_own_box_takes_its_games() {
+        let zelda = fallback_box_urls(r"F:\SNES\Legend of Zelda, The - Godess of Wisdom (E).zip", "SNES", Some("THE LEGEND OF ZELDA"));
+        assert!(zelda.first().is_some_and(|u| u.contains("A%20Link%20to%20the%20Past") || u.contains("A Link to the Past")), "{zelda:?}");
+        // Its header says another name: the start of its file name tells the game
+        let parallel = fallback_box_urls(r"F:\SNES\Legend of Zelda, The - Parallel Worlds.zip", "SNES", Some("ZELDA PARALLEL REMODE"));
+        assert!(parallel.first().is_some_and(|u| u.contains("Link")), "{parallel:?}");
+        let crystals = fallback_box_urls(r"F:\SNES\Final Fantasy III - The Eternal Crystals v10.8.3 by MetroidQuest (Hack).zip", "SNES", Some("FINAL FANTASY 3"));
+        assert!(crystals.first().is_some_and(|u| u.contains("Final%20Fantasy%20III") || u.contains("Final Fantasy III")), "{crystals:?}");
+        let metroid = fallback_box_urls(r"F:\SNES\Metroid Super Zero Mission.zip", "SNES", Some("Super Metroid"));
+        assert!(metroid.first().is_some_and(|u| u.contains("Super%20Metroid") || u.contains("Super Metroid")), "{metroid:?}");
+        // The game's own box before a re-release's, and more than one to try
+        assert!(!metroid[0].contains("Virtual") && metroid.len() > 1, "{metroid:?}");
+        // A prototype of a game libretro has no box for keeps none
+        assert!(fallback_box_urls(r"F:\SNES\Spot Goes to Hollywood (USA) (Proto) (1995-08-05).zip", "SNES", Some("SPOT GOES TO HOLLYWD")).is_empty());
+        assert!(fallback_box_urls(r"F:\SNES\Hyper Street Kart..zip", "SNES", None).is_empty());
+    }
 
     /// The name of the box `box_urls` tries right after the ROM's own name.
     fn first_found(rom: &str) -> Option<String> {
