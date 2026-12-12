@@ -53,6 +53,7 @@ pub fn run() {
     }
     scanner::sort_library(&mut library);
     catalog::open(&cfg.catalog_url);
+    let emulated = cfg.emulated_consoles.clone();
 
     let scope_seed = library.clone();
     let app_state = AppState {
@@ -78,6 +79,12 @@ pub fn run() {
                     let _ = window.unminimize();
                     let _ = window.set_focus();
                 }
+            });
+            // The engines catch up with a Mango that updated itself, once the window is up
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                emulation::update_engines(&handle, &emulated).await;
             });
             Ok(())
         })

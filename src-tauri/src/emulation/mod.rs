@@ -32,6 +32,20 @@ pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
     }
 }
 
+/// After Mango updated itself, the engines of the consoles emulated catch up with its pins, in the
+/// background: a game then starts at once, with no download first.
+pub async fn update_engines(app: &AppHandle, emulated: &[String]) {
+    for console in emulated {
+        let Some(pin) = engine_for(console) else {
+            continue;
+        };
+        if engine::has_earlier(pin) {
+            let progress = format!("engine-{}", pin.id);
+            let _ = install_engine(app, &progress, pin.name, pin).await;
+        }
+    }
+}
+
 /// Installs the engine if it is missing, with progress shown under `game_id`.
 pub async fn install_engine(app: &AppHandle, game_id: &str, title: &str, pin: &engine::EnginePin) -> Result<(), String> {
     let _engine = ENGINE_LOCK.lock().await;

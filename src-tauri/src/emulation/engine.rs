@@ -98,6 +98,11 @@ pub fn is_installed(pin: &EnginePin) -> bool {
     fs::metadata(exe_path(pin)).is_ok_and(|m| m.is_file() && m.len() == pin.size)
 }
 
+/// An earlier version of the engine is in place: Mango updated itself, and its pin with it.
+pub fn has_earlier(pin: &EnginePin) -> bool {
+    exe_path(pin).is_file() && !is_installed(pin)
+}
+
 /// The files of an engine's zip, without its own folder and those Mango leaves out, into `dir`.
 /// What is already there (the saves) stays.
 fn unpack(zip_path: &Path, dir: &Path, archive: &Archive) -> Result<(), String> {
@@ -186,15 +191,25 @@ pub async fn ensure_installed(
         }
         return Ok(exe);
     }
+    // An earlier version in place still plays when the new one cannot be had, offline for one
+    let earlier = has_earlier(pin);
     let staging = app_data_dir().join("staging").join(format!("engine-{}", pin.id));
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     let result = install_from(app, game_id, title, pin, &staging).await;
     let _ = fs::remove_dir_all(&staging);
-    if let Err(e) = &result {
-        emit_failure(app, game_id, title, e);
+    match result {
+        Err(_) if earlier => {
+            let later = ProgressText::with("progress.engineLater", json!({ "engine": pin.name, "version": pin.version }));
+            emit_progress(app, game_id, title, "done", 1.0, later, None, true);
+            Ok(exe)
+        }
+        Err(e) => {
+            emit_failure(app, game_id, title, &e);
+            Err(e)
+        }
+        Ok(exe) => Ok(exe),
     }
-    result
 }
 
 async fn install_from(
@@ -352,6 +367,31 @@ mod tests {
         assert!(GOPHER64.url.contains(GOPHER64.version));
         assert!(ARES.url.contains(&format!("/v{}/", ARES.version)) && ARES.sha256.len() == 64);
         assert!(ARES.archive.unwrap().root.ends_with(ARES.version));
+    }
+
+    #[test]
+    fn an_earlier_engine_is_told_from_the_pinned_one() {
+        let exe_pin = EnginePin { id: "test-earlier-exe", size: 3, ..GOPHER64 };
+        let zip_pin = EnginePin { id: "test-earlier-zip", ..ARES };
+        for pin in [&exe_pin, &zip_pin] {
+            let _ = fs::remove_dir_all(engine_dir(pin));
+            fs::create_dir_all(engine_dir(pin)).unwrap();
+            assert!(!has_earlier(pin), "nothing in place: nothing earlier");
+        }
+        // An exe of another size: an earlier version
+        fs::write(exe_path(&exe_pin), b"older").unwrap();
+        assert!(has_earlier(&exe_pin));
+        fs::write(exe_path(&exe_pin), b"new").unwrap();
+        assert!(!has_earlier(&exe_pin));
+        // A zip unpacked from another pin
+        fs::write(exe_path(&zip_pin), b"exe").unwrap();
+        fs::write(engine_dir(&zip_pin).join(UNPACKED), "00").unwrap();
+        assert!(has_earlier(&zip_pin));
+        fs::write(engine_dir(&zip_pin).join(UNPACKED), ARES.sha256).unwrap();
+        assert!(!has_earlier(&zip_pin) && is_installed(&zip_pin));
+        for pin in [&exe_pin, &zip_pin] {
+            let _ = fs::remove_dir_all(engine_dir(pin));
+        }
     }
 
     #[test]

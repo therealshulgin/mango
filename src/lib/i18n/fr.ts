@@ -339,6 +339,7 @@ export const fr = {
   "progress.engineDownload": "Téléchargement de {engine} {version}...",
   "progress.verifying": "Vérification du fichier...",
   "progress.engineInstalled": "{engine} {version} installé",
+  "progress.engineLater": "{engine} {version} s'installera plus tard",
   "progress.engineInstalledOneSave": "{engine} {version} installé · 1 sauvegarde importée",
   "progress.engineInstalledSaves": "{engine} {version} installé · {count} sauvegardes importées",
 

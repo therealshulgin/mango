@@ -339,6 +339,7 @@ export const en: Record<keyof typeof fr, string> = {
   "progress.engineDownload": "Downloading {engine} {version}...",
   "progress.verifying": "Checking the file...",
   "progress.engineInstalled": "{engine} {version} installed",
+  "progress.engineLater": "{engine} {version} will be installed later",
   "progress.engineInstalledOneSave": "{engine} {version} installed · 1 save imported",
   "progress.engineInstalledSaves": "{engine} {version} installed · {count} saves imported",
 
