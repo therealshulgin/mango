@@ -139,6 +139,9 @@ pub struct MangoConfig {
     /// count as set up.
     #[serde(default = "default_true")]
     pub setup_done: bool,
+    /// A newer Mango is put in place as soon as it is found, and starts at the next launch.
+    #[serde(default = "default_true")]
+    pub mango_auto_update: bool,
 }
 
 impl Default for MangoConfig {

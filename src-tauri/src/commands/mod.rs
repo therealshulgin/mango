@@ -10,3 +10,4 @@ pub mod diagnostics;
 pub mod saves;
 pub mod emulation;
 pub mod setup;
+pub mod self_update;

@@ -585,6 +585,11 @@ export const fr = {
   "err.emuEngineCheck": "Le moteur d'émulation téléchargé ne correspond pas à la version attendue. Rien n'a été installé.",
   "err.emuEngineSignature": "Le moteur d'émulation téléchargé n'est pas signé par son éditeur. Rien n'a été installé.",
   "err.emuEngineFailed": "Le moteur d'émulation ne répond pas ({detail}).",
+  "err.selfUpdateSignature": "La nouvelle version n'a pas la signature de Mango. Rien n'a été installé.",
+  "err.selfUpdateFile": "Le fichier téléchargé n'est pas celui de la nouvelle version. Rien n'a été installé.",
+  "err.selfUpdateNone": "Aucune nouvelle version de Mango.",
+  "err.selfUpdateBusy": "Mise à jour de Mango déjà en cours.",
+  "err.selfUpdateGameRunning": "Pas de redémarrage pendant une partie.",
   // Coded backend errors: install, update, preparation, network
   "err.downloadFailed": "Échec du téléchargement : {detail}",
   "err.downloadTooLarge": "Téléchargement refusé : fichier trop volumineux.",

@@ -30,6 +30,8 @@ uuid = { version = "1", features = ["v4"] }
 walkdir = "2"
 base64 = "0.22"
 sha2 = "0.11"
+# Already built for rustls: checks the signature of Mango's own updates
+ring = "0.17"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

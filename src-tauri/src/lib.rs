@@ -20,6 +20,7 @@ pub mod net;
 mod nup;
 mod runtimes;
 mod scanner;
+mod self_update;
 mod updater;
 #[cfg(test)]
 mod wording_tests;
@@ -32,9 +33,11 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    self_update::wait_for_previous();
     let Some(instance) = instance::Instance::claim(&config::app_data_dir()) else {
         return;
     };
+    self_update::clean_up();
     let cfg = config::load_config();
     // The library as it was left: the window opens at once, and the interface asks for a scan
     // behind it. Disks asleep used to hold the window back for seconds
@@ -130,6 +133,9 @@ pub fn run() {
             commands::updates::run_prepare_wizard,
             commands::emulation::emulation_status,
             commands::emulation::install_emulation_engine,
+            commands::self_update::check_mango_update,
+            commands::self_update::install_mango_update,
+            commands::self_update::restart_mango,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mango");

@@ -585,6 +585,11 @@ export const en: Record<keyof typeof fr, string> = {
   "err.emuEngineCheck": "The downloaded emulation engine does not match the expected version. Nothing was installed.",
   "err.emuEngineSignature": "The downloaded emulation engine is not signed by its publisher. Nothing was installed.",
   "err.emuEngineFailed": "The emulation engine is not responding ({detail}).",
+  "err.selfUpdateSignature": "The new version does not carry Mango's signature. Nothing was installed.",
+  "err.selfUpdateFile": "The downloaded file is not the new version. Nothing was installed.",
+  "err.selfUpdateNone": "No new version of Mango.",
+  "err.selfUpdateBusy": "Mango is already updating.",
+  "err.selfUpdateGameRunning": "No restart during a game.",
   // Coded backend errors: install, update, preparation, network
   "err.downloadFailed": "Download failed: {detail}",
   "err.downloadTooLarge": "Download refused: the file is too large.",

@@ -159,6 +159,7 @@ pub fn default_config() -> MangoConfig {
         show_unprepared: true,
         direct_play: true,
         setup_done: false,
+        mango_auto_update: true,
     }
 }
 
