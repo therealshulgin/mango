@@ -77,6 +77,7 @@ pub async fn launch_game(
     }
     let direct = launcher::direct_args(&game);
     if direct_now && direct.first().is_some_and(|first| !game.launch_args.contains(first)) {
+        game.launch_args.extend(prepared.direct_args);
         game.launch_args.extend(direct);
     }
 

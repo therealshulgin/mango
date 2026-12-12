@@ -115,7 +115,13 @@ async fn start(game: &GameEntry) -> Result<(Child, u32, bool), String> {
                 elevated::spawn_elevated(exe_path, work_dir, &game.launch_args, &game.launch_env).await?;
             Ok((child, pid, true))
         }
-        Err(e) => Err(format!("{} : {}", game.name, e)),
+        Err(e) => {
+            #[cfg(not(windows))]
+            if let Some(why) = output::not_started(exe_path, &e) {
+                return Err(why);
+            }
+            Err(format!("{} : {}", game.name, e))
+        }
     }
 }
 
