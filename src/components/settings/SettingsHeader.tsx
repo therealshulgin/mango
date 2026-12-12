@@ -2,6 +2,7 @@ import React from "react";
 import { Settings, SlidersHorizontal, X } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
 import { sounds } from "../../lib/sounds";
+import { LINUX } from "../../lib/system";
 import { type SettingsTab } from "../SettingsModal";
 
 interface SettingsHeaderProps {
@@ -73,7 +74,7 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
           }
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>{t(lang, "set.tabGraphics")}</span>
+          <span>{t(lang, LINUX ? "set.tabGraphicsOnly" : "set.tabGraphics")}</span>
           {activeGfxCount > 0 && (
             <span
               className="px-1.5 py-0.2 rounded-full text-[10px] font-bold"

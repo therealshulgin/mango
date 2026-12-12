@@ -2,6 +2,7 @@ import React from "react";
 import { Check, FolderOpen, HardDrive } from "lucide-react";
 import { formatRoom, isWithin } from "../../lib/api";
 import { t, type Lang } from "../../lib/i18n";
+import { LINUX } from "../../lib/system";
 import type { InstallDrive } from "../../types/mango";
 
 interface InstallStepProps {
@@ -25,6 +26,10 @@ export const InstallStep: React.FC<InstallStepProps> = ({
       <div className="flex flex-wrap justify-center gap-3">
         {drives.map((drive) => {
           const on = isWithin(folder, drive.letter);
+          // A letter on Windows; on Linux the folder of the disk: its name, or the home folder
+          const [title, under] = LINUX
+            ? [drive.label || t(lang, "setup.homeFolder"), drive.letter]
+            : [t(lang, "setup.drive", { letter: drive.letter }), drive.label];
           const used = drive.total_bytes > 0 ? 1 - drive.free_bytes / drive.total_bytes : 0;
           return (
             <button
@@ -54,14 +59,12 @@ export const InstallStep: React.FC<InstallStepProps> = ({
                   </span>
                 )}
               </span>
-              <span className="block mt-2.5 text-sm font-bold">
-                {t(lang, "setup.drive", { letter: drive.letter })}
-              </span>
+              <span className="block mt-2.5 text-sm font-bold truncate">{title}</span>
               <span
                 className="block text-[11px] h-4 truncate"
                 style={{ color: "var(--text-muted)" }}
               >
-                {drive.label}
+                {under}
               </span>
               <span
                 className="block mt-2 h-1 rounded-full overflow-hidden"

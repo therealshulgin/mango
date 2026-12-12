@@ -5,14 +5,14 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Returns `true` when Mango runs in portable mode (`portable.txt` next to `Mango.exe`).
+/// The folder of the program the player starts: `Mango.exe`, or Mango's AppImage.
+fn own_folder() -> Option<PathBuf> {
+    crate::system::own_file().and_then(|file| file.parent().map(Path::to_path_buf))
+}
+
+/// Returns `true` when Mango runs in portable mode (`portable.txt` next to its program).
 pub fn is_portable_mode() -> bool {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            return dir.join("portable.txt").is_file();
-        }
-    }
-    false
+    own_folder().is_some_and(|dir| dir.join("portable.txt").is_file())
 }
 
 pub fn app_data_dir() -> PathBuf {
@@ -22,14 +22,10 @@ pub fn app_data_dir() -> PathBuf {
         let _ = fs::create_dir_all(&dir);
         return dir;
     }
-    if is_portable_mode() {
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                let portable_data = dir.join("data");
-                let _ = fs::create_dir_all(&portable_data);
-                return portable_data;
-            }
-        }
+    if let Some(dir) = own_folder().filter(|_| is_portable_mode()) {
+        let portable_data = dir.join("data");
+        let _ = fs::create_dir_all(&portable_data);
+        return portable_data;
     }
     let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
     let dir = base.join("Mango");
@@ -59,6 +55,14 @@ pub fn thumbs_dir() -> PathBuf {
 /// Where Mango keeps the emulators it installs, one folder per engine.
 pub fn engines_dir() -> PathBuf {
     app_data_dir().join("engines")
+}
+
+/// What each game said the last time it was started, one file a game.
+#[cfg(not(windows))]
+pub fn game_logs_dir() -> PathBuf {
+    let dir = app_data_dir().join("logs");
+    let _ = fs::create_dir_all(&dir);
+    dir
 }
 
 pub fn runtimes_dir() -> PathBuf {

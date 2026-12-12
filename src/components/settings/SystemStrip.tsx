@@ -1,6 +1,7 @@
 import React from "react";
 import { HardDrive } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
+import { LINUX } from "../../lib/system";
 import type { SystemDiagnostics } from "../../types/mango";
 
 interface SystemStripProps {
@@ -48,8 +49,8 @@ export const SystemStrip: React.FC<SystemStripProps> = ({
     {sysDiag.gpus.length > 0 && (
       <div className="truncate opacity-80">
         GPU: {sysDiag.gpus[0].name} ({sysDiag.gpus[0].driver_version}) ·{" "}
-        Vulkan {sysDiag.vulkan_present ? "✓" : "✕"} · VC++{" "}
-        {sysDiag.vcredist_present ? "✓" : "✕"}
+        Vulkan {sysDiag.vulkan_present ? "✓" : "✕"}
+        {!LINUX && <> · VC++ {sysDiag.vcredist_present ? "✓" : "✕"}</>}
       </div>
     )}
   </section>

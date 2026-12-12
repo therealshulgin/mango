@@ -243,7 +243,7 @@ export const api = {
       directory: false,
       multiple: false,
       title,
-      filters: [{ name: title, extensions }],
+      filters: extensions.length > 0 ? [{ name: title, extensions }] : [],
     }),
 
   assetUrl: (filePath?: string | null): string | null => {

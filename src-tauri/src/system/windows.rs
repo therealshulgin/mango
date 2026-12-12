@@ -30,6 +30,11 @@ pub(crate) fn is_steam_os() -> bool {
 /// Every file may be started here.
 pub(crate) fn let_run(_path: &Path) {}
 
+/// The file the player starts Mango from.
+pub(crate) fn own_file() -> Option<std::path::PathBuf> {
+    std::env::current_exe().ok()
+}
+
 /// Mango's environment is the player's.
 pub(crate) fn own_env(_command: &mut Command) {}
 

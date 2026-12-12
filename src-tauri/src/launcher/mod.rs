@@ -2,6 +2,9 @@
 
 #[cfg(windows)]
 mod elevated;
+#[cfg(not(windows))]
+#[path = "output_linux.rs"]
+pub mod output;
 mod stop;
 
 pub use self::stop::stop_game_process;
@@ -94,10 +97,12 @@ async fn start(game: &GameEntry) -> Result<(Child, u32, bool), String> {
     }
     // A group of its own: what the game starts is found again, even once its parent has ended
     #[cfg(not(windows))]
-    cmd.process_group(0);
-    #[cfg(not(windows))]
-    if system::must_unpack_itself(exe_path) {
-        cmd.env("APPIMAGE_EXTRACT_AND_RUN", "1");
+    {
+        cmd.process_group(0);
+        if system::must_unpack_itself(exe_path) {
+            cmd.env("APPIMAGE_EXTRACT_AND_RUN", "1");
+        }
+        output::keep(&mut cmd, &game.id);
     }
     match cmd.spawn() {
         Ok(child) => {
@@ -188,6 +193,7 @@ pub async fn launch_game_process(
             running: true,
             playtime_seconds: current_playtime,
             last_played: Some(now_iso),
+            error: None,
         },
     );
 
@@ -200,15 +206,18 @@ pub async fn launch_game_process(
     let app_clone = app.clone();
     let gid = game_id.clone();
     tokio::spawn(async move {
-        let _ = child.wait().await;
+        #[cfg_attr(windows, allow(unused_variables))]
+        let status = child.wait().await;
         let state = app_clone.state::<AppState>();
-        let elapsed = {
-            let mut running = lock_recover(&state.running);
-            running
-                .remove(&gid)
-                .map(|r| r.started_at.elapsed().as_secs())
-                .unwrap_or(0)
-        };
+        let ended = lock_recover(&state.running).remove(&gid);
+        let played = ended.as_ref().map(|r| r.started_at.elapsed()).unwrap_or_default();
+        let elapsed = played.as_secs();
+        #[cfg(windows)]
+        let error = None;
+        #[cfg(not(windows))]
+        let error = ended
+            .filter(|r| r.asked_to_close.is_none())
+            .and_then(|_| output::failure(&gid, &status, played));
 
         let (total_playtime, last_played) = {
             let mut lib = lock_recover(&state.library);
@@ -230,6 +239,7 @@ pub async fn launch_game_process(
                 running: false,
                 playtime_seconds: total_playtime,
                 last_played,
+                error,
             },
         );
 

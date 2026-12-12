@@ -75,6 +75,21 @@ fn collect_game_log_files(game: &GameEntry) -> Vec<LogFileInfo> {
     let mut seen = HashSet::new();
     let mut files: Vec<(std::time::SystemTime, LogFileInfo)> = Vec::new();
 
+    // What it said when Mango started it, which has no window to say it in
+    #[cfg(not(windows))]
+    if let Some(path) = crate::launcher::output::log_path(&game.id).filter(|path| path.is_file()) {
+        if let Ok(meta) = fs::metadata(&path) {
+            let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+            let info = LogFileInfo {
+                name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                path: path.to_string_lossy().into_owned(),
+                size_bytes: meta.len(),
+                modified_iso: DateTime::<Utc>::from(modified).to_rfc3339(),
+            };
+            files.push((modified, info));
+        }
+    }
+
     for dir in dirs {
         if !dir.is_dir() {
             continue;

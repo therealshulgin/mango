@@ -381,6 +381,9 @@ pub struct GameStatusEvent {
     pub running: bool,
     pub playtime_seconds: u64,
     pub last_played: Option<String>,
+    /// Why the game ended as soon as it started, as a coded error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

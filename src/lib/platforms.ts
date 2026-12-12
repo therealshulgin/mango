@@ -1,4 +1,5 @@
 import type { MangoConfig } from "../types/mango";
+import { LINUX } from "./system";
 
 /** Consoles Mango knows, newest first: catalog sections and filters follow this order. */
 export const PLATFORMS = ["Switch 2", "Switch", "N64", "SNES"] as const;
@@ -17,8 +18,8 @@ export const PLATFORM_TITLES: Record<Platform, string> = {
 /** The consoles a first launch shows; the others are turned on in the settings. */
 export const FIRST_CONSOLES: Platform[] = ["Switch", "Switch 2"];
 
-/** Consoles whose ROMs Mango can play, through its own engine for each. */
-export const EMULATED_PLATFORMS: Platform[] = ["N64", "SNES"];
+/** Consoles whose ROMs Mango can play, through its own engine for each. ares has no Linux build. */
+export const EMULATED_PLATFORMS: Platform[] = LINUX ? ["N64"] : ["N64", "SNES"];
 
 /** The engine Mango installs for each console it emulates, credited in the settings. */
 export const EMULATION_ENGINES: Partial<Record<Platform, string>> = { N64: "gopher64", SNES: "ares" };

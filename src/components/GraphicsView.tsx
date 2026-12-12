@@ -10,6 +10,7 @@ import {
   countActiveGraphicsOverrides,
   type GraphicsPreset,
 } from "../lib/graphics";
+import { LINUX } from "../lib/system";
 import { GameCompatibilityPanel } from "./graphics/GameCompatibilityPanel";
 import { RuntimeVaultCard } from "./graphics/RuntimeVaultCard";
 import { SETTING_GROUPS } from "./graphics/settingGroups";
@@ -72,7 +73,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
 
   // DLL runtime inspection only when the library changes (not on every option click)
   useEffect(() => {
-    loadRuntimes();
+    if (!LINUX) loadRuntimes();
   }, [libraryVersion, loadRuntimes]);
 
   const setField = (field: keyof GlobalGraphicsConfig, val: string) => {

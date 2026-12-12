@@ -3,8 +3,9 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 /// This system, as a manifest names it (`"os": ["linux"]`).
 pub(crate) const NAME: &str = "linux";
@@ -119,17 +120,49 @@ pub(crate) fn let_run(path: &Path) {
     }
 }
 
+/// The file the player starts Mango from: its AppImage, or its program where it is installed.
+pub(crate) fn own_file() -> Option<PathBuf> {
+    std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|file| file.is_absolute())
+        .or_else(|| std::env::current_exe().ok())
+}
+
+/// With NVIDIA's own driver, WebKit's fast path leaves the window blank or ends it. Set before the
+/// window is made, and for Mango alone; what the player set stays.
+const NVIDIA_FIXES: [(&str, &str); 2] = [("WEBKIT_DISABLE_DMABUF_RENDERER", "1"), ("__NV_DISABLE_EXPLICIT_SYNC", "1")];
+
+/// Those Mango set itself: no game is given them.
+static SET_FOR_THE_WINDOW: OnceLock<Vec<&'static str>> = OnceLock::new();
+
+/// What the window needs of its environment, before anything else is started.
+pub(crate) fn prepare_window() {
+    if !Path::new("/proc/driver/nvidia/version").exists() {
+        return;
+    }
+    let unset = NVIDIA_FIXES.iter().filter(|(name, _)| std::env::var_os(name).is_none());
+    let set = unset.map(|(name, value)| {
+        std::env::set_var(name, value);
+        *name
+    });
+    let _ = SET_FOR_THE_WINDOW.set(set.collect());
+}
+
 /// What Mango's AppImage sets for Mango alone, besides the lists of folders it adds its own to.
-const MANGO_ONLY: [&str; 18] = [
+const MANGO_ONLY: [&str; 16] = [
     "APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_BACKEND", "GDK_PIXBUF_MODULE_FILE", "GIO_EXTRA_MODULES",
     "GSETTINGS_SCHEMA_DIR", "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SCANNER",
     "GTK_DATA_PREFIX", "GTK_EXE_PREFIX", "GTK_IM_MODULE_FILE", "GTK_PATH", "GTK_THEME",
-    "WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE",
 ];
 
 /// Gives `command` the player's own environment. Mango's AppImage points its libraries and its GTK
 /// at its own folder: a game would load those instead of the system's, and fail to start.
 pub(crate) fn own_env(command: &mut Command) {
+    // Tauri's, for its own window
+    command.env_remove("WEBKIT_GST_ALLOWED_URI_PROTOCOLS");
+    for name in SET_FOR_THE_WINDOW.get().into_iter().flatten() {
+        command.env_remove(name);
+    }
     let Some(appdir) = std::env::var_os("APPDIR") else {
         return;
     };

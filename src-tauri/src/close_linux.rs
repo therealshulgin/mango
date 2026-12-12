@@ -4,13 +4,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::PathBuf;
 
 /// A program running, as `/proc/<pid>/stat` tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Process {
     pid: u32,
-    /// Its program's name, cut to 15 letters by the system.
-    name: String,
     parent: u32,
     group: u32,
     /// When it started, in the system's own count.
@@ -21,13 +20,11 @@ struct Process {
 pub fn ask_to_close(pid: u32) -> bool {
     let running = running();
     let game = game_of(pid, &running);
-    let waits_for = |p: &Process| {
-        is_interpreter(&p.name) && game.iter().any(|&child| running[&child].parent == p.pid)
-    };
+    let waits_for = |pid: u32| runs_a_script(pid) && game.iter().any(|child| running[child].parent == pid);
     // A script that waits for its game ends with it: ended before, the game was taken for over
     // while it wrote its save
-    let asked = game.iter().filter(|pid| !waits_for(&running[pid]));
-    send(asked.copied(), libc::SIGTERM)
+    let asked = game.iter().copied().filter(|&pid| !waits_for(pid));
+    send(asked, libc::SIGTERM)
 }
 
 /// Ends the game, and the programs it started, without asking.
@@ -44,15 +41,23 @@ fn send(to: impl Iterator<Item = u32>, signal: i32) -> bool {
     sent
 }
 
+/// The program a process runs, whatever name it goes by.
+fn program_of(pid: u32) -> Option<PathBuf> {
+    fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
 /// The runtime of an AppImage keeps its files there for the game, and leaves after it: ended
 /// first, it would take them away while the game writes its save.
 fn is_appimage_runtime(pid: u32) -> bool {
-    fs::read_link(format!("/proc/{pid}/exe"))
-        .is_ok_and(|exe| exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("appimage")))
+    program_of(pid).is_some_and(|exe| exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("appimage")))
 }
 
-fn is_interpreter(name: &str) -> bool {
-    ["sh", "bash", "dash", "zsh", "busybox"].contains(&name) || name.starts_with("python")
+/// A script goes by its own name (`Run.sh`): the shell that reads it is told by its program.
+fn runs_a_script(pid: u32) -> bool {
+    let name = program_of(pid).and_then(|exe| exe.file_name().map(|n| n.to_string_lossy().into_owned()));
+    name.is_some_and(|name| {
+        ["sh", "bash", "dash", "zsh", "busybox"].contains(&name.as_str()) || name.starts_with("python")
+    })
 }
 
 /// Every program running, by its number.
@@ -71,13 +76,12 @@ fn running() -> HashMap<u32, Process> {
 /// `1234 (My game (x)) S 1200 1234 ...`: a name may hold spaces and brackets, the last one closes it.
 fn parse(stat: &str) -> Option<Process> {
     let (pid, rest) = stat.split_once(" (")?;
-    let (name, rest) = rest.rsplit_once(") ")?;
+    let (_name, rest) = rest.rsplit_once(") ")?;
     // From the state, the third field: the parent is the 4th, the group the 5th, the start the 22nd
     let fields: Vec<&str> = rest.split_whitespace().collect();
     let number = |field: usize| fields.get(field - 3)?.parse::<u64>().ok();
     Some(Process {
         pid: pid.trim().parse().ok()?,
-        name: name.to_string(),
         parent: number(4)? as u32,
         group: number(5)? as u32,
         born: number(22)?,
@@ -115,14 +119,14 @@ mod tests {
         let stat = "4242 (My game (x) 2) S 4000 4100 4100 0 -1 4194304 1 2 3 4 5 6 7 8 20 0 1 0 987654 1000 2\n";
         assert_eq!(
             parse(stat),
-            Some(Process { pid: 4242, name: "My game (x) 2".into(), parent: 4000, group: 4100, born: 987_654 })
+            Some(Process { pid: 4242, parent: 4000, group: 4100, born: 987_654 })
         );
         assert_eq!(parse("nonsense"), None);
     }
 
     #[test]
     fn a_game_is_its_programs_and_no_other() {
-        let process = |pid, parent, group, born| (pid, Process { pid, name: "p".into(), parent, group, born });
+        let process = |pid, parent, group, born| (pid, Process { pid, parent, group, born });
         let running = HashMap::from([
             process(1, 0, 1, 0),
             process(10, 1, 10, 50),   // Mango
@@ -171,7 +175,11 @@ mod tests {
             format!("trap 'sleep 0.5; echo saved > \"{}\"; exit 0' TERM\nwhile :; do sleep 0.1; done\n", save.display()),
         )
         .unwrap();
-        let mut script = started(&format!("'{}' '{}'; exit 7", game.display(), dir.join("play").display()));
+        let run = dir.join("Run.sh");
+        fs::write(&run, format!("#!/bin/sh\n'{}' '{}'\nexit 7\n", game.display(), dir.join("play").display())).unwrap();
+        crate::system::let_run(&run);
+        let mut script = Command::new(&run).process_group(0).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(400));
         assert!(ask_to_close(script.id()));
         let status = ended(&mut script);
         let saved = fs::read_to_string(&save).unwrap_or_default();

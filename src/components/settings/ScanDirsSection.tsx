@@ -2,6 +2,7 @@ import React from "react";
 import { FolderPlus, Loader2, Radar, Trash2 } from "lucide-react";
 import { isWithin } from "../../lib/api";
 import { t, tCount, type Lang } from "../../lib/i18n";
+import { exampleFolder } from "../../lib/system";
 import type { DiscoveredFolder, GameEntry, MangoConfig } from "../../types/mango";
 
 interface ScanDirsSectionProps {
@@ -153,7 +154,7 @@ export const ScanDirsSection: React.FC<ScanDirsSectionProps> = ({
               color: "var(--text-muted)",
             }}
           >
-            {t(lang, "set.noDirs")} <code>D:\Games\Recomps</code>.
+            {t(lang, "set.noDirs")} <code>{exampleFolder("Games/Recomps")}</code>.
           </div>
         )}
         {draft.scan_dirs.map((dir) => {

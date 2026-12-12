@@ -1,0 +1,320 @@
+//! The controllers of a Linux PC, for Mango's interface. WebKit leaves the D-pad of a Switch Pro
+//! Controller unread, and takes the left and top buttons for each other: Mango reads them from the
+//! kernel, which every program may do at once, and hands the page what its own gamepads would be.
+//!
+//! One controller at a time: Steam shows a second one, its own, for each it handles, and every
+//! press would count twice.
+
+use serde::Serialize;
+use std::fs::{self, File};
+use std::io::Read;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
+
+/// Mango's window has the keyboard: what is pressed is for it. A game gets the controllers alone.
+pub static IN_FRONT: AtomicBool = AtomicBool::new(true);
+
+/// Controllers are looked for this often: one just plugged in, one the session just opened to the
+/// player.
+const RESCAN: Duration = Duration::from_millis(1500);
+/// The state is told again this often, for a page that was not listening yet.
+const REPEAT: Duration = Duration::from_secs(1);
+/// A controller left alone this long gives its place to another one.
+const IDLE: Duration = Duration::from_millis(700);
+
+const EV_KEY: u16 = 1;
+const EV_ABS: u16 = 3;
+const BTN_SOUTH: u16 = 0x130;
+const ABS_X: u16 = 0;
+const ABS_Y: u16 = 1;
+const ABS_HAT0X: u16 = 16;
+const ABS_HAT0Y: u16 = 17;
+
+const NINTENDO: u16 = 0x057E;
+const SONY: u16 = 0x054C;
+
+/// A controller as a web page knows one, in the "standard" layout: its buttons by their place.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Pad {
+    pub id: String,
+    /// One bit a button: 0 bottom, 1 right, 2 left, 3 top, 12 to 15 the D-pad...
+    pub buttons: u32,
+    /// The left stick, from -1 to 1.
+    pub axes: [f32; 2],
+}
+
+/// The place, in the standard layout, of a button of the kernel's. The kernel names them by their
+/// place too, but for Xbox pads and their like, whose X it calls north and Y west.
+fn standard_button(code: u16, vendor: u16) -> Option<u32> {
+    let by_place = vendor == NINTENDO || vendor == SONY;
+    Some(match code {
+        0x130 => 0,
+        0x131 => 1,
+        0x133 => if by_place { 3 } else { 2 },
+        0x134 => if by_place { 2 } else { 3 },
+        0x136..=0x13B => u32::from(code - 0x136) + 4, // L, R, ZL, ZR, minus, plus
+        0x13D => 10,
+        0x13E => 11,
+        0x220..=0x223 => u32::from(code - 0x220) + 12, // a D-pad of buttons
+        0x13C => 16,
+        _ => return None,
+    })
+}
+
+/// An axis' least and greatest values.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Range(i32, i32);
+
+impl Range {
+    fn place(self, value: i32) -> f32 {
+        let (low, high) = (f64::from(self.0), f64::from(self.1));
+        if high <= low {
+            return 0.0;
+        }
+        ((f64::from(value) - low) / (high - low) * 2.0 - 1.0).clamp(-1.0, 1.0) as f32
+    }
+}
+
+/// A controller's layout and what it is doing.
+#[derive(Debug, Default)]
+struct State {
+    vendor: u16,
+    sticks: [Range; 2],
+    pad: Pad,
+}
+
+impl State {
+    /// One event of the kernel's. True when it changes something for the page.
+    fn take(&mut self, kind: u16, code: u16, value: i32) -> bool {
+        let before = (self.pad.buttons, self.pad.axes);
+        let mut set = |bit: u32, down: bool| match down {
+            true => self.pad.buttons |= 1 << bit,
+            false => self.pad.buttons &= !(1 << bit),
+        };
+        match (kind, code) {
+            (EV_KEY, _) => {
+                if let Some(bit) = standard_button(code, self.vendor) {
+                    set(bit, value != 0);
+                }
+            }
+            (EV_ABS, ABS_HAT0X) => {
+                set(14, value < 0);
+                set(15, value > 0);
+            }
+            (EV_ABS, ABS_HAT0Y) => {
+                set(12, value < 0);
+                set(13, value > 0);
+            }
+            // In steps: a stick at rest never stops trembling
+            (EV_ABS, ABS_X | ABS_Y) => {
+                let at = usize::from(code);
+                self.pad.axes[at] = (self.sticks[at].place(value) * 20.0).round() / 20.0;
+            }
+            _ => {}
+        }
+        (self.pad.buttons, self.pad.axes) != before
+    }
+}
+
+/// A request to a device of the kernel's (`ioctl`), which fills in `buffer`.
+fn ask<T: ?Sized>(file: &File, number: u32, size: usize, buffer: &mut T) -> bool {
+    const READ: u32 = 2 << 30;
+    const INPUT: u32 = (b'E' as u32) << 8;
+    let request = READ | (size as u32) << 16 | INPUT | number;
+    // SAFETY: the kernel writes at most `size` bytes, the size of `buffer`, which outlives the call
+    unsafe { libc::ioctl(file.as_raw_fd(), request as libc::Ioctl, (buffer as *mut T).cast::<libc::c_void>()) >= 0 }
+}
+
+struct Device {
+    path: PathBuf,
+    file: File,
+    state: State,
+    /// When it was last touched.
+    used: Option<Instant>,
+}
+
+impl Device {
+    /// Opens `path` when it is a controller, with the buttons held down now.
+    fn open(path: &Path) -> Option<Self> {
+        let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+        let mut keys = [0u8; 96];
+        let has = |bits: &[u8], code: u16| bits.get(usize::from(code / 8)).is_some_and(|b| b & (1 << (code % 8)) != 0);
+        if !ask(&file, 0x20 + u32::from(EV_KEY), keys.len(), &mut keys) || !has(&keys, BTN_SOUTH) {
+            return None;
+        }
+        let mut id = [0u16; 4]; // bus, vendor, product, version
+        ask(&file, 0x02, size_of_val(&id), &mut id);
+        let mut name = [0u8; 128];
+        ask(&file, 0x06, name.len(), &mut name);
+        let name = String::from_utf8_lossy(name.split(|&b| b == 0).next().unwrap_or_default()).into_owned();
+
+        let mut state = State { vendor: id[1], ..Default::default() };
+        // As a browser writes it: the interface tells a Nintendo controller by its maker's number
+        state.pad.id = format!("{name} (Vendor: {:04x} Product: {:04x})", id[1], id[2]);
+        for code in [ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y] {
+            let mut axis = [0i32; 6]; // value, least, greatest, fuzz, flat, resolution
+            if ask(&file, 0x40 + u32::from(code), size_of_val(&axis), &mut axis) {
+                if let Some(stick) = state.sticks.get_mut(usize::from(code)) {
+                    *stick = Range(axis[1], axis[2]);
+                }
+                state.take(EV_ABS, code, axis[0]);
+            }
+        }
+        let mut down = [0u8; 96];
+        if ask(&file, 0x18, down.len(), &mut down) {
+            for code in (BTN_SOUTH..0x140).chain(0x220..0x224) {
+                state.take(EV_KEY, code, i32::from(has(&down, code)));
+            }
+        }
+        Some(Device { path: path.to_path_buf(), file, state, used: None })
+    }
+
+    /// Reads what the controller did since. `None` once it is gone.
+    fn read(&mut self) -> Option<bool> {
+        const EVENT: usize = size_of::<libc::input_event>();
+        let mut changed = false;
+        let mut events = [0u8; EVENT * 32];
+        loop {
+            match self.file.read(&mut events) {
+                Ok(0) => return None,
+                Ok(read) => {
+                    for event in events[..read].chunks_exact(EVENT) {
+                        // After its time: the kind, the code and the value
+                        let field = &event[EVENT - 8..];
+                        let (kind, code) =
+                            (u16::from_ne_bytes([field[0], field[1]]), u16::from_ne_bytes([field[2], field[3]]));
+                        let value = i32::from_ne_bytes([field[4], field[5], field[6], field[7]]);
+                        changed |= self.state.take(kind, code, value);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return None,
+            }
+        }
+        if changed {
+            self.used = Some(Instant::now());
+        }
+        Some(changed)
+    }
+}
+
+/// Opens the controllers of `folder` that are not yet.
+fn look_for(devices: &mut Vec<Device>, folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
+        .map(|e| e.path())
+        .filter(|path| !devices.iter().any(|d| d.path == *path))
+        .collect();
+    paths.sort();
+    devices.extend(paths.iter().filter_map(|path| Device::open(path)));
+}
+
+/// Waits until one of the controllers has something to say, or `limit`.
+fn wait(devices: &[Device], limit: Duration) {
+    let mut watched: Vec<libc::pollfd> = devices
+        .iter()
+        .map(|d| libc::pollfd { fd: d.file.as_raw_fd(), events: libc::POLLIN, revents: 0 })
+        .collect();
+    // SAFETY: as many entries as told, alive for the call
+    unsafe { libc::poll(watched.as_mut_ptr(), watched.len() as libc::nfds_t, limit.as_millis() as i32) };
+}
+
+/// Tells the page (`pad`) what the controller in hand does, as long as Mango is in front.
+pub fn watch(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut devices: Vec<Device> = Vec::new();
+        // The controller in hand, by the path of its device
+        let mut hand: Option<PathBuf> = None;
+        let mut told: Option<Pad> = None;
+        let (mut scanned, mut repeated) = (None::<Instant>, Instant::now());
+        loop {
+            if scanned.is_none_or(|at| at.elapsed() >= RESCAN) {
+                look_for(&mut devices, Path::new("/dev/input"));
+                scanned = Some(Instant::now());
+            }
+            wait(&devices, Duration::from_millis(500));
+            let mut touched = None;
+            devices.retain_mut(|device| match device.read() {
+                Some(changed) => {
+                    if changed {
+                        touched = Some(device.path.clone());
+                    }
+                    true
+                }
+                None => false,
+            });
+
+            let held = hand.as_ref().and_then(|path| devices.iter().find(|d| d.path == *path));
+            let left_alone = held.is_none_or(|d| d.used.is_none_or(|at| at.elapsed() >= IDLE));
+            if held.is_none() || touched.is_some() && left_alone {
+                hand = touched.or_else(|| devices.first().map(|d| d.path.clone()));
+            }
+            if !IN_FRONT.load(Ordering::Relaxed) {
+                continue;
+            }
+            let now = hand.as_ref().and_then(|path| devices.iter().find(|d| d.path == *path)).map(|d| d.state.pad.clone());
+            if now != told || now.is_some() && repeated.elapsed() >= REPEAT {
+                let _ = app.emit("pad", &now);
+                told = now;
+                repeated = Instant::now();
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pad(vendor: u16) -> State {
+        State { vendor, sticks: [Range(-32767, 32767), Range(0, 255)], ..Default::default() }
+    }
+
+    #[test]
+    fn buttons_go_by_their_place_whoever_made_the_controller() {
+        // (the kernel's code, its place on a Switch one, on an Xbox one)
+        for (code, nintendo, xbox) in [(0x130, 0, 0), (0x131, 1, 1), (0x133, 3, 2), (0x134, 2, 3), (0x13A, 8, 8), (0x13B, 9, 9)] {
+            assert_eq!(standard_button(code, NINTENDO), Some(nintendo), "{code:x}");
+            assert_eq!(standard_button(code, SONY), Some(nintendo), "{code:x}");
+            assert_eq!(standard_button(code, 0x045E), Some(xbox), "{code:x}");
+        }
+        assert_eq!(standard_button(0x135, NINTENDO), None, "the capture button");
+    }
+
+    #[test]
+    fn the_d_pad_is_four_buttons_however_it_is_made() {
+        let mut state = pad(NINTENDO);
+        assert!(state.take(EV_ABS, ABS_HAT0X, -1));
+        assert_eq!(state.pad.buttons, 1 << 14);
+        assert!(state.take(EV_ABS, ABS_HAT0X, 1) && state.take(EV_ABS, ABS_HAT0Y, 1));
+        assert_eq!(state.pad.buttons, 1 << 15 | 1 << 13);
+        assert!(state.take(EV_ABS, ABS_HAT0X, 0) && state.take(EV_ABS, ABS_HAT0Y, 0));
+        assert!(state.take(EV_KEY, 0x220, 1));
+        assert_eq!(state.pad.buttons, 1 << 12);
+    }
+
+    #[test]
+    fn a_stick_at_rest_says_nothing() {
+        let mut state = pad(0x045E);
+        assert!(!state.take(EV_ABS, ABS_X, 300) && !state.take(EV_ABS, ABS_X, -420));
+        assert!(state.take(EV_ABS, ABS_X, 32767));
+        assert_eq!(state.pad.axes[0], 1.0);
+        // Another range: its middle is at rest
+        assert!(state.take(EV_ABS, ABS_Y, 0));
+        assert_eq!(state.pad.axes[1], -1.0);
+        assert!(state.take(EV_ABS, ABS_Y, 128));
+        assert_eq!(state.pad.axes[1], 0.0);
+        // A button already down, and what Mango does not use
+        assert!(state.take(EV_KEY, BTN_SOUTH, 1) && !state.take(EV_KEY, BTN_SOUTH, 2));
+        assert!(!state.take(EV_ABS, 2, 200) && !state.take(0, 0, 0));
+    }
+}

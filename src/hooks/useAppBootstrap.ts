@@ -182,6 +182,7 @@ export function useAppBootstrap({
     api
       .onGameStatus((ev) => {
         if (disposed) return;
+        if (ev.error) showToast(formatBackendError(langRef.current, ev.error));
         setRunningIds((prev) => {
           const next = new Set(prev);
           if (ev.running) next.add(ev.game_id);

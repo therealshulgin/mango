@@ -1,0 +1,94 @@
+//! What a game says as it runs, kept for its diagnostics; and why it ended as soon as it started,
+//! which Windows tells in a window of its own and Linux tells nobody.
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
+use std::time::Duration;
+use tokio::process::Command;
+
+/// Ended sooner than this, with an error: the game never started.
+const AT_ONCE: Duration = Duration::from_secs(10);
+
+/// Where what `game_id` says is kept, from its last start.
+pub fn log_path(game_id: &str) -> Option<PathBuf> {
+    crate::artwork::is_safe_game_id(game_id).then(|| crate::config::game_logs_dir().join(format!("{game_id}.log")))
+}
+
+/// Has what the game says written there, over what it said the last time.
+pub(super) fn keep(command: &mut Command, game_id: &str) {
+    let Some(path) = log_path(game_id) else {
+        return;
+    };
+    if let Ok(file) = File::create(path) {
+        if let Ok(same) = file.try_clone() {
+            command.stdout(file).stderr(same);
+        }
+    }
+}
+
+/// Why a game that ended after `played` never started, if so.
+pub(super) fn failure(game_id: &str, status: &std::io::Result<ExitStatus>, played: Duration) -> Option<String> {
+    let status = status.as_ref().ok().filter(|status| !status.success() && played < AT_ONCE)?;
+    let said = log_path(game_id).map(|path| last_words(&path)).unwrap_or_default();
+    Some(reason(&said, status.code()))
+}
+
+fn reason(said: &str, code: Option<i32>) -> String {
+    // "./Game: error while loading shared libraries: libSDL2-2.0.so.0: cannot open shared object file"
+    let missing = said.lines().find_map(|line| line.split_once("error while loading shared libraries: "));
+    if let Some((_, rest)) = missing {
+        return format!("LIBRARY_MISSING|{}", rest.split(':').next().unwrap_or(rest).trim());
+    }
+    match said.lines().rev().map(str::trim).find(|line| !line.is_empty()) {
+        Some(line) => format!("GAME_FAILED|{}", line.chars().take(200).collect::<String>()),
+        None => format!("GAME_FAILED|{}", code.map_or_else(|| "?".to_string(), |code| code.to_string())),
+    }
+}
+
+/// The end of a log, which a game may fill without limit.
+fn last_words(path: &Path) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut said = Vec::new();
+    if let Ok(mut file) = File::open(path) {
+        let len = fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+        let _ = file.seek(SeekFrom::Start(len.saturating_sub(8192)));
+        let _ = file.take(8192).read_to_end(&mut said);
+    }
+    String::from_utf8_lossy(&said).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_game_that_never_started_says_why() {
+        let loader = "./SuperMetroid: error while loading shared libraries: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory\n";
+        assert_eq!(reason(loader, Some(127)), "LIBRARY_MISSING|libSDL2-2.0.so.0");
+        assert_eq!(reason("loading\nno Vulkan device found\n\n", Some(1)), "GAME_FAILED|no Vulkan device found");
+        assert_eq!(reason("", Some(3)), "GAME_FAILED|3");
+        assert_eq!(reason("", None), "GAME_FAILED|?");
+    }
+
+    #[tokio::test]
+    async fn what_a_game_says_is_kept_until_its_next_start() {
+        let id = format!("game-{}", uuid::Uuid::new_v4().simple());
+        let run = |script: &'static str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            keep(&mut command, &id);
+            command
+        };
+        let status = run("echo one; echo two >&2; exit 4").status().await;
+        assert_eq!(failure(&id, &status, Duration::from_secs(1)).as_deref(), Some("GAME_FAILED|two"));
+        // Played for a while, or ended well: nothing to say
+        assert_eq!(failure(&id, &status, Duration::from_secs(60)), None);
+        let status = run("echo three").status().await;
+        assert_eq!(failure(&id, &status, Duration::from_secs(1)), None);
+        let path = log_path(&id).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "three\n");
+        let _ = fs::remove_file(path);
+        assert_eq!(log_path("../evil"), None);
+    }
+}

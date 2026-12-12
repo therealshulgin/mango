@@ -20,6 +20,9 @@ mod models;
 mod mods;
 pub mod net;
 mod nup;
+#[cfg(not(windows))]
+#[path = "pads_linux.rs"]
+mod pads;
 mod recomp_setup;
 mod runtimes;
 mod scanner;
@@ -42,6 +45,8 @@ pub fn run() {
         emulation::sdl::print_pads(&dll);
         return;
     }
+    #[cfg(not(windows))]
+    system::prepare_window();
     self_update::wait_for_previous();
     let Some(instance) = instance::Instance::claim(&config::app_data_dir()) else {
         return;
@@ -84,6 +89,8 @@ pub fn run() {
                     let _ = window.set_focus();
                 }
             });
+            #[cfg(not(windows))]
+            pads::watch(app.handle().clone());
             // The engines catch up with a Mango that updated itself, once the window is up
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -91,6 +98,12 @@ pub fn run() {
                 emulation::update_engines(&handle, &emulated).await;
             });
             Ok(())
+        })
+        .on_window_event(|_window, _event| {
+            #[cfg(not(windows))]
+            if let tauri::WindowEvent::Focused(in_front) = _event {
+                pads::IN_FRONT.store(*in_front, std::sync::atomic::Ordering::Relaxed);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::library::get_config,

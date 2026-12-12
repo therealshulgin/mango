@@ -14,6 +14,7 @@ import {
 import { api, formatBytes } from "../lib/api";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
+import { LINUX } from "../lib/system";
 import type {
   GameEntry,
   GameLogsResponse,
@@ -225,22 +226,24 @@ export const GameDiagnosticsTab: React.FC<GameDiagnosticsTabProps> = ({
                 )}
                 {t(lang, "diag.vulkan")}
               </span>
-              <span
-                className="px-2 py-0.5 rounded-full font-semibold flex items-center gap-1"
-                style={{
-                  background: sysDiag.vcredist_present
-                    ? "rgba(34,197,94,0.14)"
-                    : "rgba(239,68,68,0.15)",
-                  color: sysDiag.vcredist_present ? "var(--success)" : "var(--danger)",
-                }}
-              >
-                {sysDiag.vcredist_present ? (
-                  <CheckCircle2 className="w-3 h-3" />
-                ) : (
-                  <AlertCircle className="w-3 h-3" />
-                )}
-                {t(lang, "diag.vcredist")}
-              </span>
+              {!LINUX && (
+                <span
+                  className="px-2 py-0.5 rounded-full font-semibold flex items-center gap-1"
+                  style={{
+                    background: sysDiag.vcredist_present
+                      ? "rgba(34,197,94,0.14)"
+                      : "rgba(239,68,68,0.15)",
+                    color: sysDiag.vcredist_present ? "var(--success)" : "var(--danger)",
+                  }}
+                >
+                  {sysDiag.vcredist_present ? (
+                    <CheckCircle2 className="w-3 h-3" />
+                  ) : (
+                    <AlertCircle className="w-3 h-3" />
+                  )}
+                  {t(lang, "diag.vcredist")}
+                </span>
+              )}
 
               {runtimeStatus?.supports_dlss && (
                 <span

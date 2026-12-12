@@ -2,6 +2,7 @@ import React from "react";
 import { Hammer, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { t, type Lang } from "../../lib/i18n";
+import { PROGRAM_EXTENSIONS } from "../../lib/system";
 import type { GameEntry } from "../../types/mango";
 
 interface AdvancedTabProps {
@@ -73,9 +74,7 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
         />
         <button
           onClick={async () => {
-            const p = await api.pickFile(t(lang, "drawer.pickExe"), [
-              "exe",
-            ]);
+            const p = await api.pickFile(t(lang, "drawer.pickExe"), PROGRAM_EXTENSIONS);
             if (p) setEditExe(p);
           }}
           className="px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer"

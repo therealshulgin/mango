@@ -67,6 +67,20 @@
   --kbd-bg: rgba(15, 23, 42, 0.08);
 }
 
+/* WebKit, on Linux, draws every blurred background again at each image: with one on each tile, the
+   catalog went eight times slower. They are plain there */
+[data-system="linux"] * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+[data-system="linux"] {
+  --bg-glass: rgba(24, 28, 36, 0.96);
+}
+[data-system="linux"] [data-theme="light"],
+[data-system="linux"][data-theme="light"] {
+  --bg-glass: rgba(255, 255, 255, 0.97);
+}
+
 :focus-visible {
   outline: 2px solid var(--focus-glow-a);
   outline-offset: 2px;

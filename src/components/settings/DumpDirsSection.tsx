@@ -1,6 +1,7 @@
 import React from "react";
 import { FolderPlus, Trash2 } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
+import { exampleFolder } from "../../lib/system";
 import type { MangoConfig } from "../../types/mango";
 
 interface DumpDirsSectionProps {
@@ -47,7 +48,7 @@ export const DumpDirsSection: React.FC<DumpDirsSectionProps> = ({
             color: "var(--text-muted)",
           }}
         >
-          {t(lang, "set.noDumpDirs")} <code>D:\Dumps</code>.
+          {t(lang, "set.noDumpDirs")} <code>{exampleFolder("Dumps")}</code>.
         </div>
       )}
       {draft.dump_dirs.map((dir) => (

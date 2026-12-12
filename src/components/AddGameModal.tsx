@@ -6,6 +6,7 @@ import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
 import { PLATFORMS } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
+import { LINUX, PROGRAM_EXTENSIONS, exampleFolder } from "../lib/system";
 import type { AddManualGameRequest } from "../types/mango";
 
 interface AddGameModalProps {
@@ -42,13 +43,11 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
   };
 
   const handlePickExe = async () => {
-    const file = await api.pickFile(t(lang, "add.pickExeTitle"), ["exe"]);
+    const file = await api.pickFile(t(lang, "add.pickExeTitle"), PROGRAM_EXTENSIONS);
     if (!file) return;
     setExePath(file);
     if (!installDir) {
-      const parts = file.split(/[\\/]/);
-      parts.pop();
-      setInstallDir(parts.join("\\"));
+      setInstallDir(file.replace(/[\\/][^\\/]*$/, ""));
     }
     if (file.toLowerCase().includes("longshot") && !args) {
       setArgs("--play");
@@ -125,7 +124,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
               <input
                 value={installDir}
                 onChange={(e) => setInstallDir(e.target.value)}
-                placeholder="D:\Games\Recomps\MyGame"
+                placeholder={exampleFolder("Games/Recomps/MyGame")}
                 className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono outline-none"
                 style={{
                   background: "var(--bg-canvas)",
@@ -155,7 +154,7 @@ export const AddGameModal: React.FC<AddGameModalProps> = ({
               <input
                 value={exePath}
                 onChange={(e) => setExePath(e.target.value)}
-                placeholder="C:\...\LongshotLauncher.exe"
+                placeholder={LINUX ? "~/.../LongshotLauncher.AppImage" : "C:\\...\\LongshotLauncher.exe"}
                 className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono outline-none"
                 style={{
                   background: "var(--bg-canvas)",

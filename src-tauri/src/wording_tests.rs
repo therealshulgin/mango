@@ -55,8 +55,8 @@ fn codes(text: &str) -> Vec<String> {
 /// Names shaped like codes that are not errors: environment variables, test data.
 fn not_an_error(code: &str) -> bool {
     // What a Linux session, its desktop and an AppImage set
-    const LINUX: [&str; 10] =
-        ["LC_", "LD_", "XDG_", "GDK_", "GIO_", "GST_", "GTK_", "GSETTINGS_", "WEBKIT_", "APPIMAGE_"];
+    const LINUX: [&str; 11] =
+        ["LC_", "LD_", "XDG_", "GDK_", "GIO_", "GST_", "GTK_", "GSETTINGS_", "WEBKIT_", "APPIMAGE_", "__NV_"];
     code.starts_with("MANGO_")
         || LINUX.iter().any(|start| code.starts_with(start))
         || matches!(
