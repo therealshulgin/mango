@@ -33,6 +33,11 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Started to read the controllers for ares: that alone, then leave
+    if let Some(dll) = emulation::sdl::probe_arg() {
+        emulation::sdl::print_pads(&dll);
+        return;
+    }
     self_update::wait_for_previous();
     let Some(instance) = instance::Instance::claim(&config::app_data_dir()) else {
         return;

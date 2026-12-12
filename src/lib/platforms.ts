@@ -18,10 +18,10 @@ export const PLATFORM_TITLES: Record<Platform, string> = {
 export const FIRST_CONSOLES: Platform[] = ["Switch", "Switch 2"];
 
 /** Consoles whose ROMs Mango can play, through its own engine for each. */
-export const EMULATED_PLATFORMS: Platform[] = ["N64"];
+export const EMULATED_PLATFORMS: Platform[] = ["N64", "SNES"];
 
 /** The engine Mango installs for each console it emulates, credited in the settings. */
-export const EMULATION_ENGINES: Partial<Record<Platform, string>> = { N64: "gopher64" };
+export const EMULATION_ENGINES: Partial<Record<Platform, string>> = { N64: "gopher64", SNES: "ares" };
 
 type ConsoleChoice = Pick<MangoConfig, "recomp_consoles" | "emulated_consoles">;
 

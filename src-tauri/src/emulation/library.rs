@@ -1,88 +1,217 @@
-//! The emulated N64 games of the library: one entry per ROM found in the dump folders.
+//! The emulated games of the library: one entry per ROM found in the dump folders, for each
+//! console whose emulation is on.
 
-use super::engine::{self, GOPHER64};
-use super::gopher64;
+use super::engine::{self, ARES, GOPHER64};
 use super::rom::{self, RomHeader};
+use super::{ares, gopher64, snes};
 use crate::models::{AdapterKind, GameEntry, MangoConfig, RomRef};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub const PLATFORM: &str = "N64";
-/// The N64 red, as on the N64 recomps.
-const ACCENT: &str = "#E4000F";
+
+/// A console Mango emulates, as its library sees it.
+pub struct Console {
+    pub platform: &'static str,
+    /// Its color, as on its recomps.
+    accent: &'static str,
+    /// The files of the dump folders that may be its ROMs.
+    candidates: fn(&[String]) -> Vec<PathBuf>,
+    /// What a file tells of itself: `None` when it is no ROM of this console.
+    read: fn(&Path) -> Option<RomId>,
+    /// The engine's program.
+    engine_exe: fn() -> PathBuf,
+    /// Where the engine, from its exe's folder, keeps a game's data and saves, and how it starts it.
+    files: fn(Option<&Path>, &str, &str) -> EngineFiles,
+}
+
+pub const N64: Console = Console {
+    platform: PLATFORM,
+    accent: "#E4000F",
+    candidates: crate::dumps::n64_roms,
+    read: read_n64,
+    engine_exe: n64_exe,
+    files: n64_files,
+};
+
+pub const SNES: Console = Console {
+    platform: "SNES",
+    accent: "#7C3AED",
+    candidates: crate::dumps::snes_roms,
+    read: read_snes,
+    engine_exe: snes_exe,
+    files: snes_files,
+};
+
+pub const CONSOLES: [&Console; 2] = [&N64, &SNES];
+
+/// What the library takes from a ROM's header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RomId {
+    /// Stable for a given dump: renamed, moved or zipped, it is the same game.
+    pub id: String,
+    /// The title the header carries, for a file whose name tells none.
+    pub title: String,
+    /// N64 game code ("NSMP"); empty for the SNES.
+    pub game_code: String,
+}
+
+impl RomId {
+    fn n64(header: &RomHeader) -> Self {
+        RomId { id: header.game_id(), title: header.internal_name.clone(), game_code: header.game_code.clone() }
+    }
+}
+
+fn read_n64(path: &Path) -> Option<RomId> {
+    rom::read_header(path).map(|header| RomId::n64(&header))
+}
+
+fn read_snes(path: &Path) -> Option<RomId> {
+    snes::read_header(path).map(|header| RomId { id: header.game_id(), title: header.title.clone(), game_code: String::new() })
+}
+
+fn n64_exe() -> PathBuf {
+    engine::exe_path(&GOPHER64)
+}
+
+fn snes_exe() -> PathBuf {
+    engine::exe_path(&ARES)
+}
+
+/// An engine's folders for one game, and the arguments that start it.
+pub struct EngineFiles {
+    data_dir: Option<PathBuf>,
+    saves_dir: Option<PathBuf>,
+    launch_args: Vec<String>,
+}
+
+/// gopher64 keeps every ROM's saves in one folder of its own, next to its exe.
+fn n64_files(dir: Option<&Path>, _id: &str, rom: &str) -> EngineFiles {
+    let data = dir.map(|d| d.join("portable_data"));
+    EngineFiles {
+        saves_dir: data.as_ref().map(|d| d.join("data").join("saves")),
+        data_dir: data,
+        launch_args: gopher64::launch_args(rom, true),
+    }
+}
+
+/// ares gets each game's own saves folder: its backups take it whole.
+fn snes_files(dir: Option<&Path>, id: &str, rom: &str) -> EngineFiles {
+    let settings = dir.map(ares::settings_path).unwrap_or_default();
+    EngineFiles {
+        data_dir: dir.map(Path::to_path_buf),
+        saves_dir: dir.map(|d| ares::saves_dir(d, id)),
+        launch_args: ares::launch_args(rom, &settings, true),
+    }
+}
+
+/// A ROM found in the dump folders.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundRom {
+    pub path: PathBuf,
+    pub rom: RomId,
+    /// Size and modification time (seconds) of the file as read.
+    pub stamp: (u64, u64),
+}
+
+fn stamp_of(path: &Path) -> (u64, u64) {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return (0, 0);
+    };
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    (meta.len(), modified)
+}
 
 pub fn is_emulated(game: &GameEntry) -> bool {
     game.adapter == AdapterKind::Emulated
 }
 
-/// The whole library scan: recomps from the scan folders, then, with emulation on, the ROMs of
-/// the dump folders.
+/// The whole library scan: recomps from the scan folders, then the ROMs of the dump folders of
+/// each console whose emulation is on.
 pub fn scan_with_roms(config: &MangoConfig, existing: &[GameEntry]) -> Vec<GameEntry> {
     let mut library = crate::scanner::scan_and_merge(&config.scan_dirs, existing);
-    if config.emulates(PLATFORM) {
-        let found = find_roms(&config.dump_dirs);
-        let engine_exe = engine::exe_path(&GOPHER64).to_string_lossy().into_owned();
-        refresh(&mut library, found, &engine_exe);
-        leave_with_their_folder(&mut library, &config.dump_dirs);
-        crate::scanner::sort_library(&mut library);
+    let emulated: Vec<&Console> = CONSOLES.into_iter().filter(|c| config.emulates(c.platform)).collect();
+    if emulated.is_empty() {
+        return library;
     }
+    for console in emulated {
+        let found = find_roms(console, &config.dump_dirs, &library);
+        let engine_exe = (console.engine_exe)().to_string_lossy().into_owned();
+        refresh_console(&mut library, console, found, &engine_exe);
+    }
+    leave_with_their_folder(&mut library, &config.dump_dirs);
+    crate::scanner::sort_library(&mut library);
     library
 }
 
-/// The N64 ROMs of the dump folders with their headers, one per dump (the same ROM twice keeps
-/// its first path, in path order).
-pub fn find_roms(dump_dirs: &[String]) -> Vec<(PathBuf, RomHeader)> {
-    let mut paths = crate::dumps::n64_roms(dump_dirs);
+/// A console's ROMs in the dump folders, one per dump (the same ROM twice keeps its first path,
+/// in path order). A file read before and unchanged since is not read again: a thousand zipped
+/// ROMs took 40 s to read on a hard disk.
+pub fn find_roms(console: &Console, dump_dirs: &[String], library: &[GameEntry]) -> Vec<FoundRom> {
+    let read_before: HashMap<&str, (&GameEntry, &RomRef)> = library
+        .iter()
+        .filter(|g| is_emulated(g) && g.platform == console.platform)
+        .filter_map(|g| g.rom.as_ref().filter(|r| r.size > 0).map(|r| (r.path.as_str(), (g, r))))
+        .collect();
+    let mut paths = (console.candidates)(dump_dirs);
     paths.sort();
     let mut seen = HashSet::new();
     paths
         .into_iter()
-        .filter_map(|path| rom::read_header(&path).map(|header| (path, header)))
-        .filter(|(_, header)| seen.insert(header.game_id()))
+        .filter_map(|path| {
+            let stamp = stamp_of(&path);
+            let key = path.to_string_lossy();
+            let unchanged = read_before.get(key.as_ref()).filter(|(_, r)| (r.size, r.modified) == stamp);
+            let rom = match unchanged {
+                Some((game, r)) => RomId { id: game.id.clone(), title: game.name.clone(), game_code: r.game_code.clone() },
+                None => (console.read)(&path)?,
+            };
+            Some(FoundRom { path, rom, stamp })
+        })
+        .filter(|found| seen.insert(found.rom.id.clone()))
         .collect()
 }
 
-/// A new library entry for one ROM.
-pub fn entry_for(path: &Path, header: &RomHeader, engine_exe: &str) -> GameEntry {
-    let path_text = path.to_string_lossy().into_owned();
-    let file_name = path
+/// A new library entry for one ROM of `console`.
+pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry {
+    let path_text = found.path.to_string_lossy().into_owned();
+    let file_name = found
+        .path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let title = rom::display_name(&file_name);
-    // gopher64 keeps every ROM's saves in one folder of its own, next to its exe
-    let engine_data = Path::new(engine_exe)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(|dir| dir.join("portable_data"));
+    let engine_dir = Path::new(engine_exe).parent().filter(|p| !p.as_os_str().is_empty());
+    let files = (console.files)(engine_dir, &found.rom.id, &path_text);
+    let text = |p: PathBuf| p.to_string_lossy().into_owned();
     GameEntry {
-        id: header.game_id(),
-        name: if title.is_empty() { header.internal_name.clone() } else { title },
-        platform: PLATFORM.into(),
+        id: found.rom.id.clone(),
+        name: if title.is_empty() { found.rom.title.clone() } else { title },
+        platform: console.platform.into(),
         adapter: AdapterKind::Emulated,
-        install_dir: path
+        install_dir: found
+            .path
             .parent()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        data_dir: engine_data
-            .as_ref()
-            .map(|d| d.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        data_dir: files.data_dir.map(text).unwrap_or_default(),
         exe_path: engine_exe.to_string(),
-        launch_args: gopher64::launch_args(&path_text, true),
+        launch_args: files.launch_args,
         launch_env: HashMap::new(),
         repo: None,
         installed_version: None,
         game_version: None,
         ini_path: None,
-        saves_dir: engine_data
-            .as_ref()
-            .map(|d| d.join("data").join("saves").to_string_lossy().into_owned()),
+        saves_dir: files.saves_dir.map(text),
         mods_dir: None,
         logs_dir: None,
         cover_path: None,
         icon_path: None,
-        accent_color: ACCENT.into(),
+        accent_color: console.accent.into(),
         playtime_seconds: 0,
         last_played: None,
         settings_schema: Vec::new(),
@@ -102,27 +231,51 @@ pub fn entry_for(path: &Path, header: &RomHeader, engine_exe: &str) -> GameEntry
         missing_files: false,
         rom: Some(RomRef {
             path: path_text,
-            game_code: header.game_code.clone(),
+            game_code: found.rom.game_code.clone(),
             sha256: None,
+            size: found.stamp.0,
+            modified: found.stamp.1,
         }),
     }
 }
 
-/// Brings the library's emulated games in line with the ROMs found now. A ROM still there keeps
-/// its play time, cover and choices, even moved or renamed (its id comes from its header). A
-/// ROM no longer found leaves, unless its drive is unplugged or the player made something of the
-/// game (played, renamed, hidden): it then waits, offline, as a recomp without its files does.
+/// A new library entry for one N64 ROM.
+#[cfg(test)]
+pub fn entry_for(path: &Path, header: &RomHeader, engine_exe: &str) -> GameEntry {
+    let found = FoundRom { path: path.to_path_buf(), rom: RomId::n64(header), stamp: stamp_of(path) };
+    entry(&N64, &found, engine_exe)
+}
+
+/// Brings the library's N64 games in line with the ROMs found now (`refresh_console`).
+#[cfg(test)]
 pub fn refresh(library: &mut Vec<GameEntry>, found: Vec<(PathBuf, RomHeader)>, engine_exe: &str) {
-    let found_ids: HashSet<String> = found.iter().map(|(_, h)| h.game_id()).collect();
-    for (path, header) in &found {
+    let found = found
+        .into_iter()
+        .map(|(path, header)| FoundRom { stamp: stamp_of(&path), rom: RomId::n64(&header), path })
+        .collect();
+    refresh_console(library, &N64, found, engine_exe);
+}
+
+/// Brings the library's emulated games of `console` in line with the ROMs found now. A ROM still
+/// there keeps its play time, cover and choices, even moved or renamed (its id comes from its
+/// header). A ROM no longer found leaves, unless its drive is unplugged or the player made
+/// something of the game (played, renamed, hidden): it then waits, offline, as a recomp without its
+/// files does. The other consoles' games are left alone.
+pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: Vec<FoundRom>, engine_exe: &str) {
+    let found_ids: HashSet<String> = found.iter().map(|f| f.rom.id.clone()).collect();
+    for rom in &found {
         // Another file with the same header does not take the place of the one that was played
         let played = library
             .iter()
-            .find(|g| g.id == header.game_id() && g.last_played.is_some())
+            .find(|g| g.id == rom.rom.id && g.last_played.is_some())
             .and_then(|g| g.rom.as_ref())
             .map(|r| PathBuf::from(&r.path))
-            .filter(|p| p != path && rom::read_header(p).is_some_and(|h| h == *header));
-        let fresh = entry_for(played.as_ref().unwrap_or(path), header, engine_exe);
+            .filter(|p| *p != rom.path && (console.read)(p).is_some_and(|other| other.id == rom.rom.id));
+        let source = match &played {
+            Some(path) => FoundRom { path: path.clone(), rom: rom.rom.clone(), stamp: stamp_of(path) },
+            None => rom.clone(),
+        };
+        let fresh = entry(console, &source, engine_exe);
         let fresh_path = fresh.rom.as_ref().map(|r| r.path.clone()).unwrap_or_default();
         match library.iter_mut().find(|g| g.id == fresh.id) {
             Some(prev) => {
@@ -133,7 +286,7 @@ pub fn refresh(library: &mut Vec<GameEntry>, found: Vec<(PathBuf, RomHeader)>, e
                     None
                 };
                 prev.adapter = AdapterKind::Emulated;
-                prev.platform = PLATFORM.into();
+                prev.platform = console.platform.into();
                 prev.install_dir = fresh.install_dir.clone();
                 prev.data_dir = fresh.data_dir.clone();
                 prev.saves_dir = fresh.saves_dir.clone();
@@ -147,7 +300,7 @@ pub fn refresh(library: &mut Vec<GameEntry>, found: Vec<(PathBuf, RomHeader)>, e
         }
     }
     library.retain_mut(|game| {
-        if !is_emulated(game) || found_ids.contains(&game.id) {
+        if !is_emulated(game) || game.platform != console.platform || found_ids.contains(&game.id) {
             return true;
         }
         let Some(path) = game.rom.as_ref().map(|r| PathBuf::from(&r.path)) else {

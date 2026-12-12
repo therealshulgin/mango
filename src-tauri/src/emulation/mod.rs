@@ -3,12 +3,16 @@
 //! The rule: a console enters Mango only if a mature emulator can be driven
 //! invisibly. The game starts in one click, straight in full screen; the controllers work
 //! without setup, Switch ones included; quitting the game hands back to Mango. For the N64,
-//! the engine is gopher64 (GPL-3.0), downloaded from its own releases, never bundled.
+//! the engine is gopher64 (GPL-3.0), for the SNES ares (ISC), each downloaded from its own
+//! releases, never bundled.
 
+pub mod ares;
 pub mod engine;
 pub mod gopher64;
 pub mod library;
 pub mod rom;
+pub mod sdl;
+pub mod snes;
 
 use crate::config::write_atomic;
 use crate::models::{GameEntry, GlobalGraphicsConfig, MangoConfig};
@@ -19,12 +23,19 @@ use tauri::{AppHandle, Manager};
 /// One engine operation at a time: installing it, or getting it ready for a game.
 static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// The engine Mango installs for a console it emulates.
+pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
+    match console {
+        library::PLATFORM => Some(&engine::GOPHER64),
+        "SNES" => Some(&engine::ARES),
+        _ => None,
+    }
+}
+
 /// Installs the engine if it is missing, with progress shown under `game_id`.
-pub async fn install_engine(app: &AppHandle, game_id: &str, title: &str) -> Result<(), String> {
+pub async fn install_engine(app: &AppHandle, game_id: &str, title: &str, pin: &engine::EnginePin) -> Result<(), String> {
     let _engine = ENGINE_LOCK.lock().await;
-    engine::ensure_installed(app, game_id, title, &engine::GOPHER64)
-        .await
-        .map(|_| ())
+    engine::ensure_installed(app, game_id, title, pin).await.map(|_| ())
 }
 
 /// How one emulated game is shown, from Mango's graphics settings (global, unless the game
@@ -72,6 +83,16 @@ pub async fn prepare_launch(
         return Err(format!("EMU_ROM_MISSING|{}", rom.path));
     }
     let _engine = ENGINE_LOCK.lock().await;
+    let defaults = GlobalGraphicsConfig::default();
+    let graphics = if game.use_global_graphics {
+        &config.global_graphics
+    } else {
+        &defaults
+    };
+    let display = display_for(graphics, screen_height(app));
+    if game.platform == library::SNES.platform {
+        return prepare_snes(app, game, &rom.path, display.fullscreen).await;
+    }
     let pin = &engine::GOPHER64;
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
 
@@ -82,13 +103,6 @@ pub async fn prepare_launch(
         gopher64::assign_controller(&exe, number, port).await?;
     }
 
-    let defaults = GlobalGraphicsConfig::default();
-    let graphics = if game.use_global_graphics {
-        &config.global_graphics
-    } else {
-        &defaults
-    };
-    let display = display_for(graphics, screen_height(app));
     let settings = gopher64::Settings {
         upscale: display.upscale,
         widescreen: display.widescreen,
@@ -100,6 +114,25 @@ pub async fn prepare_launch(
     game.exe_path = exe.to_string_lossy().into_owned();
     game.launch_args = gopher64::launch_args(&rom.path, display.fullscreen);
     game.launch_env.clear();
+    Ok(game)
+}
+
+/// An SNES game: ares installed, the controllers plugged in now bound by their place, the game's
+/// own saves folder given.
+async fn prepare_snes(app: &AppHandle, mut game: GameEntry, rom: &str, fullscreen: bool) -> Result<GameEntry, String> {
+    let pin = &engine::ARES;
+    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    let dir = engine::engine_dir(pin);
+    // No controller read: the keyboard still plays
+    let pads = sdl::pads(&dir).await.unwrap_or_default();
+    let saves = ares::saves_dir(&dir, &game.id);
+    std::fs::create_dir_all(&saves).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", saves.display(), e))?;
+    let settings = ares::settings_path(&dir);
+    write_atomic(&settings, ares::settings(&pads, &saves).as_bytes())?;
+    game.exe_path = exe.to_string_lossy().into_owned();
+    game.launch_args = ares::launch_args(rom, &settings, fullscreen);
+    game.launch_env.clear();
+    game.saves_dir = Some(saves.to_string_lossy().into_owned());
     Ok(game)
 }
 

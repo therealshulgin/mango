@@ -206,6 +206,12 @@ pub struct RomRef {
     /// SHA-256 of the ROM in .z64 order, once computed: the emulator names saves after it.
     #[serde(default)]
     pub sha256: Option<String>,
+    /// Size and modification time (seconds) of the file when its header was read: found again
+    /// unchanged, it is not read again.
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub modified: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -484,6 +490,9 @@ pub struct DiscoveredFolder {
 pub struct DumpFolder {
     pub path: String,
     pub n64_roms: usize,
+    /// SNES ROMs, zipped or not.
+    #[serde(default)]
+    pub snes_roms: usize,
     /// `.nup` packages.
     pub nup: usize,
     /// XCI and NSP files, compressed or not.

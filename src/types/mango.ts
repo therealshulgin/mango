@@ -323,6 +323,8 @@ export interface DiscoveredFolder {
 export interface DumpFolder {
   path: string;
   n64_roms: number;
+  /** SNES ROMs, zipped or not. */
+  snes_roms?: number;
   nup: number;
   /** XCI and NSP files, compressed or not. */
   packages: number;

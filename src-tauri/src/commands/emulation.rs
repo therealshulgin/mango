@@ -4,9 +4,6 @@ use crate::emulation::{self, engine};
 use crate::models::EmulationStatus;
 use tauri::AppHandle;
 
-/// Progress panel id for an install started from the settings.
-const ENGINE_PROGRESS_ID: &str = "engine-gopher64";
-
 #[tauri::command]
 pub fn emulation_status() -> EmulationStatus {
     let pin = &engine::GOPHER64;
@@ -20,10 +17,8 @@ pub fn emulation_status() -> EmulationStatus {
 /// Installs the engine when the player turns emulation on, so the first game starts at once.
 #[tauri::command]
 pub async fn install_emulation_engine(app: AppHandle, console: String) -> Result<EmulationStatus, String> {
-    if console != emulation::library::PLATFORM {
-        return Err(format!("EMU_ENGINE_FAILED|{console}"));
-    }
-    let pin = &engine::GOPHER64;
-    emulation::install_engine(&app, ENGINE_PROGRESS_ID, pin.name).await?;
+    let pin = emulation::engine_for(&console).ok_or_else(|| format!("EMU_ENGINE_FAILED|{console}"))?;
+    let progress = format!("engine-{}", pin.id);
+    emulation::install_engine(&app, &progress, pin.name, pin).await?;
     Ok(emulation_status())
 }

@@ -51,10 +51,11 @@ const SCREENS: [TranslationKey, TranslationKey][] = [
   ["setup.recompsTitle", "setup.recompsDesc"],
 ];
 
-/** What a dump folder holds: "263 ROM N64 · 4 .nup · prod.keys". */
+/** What a dump folder holds: "263 ROM N64 · 1810 ROM SNES · 4 .nup · prod.keys". */
 function dumpsOf(lang: Lang, f: DumpFolder): string {
   const parts = [
     f.n64_roms > 0 ? tCount(lang, "setup.n64Roms", f.n64_roms) : "",
+    (f.snes_roms ?? 0) > 0 ? tCount(lang, "setup.snesRoms", f.snes_roms ?? 0) : "",
     f.nup > 0 ? t(lang, "setup.nup", { count: f.nup }) : "",
     f.packages > 0 ? t(lang, "setup.packages", { count: f.packages }) : "",
     f.iso > 0 ? t(lang, "setup.iso", { count: f.iso }) : "",
@@ -188,7 +189,8 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
   };
 
   const n64Roms = dumps.kept.reduce((sum, r) => sum + (r.found?.n64_roms ?? 0), 0);
-  const romsFound: Record<string, number> = { N64: n64Roms };
+  const snesRoms = dumps.kept.reduce((sum, r) => sum + (r.found?.snes_roms ?? 0), 0);
+  const romsFound: Record<string, number> = { N64: n64Roms, SNES: snesRoms };
   const toggleEmulation = (console: string) => {
     sounds.tick();
     setEmulated((list) => withConsole(list, console, !list.includes(console)));
@@ -322,6 +324,14 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
                   detail={t(lang, "set.n64EmulationDesc", { engine: "gopher64" })}
                   on={emulated.includes("N64")}
                   onToggle={() => toggleEmulation("N64")}
+                />
+              )}
+              {snesRoms > 0 && (
+                <ChoiceRow
+                  title={t(lang, "set.snesEmulation")}
+                  detail={t(lang, "set.snesEmulationDesc", { engine: "ares" })}
+                  on={emulated.includes("SNES")}
+                  onToggle={() => toggleEmulation("SNES")}
                 />
               )}
             </FolderStep>

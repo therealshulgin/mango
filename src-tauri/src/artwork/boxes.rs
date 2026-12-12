@@ -1,5 +1,6 @@
-//! The original boxes of N64 games, from libretro's thumbnails: the names it has, listed in
-//! `n64-boxes.txt` by `node tools/catalog.mjs boxes`, and the one an emulated game's ROM gets.
+//! The original boxes of N64 and SNES games, from libretro's thumbnails: the names it has, listed
+//! in `n64-boxes.txt` and `snes-boxes.txt` by `node tools/catalog.mjs boxes`, and the one an
+//! emulated game's ROM gets.
 //! Dumps are not always named as No-Intro names them: "Quake 64 (Europe)" is "Quake (Europe)"
 //! there, "Rakuga Kids" is "Rakugakids", and the 64DD's disks have a list of their own.
 
@@ -9,8 +10,9 @@ const N64_BOXES: &str =
     "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/";
 const DISK_BOXES: &str =
     "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64DD/master/Named_Boxarts/";
-/// One box a line: "N64" or "64DD", a tab, its name.
-const LISTED: &str = include_str!("n64-boxes.txt");
+const SNES_BOXES: &str = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/";
+/// One box a line: "N64", "64DD" or "SNES", a tab, its name.
+const LISTED: [&str; 2] = [include_str!("n64-boxes.txt"), include_str!("snes-boxes.txt")];
 
 /// libretro's file name for a No-Intro name: `&*/:\`<>?\|"` become `_`, then URL-encoded.
 pub(super) fn file_name(name: &str) -> String {
@@ -28,15 +30,21 @@ pub(super) fn file_name(name: &str) -> String {
         .collect()
 }
 
-fn url(name: &str, disk: bool) -> String {
-    format!("{}{}.png", if disk { DISK_BOXES } else { N64_BOXES }, file_name(name))
+fn url(name: &str, kind: &str) -> String {
+    let base = match kind {
+        "64DD" => DISK_BOXES,
+        "SNES" => SNES_BOXES,
+        _ => N64_BOXES,
+    };
+    format!("{base}{}.png", file_name(name))
 }
 
-/// The boxes libretro has: their names, and whether each is a 64DD disk's.
-fn listed() -> impl Iterator<Item = (&'static str, bool)> {
-    LISTED.lines().filter_map(|line| {
+/// The boxes libretro has for a console: their names, and their list ("N64", "64DD", "SNES").
+fn listed(platform: &str) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+    LISTED.iter().flat_map(|list| list.lines()).filter_map(move |line| {
         let (kind, name) = line.split_once('\t')?;
-        Some((name.trim_end(), kind == "64DD"))
+        let console = if kind == "SNES" { "SNES" } else { "N64" };
+        (console == platform).then_some((name.trim_end(), kind))
     })
 }
 
@@ -155,14 +163,15 @@ fn fit(rom: &[String], boxed: &[String]) -> Option<(u8, usize)> {
 /// title, the catalog's box for the same cartridge (`by_cartridge`), then one whose title holds the
 /// ROM's. Among boxes alike, the ROM's region before the USA, Europe and Japan, and the game's own
 /// box before a beta's or a demo's.
-pub(super) fn box_urls(rom_path: &str, by_cartridge: Option<String>) -> Vec<String> {
+pub(super) fn box_urls(rom_path: &str, platform: &str, by_cartridge: Option<String>) -> Vec<String> {
     let Some(stem) = Path::new(rom_path).file_stem().map(|s| s.to_string_lossy().into_owned())
     else {
         return Vec::new();
     };
-    let own = listed().find(|(name, _)| *name == stem);
+    let own = listed(platform).find(|(name, _)| *name == stem);
     // The list may be older than libretro's: the ROM's own name is asked for anyway
-    let mut urls = vec![url(&stem, own.is_some_and(|(_, disk)| disk))];
+    let kind = own.map(|(_, kind)| kind).unwrap_or(if platform == "SNES" { "SNES" } else { "N64" });
+    let mut urls = vec![url(&stem, kind)];
 
     let rom = words(title_of(&stem));
     let region = region_of(&stem);
@@ -173,12 +182,12 @@ pub(super) fn box_urls(rom_path: &str, by_cartridge: Option<String>) -> Vec<Stri
         Some("Japan") => 3,
         _ => 4,
     };
-    let mut fitting: Vec<_> = listed()
+    let mut fitting: Vec<_> = listed(platform)
         .filter(|(name, _)| *name != stem)
-        .filter_map(|(name, disk)| {
+        .filter_map(|(name, kind)| {
             let (how, apart) = fit(&rom, &words(title_of(name)))?;
             let unfinished = unfinished(name) && !unfinished(&stem);
-            Some(((how, rank(name), apart, unfinished, name.len()), url(name, disk)))
+            Some(((how, rank(name), apart, unfinished, name.len()), url(name, kind)))
         })
         .collect();
     fitting.sort();
@@ -198,20 +207,20 @@ mod tests {
 
     /// The name of the box `box_urls` tries right after the ROM's own name.
     fn first_found(rom: &str) -> Option<String> {
-        let urls = box_urls(&format!(r"F:\ROMS N64\{rom}.n64"), None);
+        let urls = box_urls(&format!(r"F:\ROMS N64\{rom}.n64"), "N64", None);
         let next = urls.get(1)?;
         let encoded = next.rsplit('/').next()?.trim_end_matches(".png");
-        listed()
+        listed("N64")
             .find(|(name, _)| file_name(name) == encoded)
-            .map(|(name, disk)| format!("{}{name}", if disk { "64DD " } else { "" }))
+            .map(|(name, kind)| format!("{}{name}", if kind == "64DD" { "64DD " } else { "" }))
     }
 
     #[test]
     fn a_rom_named_as_no_intro_does_is_asked_for_first() {
-        let urls = box_urls(r"F:\ROMS N64\Super Mario 64 (Europe) (En,Fr,De).n64", None);
+        let urls = box_urls(r"F:\ROMS N64\Super Mario 64 (Europe) (En,Fr,De).n64", "N64", None);
         assert_eq!(urls[0], format!("{N64_BOXES}Super%20Mario%2064%20%28Europe%29%20%28En%2CFr%2CDe%29.png"));
         // A 64DD disk's own name, in its list
-        let urls = box_urls(r"C:\SimCity 64 (Japan).n64", None);
+        let urls = box_urls(r"C:\SimCity 64 (Japan).n64", "N64", None);
         assert_eq!(urls[0], format!("{DISK_BOXES}SimCity%2064%20%28Japan%29.png"));
     }
 
@@ -244,22 +253,28 @@ mod tests {
     #[test]
     fn another_game_s_box_is_never_taken() {
         // A sequel is not its first game, a studio not its neighbour
-        let urls = box_urls(r"C:\Kyojin no Doshin - Kaiho Sensen Chibikkochikko dai Shugo! (JP).n64", None);
+        let urls = box_urls(r"C:\Kyojin no Doshin - Kaiho Sensen Chibikkochikko dai Shugo! (JP).n64", "N64", None);
         assert!(!urls.iter().any(|u| u.ends_with("/Kyojin%20no%20Doshin%20%28Japan%29.png")), "{urls:?}");
-        let urls = box_urls(r"C:\Mario Artist - Paint Studio (Japan).n64", None);
+        let urls = box_urls(r"C:\Mario Artist - Paint Studio (Japan).n64", "N64", None);
         assert!(!urls.iter().any(|u| u.contains("Talent") || u.contains("Polygon")), "{urls:?}");
         // Nothing alike: the ROM's own name only
-        assert_eq!(box_urls(r"C:\Zzyzx Unknown Homebrew (Europe).n64", None).len(), 1);
+        assert_eq!(box_urls(r"C:\Zzyzx Unknown Homebrew (Europe).n64", "N64", None).len(), 1);
+        // An SNES ROM, zipped: its own box first, from the SNES collection, then the USA one
+        let urls = box_urls(r"F:\SNES\Super Metroid (Europe) (En,Fr,De).zip", "SNES", None);
+        assert_eq!(urls[0], format!("{SNES_BOXES}Super%20Metroid%20%28Europe%29%20%28En%2CFr%2CDe%29.png"));
+        assert!(urls[1].starts_with(SNES_BOXES) && urls[1].contains("Super%20Metroid"), "{urls:?}");
+        // Never an N64 box for an SNES game
+        assert!(box_urls(r"F:\SNES\Super Mario 64 (Europe).zip", "SNES", None).iter().all(|u| u.starts_with(SNES_BOXES)));
     }
 
     #[test]
     fn the_catalog_s_box_for_the_cartridge_comes_after_the_same_title() {
         let catalog = "https://example.org/catalog-box.png".to_string();
-        let urls = box_urls(r"C:\Daikatana (Europe) (En,Fr,De).n64", Some(catalog.clone()));
+        let urls = box_urls(r"C:\Daikatana (Europe) (En,Fr,De).n64", "N64", Some(catalog.clone()));
         // No box of this very title: the catalog's, before the one holding the title
         assert_eq!(urls[1], catalog);
         assert!(urls[2].contains("John%20Romero"));
-        let urls = box_urls(r"C:\Quake 64 (Europe).n64", Some(catalog.clone()));
+        let urls = box_urls(r"C:\Quake 64 (Europe).n64", "N64", Some(catalog.clone()));
         assert!(urls[1].ends_with("/Quake%20%28Europe%29.png"), "{urls:?}");
         assert!(urls.contains(&catalog));
     }

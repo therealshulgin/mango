@@ -26,8 +26,19 @@ pub struct EnginePin {
     pub size: u64,
     /// Uppercase hex.
     pub sha256: &'static str,
-    /// Common name of the Authenticode certificate the file must be signed with.
-    pub signer: &'static str,
+    /// Common name of the Authenticode certificate the file must be signed with, for an engine
+    /// whose builds are signed.
+    pub signer: Option<&'static str>,
+    /// For an engine published as a zip: what Mango takes of it.
+    pub archive: Option<Archive>,
+}
+
+/// An engine's zip: its own name, the folder its files are in, and the folders Mango leaves out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Archive {
+    pub file: &'static str,
+    pub root: &'static str,
+    pub skip: &'static [&'static str],
 }
 
 /// gopher64 1.2.4 for Windows x64, tested with Mango on 2026-12-10 (HANDOVER-18).
@@ -39,8 +50,26 @@ pub const GOPHER64: EnginePin = EnginePin {
     url: "https://github.com/gopher64/gopher64/releases/download/v1.2.4/gopher64-windows-x86_64.exe",
     size: 58_081_088,
     sha256: "FB73DB8E3F532B68C6FCE0A0171F3683CB1899659664C683E50E59729D9ECB8F",
-    signer: "SignPath Foundation",
+    signer: Some("SignPath Foundation"),
+    archive: None,
 };
+
+/// ares v148 for Windows x64, tested with Mango on 2026-12-12: the SNES engine. Its builds are not
+/// signed, its zip is pinned by its SHA-256. Its shaders, 5,000 files Mango never uses, stay out.
+pub const ARES: EnginePin = EnginePin {
+    id: "ares",
+    name: "ares",
+    version: "148",
+    file_name: "ares.exe",
+    url: "https://github.com/ares-emulator/ares/releases/download/v148/ares-windows-x64.zip",
+    size: 64_799_819,
+    sha256: "FA97958E1D359E3FE254353F87B6508F2762A959D7EB264C69965AD002037298",
+    signer: None,
+    archive: Some(Archive { file: "ares-windows-x64.zip", root: "ares-v148", skip: &["Shaders"] }),
+};
+
+/// Written once an engine's zip is unpacked: the SHA-256 of the zip it came from.
+const UNPACKED: &str = "mango-engine.txt";
 
 pub fn engine_dir(pin: &EnginePin) -> PathBuf {
     engines_dir().join(pin.id)
@@ -59,9 +88,45 @@ pub fn config_path(pin: &EnginePin) -> PathBuf {
     data_dir(pin).join("config").join("config.json")
 }
 
-/// The exe is in place at its pinned size; its hash and signature were checked on install.
+/// The exe is in place at its pinned size, or unpacked from the pinned zip; its hash and
+/// signature were checked on install.
 pub fn is_installed(pin: &EnginePin) -> bool {
+    if pin.archive.is_some() {
+        let unpacked = fs::read_to_string(engine_dir(pin).join(UNPACKED)).unwrap_or_default();
+        return exe_path(pin).is_file() && unpacked.trim().eq_ignore_ascii_case(pin.sha256);
+    }
     fs::metadata(exe_path(pin)).is_ok_and(|m| m.is_file() && m.len() == pin.size)
+}
+
+/// The files of an engine's zip, without its own folder and those Mango leaves out, into `dir`.
+/// What is already there (the saves) stays.
+fn unpack(zip_path: &Path, dir: &Path, archive: &Archive) -> Result<(), String> {
+    let failed = |e: &dyn std::fmt::Display| format!("EMU_ENGINE_FAILED|{e}");
+    let file = File::open(zip_path).map_err(|e| failed(&e))?;
+    let mut zip = zip::ZipArchive::new(io::BufReader::new(file)).map_err(|e| failed(&e))?;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| failed(&e))?;
+        // Never outside the engine's folder
+        let Some(name) = entry.enclosed_name() else {
+            continue;
+        };
+        let Ok(inside) = name.strip_prefix(archive.root) else {
+            continue;
+        };
+        let left_out = archive.skip.iter().any(|skip| inside.starts_with(skip));
+        // "ares-v148/../x" stays in the zip's folder, never in the engine's
+        let plain = inside.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        if entry.is_dir() || inside.as_os_str().is_empty() || left_out || !plain {
+            continue;
+        }
+        let to = dir.join(inside);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(|e| failed(&e))?;
+        }
+        let mut out = File::create(&to).map_err(|e| failed(&e))?;
+        io::copy(&mut entry, &mut out).map_err(|e| failed(&e))?;
+    }
+    Ok(())
 }
 
 /// Uppercase hex of a digest.
@@ -116,7 +181,9 @@ pub async fn ensure_installed(
 ) -> Result<PathBuf, String> {
     let exe = exe_path(pin);
     if is_installed(pin) {
-        write_portable_marker(pin)?;
+        if pin.archive.is_none() {
+            write_portable_marker(pin)?;
+        }
         return Ok(exe);
     }
     let staging = app_data_dir().join("staging").join(format!("engine-{}", pin.id));
@@ -140,7 +207,7 @@ async fn install_from(
     let engine = json!({ "engine": pin.name, "version": pin.version });
     let downloading = ProgressText::with("progress.engineDownload", engine.clone());
     emit_progress(app, game_id, title, "download", 0.02, downloading, None, false);
-    let part = staging.join(pin.file_name);
+    let part = staging.join(pin.archive.map_or(pin.file_name, |a| a.file));
     download_file(app, game_id, title, pin.url, &part, 0.02, 0.9).await?;
 
     emit_progress(app, game_id, title, "verify", 0.92, ProgressText::key("progress.verifying"), None, false);
@@ -152,16 +219,28 @@ async fn install_from(
             CheckError::Io(e) => e,
             _ => "EMU_ENGINE_CHECK".to_string(),
         })?;
-    let (signed_path, signer) = (part.clone(), pin.signer);
-    let signed = tokio::task::spawn_blocking(move || runtimes::is_signed_by(&signed_path, signer))
-        .await
-        .map_err(|e| e.to_string())?;
-    if !signed {
-        return Err("EMU_ENGINE_SIGNATURE".into());
+    if let Some(signer) = pin.signer {
+        let signed_path = part.clone();
+        let signed = tokio::task::spawn_blocking(move || runtimes::is_signed_by(&signed_path, signer))
+            .await
+            .map_err(|e| e.to_string())?;
+        if !signed {
+            return Err("EMU_ENGINE_SIGNATURE".into());
+        }
     }
 
     let dir = engine_dir(pin);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    if let Some(archive) = pin.archive {
+        let (zip, into) = (part.clone(), dir.clone());
+        tokio::task::spawn_blocking(move || unpack(&zip, &into, &archive))
+            .await
+            .map_err(|e| e.to_string())??;
+        fs::write(dir.join(UNPACKED), pin.sha256).map_err(|e| e.to_string())?;
+        let done = ProgressText::with("progress.engineInstalled", engine);
+        emit_progress(app, game_id, title, "done", 1.0, done, None, true);
+        return Ok(exe_path(pin));
+    }
     let exe = exe_path(pin);
     if exe.exists() {
         fs::remove_file(&exe).map_err(|e| e.to_string())?;
@@ -271,6 +350,38 @@ mod tests {
             .url
             .starts_with("https://github.com/gopher64/gopher64/releases/download/v"));
         assert!(GOPHER64.url.contains(GOPHER64.version));
+        assert!(ARES.url.contains(&format!("/v{}/", ARES.version)) && ARES.sha256.len() == 64);
+        assert!(ARES.archive.unwrap().root.ends_with(ARES.version));
+    }
+
+    #[test]
+    fn an_engine_s_zip_is_unpacked_without_what_mango_leaves_out() {
+        use std::io::Write;
+        let root = temp_dir("unpack");
+        let zip_path = root.join("engine.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, data) in [
+            ("ares-v148/ares.exe", &b"exe"[..]),
+            ("ares-v148/Database/Super Famicom.bml", b"db"),
+            ("ares-v148/Shaders/crt/a.slang", b"shader"),
+            ("ares-v148/../evil.txt", b"no"),
+            ("elsewhere.txt", b"no"),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+        let dir = root.join("engine");
+        fs::create_dir_all(dir.join("saves")).unwrap();
+        fs::write(dir.join("saves").join("game.ram"), b"save").unwrap();
+        unpack(&zip_path, &dir, &ARES.archive.unwrap()).unwrap();
+        assert_eq!(fs::read(dir.join("ares.exe")).unwrap(), b"exe");
+        assert!(dir.join("Database").join("Super Famicom.bml").is_file());
+        assert!(!dir.join("Shaders").exists());
+        assert!(!root.join("evil.txt").exists() && !dir.join("elsewhere.txt").exists());
+        // The saves stay
+        assert_eq!(fs::read(dir.join("saves").join("game.ram")).unwrap(), b"save");
     }
 
     #[test]
@@ -309,7 +420,7 @@ mod tests {
         };
         let path = PathBuf::from(path);
         assert_eq!(check_download(&path, &GOPHER64), Ok(()));
-        assert!(runtimes::is_signed_by(&path, GOPHER64.signer));
+        assert!(runtimes::is_signed_by(&path, GOPHER64.signer.unwrap()));
         assert!(!runtimes::is_signed_by(&path, "Someone Else"));
     }
 

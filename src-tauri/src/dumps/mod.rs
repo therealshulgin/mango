@@ -118,6 +118,25 @@ pub(crate) fn n64_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The files of the dump folders, subfolders included, that may be an SNES ROM: `.sfc` and `.smc`
+/// files, and `.zip` files small enough to hold one. Their content is read by the library, installed
+/// games are not entered.
+pub(crate) fn snes_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
+    use crate::emulation::snes::{MAX_ROM_SIZE, MIN_ROM_SIZE};
+    let roots = distinct_roots(dump_dirs);
+    let extensions: HashSet<String> = ["sfc", "smc", "zip"].iter().map(|e| e.to_string()).collect();
+    walk(&roots, &extensions, &HashSet::new(), false, &LIBRARY, discover::is_installed_game)
+        .into_iter()
+        .filter(|f| !f.folder)
+        .filter(|f| match f.ext.as_str() {
+            // A zip may be smaller than its ROM, never much bigger
+            "zip" => (64..=MAX_ROM_SIZE + 0x10_0000).contains(&f.size),
+            _ => (MIN_ROM_SIZE..=MAX_ROM_SIZE).contains(&f.size),
+        })
+        .map(|f| f.path)
+        .collect()
+}
+
 /// An N64 ROM's bytes in the .z64 byte order, or `None` when they are not an N64 ROM's.
 pub(crate) fn n64_to_z64(mut data: Vec<u8>) -> Option<Vec<u8>> {
     let order = n64_order(&data)?;

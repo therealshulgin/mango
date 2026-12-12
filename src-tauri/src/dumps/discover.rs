@@ -32,7 +32,7 @@ pub(super) fn is_installed_game(dir: &Path) -> bool {
 /// The dumps below `roots`, known by their extensions (nothing is opened), installed games aside.
 fn dumps_below(roots: &[PathBuf], reach: &Reach) -> Vec<Found> {
     let text = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
-    let extensions = text(&["nup", "xci", "xcz", "nsp", "nsz", "iso", "z64", "n64", "v64"]);
+    let extensions = text(&["nup", "xci", "xcz", "nsp", "nsz", "iso", "z64", "n64", "v64", "sfc", "smc", "zip"]);
     walk(roots, &extensions, &text(&["prod.keys"]), true, reach, is_installed_game)
 }
 
@@ -44,6 +44,9 @@ impl DumpFolder {
             "nup" => self.nup += 1,
             "xci" | "xcz" | "nsp" | "nsz" => self.packages += 1,
             "iso" => self.iso += 1,
+            "sfc" | "smc" => self.snes_roms += 1,
+            "zip" if crate::emulation::snes::is_rom_zip(&found.path) => self.snes_roms += 1,
+            "zip" => {}
             _ if (0x1000..=N64_ROM_MAX_SIZE).contains(&found.size) => self.n64_roms += 1,
             _ => {}
         }
@@ -51,6 +54,7 @@ impl DumpFolder {
 
     fn join(&mut self, other: DumpFolder) {
         self.n64_roms += other.n64_roms;
+        self.snes_roms += other.snes_roms;
         self.nup += other.nup;
         self.packages += other.packages;
         self.iso += other.iso;
@@ -59,7 +63,7 @@ impl DumpFolder {
     }
 
     fn dumps(&self) -> usize {
-        self.n64_roms + self.nup + self.packages + self.iso + self.extracted
+        self.n64_roms + self.snes_roms + self.nup + self.packages + self.iso + self.extracted
     }
 
     /// Holds something that can only be a dump: an ISO may be anything (a Windows image).

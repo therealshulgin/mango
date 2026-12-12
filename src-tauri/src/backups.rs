@@ -78,7 +78,8 @@ fn sanitize_label(raw: &str) -> String {
 /// backups only take the files named after its ROM (`<NAME>-<SHA-256>.<eep|sra|fla|mpk>`).
 /// `None` for any other game, whose saves folder is its own.
 fn rom_hash(game: &GameEntry) -> Result<Option<String>, String> {
-    if game.adapter != AdapterKind::Emulated {
+    // An SNES game's saves folder is its own (`emulation::ares::saves_dir`)
+    if game.adapter != AdapterKind::Emulated || game.platform != crate::emulation::library::PLATFORM {
         return Ok(None);
     }
     let rom = game.rom.as_ref().ok_or("NO_SAVES_DIR")?;
@@ -571,6 +572,8 @@ mod tests {
             path: r"C:\ROMS\Super Mario 64 (Europe).n64".into(),
             game_code: "NSMP".into(),
             sha256: sha256.map(String::from),
+            size: 0,
+            modified: 0,
         });
         game
     }

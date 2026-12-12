@@ -382,8 +382,8 @@ pub async fn auto_fetch_artwork_for_game(
         }
     }
 
-    // 0b. An emulated N64 game: its original box, by the ROM's No-Intro name. The eShop has no
-    // N64 boxes (it would answer with Switch remakes), so only SteamGridDB comes after
+    // 0b. An emulated N64 or SNES game: its original box, by the ROM's No-Intro name. The eShop has
+    // none of them (it would answer with Switch remakes), so only SteamGridDB comes after
     let rom = game
         .rom
         .as_ref()
@@ -394,7 +394,7 @@ pub async fn auto_fetch_artwork_for_game(
             // game's box from the catalog (found by cartridge ID: "1080 TenEighty" in Europe is
             // "1080° Snowboarding" in the catalog)
             let cartridge = rom.game_code.get(1..3).unwrap_or("");
-            let urls = boxes::box_urls(&rom.path, crate::catalog::cover_by_n64_id(cartridge));
+            let urls = boxes::box_urls(&rom.path, &game.platform, crate::catalog::cover_by_n64_id(cartridge));
             for url in urls {
                 match download_artwork(&game.id, &url).await {
                     Ok(paths) => return Ok(paths),
