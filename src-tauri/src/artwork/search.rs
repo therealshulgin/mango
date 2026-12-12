@@ -192,10 +192,11 @@ fn same_game_title(title: &str, name: &str) -> bool {
     short.contains(' ') && format!(" {long} ").contains(&format!(" {short} "))
 }
 
-/// The eShop sells Switch games only: for an N64 game, emulated or a port, it answers with a
-/// Switch remake's box (Paper Mario, Ocarina of Time...), never the game's own.
+/// The eShop sells Switch games only: for an N64 or SNES game, emulated or a port, it answers with
+/// a Switch remake's box (Paper Mario, Ocarina of Time...), never the game's own.
 fn eshop_sells(game: &GameEntry) -> bool {
-    game.adapter != AdapterKind::Emulated && !game.platform.eq_ignore_ascii_case("N64")
+    game.adapter != AdapterKind::Emulated
+        && !["N64", "SNES"].iter().any(|console| game.platform.eq_ignore_ascii_case(console))
 }
 
 /// Searches Nintendo of Europe's public eShop catalog for official 1:1 Switch & Switch 2 artwork.
@@ -543,6 +544,7 @@ mod tests {
         assert!(!eshop_sells(&game("N64", "recomp_manifest")));
         assert!(!eshop_sells(&game("N64", "manual")));
         assert!(!eshop_sells(&game("N64", "emulated")));
+        assert!(!eshop_sells(&game("SNES", "recomp_manifest")));
         assert!(eshop_sells(&game("Switch", "recomp_manifest")));
         assert!(eshop_sells(&game("Switch 2", "manual")));
     }

@@ -78,7 +78,9 @@ pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Optio
     // An account's name says nothing of the console ("someone64/odyssey-fork")
     let project = repo.map(|r| r.rsplit('/').next().unwrap_or(r)).unwrap_or("");
     let n64_key = format!("{} {}", project, name).to_lowercase();
-    let found: (String, String) = if looks_like_n64(&n64_key) {
+    let found: (String, String) = if n64_key.contains("snes") || key.contains("super famicom") {
+        ("#7C3AED".into(), "SNES".into())
+    } else if looks_like_n64(&n64_key) {
         ("#E4000F".into(), "N64".into())
     } else if key.contains("totk") || key.contains("tears of the kingdom") {
         ("#22C58B".into(), "Switch".into())

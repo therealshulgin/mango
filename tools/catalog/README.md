@@ -21,10 +21,10 @@ only, and never downloads a release: the list of the files in its archive is eno
 | `node tools/catalog.mjs order <list>` | Put the projects in today's order, the most downloaded first. |
 | `node tools/catalog.mjs recommend <id>` | Put this version of its game forward. With `--off`, leave the choice to Mango again. |
 | `node tools/catalog.mjs codes <folder>` | Read the cartridge IDs in the headers of N64 ROMs, and give them to the projects of these games. |
-| `node tools/catalog.mjs boxes` | List the N64 and 64DD boxes libretro has, in `src-tauri/src/artwork/n64-boxes.txt`: Mango finds an emulated game's box there, by its title. Ships with the next version. |
+| `node tools/catalog.mjs boxes` | List the boxes libretro has for the N64, the 64DD and the SNES, in `src-tauri/src/artwork/n64-boxes.txt` and `snes-boxes.txt`: Mango finds an emulated game's box there, by its title. Ships with the next version. |
 
 `new` takes `--only id,id` and `--skip id,id`, and puts each project at its rank. The list is an array of projects, or an object that
-holds one, each with `id`, `game`, `name`, `repo` and `platform` (Switch, Switch 2 or N64). `genre`,
+holds one, each with `id`, `game`, `name`, `repo` and `platform` (Switch, Switch 2, N64 or SNES). `genre`,
 `tags`, `systems`, `downloads` and `first` are used when present.
 
 ## Before adding a project
@@ -53,7 +53,7 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `id` | Unique, and never changed: letters, digits, `-` and `_`. |
 | `name` | The game. Two projects of the same game on the same console share one tile. |
 | `project_name` | The project, as its author writes it. |
-| `platform` | `Switch`, `Switch 2` or `N64`. |
+| `platform` | `Switch`, `Switch 2`, `N64` or `SNES`. |
 | `repo` | `owner/name` on GitHub, or `forgejo:host/owner/name`. |
 | `website` | The page of the project, https only. |
 | `adapter` | `recomp_manifest`, except for the few projects Mango handles on their own. |

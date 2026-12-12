@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-11T21:19:52Z",
+  "updated_at": "2026-12-12T17:10:08Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -6666,6 +6666,349 @@
       ],
       "n64_ids": [
         "DZ"
+      ]
+    },
+    {
+      "id": "megamanxsnesrecomp",
+      "name": "Mega Man X",
+      "project_name": "Mega Man X Recomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "mstan/MegaManXSNESRecomp",
+      "website": "https://github.com/mstan/MegaManXSNESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mega Man X",
+      "accent_color": "#06B6D4",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Mega%20Man%20X%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "En ligne",
+        "Coop locale",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Online",
+        "Local co-op",
+        "Mods"
+      ]
+    },
+    {
+      "id": "supermarioworldrecomp",
+      "name": "Super Mario World",
+      "project_name": "Super Mario World Recomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "mstan/SuperMarioWorldRecomp",
+      "website": "https://github.com/mstan/SuperMarioWorldRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario World",
+      "accent_color": "#60A5FA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Super%20Mario%20World%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Coop locale",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Local co-op",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "supermetroidrecomp",
+      "name": "Super Metroid",
+      "project_name": "SuperMetroidSNESRecomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "mstan/SuperMetroidRecomp",
+      "website": "https://github.com/mstan/SuperMetroidRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Metroid",
+      "accent_color": "#EF4444",
+      "tags": [
+        "Action",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "Mods",
+        "Widescreen"
+      ],
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Super%20Metroid%20(Japan%2C%20USA)%20(En%2CJa).png"
+    },
+    {
+      "id": "fzerosnesrecomp",
+      "name": "F-Zero",
+      "project_name": "FZeroSNESRecomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "RetroPortingToolKit/F-ZeroForever",
+      "website": "https://github.com/RetroPortingToolKit/F-ZeroForever",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "F-Zero",
+      "accent_color": "#06B6D4",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/F-Zero%20(USA).png",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "dkc2recomp",
+      "name": "Donkey Kong Country 2: Diddy's Kong Quest",
+      "project_name": "DKC2Recomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "elliotttate/DKC2Recomp",
+      "website": "https://github.com/elliotttate/DKC2Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Donkey Kong Country 2 Diddy's Kong Quest",
+      "accent_color": "#FBBF24",
+      "tags": [
+        "Plateforme",
+        "Coop locale",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Local co-op",
+        "Widescreen"
+      ],
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Donkey%20Kong%20Country%202%20-%20Diddy's%20Kong%20Quest%20(USA)%20(En%2CFr).png"
+    },
+    {
+      "id": "dkc3recomp",
+      "name": "Donkey Kong Country 3: Dixie Kong's Double Trouble!",
+      "project_name": "DKC3Recomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "elliotttate/DKC3Recomp",
+      "website": "https://github.com/elliotttate/DKC3Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Donkey Kong Country 3 Dixie Kong's Double Trouble!",
+      "accent_color": "#06B6D4",
+      "tags": [
+        "Plateforme",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Widescreen"
+      ],
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Donkey%20Kong%20Country%203%20-%20Dixie%20Kong's%20Double%20Trouble!%20(USA)%20(En%2CFr).png"
+    },
+    {
+      "id": "ar-recomp",
+      "name": "ActRaiser",
+      "project_name": "ActRaiser Recompiled",
+      "platform": "SNES",
+      "description": "",
+      "repo": "DerrickGold/ar-recomp",
+      "website": "https://github.com/DerrickGold/ar-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "ActRaiser",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/ActRaiser%20(USA).png",
+      "tags": [
+        "Action",
+        "Mods",
+        "Écran large",
+        "Traduction fan"
+      ],
+      "tags_en": [
+        "Action",
+        "Mods",
+        "Widescreen",
+        "Fan translation"
+      ]
+    },
+    {
+      "id": "megamanx2recomp",
+      "name": "Mega Man X2",
+      "project_name": "MegaManX2SNESRecomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "mstan/MegaManX2Recomp",
+      "website": "https://github.com/mstan/MegaManX2Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mega Man X2",
+      "accent_color": "#84CC16",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Mega%20Man%20X2%20(USA).png",
+      "tags": [
+        "Action",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "topgear-pc",
+      "name": "Top Gear",
+      "project_name": "Top Gear PC",
+      "platform": "SNES",
+      "description": "",
+      "repo": "thebradshaw/topgear-pc",
+      "website": "https://github.com/thebradshaw/topgear-pc",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Top Gear",
+      "accent_color": "#10B981",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Top%20Gear%20(USA).png",
+      "tags": [
+        "Course",
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "High FPS",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "belthasarproject",
+      "name": "Chrono Trigger",
+      "project_name": "Belthasar",
+      "platform": "SNES",
+      "description": "",
+      "repo": "TemplarServant/BelthasarProject",
+      "website": "https://github.com/TemplarServant/BelthasarProject",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Chrono Trigger",
+      "accent_color": "#F472B6",
+      "tags": [
+        "RPG",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "RPG",
+        "Mods",
+        "Widescreen"
+      ],
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Chrono%20Trigger%20(USA).png"
+    },
+    {
+      "id": "phase-distorter",
+      "name": "EarthBound",
+      "project_name": "Phase Distorter",
+      "platform": "SNES",
+      "description": "",
+      "repo": "TheRunaway5/Phase-Distorter",
+      "website": "https://github.com/TheRunaway5/Phase-Distorter",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "EarthBound",
+      "accent_color": "#E11D48",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/EarthBound%20(USA).png",
+      "tags": [
+        "RPG",
+        "Écran large"
+      ],
+      "tags_en": [
+        "RPG",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "zeldaalttpsnesrecomp",
+      "name": "The Legend of Zelda: A Link to the Past",
+      "project_name": "ZeldaAlttPSNESRecomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "mstan/ZeldaAlttPSNESRecomp",
+      "website": "https://github.com/mstan/ZeldaAlttPSNESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda A Link to the Past",
+      "accent_color": "#34D399",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Legend%20of%20Zelda%2C%20The%20-%20A%20Link%20to%20the%20Past%20(USA).png",
+      "tags": [
+        "Aventure",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "supermariorpgrecomp",
+      "name": "Super Mario RPG: Legend of the Seven Stars",
+      "project_name": "SuperMarioRPGSNESRecomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "mstan/SuperMarioRPGRecomp",
+      "website": "https://github.com/mstan/SuperMarioRPGRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario RPG Legend of the Seven Stars",
+      "accent_color": "#0EA5E9",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Super%20Mario%20RPG%20-%20Legend%20of%20the%20Seven%20Stars%20(USA).png",
+      "tags": [
+        "RPG",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "RPG",
+        "Mods",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "fzerorecomp",
+      "name": "F-Zero",
+      "project_name": "F-Zero Recomp",
+      "platform": "SNES",
+      "description": "",
+      "repo": "craigshaw/FZeroRecomp",
+      "website": "https://github.com/craigshaw/FZeroRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "F-Zero - F-Zero Recomp",
+      "accent_color": "#0EA5E9",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/F-Zero%20(USA).png",
+      "tags": [
+        "Course",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Racing",
+        "Widescreen"
+      ]
+    },
+    {
+      "id": "zombies-ate-my-neighbors-pc-port",
+      "name": "Zombies Ate My Neighbors",
+      "project_name": "Zombies Ate My Neighbors PC Port",
+      "platform": "SNES",
+      "description": "",
+      "repo": "moshferatu/zombies-ate-my-neighbors-pc-port",
+      "website": "https://github.com/moshferatu/zombies-ate-my-neighbors-pc-port",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Zombies Ate My Neighbors",
+      "accent_color": "#F472B6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Zombies%20Ate%20My%20Neighbors%20(USA).png",
+      "tags": [
+        "Action",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Action",
+        "Widescreen"
       ]
     }
   ]

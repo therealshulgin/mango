@@ -1,10 +1,14 @@
 // The cover of a game: the one its other projects already have, else the square one of the
-// Nintendo eShop, or for the Nintendo 64 the original box from the libretro collection.
+// Nintendo eShop, or for the Nintendo 64 and the Super Nintendo the original box from the libretro
+// collection.
 
 import { normalized } from "./entries.mjs";
 
 const HEADERS = { "User-Agent": "mango-catalog" };
-const BOXES = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts";
+const BOXES = {
+  N64: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts",
+  SNES: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts",
+};
 
 async function eshopCover(name, platform) {
   const title = name.replace(/\([^)]*\)/g, " ").replace(/[:\s]+/g, " ").trim();
@@ -36,9 +40,9 @@ function noIntro(name) {
   return [moved, ...rest].join(" - ").replace(/[&*/:`<>?\\|"]/g, "_");
 }
 
-async function n64Box(name) {
+async function originalBox(name, platform) {
   for (const region of ["USA", "USA, Europe", "Europe", "Japan"]) {
-    const url = `${BOXES}/${encodeURIComponent(`${noIntro(name)} (${region}).png`)}`;
+    const url = `${BOXES[platform]}/${encodeURIComponent(`${noIntro(name)} (${region}).png`)}`;
     const answer = await fetch(url, { method: "HEAD", headers: HEADERS, signal: AbortSignal.timeout(20_000) });
     if (answer.ok) return url;
   }
@@ -49,5 +53,5 @@ async function n64Box(name) {
 export async function coverFor(name, platform, items) {
   const same = items.find((i) => i.cover_url && i.platform === platform && normalized(i.name) === normalized(name));
   if (same) return same.cover_url;
-  return (platform === "N64" ? n64Box(name) : eshopCover(name, platform)).catch(() => null);
+  return (BOXES[platform] ? originalBox(name, platform) : eshopCover(name, platform)).catch(() => null);
 }

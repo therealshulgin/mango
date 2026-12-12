@@ -162,11 +162,18 @@ function codes(folder) {
   if (added > 0 && write) save(catalog);
 }
 
-/** The box names libretro has for the N64 and the 64DD, which Mango matches with the player's ROMs. */
+/** The box names libretro has for the consoles Mango emulates, which it matches with the player's ROMs. */
 async function boxes() {
-  const file = new URL("../src-tauri/src/artwork/n64-boxes.txt", import.meta.url);
+  const lists = [
+    ["n64-boxes.txt", [["N64", "Nintendo_-_Nintendo_64"], ["64DD", "Nintendo_-_Nintendo_64DD"]]],
+    ["snes-boxes.txt", [["SNES", "Nintendo_-_Super_Nintendo_Entertainment_System"]]],
+  ];
+  for (const [name, collections] of lists) await boxList(new URL(`../src-tauri/src/artwork/${name}`, import.meta.url), collections);
+}
+
+async function boxList(file, collections) {
   const lines = [];
-  for (const [kind, repo] of [["N64", "Nintendo_-_Nintendo_64"], ["64DD", "Nintendo_-_Nintendo_64DD"]]) {
+  for (const [kind, repo] of collections) {
     const answer = await fetch(`https://api.github.com/repos/libretro-thumbnails/${repo}/git/trees/master?recursive=1`);
     if (!answer.ok) throw new Error(`${repo}: ${answer.status} ${answer.statusText}`);
     const tree = await answer.json();

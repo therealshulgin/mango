@@ -317,7 +317,7 @@ fn builtin_catalog_is_valid() {
             item.default_folder_name
         );
         assert!(
-            matches!(item.platform.as_str(), "Switch" | "Switch 2" | "N64"),
+            crate::config::CONSOLES.contains(&item.platform.as_str()),
             "unknown platform for {}",
             item.id
         );
