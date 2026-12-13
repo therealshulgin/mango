@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -299,7 +299,8 @@ fn holds_folder(folder: &Path, inner: &Path) -> bool {
 /// The manifest's inputs by ID (or its older top-level `game`), as written.
 fn manifest_inputs(install_dir: &Path) -> HashMap<String, Value> {
     let mut out = HashMap::new();
-    let Ok(text) = std::fs::read_to_string(install_dir.join("recomplauncher.json")) else {
+    use crate::scanner::{read_text_capped, MAX_MANIFEST_BYTES};
+    let Some(text) = read_text_capped(&install_dir.join("recomplauncher.json"), MAX_MANIFEST_BYTES) else {
         return out;
     };
     let Ok(manifest) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) else {
@@ -370,7 +371,8 @@ fn build_needs(inputs: &[PrepareInputSpec], manifest: &HashMap<String, Value>) -
                 .get("file")
                 .and_then(Value::as_str)
                 .map(|s| s.trim_matches(|c: char| c == '/' || c == '\\').to_string())
-                .filter(|s| !s.is_empty());
+                // A file of the folder, never a path elsewhere
+                .filter(|s| !s.is_empty() && Path::new(s).components().all(|c| matches!(c, Component::Normal(_))));
         }
 
         for dump in raw

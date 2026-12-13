@@ -214,7 +214,7 @@ pub(super) fn extract_zip_clean(zip_path: &Path, extract_dir: &Path) -> Result<P
     }
     #[cfg(not(windows))]
     {
-        links.make(extract_dir);
+        links.make(extract_dir, total_written)?;
         super::linux_release::give_rights(extract_dir);
     }
     release_root(extract_dir)
@@ -262,11 +262,31 @@ pub(super) fn should_preserve_existing_user_file(target: &Path) -> bool {
 pub(super) struct OverlayJournal {
     /// Files written, each with its previous version moved aside (`None`: it was not there)
     files: Vec<(PathBuf, Option<PathBuf>)>,
+    /// The same, as the disk knows them: two names of a release may be one file there, by their
+    /// case alone
+    written: HashSet<FileId>,
     /// Folders created
     dirs: Vec<PathBuf>,
 }
 
 const ASIDE: &str = ".mango-old";
+
+/// What tells a file from another on its disk, whatever the case of its name.
+#[cfg(windows)]
+type FileId = String;
+#[cfg(not(windows))]
+type FileId = (u64, u64);
+
+#[cfg(windows)]
+fn id_of(file: &Path) -> Option<FileId> {
+    file.is_file().then(|| file.to_string_lossy().to_lowercase())
+}
+
+#[cfg(not(windows))]
+fn id_of(file: &Path) -> Option<FileId> {
+    use std::os::unix::fs::MetadataExt;
+    file.symlink_metadata().ok().filter(|meta| !meta.is_dir()).map(|meta| (meta.dev(), meta.ino()))
+}
 
 /// Where a replaced file waits until the overlay is kept or undone.
 fn aside_path(target: &Path) -> PathBuf {
@@ -310,7 +330,7 @@ fn is_player_folder(lowercase_name: &str) -> bool {
 
 impl OverlayJournal {
     /// Creates `dir` and the folders missing above it.
-    fn create_dir(&mut self, dir: &Path) -> Result<(), String> {
+    pub(super) fn create_dir(&mut self, dir: &Path) -> Result<(), String> {
         let missing: Vec<PathBuf> = dir
             .ancestors()
             .take_while(|d| !d.as_os_str().is_empty() && !d.exists())
@@ -325,31 +345,35 @@ impl OverlayJournal {
     pub(super) fn copy_file(&mut self, src: &Path, target: &Path) -> Result<(), String> {
         self.set_aside(target)?;
         let failed = |e: std::io::Error| format!("COPY_FAILED|{}|{}", target.display(), e);
-        fs::copy(src, target).map(|_| ()).map_err(failed)
+        fs::copy(src, target).map_err(failed)?;
+        self.written.extend(id_of(target));
+        Ok(())
     }
 
-    /// Copies the link `src` of the release `root` to `target`, what is there moved aside first. One
-    /// that leads out of the release, or nowhere, is left out: an archive's were already, not those
-    /// an AppImage unpacks by itself. On a disk without links, exFAT for one, what it leads to is
-    /// copied in its place.
+    /// Lays the link `rel` of the release `root` in the game's folder `game`, what is there moved aside
+    /// first. One that leads out of the release, or nowhere, is left out: an archive's were already,
+    /// not those an AppImage unpacks by itself. The others are written anew: by the name of the
+    /// release's own folder (`../Game-1.0/lib`), one led to the game next to this one. On a disk
+    /// without links, exFAT for one, what it leads to is copied in its place.
     #[cfg(not(windows))]
-    fn copy_link(&mut self, src: &Path, target: &Path, root: &Path) -> Result<(), String> {
-        let Some(leads_to) = within(src, root) else {
+    fn copy_link(&mut self, rel: &Path, game: &Path, root: &Path) -> Result<(), String> {
+        let (src, target) = (root.join(rel), game.join(rel));
+        let Some(leads_to) = within(&src, root) else {
             return Ok(());
         };
         if let Some(parent) = target.parent() {
             self.create_dir(parent)?;
         }
-        let failed = |e: std::io::Error| format!("COPY_FAILED|{}|{}", target.display(), e);
-        let to = fs::read_link(src).map_err(failed)?;
-        self.set_aside(target)?;
-        if std::os::unix::fs::symlink(to, target).is_ok() {
+        let to = way_between(rel, leads_to.strip_prefix(root).unwrap_or(&leads_to));
+        self.set_aside(&target)?;
+        if std::os::unix::fs::symlink(to, &target).is_ok() {
+            self.written.extend(id_of(&target));
             return Ok(());
         }
         if leads_to.is_file() {
-            return fs::copy(&leads_to, target).map(|_| ()).map_err(failed);
+            return self.copy_file(&leads_to, &target);
         }
-        for (file, rel) in files_for_link(src, &leads_to, root) {
+        for (file, rel) in files_for_link(&src, &leads_to, root) {
             let copy = target.join(rel);
             if let Some(parent) = copy.parent() {
                 self.create_dir(parent)?;
@@ -363,6 +387,10 @@ impl OverlayJournal {
     /// comes back if it is undone.
     pub(super) fn set_aside(&mut self, target: &Path) -> Result<(), String> {
         let failed = |e: std::io::Error| format!("COPY_FAILED|{}|{}", target.display(), e);
+        // The release's own, just written: what it took the place of is aside already
+        if id_of(target).is_some_and(|id| self.written.remove(&id)) {
+            return fs::remove_file(target).map_err(failed);
+        }
         // On Linux, a link is moved itself, wherever it leads
         let previous = if target.is_file() || cfg!(not(windows)) && target.is_symlink() {
             if let Ok(meta) = fs::metadata(target) {
@@ -384,17 +412,19 @@ impl OverlayJournal {
         Ok(())
     }
 
-    /// Puts the folder back as it was: the files written removed, the previous ones moved back,
-    /// the folders created removed when empty.
+    /// Puts the folder back as it was: the files written removed, then the folders created, when
+    /// empty, then the previous files moved back. One of them may have given its place to a folder.
     pub(super) fn rollback(self) {
+        for (target, _) in self.files.iter().rev() {
+            let _ = fs::remove_file(target);
+        }
+        for dir in self.dirs.iter().rev() {
+            let _ = fs::remove_dir(dir);
+        }
         for (target, previous) in self.files.into_iter().rev() {
-            let _ = fs::remove_file(&target);
             if let Some(aside) = previous {
                 let _ = fs::rename(&aside, &target);
             }
-        }
-        for dir in self.dirs.into_iter().rev() {
-            let _ = fs::remove_dir(&dir);
         }
     }
 
@@ -413,6 +443,16 @@ impl OverlayJournal {
 #[cfg(not(windows))]
 pub(super) fn within(path: &Path, root: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok().filter(|real| real.starts_with(root))
+}
+
+/// The text of a link at `at` that leads to `to`, both from the top of the game's folder.
+#[cfg(not(windows))]
+fn way_between(at: &Path, to: &Path) -> PathBuf {
+    let from: Vec<_> = at.parent().map(|dir| dir.components().collect()).unwrap_or_default();
+    let shared = from.iter().zip(to.components()).take_while(|(a, b)| **a == *b).count();
+    let up = from[shared..].iter().map(|_| Component::ParentDir);
+    let way: PathBuf = up.chain(to.components().skip(shared)).collect();
+    if way.as_os_str().is_empty() { PathBuf::from(".") } else { way }
 }
 
 /// The files to copy where `link` would lead to `folder`, each with its place in it: all it holds,
@@ -466,7 +506,9 @@ pub(super) fn overlay_release(
         .unwrap_or_default();
 
     #[cfg(not(windows))]
-    let real_root = fs::canonicalize(src_root).map_err(|e| e.to_string())?;
+    let real = |dir: &Path| fs::canonicalize(dir).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    let (real_root, real_game) = (real(src_root)?, real(dst_root)?);
     let mut last = Vec::new();
     for entry in walkdir::WalkDir::new(src_root)
         .follow_links(false)
@@ -488,17 +530,20 @@ pub(super) fn overlay_release(
             }
         }
         let target = dst_root.join(rel);
-        #[cfg(not(windows))]
-        if entry.path_is_symlink() {
-            journal.copy_link(entry.path(), &target, &real_root)?;
-            continue;
-        }
         if entry.file_type().is_dir() {
-            journal.create_dir(&target)?;
-        } else if entry.file_type().is_file() {
-            if should_preserve_existing_user_file(&target) {
-                continue;
+            // Where an earlier release laid a link: the files would go where it leads, the saves for
+            // one. A link of the player's, to another disk, stays
+            #[cfg(not(windows))]
+            if target.is_symlink() && within(&target, &real_game).is_some() {
+                journal.set_aside(&target)?;
             }
+            journal.create_dir(&target)?;
+        } else if should_preserve_existing_user_file(&target) {
+            continue;
+        } else if entry.path_is_symlink() {
+            #[cfg(not(windows))]
+            journal.copy_link(rel, dst_root, &real_root)?;
+        } else if entry.file_type().is_file() {
             if tells_version(rel) {
                 last.push((entry.path().to_path_buf(), target));
                 continue;

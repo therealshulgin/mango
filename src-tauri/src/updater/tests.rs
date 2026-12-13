@@ -1049,3 +1049,22 @@ fn an_update_replaces_a_program_still_running() {
     assert_eq!(fs::read_to_string(game.join("data.pak")).unwrap(), "v2");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn an_update_undone_gives_every_file_back() {
+    let (root, game, release) = game_and_release(&[("data", "the player's"), ("a.dat", "old")], &[("new.txt", "v2")]);
+    let new = release.join("new.txt");
+    let mut journal = OverlayJournal::default();
+    // A folder comes where a file was
+    journal.set_aside(&game.join("data")).unwrap();
+    journal.create_dir(&game.join("data")).unwrap();
+    journal.copy_file(&new, &game.join("data").join("new.txt")).unwrap();
+    // Two names of a release that are one file on a disk that does not look at their case
+    journal.copy_file(&new, &game.join("a.dat")).unwrap();
+    journal.copy_file(&new, &game.join("A.DAT")).unwrap();
+    journal.rollback();
+    assert_eq!(fs::read_to_string(game.join("data")).unwrap(), "the player's");
+    assert_eq!(fs::read_to_string(game.join("a.dat")).unwrap(), "old");
+    assert_eq!(fs::read_dir(&game).unwrap().count(), 2, "nothing else is left");
+    let _ = fs::remove_dir_all(&root);
+}

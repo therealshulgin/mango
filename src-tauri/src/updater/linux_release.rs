@@ -2,6 +2,7 @@
 //! files need.
 
 use super::*;
+use crate::scanner::{read_text_capped, MAX_MANIFEST_BYTES};
 use crate::system::{let_run, may_run, own_env, program_kind, starts};
 use std::fs::File;
 use std::io::BufReader;
@@ -54,8 +55,9 @@ fn unpack_appimage(file: &Path, into: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(into).map_err(unreadable)?;
     let_run(file);
     let manifest = take_out(file, into, Some(MANIFEST), Duration::from_secs(60))
-        .then(|| fs::read_to_string(into.join(TAKEN_OUT).join(MANIFEST)).ok())
-        .flatten();
+        .then(|| into.join(TAKEN_OUT).join(MANIFEST))
+        .filter(|path| !path.is_symlink())
+        .and_then(|path| read_text_capped(&path, MAX_MANIFEST_BYTES));
     let programs = manifest.as_deref().map(programs_of).unwrap_or_default();
     let named = programs.iter().find(|program| is_appimage(Path::new(program)));
     if !programs.is_empty() && named.is_none() {
@@ -96,8 +98,9 @@ fn programs_of(manifest: &str) -> Vec<String> {
 /// Has an AppImage's own runtime write what it holds (`only` one file of it, or all) into
 /// `into/squashfs-root`. Its program is not started. False when it could not, or took too long.
 fn take_out(appimage: &Path, into: &Path, only: Option<&str>, limit: Duration) -> bool {
+    use std::os::unix::process::CommandExt;
     let mut command = std::process::Command::new(appimage);
-    command.arg("--appimage-extract").args(only).current_dir(into);
+    command.arg("--appimage-extract").args(only).current_dir(into).process_group(0);
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     own_env(&mut command);
     let Ok(mut runtime) = command.spawn() else {
@@ -109,7 +112,9 @@ fn take_out(appimage: &Path, into: &Path, only: Option<&str>, limit: Duration) -
             Ok(Some(status)) => return status.success(),
             Ok(None) if std::time::Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
             _ => {
-                let _ = runtime.kill();
+                // With whatever it started
+                // SAFETY: a signal to the group made for it above, which it still leads
+                unsafe { libc::kill(-(runtime.id() as i32), libc::SIGKILL) };
                 let _ = runtime.wait();
                 return false;
             }
@@ -145,6 +150,11 @@ fn extract_tar_clean(tarball: &Path, extract_dir: &Path) -> Result<PathBuf, Stri
     let mut archive = tar::Archive::new(data);
     let mut links = Links::default();
     let (mut count, mut written) = (0usize, 0u64);
+    // What is left out is read all the same, to reach what follows: it counts too
+    let count_in = |written: &mut u64, size: u64| {
+        *written = written.saturating_add(size);
+        if *written > MAX_RELEASE_ZIP_BYTES { Err("ZIP_TOO_LARGE".to_string()) } else { Ok(()) }
+    };
     for entry in archive.entries().map_err(unreadable)? {
         let mut entry = entry.map_err(unreadable)?;
         count += 1;
@@ -152,6 +162,7 @@ fn extract_tar_clean(tarball: &Path, extract_dir: &Path) -> Result<PathBuf, Stri
             return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_RELEASE_ZIP_FILES));
         }
         let Some(rel) = entry.path().ok().and_then(|p| plain(&p)) else {
+            count_in(&mut written, entry.size())?;
             continue;
         };
         let out_path = extract_dir.join(&rel);
@@ -165,14 +176,14 @@ fn extract_tar_clean(tarball: &Path, extract_dir: &Path) -> Result<PathBuf, Stri
         } else if kind.is_file() || kind.is_contiguous() || kind.is_gnu_sparse() {
             let mode = entry.header().mode().ok();
             let remaining = MAX_RELEASE_ZIP_BYTES.saturating_sub(written);
-            written += write_file(&mut (&mut entry).take(remaining.saturating_add(1)), &out_path)?;
-            if written > MAX_RELEASE_ZIP_BYTES {
-                return Err("ZIP_TOO_LARGE".into());
-            }
+            let size = write_file(&mut (&mut entry).take(remaining.saturating_add(1)), &out_path)?;
+            count_in(&mut written, size)?;
             set_mode(&out_path, mode);
+        } else {
+            count_in(&mut written, entry.size())?;
         }
     }
-    links.make(extract_dir);
+    links.make(extract_dir, written)?;
     give_rights(extract_dir);
     release_root(extract_dir)
 }
@@ -217,7 +228,7 @@ struct Link {
 }
 
 /// The links of an archive (`libSDL3.so` to `libSDL3.so.0`), made once all its files are there: none
-/// is ever written through a link.
+/// is ever written through a link, nor read through one that leads out.
 #[derive(Default)]
 pub(super) struct Links(Vec<Link>);
 
@@ -225,65 +236,103 @@ impl Links {
     /// A zip writes a symbolic link as a file that holds its target.
     pub(super) fn read(&mut self, at: PathBuf, target: &mut impl Read) {
         let mut text = String::new();
-        if target.take(4096).read_to_string(&mut text).is_ok() {
+        if let (Some(at), Ok(_)) = (plain(&at), target.take(4096).read_to_string(&mut text)) {
             self.0.push(Link { at, target: PathBuf::from(text), hard: false });
         }
     }
 
-    /// Makes those that lead to a file or a folder of `root`. The others are left out.
-    pub(super) fn make(self, root: &Path) {
+    /// Makes those that lead to a file or a folder of `root`. The others are left out. What is copied
+    /// for them adds to `written`, the bytes the archive wrote already.
+    pub(super) fn make(self, root: &Path, mut written: u64) -> Result<(), String> {
+        let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
+        let (hard, links): (Vec<Link>, Vec<Link>) = self.0.into_iter().partition(|link| link.hard);
         let (mut made, mut to_copy) = (Vec::new(), Vec::new());
-        for link in self.0 {
-            let at = root.join(&link.at);
-            if let Some(parent) = at.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            if link.hard {
-                if let Some(source) = plain(&link.target) {
-                    let _ = fs::copy(root.join(source), &at);
-                }
-            } else if link.target.is_relative() && at.symlink_metadata().is_err() {
-                match std::os::unix::fs::symlink(&link.target, &at) {
-                    Ok(()) => made.push(at),
-                    Err(_) => to_copy.push((at, link.target)),
-                }
+        for link in links.into_iter().filter(|link| link.target.is_relative()) {
+            let Some(at) = place_for(&link.at, &root) else {
+                continue;
+            };
+            match std::os::unix::fs::symlink(&link.target, &at) {
+                Ok(()) => made.push(at),
+                Err(_) => to_copy.push((at, link.target)),
             }
         }
         // One may go through another: where each leads is known once they are all there
-        let Ok(real_root) = fs::canonicalize(root) else {
-            return;
-        };
         for at in made {
-            if within(&at, &real_root).is_none() {
+            if within(&at, &root).is_none() {
                 let _ = fs::remove_file(&at);
+            }
+        }
+        // Another name for a file, now that no link leads out
+        for link in hard {
+            let file = plain(&link.target).and_then(|file| within(&root.join(file), &root)).filter(|f| f.is_file());
+            if let (Some(file), Some(at)) = (file, place_for(&link.at, &root)) {
+                copy_within(&file, &at, &mut written)?;
             }
         }
         // A disk without links, exFAT for one, gets copies. One may lead to another: as long as one
         // more can be made, the folders once the files in them are
         for folders in [false, true] {
-            let copy = |(at, target): &(PathBuf, PathBuf)| copy_for_link(at, target, &real_root, folders);
-            while let Some(i) = to_copy.iter().position(copy) {
-                to_copy.remove(i);
+            let mut left = to_copy.len() + 1;
+            while to_copy.len() < left {
+                left = to_copy.len();
+                let mut waiting = Vec::new();
+                for (at, target) in to_copy {
+                    if !copy_for_link(&at, &target, &root, folders, &mut written)? {
+                        waiting.push((at, target));
+                    }
+                }
+                to_copy = waiting;
             }
         }
+        Ok(())
     }
+}
+
+/// Where `rel` goes in `root`: its folders made, nothing there yet. `None` when one of them is a link,
+/// which no honest archive writes through.
+fn place_for(rel: &Path, root: &Path) -> Option<PathBuf> {
+    let mut at = root.to_path_buf();
+    for folder in rel.parent()?.components() {
+        at.push(folder);
+        match at.symlink_metadata() {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return None,
+            Err(_) => fs::create_dir(&at).ok()?,
+        }
+    }
+    at.push(rel.file_name()?);
+    at.symlink_metadata().is_err().then_some(at)
+}
+
+/// Copies a file of the release under another name, within the room a release has. False when the
+/// disk would not.
+fn copy_within(from: &Path, to: &Path, written: &mut u64) -> Result<bool, String> {
+    *written = written.saturating_add(fs::metadata(from).map_or(0, |meta| meta.len()));
+    if *written > MAX_RELEASE_ZIP_BYTES {
+        return Err("ZIP_TOO_LARGE".into());
+    }
+    Ok(fs::copy(from, to).is_ok())
 }
 
 /// Puts at `at` a copy of what a link there would lead to in `root`: a file or, with `folders`, a
 /// folder. False when there is none.
-fn copy_for_link(at: &Path, target: &Path, root: &Path, folders: bool) -> bool {
+fn copy_for_link(at: &Path, target: &Path, root: &Path, folders: bool, written: &mut u64) -> Result<bool, String> {
     let Some(leads_to) = at.parent().and_then(|dir| within(&dir.join(target), root)) else {
-        return false;
+        return Ok(false);
     };
     if leads_to.is_file() {
-        return fs::copy(leads_to, at).is_ok();
+        return copy_within(&leads_to, at, written);
     }
-    folders
-        && files_for_link(at, &leads_to, root).into_iter().fold(false, |copied, (file, rel)| {
+    let mut copied = false;
+    if folders {
+        for (file, rel) in files_for_link(at, &leads_to, root) {
             let to = at.join(rel);
-            let made = to.parent().is_some_and(|dir| fs::create_dir_all(dir).is_ok());
-            made && fs::copy(file, to).is_ok() || copied
-        })
+            if to.parent().is_some_and(|dir| fs::create_dir_all(dir).is_ok()) {
+                copied |= copy_within(&file, &to, written)?;
+            }
+        }
+    }
+    Ok(copied)
 }
 
 #[cfg(test)]
@@ -311,6 +360,11 @@ mod tests {
 
     /// A tarball of these files, each with its rights, and of these symbolic links.
     fn tarball(path: &Path, files: &[(&str, &[u8], u32)], links: &[(&str, &str)]) {
+        let links: Vec<_> = links.iter().map(|(at, to)| (*at, *to, tar::EntryType::Symlink)).collect();
+        tarball_of(path, files, &links);
+    }
+
+    fn tarball_of(path: &Path, files: &[(&str, &[u8], u32)], links: &[(&str, &str, tar::EntryType)]) {
         let gz = flate2::write::GzEncoder::new(File::create(path).unwrap(), flate2::Compression::fast());
         let mut tar = tar::Builder::new(gz);
         for (name, data, mode) in files {
@@ -320,9 +374,9 @@ mod tests {
             header.set_cksum();
             tar.append_data(&mut header, name, *data).unwrap();
         }
-        for (name, target) in links {
+        for (name, target, kind) in links {
             let mut header = tar::Header::new_gnu();
-            header.set_entry_type(tar::EntryType::Symlink);
+            header.set_entry_type(*kind);
             header.set_size(0);
             tar.append_link(&mut header, name, target).unwrap();
         }
@@ -336,7 +390,9 @@ mod tests {
         fs::create_dir_all(root.join("lib")).unwrap();
         fs::write(root.join("lib/libSDL3.so.0.4.0"), b"the library").unwrap();
         fs::write(dir.0.join("secret"), b"the player's").unwrap();
-        let copied = |at: &str, target: &str| copy_for_link(&root.join(at), Path::new(target), &root, true);
+        let copied = |at: &str, target: &str| {
+            copy_for_link(&root.join(at), Path::new(target), &root, true, &mut 0).unwrap()
+        };
         // Not before what it leads to
         assert!(!copied("lib/libSDL3.so", "libSDL3.so.0"));
         assert!(copied("lib/libSDL3.so.0", "libSDL3.so.0.4.0") && copied("lib/libSDL3.so", "libSDL3.so.0"));
@@ -346,6 +402,37 @@ mod tests {
         assert!(copied("lib64", "lib"));
         assert_eq!(fs::read(root.join("lib64/libSDL3.so.0")).unwrap(), b"the library");
         assert!(!copied("here", ".") && !copied("lib/up", "..") && !root.join("here").exists());
+        // Copies count with the rest of the release: a few links could fill the disk
+        let full = copy_for_link(&root.join("more"), Path::new("lib"), &root, true, &mut MAX_RELEASE_ZIP_BYTES.clone());
+        assert_eq!(full, Err("ZIP_TOO_LARGE".to_string()));
+    }
+
+    #[test]
+    fn a_tarball_never_writes_nor_reads_through_its_links() {
+        use tar::EntryType::{Link as Hard, Symlink};
+        let dir = Dir::new();
+        fs::write(dir.0.join("secret"), b"the player's").unwrap();
+        let home = dir.0.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let file = dir.0.join("Game-linux-x64.tar.gz");
+        tarball_of(
+            &file,
+            &[("Game-1.0/Game", PROGRAM, 0o755), ("Game-1.0/payload", b"payload", 0o644)],
+            &[
+                // A folder that is the player's, then files through it
+                ("Game-1.0/out", "../../home", Symlink),
+                ("Game-1.0/out/autostart.desktop", "Game-1.0/payload", Hard),
+                ("Game-1.0/out/sub/link", "x", Symlink),
+                // A file of the player's, then its content under another name
+                ("Game-1.0/leak", "../../secret", Symlink),
+                ("Game-1.0/stolen.txt", "Game-1.0/leak", Hard),
+                ("Game-1.0/Also", "Game-1.0/Game", Hard),
+            ],
+        );
+        let root = unpack(&file, &dir.0.join("unpacked")).unwrap();
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 0, "nothing in the player's folder");
+        assert!(!root.join("stolen.txt").exists() && fs::symlink_metadata(root.join("leak")).is_err());
+        assert_eq!(fs::read(root.join("Also")).unwrap(), PROGRAM, "its own files have their other names");
     }
 
     #[test]

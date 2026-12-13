@@ -169,6 +169,53 @@ fn the_links_of_a_release_never_lead_out_of_the_game() {
     assert!(!other.join("data/data.bin").exists() && other.join("data/mine.txt").is_file());
 }
 
+#[test]
+fn a_link_never_leads_to_the_game_next_to_this_one_nor_to_the_saves() {
+    let dir = Dir::new();
+    // By the name of the release's own folder, which another game has
+    let other = dir.with("Games/TopDir", &["saves/slot1.sav"]);
+    let game = dir.with("Games/Mine", &["saves/slot1.sav", "game.ini"]);
+    for folder in [&other, &game] {
+        fs::write(folder.join("saves/slot1.sav"), "the player's").unwrap();
+    }
+    let lay = |release: &Path| {
+        let mut journal = OverlayJournal::default();
+        overlay_release(release, &game, &mut journal).unwrap();
+        journal.commit();
+    };
+    let first = dir.with("first/TopDir", &["bin/Game*", "lib/a.so", "defaults/game.ini"]);
+    for (at, to) in [
+        ("x", "../TopDir/lib"),
+        ("bin/lib", "../../TopDir/lib"),
+        ("bin/here", "."),
+        ("game.ini", "defaults/game.ini"),
+        ("alias", "lib"),
+    ] {
+        std::os::unix::fs::symlink(to, first.join(at)).unwrap();
+    }
+    lay(&first);
+    let leads = |at: &str| fs::read_link(game.join(at)).unwrap().to_string_lossy().into_owned();
+    assert_eq!((leads("x"), leads("bin/lib"), leads("bin/here")), ("lib".into(), "../lib".into(), ".".into()));
+    assert!(game.join("x/a.so").is_file() && game.join("bin/lib/a.so").is_file());
+    assert!(!game.join("game.ini").is_symlink(), "the player's settings stay");
+
+    // The next one brings a folder where a link was: a link to the saves is the same to it
+    fs::remove_file(game.join("alias")).unwrap();
+    std::os::unix::fs::symlink("saves", game.join("alias")).unwrap();
+    lay(&dir.with("second/TopDir", &["bin/Game*", "alias/slot1.sav"]));
+    assert!(!game.join("alias").is_symlink() && game.join("alias/slot1.sav").is_file());
+    for saves in [&game, &other] {
+        assert_eq!(fs::read_to_string(saves.join("saves/slot1.sav")).unwrap(), "the player's");
+    }
+
+    // A link of the player's, to another disk, is followed
+    let disk = dir.with("disk", &["mine.txt"]);
+    fs::remove_dir_all(game.join("lib")).unwrap();
+    std::os::unix::fs::symlink(&disk, game.join("lib")).unwrap();
+    lay(&dir.with("third/TopDir", &["bin/Game*", "lib/b.so"]));
+    assert!(game.join("lib").is_symlink() && disk.join("b.so").is_file());
+}
+
 /// Installs and starts a project for real: `MANGO_LIVE_REPO=owner/name`, its release read on GitHub.
 #[tokio::test]
 #[ignore]

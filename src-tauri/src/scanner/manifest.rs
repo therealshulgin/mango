@@ -115,13 +115,13 @@ pub(super) fn find_local_image(dir: &Path, data: &Path) -> (Option<String>, Opti
 }
 
 /// Largest manifest or `*-install.json` a scan reads: a few kilobytes in every real project.
-pub(super) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 /// Largest `VERSION` or `data-folder.txt`, and how much of a log is read for its version.
 pub(super) const MAX_SMALL_TEXT_BYTES: u64 = 64 * 1024;
 
 /// A text file of a scanned folder, read at every scan: one bigger than `max` is not what its
 /// name says, and is left unread instead of being read whole each time (DATA-B04).
-pub(super) fn read_text_capped(path: &Path, max: u64) -> Option<String> {
+pub(crate) fn read_text_capped(path: &Path, max: u64) -> Option<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
     fs::File::open(path)
