@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager};
 /// Ends a game and the programs it started, without asking them.
 #[cfg(windows)]
 pub(crate) async fn force_to_close(pid: u32) -> Result<(), String> {
-    let mut tk = tokio::process::Command::new("taskkill.exe");
+    let mut tk = tokio::process::Command::new(crate::system::tool("taskkill.exe"));
     tk.kill_on_drop(true).args(["/PID", &pid.to_string(), "/T", "/F"]).creation_flags(0x08000000);
     let out = tk.output().await.map_err(|_| "STOP_REFUSED".to_string())?;
     // 128: there is no such program any more

@@ -10,7 +10,7 @@ static GPU_CACHE: OnceLock<Vec<GpuInfo>> = OnceLock::new();
 pub(super) fn gpus() -> Vec<GpuInfo> {
     GPU_CACHE
         .get_or_init(|| {
-            let mut cmd = std::process::Command::new("powershell.exe");
+            let mut cmd = std::process::Command::new(crate::system::tool("powershell.exe"));
             cmd.args([
                 "-NoProfile",
                 "-NonInteractive",

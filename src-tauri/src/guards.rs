@@ -4,6 +4,7 @@
 use crate::config;
 use crate::launcher::AppState;
 use crate::models::GameEntry;
+use crate::scanner::{path_key, path_within};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -95,6 +96,10 @@ pub(crate) fn resolve_canonical_or_missing(path: &Path) -> Option<PathBuf> {
     let mut cur = path;
     let mut missing: Vec<OsString> = Vec::new();
     while !cur.exists() {
+        // A link that leads to nothing yet: nobody knows where what is written there would go
+        if cur.is_symlink() {
+            return None;
+        }
         let name = cur.file_name()?;
         missing.push(name.to_os_string());
         cur = cur.parent()?;
@@ -159,7 +164,8 @@ pub(crate) fn ensure_registered_ini_path(state: &AppState, raw_path: &str) -> Re
             .map(|reg| path_equals_ci(&target, &reg))
             .unwrap_or(false)
     });
-    if allowed {
+    // A settings file itself, wherever a link in its place leads
+    if allowed && crate::ini_editor::is_ini_like(&target) {
         Ok(target)
     } else {
         Err("PATH_NOT_ALLOWED".into())
@@ -168,11 +174,6 @@ pub(crate) fn ensure_registered_ini_path(state: &AppState, raw_path: &str) -> Re
 
 pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Result<PathBuf, String> {
     let raw = Path::new(raw_path);
-    if raw.exists() && !raw.is_dir() {
-        return Err("PATH_NOT_ALLOWED".into());
-    }
-    let target = resolve_canonical_or_missing(raw).ok_or("PATH_NOT_ALLOWED")?;
-
     let mut roots: Vec<PathBuf> = vec![config::app_data_dir()];
     if let Some(local) = dirs::data_local_dir() {
         roots.push(local.join("RecompLauncher"));
@@ -203,6 +204,12 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
         }
     }
 
+    // By its name first: to look at a folder of another PC, Windows signs in there
+    roots.retain(|root| path_within(raw, root) || path_key(raw) == path_key(root));
+    if roots.is_empty() || raw.exists() && !raw.is_dir() {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    let target = resolve_canonical_or_missing(raw).ok_or("PATH_NOT_ALLOWED")?;
     let allowed = roots
         .iter()
         .filter_map(|r| resolve_canonical_or_missing(r))
@@ -217,34 +224,28 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
 
 pub(crate) fn ensure_allowed_image_path(state: &AppState, raw_path: &str) -> Result<PathBuf, String> {
     let raw = Path::new(raw_path);
+    let mut folders = vec![config::artwork_dir(), config::icons_dir()];
+    folders.retain(|dir| path_within(raw, dir));
+    let mut registered = false;
+    // By its name first, as the library writes it: the disk is read for what is allowed alone, and
+    // never with the library held. Two thousand games took seconds, and everything waited
+    if folders.is_empty() {
+        let lib = lock_recover(&state.library);
+        let key = path_key(raw);
+        let is_it = |image: &String| image == raw_path || path_key(Path::new(image)) == key;
+        registered = lib.iter().flat_map(|g| [&g.cover_path, &g.icon_path]).flatten().any(is_it);
+        let dirs = lib.iter().flat_map(|g| [&g.install_dir, &g.data_dir]).map(Path::new);
+        folders.extend(dirs.filter(|dir| path_within(raw, dir)).map(Path::to_path_buf));
+    }
+    if !registered && folders.is_empty() {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
     if !raw.is_file() {
         return Err("FILE_NOT_FOUND".into());
     }
     let target = std::fs::canonicalize(raw).map_err(|_| "PATH_NOT_ALLOWED".to_string())?;
-
-    for cache_dir in [config::artwork_dir(), config::icons_dir()] {
-        if let Ok(canon_cache) = std::fs::canonicalize(&cache_dir) {
-            if path_starts_with_ci(&target, &canon_cache) {
-                return Ok(target);
-            }
-        }
-    }
-
-    let (images, folders): (Vec<String>, Vec<String>) = {
-        let lib = lock_recover(&state.library);
-        let images = || lib.iter().flat_map(|g| [&g.cover_path, &g.icon_path]).flatten();
-        // Written as the library has it, which is how the interface asks for it
-        if images().any(|image| image == raw_path) {
-            return Ok(target);
-        }
-        (images().cloned().collect(), lib.iter().flat_map(|g| [&g.install_dir, &g.data_dir]).cloned().collect())
-    };
-    // The disk is read without holding the library: two thousand games take seconds, and everything
-    // waited for each image
-    let real = |path: &String| std::fs::canonicalize(path).ok();
-    let allowed = images.iter().filter_map(real).any(|image| path_equals_ci(&target, &image))
-        || folders.iter().filter_map(real).any(|folder| path_starts_with_ci(&target, &folder));
-    if allowed {
+    let real = |dir: &PathBuf| std::fs::canonicalize(dir).ok();
+    if registered || folders.iter().filter_map(real).any(|dir| path_starts_with_ci(&target, &dir)) {
         Ok(target)
     } else {
         Err("PATH_NOT_ALLOWED".into())
@@ -300,6 +301,25 @@ mod tests {
         assert!(shown(&cover) && shown(&icon) && shown(&inside));
         assert!(shown(&text(root.join("Game").join("..").join("cover.png"))), "the same one, written another way");
         assert!(!shown(&other) && !shown(&text(game.join("..").join("other.png"))) && !shown(&text(root.join("gone.png"))));
+
+        let opened = |path: &Path| ensure_allowed_folder_path(&state, &path.to_string_lossy()).is_ok();
+        assert!(opened(&game) && opened(&game.join("art")) && opened(&game.join("not there yet")));
+        assert!(!opened(&root) && !opened(&game.join("..")) && !opened(&game.join("icon.png")));
+        // Nothing is asked of another PC: it would be signed in to, and takes seconds to fail
+        #[cfg(windows)]
+        {
+            let from = std::time::Instant::now();
+            for path in [r"\\203.0.113.1\share\box.png", r"\\?\UNC\203.0.113.1\share\box.png", "//203.0.113.1/share/box.png"] {
+                assert!(!shown(path) && !opened(Path::new(path)));
+            }
+            assert!(from.elapsed() < std::time::Duration::from_millis(500));
+        }
+        // A link that leads to nothing yet is no folder of the game's
+        #[cfg(not(windows))]
+        {
+            std::os::unix::fs::symlink(root.join("elsewhere"), game.join("later")).unwrap();
+            assert!(!opened(&game.join("later")) && resolve_canonical_or_missing(&game.join("later/a")).is_none());
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

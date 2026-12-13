@@ -93,7 +93,8 @@ pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
     "microsoft", "packages", "programs", "temp", "google", "mozilla", "discord", "nvidia",
     "nvidia corporation", "amd", "intel", "steam", "comms", "connecteddevicesplatform",
     "crashdumps", "d3dscache", "virtualstore", "package cache", "pip", "npm-cache",
-    "recomplauncher", "mango",
+    "recomplauncher", "mango", "1password", "bitwarden", "bravesoftware", "docker", "github cli", "githubdesktop",
+    "jetbrains", "keepassxc", "obsidian", "opera software", "rclone", "slack", "vivaldi",
     // Junctions Windows leaves there, to `%LOCALAPPDATA%` itself and to its own folders
     "application data", "history", "temporary internet files",
 ];
@@ -105,9 +106,10 @@ pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
     "applications", "autostart", "autostart-scripts", "bash-completion", "chromium", "containers", "dbus-1",
     "dconf", "discord", "environment.d", "evolution", "fish", "flatpak", "fontconfig", "fonts", "gnome-shell",
     "google-chrome", "gtk-2.0", "gtk-3.0", "gtk-4.0", "gvfs-metadata", "heroic", "hypr", "i3", "icons", "ibus",
-    "kde", "kdedefaults", "keyrings", "kio", "knewstuff3", "konsole", "kwalletd", "kwin", "lutris", "mango",
-    "mangohud", "menus", "mime", "mozilla", "nautilus", "nautilus-python", "nvim", "pipewire", "plasma",
-    "plasma-workspace", "pulse", "recomplauncher", "steam", "sway", "systemd", "themes", "trash", "vim",
+    "1password", "bitwarden", "bravesoftware", "code", "docker", "gh", "git", "github desktop", "jetbrains",
+    "kde", "kdedefaults", "keepassxc", "keyrings", "kio", "knewstuff3", "konsole", "kwalletd", "kwin", "lutris", "mango",
+    "mangohud", "menus", "mime", "mozilla", "nautilus", "nautilus-python", "nvim", "obsidian", "pipewire", "plasma",
+    "plasma-workspace", "pulse", "rclone", "recomplauncher", "slack", "steam", "sway", "systemd", "themes", "trash", "vim",
     "vulkan", "waybar", "wireplumber", "xdg-desktop-portal", "xorg", "zsh",
 ];
 

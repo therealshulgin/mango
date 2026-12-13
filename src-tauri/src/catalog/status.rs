@@ -272,7 +272,7 @@ async fn probe_github(
 /// The latest stable release of a GitHub project (tag, date), read on github.com without using
 /// the API quota. `None` for a Forgejo project, one with prereleases only, or on any failure.
 pub(crate) async fn github_latest_stable(repo: &str) -> Option<(String, Option<String>)> {
-    if repo.starts_with("forgejo:") {
+    if repo.starts_with("forgejo:") || !is_valid_repo(repo) {
         return None;
     }
     let (owner, name) = repo.split_once('/')?;

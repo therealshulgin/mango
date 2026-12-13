@@ -3,6 +3,7 @@
 
 use super::{lock_recover, stop::stop_failure, AppState};
 use crate::config::app_data_dir;
+use crate::system::{one_line, tool};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -20,46 +21,6 @@ impl Drop for TempFilesGuard {
             let _ = fs::remove_file(p);
         }
     }
-}
-
-/// Quotes a single Windows command-line argument following `CommandLineToArgvW` rules
-/// (doubling consecutive backslashes before `"` and before the closing `"`).
-fn quote_windows_arg(arg: &str) -> String {
-    if !arg.is_empty() && !arg.chars().any(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '"')) {
-        return arg.to_string();
-    }
-    let mut out = String::with_capacity(arg.len() + 4);
-    out.push('"');
-    let mut backslashes = 0usize;
-    for ch in arg.chars() {
-        if ch == '\\' {
-            backslashes += 1;
-        } else if ch == '"' {
-            for _ in 0..(backslashes * 2 + 1) {
-                out.push('\\');
-            }
-            out.push('"');
-            backslashes = 0;
-        } else {
-            for _ in 0..backslashes {
-                out.push('\\');
-            }
-            out.push(ch);
-            backslashes = 0;
-        }
-    }
-    for _ in 0..(backslashes * 2) {
-        out.push('\\');
-    }
-    out.push('"');
-    out
-}
-
-fn format_windows_args(args: &[String]) -> String {
-    args.iter()
-        .map(|a| quote_windows_arg(a))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[derive(Serialize)]
@@ -134,11 +95,13 @@ if ($gp) { $gp.WaitForExit() }
 "#;
 
 /// Static outer watcher that elevates `PS_ELEVATED_ENV_RUNNER`, retrieves the real game PID, and waits.
+/// The runner may take its time to start, on a slow disk or under an antivirus: after 5 s, its files
+/// went before it had read them.
 const PS_ELEVATE_WITH_ENV_OUTER: &str = r#"$ErrorActionPreference = 'Stop'
 try {
-  $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $env:MANGO_ELEV_ARGS -Verb RunAs -WindowStyle Hidden -PassThru
+  $p = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $env:MANGO_ELEV_ARGS -Verb RunAs -WindowStyle Hidden -PassThru
   $gp = 0
-  for ($i = 0; $i -lt 100; $i++) {
+  for ($i = 0; $i -lt 600; $i++) {
     if ([System.IO.File]::Exists($env:MANGO_PID_FILE)) {
       $txt = [System.IO.File]::ReadAllText($env:MANGO_PID_FILE).Trim()
       Remove-Item -LiteralPath $env:MANGO_PID_FILE -Force -ErrorAction SilentlyContinue
@@ -169,7 +132,7 @@ try {
 const PS_ELEVATED_TASKKILL: &str = r#"$ErrorActionPreference = 'Stop'
 try {
   $targetPid = [uint32]$env:MANGO_KILL_PID
-  $p = Start-Process -FilePath 'taskkill.exe' -ArgumentList "/PID $targetPid /T /F" -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+  $p = Start-Process -FilePath "$env:SystemRoot\System32\taskkill.exe" -ArgumentList "/PID $targetPid /T /F" -Verb RunAs -WindowStyle Hidden -Wait -PassThru
   if ($p -and $p.ExitCode -ne 0 -and $p.ExitCode -ne 128) {
     exit $p.ExitCode
   }
@@ -182,7 +145,7 @@ try {
 pub(super) const NEEDS_ELEVATION: i32 = 740;
 
 /// Launches an executable requiring Windows elevation (`os error 740`) via `RunAs`,
-/// waits for UAC confirmation (up to 120s), captures the real game PID, and stays alive
+/// waits for UAC confirmation (Windows gives it 120 s), captures the real game PID, and stays alive
 /// asynchronously until the elevated game exits so playtime tracking works.
 pub(super) async fn spawn_elevated(
     exe_path: &Path,
@@ -198,10 +161,10 @@ pub(super) async fn spawn_elevated(
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
 
-    let formatted_args = format_windows_args(launch_args);
+    let formatted_args = one_line(launch_args);
     let mut temp_guard = TempFilesGuard(Vec::new());
 
-    let mut ps = Command::new("powershell.exe");
+    let mut ps = Command::new(tool("powershell.exe"));
     ps.kill_on_drop(true)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
@@ -242,7 +205,7 @@ pub(super) async fn spawn_elevated(
         temp_guard.0.push(runner_path.clone());
         temp_guard.0.push(pid_path.clone());
 
-        let elev_args = format_windows_args(&[
+        let elev_args = one_line(&[
             "-NoProfile".into(),
             "-NonInteractive".into(),
             "-ExecutionPolicy".into(),
@@ -280,7 +243,7 @@ pub(super) async fn spawn_elevated(
     let mut stderr = child.stderr.take();
 
     let mut reader = BufReader::new(stdout).lines();
-    let first_line = tokio::time::timeout(Duration::from_secs(120), reader.next_line()).await;
+    let first_line = tokio::time::timeout(Duration::from_secs(155), reader.next_line()).await;
 
     match first_line {
         Ok(Ok(Some(line))) if line.trim().starts_with("STARTED:") => {
@@ -328,7 +291,7 @@ pub(super) async fn spawn_elevated(
 
 /// Ends a game started as administrator, through another prompt.
 pub(super) async fn kill_elevated(state: &AppState, game_id: &str, pid: u32) -> Result<(), String> {
-    let mut ps = Command::new("powershell.exe");
+    let mut ps = Command::new(tool("powershell.exe"));
     ps.kill_on_drop(true)
         .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", PS_ELEVATED_TASKKILL])
         .env("MANGO_KILL_PID", pid.to_string())

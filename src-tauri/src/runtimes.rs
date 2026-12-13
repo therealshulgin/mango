@@ -39,10 +39,25 @@ pub fn signer_subject(path: &Path) -> Option<String> {
     subject
 }
 
+/// The parts of a certificate's subject (`CN=NVIDIA Corporation, O=NVIDIA Corporation, C=US`). One that
+/// holds a comma is between quotes, where `""` stands for a quote.
+fn subject_parts(subject: &str) -> Vec<String> {
+    let (mut parts, mut part, mut quoted) = (Vec::new(), String::new(), false);
+    let mut chars = subject.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => part.extend(chars.next()),
+            '"' => quoted = !quoted,
+            ',' if !quoted => parts.push(std::mem::take(&mut part).trim().to_string()),
+            _ => part.push(c),
+        }
+    }
+    parts.push(part.trim().to_string());
+    parts
+}
+
 fn subject_has(subject: &Option<String>, wanted: &[&str]) -> bool {
-    subject
-        .as_deref()
-        .is_some_and(|s| s.split(", ").any(|part| wanted.contains(&part)))
+    subject.as_deref().is_some_and(|s| subject_parts(s).iter().any(|part| wanted.contains(&part.as_str())))
 }
 
 /// True when `path` carries a valid Authenticode signature whose organisation is NVIDIA or AMD,
@@ -50,7 +65,7 @@ fn subject_has(subject: &Option<String>, wanted: &[&str]) -> bool {
 pub fn is_vendor_signed(path: &Path) -> bool {
     subject_has(
         &signer_subject(path),
-        &["O=NVIDIA Corporation", "O=Advanced Micro Devices"],
+        &["O=NVIDIA Corporation", "O=Advanced Micro Devices", "O=Advanced Micro Devices, Inc."],
     )
 }
 
@@ -65,7 +80,7 @@ fn query_signer_subject(path: &Path) -> Option<String> {
     // Static script: the path is read from the environment, never spliced into the code
     const SCRIPT: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:MANGO_DLL; \
         if ($s.Status -eq 'Valid') { [Console]::Out.Write($s.SignerCertificate.Subject) }";
-    let out = std::process::Command::new("powershell.exe")
+    let out = std::process::Command::new(crate::system::tool("powershell.exe"))
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
         .env("MANGO_DLL", path)
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
@@ -650,6 +665,20 @@ pub fn deploy_to_all(
 #[cfg(all(test, windows))]
 mod signature_tests {
     use super::*;
+
+    #[test]
+    fn a_signer_is_read_whole_whatever_its_name_holds() {
+        let signed_by = |subject: &str, who: &str| subject_has(&Some(subject.into()), &[who]);
+        // As Windows gives them for the player's own DLLs (December 2026), then AMD's other name
+        let amd = "CN=Advanced Micro Devices, O=Advanced Micro Devices, S=California, C=US";
+        assert!(signed_by(amd, "O=Advanced Micro Devices"));
+        let inc = r#"CN="Advanced Micro Devices, Inc.", O="Advanced Micro Devices, Inc.", L=Santa Clara, C=US"#;
+        assert!(signed_by(inc, "O=Advanced Micro Devices, Inc."));
+        // Another company whose department is called so
+        let other = r#"CN=Someone, OU="Games, O=NVIDIA Corporation, Ltd", O=Someone, C=US"#;
+        assert!(!signed_by(other, "O=NVIDIA Corporation") && signed_by(other, "O=Someone"));
+        assert_eq!(subject_parts(r#"O="The ""Best"", Inc.", C=US"#), [r#"O=The "Best", Inc."#, "C=US"]);
+    }
 
     #[test]
     fn only_dlls_signed_by_nvidia_or_amd_pass() {

@@ -1,37 +1,9 @@
 //! Windows shortcuts (`.lnk`), made by Windows' own scripting host.
 
 use super::*;
+use crate::system::{one_line, tool};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
-
-/// Quotes one argument following the `CommandLineToArgvW` rules (backslashes doubled only
-/// before a quote or the closing quote).
-fn quote_windows_arg(arg: &str) -> String {
-    if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\u{b}', '"']) {
-        return arg.to_string();
-    }
-    let mut out = String::with_capacity(arg.len() + 2);
-    out.push('"');
-    let mut backslashes = 0usize;
-    for c in arg.chars() {
-        match c {
-            '\\' => backslashes += 1,
-            '"' => {
-                out.extend(std::iter::repeat('\\').take(backslashes * 2 + 1));
-                out.push('"');
-                backslashes = 0;
-            }
-            _ => {
-                out.extend(std::iter::repeat('\\').take(backslashes));
-                out.push(c);
-                backslashes = 0;
-            }
-        }
-    }
-    out.extend(std::iter::repeat('\\').take(backslashes * 2));
-    out.push('"');
-    out
-}
 
 /// Static script: every dynamic value is read from the environment, never spliced into code.
 /// A shortcut of the same name that starts another program, or the same program with other
@@ -73,14 +45,9 @@ pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<S
 
     let working_dir = starting_folder(game);
 
-    let args_str = game
-        .launch_args
-        .iter()
-        .map(|a| quote_windows_arg(a))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let args_str = one_line(&game.launch_args);
 
-    let mut ps = Command::new("powershell.exe");
+    let mut ps = Command::new(tool("powershell.exe"));
     ps.args([
         "-NoProfile",
         "-NonInteractive",
