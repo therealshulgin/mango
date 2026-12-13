@@ -687,6 +687,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         prepare_env,
         needs_prepare,
         prepared_version: None,
+        prepare_choice: None,
         manual: false,
         hidden: false,
         use_global_graphics: true,

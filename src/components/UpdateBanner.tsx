@@ -1,12 +1,14 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Loader2,
+  Square,
   X,
 } from "lucide-react";
+import { api } from "../lib/api";
 import { progressText, t, type Lang } from "../lib/i18n";
 import type { ProgressEvent } from "../types/mango";
 
@@ -15,6 +17,8 @@ interface UpdateBannerProps {
   event: ProgressEvent;
   logs: string[];
   onDismiss: () => void;
+  /** Stops the preparation going on: it may take all the processor for an hour. */
+  onStop: () => void;
 }
 
 export const UpdateBanner: React.FC<UpdateBannerProps> = ({
@@ -22,8 +26,21 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   event,
   logs,
   onDismiss,
+  onStop,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  // Asked twice: a slip on the button, or on the cross of the window, would lose an hour of building
+  const [asking, setAsking] = useState<"stop" | "close" | null>(null);
+  const building = event.stage === "build" && !event.done && !event.error;
+  useEffect(() => {
+    const off = api.onClosing(() => setAsking("close"));
+    return () => {
+      off.then((stop) => stop()).catch(() => {});
+    };
+  }, []);
+  useEffect(() => {
+    if (!building) setAsking(null);
+  }, [building]);
   const pct = Math.round(event.progress * 100);
   const toggleLabel = t(lang, expanded ? "banner.hideLogs" : "banner.showLogs");
   // Worded on each render: a language change shows at once, even on a finished operation
@@ -74,6 +91,17 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {building && !asking && (
+              <button
+                type="button"
+                onClick={() => setAsking("stop")}
+                title={t(lang, "banner.stop")}
+                aria-label={t(lang, "banner.stop")}
+                className="p-1.5 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
+              >
+                <Square className="w-4 h-4" />
+              </button>
+            )}
             {logs.length > 0 && (
               <button
                 type="button"
@@ -103,6 +131,37 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             )}
           </div>
         </div>
+
+        {building && asking && (
+          <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+            <span>{t(lang, asking === "close" ? "banner.closeAsk" : "banner.stopAsk")}</span>
+            <span className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (asking === "close") api.stayOpen().catch(() => {});
+                  setAsking(null);
+                }}
+                className="px-3 py-1 rounded-full font-bold cursor-pointer hover:brightness-110"
+                style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)" }}
+              >
+                {t(lang, "banner.stopNo")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (asking === "close") api.closeMango().catch(() => {});
+                  else onStop();
+                  setAsking(null);
+                }}
+                className="px-3 py-1 rounded-full font-bold text-white cursor-pointer hover:brightness-110"
+                style={{ background: "var(--danger-solid)" }}
+              >
+                {t(lang, asking === "close" ? "banner.closeYes" : "banner.stopYes")}
+              </button>
+            </span>
+          </div>
+        )}
 
         {/* Progress Bar */}
         <div className="flex items-center gap-2.5">

@@ -124,13 +124,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       >
         <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--warning)]">
           <Hammer className="w-4 h-4 shrink-0" />
-          <span>{t(lang, "drawer.needsPrepareTitle")}</span>
+          <span>{t(lang, game.prepared_version ? "drawer.prepareAgainTitle" : "drawer.needsPrepareTitle")}</span>
         </div>
         <p
           className="text-xs leading-relaxed"
           style={{ color: "var(--text-secondary)" }}
         >
-          {game.prepare_label || t(lang, "drawer.needsPrepareDesc")}
+          {game.prepare_label ||
+            t(lang, game.prepared_version ? "drawer.prepareAgainDesc" : "drawer.needsPrepareDesc")}
         </p>
         <button
           onClick={onOpenPrepare}

@@ -262,6 +262,10 @@ fn in_new_folder(mut entry: GameEntry, found: &GameEntry) -> GameEntry {
     let exe_path = moved(&entry.exe_path);
     let ini_path = entry.ini_path.as_deref().map(moved);
     let launch_args = entry.launch_args.iter().map(|a| moved(a)).collect();
+    // A dump the player keeps in the game's folder went with it
+    for path in entry.prepare_choice.iter_mut().flat_map(|choice| choice.inputs.values_mut()) {
+        *path = path.replace(&entry.install_dir, &found.install_dir);
+    }
     GameEntry { exe_path, ini_path, launch_args, install_dir: found.install_dir.clone(), ..entry }
 }
 
@@ -314,6 +318,9 @@ pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
         }
         if kept.prepared_version.is_none() {
             kept.prepared_version = copy.prepared_version;
+        }
+        if kept.prepare_choice.is_none() {
+            kept.prepare_choice = copy.prepare_choice;
         }
         out[slot] = kept;
     }

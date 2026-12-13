@@ -12,6 +12,7 @@ import type {
   ProgressEvent,
   UpdateInfo,
 } from "../types/mango";
+import { usePreparation, wasStopped, type Preparation } from "./usePreparation";
 import type { PersistConfig } from "./useSettingsActions";
 
 interface UseLibraryActionsParams {
@@ -136,55 +137,18 @@ export function useLibraryActions({
     [lang, runningIds, showToast]
   );
 
-  const handleStartPrepare = useCallback(
-    async (
-      game: GameEntry,
-      inputs: Record<string, string>,
-      optionIds: string[]
-    ): Promise<boolean> => {
-      if (opLockRef.current) {
-        showToast(t(lang, "toast.opBusy"));
-        return false;
-      }
-      opLockRef.current = game.id;
-      progressTargetRef.current = game.id;
-      setPrepareGameId(null);
-      setDetailGameId(null);
-      setUpdatingGameId(game.id);
-      setProgressLogs([]);
-      setProgressEv({
-        game_id: game.id,
-        title: game.name,
-        stage: "build",
-        progress: 0.03,
-        message: game.prepare_label || t(lang, "prep.starting"),
-        done: false,
-      });
-      try {
-        const updated = await api.runPrepareWizard(game.id, inputs, optionIds);
-        updateLib((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
-        sounds.confirm();
-        showToast(t(lang, "prep.finished", { name: game.name }));
-        return true;
-      } catch (e) {
-        setProgressEv({
-          game_id: game.id,
-          title: game.name,
-          stage: "error",
-          progress: 1,
-          message: t(lang, "prep.failed"),
-          done: true,
-          error: formatBackendError(lang, e),
-        });
-        return false;
-      } finally {
-        opLockRef.current = null;
-        progressTargetRef.current = null;
-        setUpdatingGameId(null);
-      }
-    },
-    [lang, showToast]
-  );
+  const { handleStartPrepare, prepareAgain } = usePreparation({
+    lang,
+    showToast,
+    updateLib,
+    opLockRef,
+    progressTargetRef,
+    setUpdatingGameId,
+    setProgressLogs,
+    setProgressEv,
+    setPrepareGameId,
+    setDetailGameId,
+  });
 
   // A game writes its save before it closes, which can take a while: past 1.5 s (`FORCE_AFTER` in
   // launcher.rs), say so, and that stopping it again forces it
@@ -206,28 +170,37 @@ export function useLibraryActions({
     [lang, showToast]
   );
 
-  // A recomp just put in place (installed, reinstalled, updated): into the library, then on to
-  // the prepare wizard when it needs one, which looks for the player's dumps itself. The banner's
-  // "done" would sit over the wizard's buttons, and a wizard the player is already filling in for
-  // another game stays open.
+  // The wizard, on top of what was just done. The banner's "done" would sit over its buttons, and a
+  // wizard the player is already filling in for another game stays open
+  const askToPrepare = useCallback(
+    (game: GameEntry, message: string) => {
+      sounds.confirm();
+      setProgressEv(null);
+      showToast(message);
+      setPrepareGameId((current) => current ?? game.id);
+    },
+    [showToast]
+  );
+
+  // A recomp just put in place (installed, reinstalled, updated): into the library, then prepared
+  // when it has to be, as it was the last time or by the wizard, which looks for the player's dumps
+  // itself. To call once the operation has let go of `opLockRef`
   const welcomeInstalled = useCallback(
-    (entry: GameEntry, doneMessage: string, prepareMessage: string) => {
+    async (entry: GameEntry, words: { done: string; again: string; prepare: string }) => {
       updateLib((prev) => {
         const exists = prev.some((g) => g.id === entry.id);
         return exists
           ? prev.map((g) => (g.id === entry.id ? entry : g))
           : [entry, ...prev];
       });
-      if (entry.needs_prepare && entry.prepare_program) {
-        sounds.confirm();
-        setProgressEv(null);
-        showToast(prepareMessage);
-        setPrepareGameId((current) => current ?? entry.id);
-      } else {
-        showToast(doneMessage);
+      if (!entry.needs_prepare || !entry.prepare_program) {
+        showToast(words.done);
+        return;
       }
+      if (entry.prepare_choice) showToast(words.again);
+      if ((await prepareAgain(entry)) === "ask") askToPrepare(entry, words.prepare);
     },
-    [showToast, updateLib]
+    [showToast, updateLib, prepareAgain, askToPrepare]
   );
 
   // One update, its progress in the banner: the updated game, or null when it did not go through
@@ -261,6 +234,12 @@ export function useLibraryActions({
         });
         return updated;
       } catch (e) {
+        // TotK and DKB are built by the update itself: stopped, the previous release is back
+        if (wasStopped(e)) {
+          setProgressEv(null);
+          showToast(t(lang, "prep.stopped", { name: game.name }));
+          return null;
+        }
         setProgressEv({
           game_id: game.id,
           title: game.name,
@@ -280,17 +259,16 @@ export function useLibraryActions({
     [lang, showToast]
   );
 
-  // A new release of a recomp the player prepares is never prepared by the update itself: the
-  // prepare wizard opens, as after an install
   const handleRunUpdate = useCallback(
     async (game: GameEntry): Promise<boolean> => {
       const updated = await runUpdate(game);
       if (!updated) return false;
-      welcomeInstalled(
-        updated,
-        t(lang, "toast.updated", { name: game.name }),
-        t(lang, "toast.updatedPrepare", { name: game.name })
-      );
+      // Not waited for: a preparation may take an hour
+      void welcomeInstalled(updated, {
+        done: t(lang, "toast.updated", { name: game.name }),
+        again: t(lang, "toast.updatedAgain", { name: game.name }),
+        prepare: t(lang, "toast.updatedPrepare", { name: game.name }),
+      });
       return true;
     },
     [lang, runUpdate, welcomeInstalled]
@@ -315,14 +293,9 @@ export function useLibraryActions({
         message: t(lang, "toast.installPrep"),
         done: false,
       });
+      let entry: GameEntry | null = null;
       try {
-        const entry = await api.installFromCatalog(item.id, customDir);
-        welcomeInstalled(
-          entry,
-          t(lang, "toast.installed", { name: item.name }),
-          t(lang, "toast.installedPrepare", { name: item.name })
-        );
-        runAutoFetchArtwork(false, lang, true, "auto");
+        entry = await api.installFromCatalog(item.id, customDir);
       } catch (e) {
         setProgressEv({
           game_id: item.id,
@@ -338,6 +311,14 @@ export function useLibraryActions({
         progressTargetRef.current = null;
         setInstallingCatalogId(null);
       }
+      if (!entry) return;
+      const name = item.name;
+      void welcomeInstalled(entry, {
+        done: t(lang, "toast.installed", { name }),
+        again: t(lang, "toast.installed", { name }),
+        prepare: t(lang, "toast.installedPrepare", { name }),
+      });
+      runAutoFetchArtwork(false, lang, true, "auto");
     },
     [lang, showToast, runAutoFetchArtwork, welcomeInstalled]
   );
@@ -363,16 +344,12 @@ export function useLibraryActions({
         message: t(lang, "toast.reinstallStart"),
         done: false,
       });
+      let entry: GameEntry | null = null;
       try {
-        const entry = await api.reinstallGame(game.id);
+        entry = await api.reinstallGame(game.id);
         // The latest release is what got installed
         setUpdates((prev) =>
           prev[game.id] ? { ...prev, [game.id]: { ...prev[game.id], has_update: false } } : prev
-        );
-        welcomeInstalled(
-          entry,
-          t(lang, "toast.reinstalled", { name: entry.name }),
-          t(lang, "toast.reinstalledPrepare", { name: entry.name })
         );
       } catch (e) {
         setProgressEv({
@@ -389,6 +366,13 @@ export function useLibraryActions({
         progressTargetRef.current = null;
         setUpdatingGameId(null);
       }
+      if (!entry) return;
+      const name = entry.name;
+      void welcomeInstalled(entry, {
+        done: t(lang, "toast.reinstalled", { name }),
+        again: t(lang, "toast.reinstalledAgain", { name }),
+        prepare: t(lang, "toast.reinstalledPrepare", { name }),
+      });
     },
     [lang, showToast, welcomeInstalled]
   );
@@ -435,8 +419,8 @@ export function useLibraryActions({
       let ok = 0;
       let failed = 0;
       let lastFailed = false;
-      // The prepare wizard waits for the last update: the banner of the next ones would cover it
-      let toPrepare: GameEntry | null = null;
+      // Prepared once they are all updated: a preparation may take an hour
+      const toPrepare: GameEntry[] = [];
       for (const g of gamesToUpdate) {
         const updated = await runUpdate(g);
         lastFailed = !updated;
@@ -445,26 +429,37 @@ export function useLibraryActions({
           continue;
         }
         ok += 1;
-        if (!toPrepare && updated.needs_prepare && updated.prepare_program) {
-          toPrepare = updated;
-        }
+        if (updated.needs_prepare && updated.prepare_program) toPrepare.push(updated);
         updateLib((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
         showToast(t(lang, "toast.updated", { name: g.name }));
       }
-      if (toPrepare) {
-        const id = toPrepare.id;
-        sounds.confirm();
-        // A last error stays in its banner
-        if (!lastFailed) setProgressEv(null);
-        setPrepareGameId((current) => current ?? id);
-      }
       if (gamesToUpdate.length > 1 && failed > 0) {
         showToast(t(lang, "toast.updateAllSummary", { ok, failed }));
-      } else if (toPrepare) {
-        showToast(t(lang, "toast.updatedPrepare", { name: toPrepare.name }));
+      }
+      const ended: Preparation[] = [];
+      let toAsk: GameEntry | null = null;
+      for (const game of toPrepare) {
+        const how = await prepareAgain(game);
+        if (how === "ask") toAsk ??= game;
+        else ended.push(how);
+        // Stopped by the player: the others stay to prepare
+        if (how === "stopped") return;
+      }
+      const failures = ended.filter((how) => how === "failed").length;
+      if (ended.length > 1 && failures > 0) {
+        showToast(t(lang, "prep.summary", { ok: ended.length - failures, failed: failures }));
+      }
+      if (!toAsk) return;
+      // The wizard comes last. An error it would hide stays in the banner
+      const errorShown = ended.length > 0 ? ended.at(-1) === "failed" : lastFailed;
+      if (errorShown) {
+        const { id } = toAsk;
+        setPrepareGameId((current) => current ?? id);
+      } else {
+        askToPrepare(toAsk, t(lang, "toast.updatedPrepare", { name: toAsk.name }));
       }
     },
-    [runUpdate, lang, showToast]
+    [runUpdate, prepareAgain, askToPrepare, lang, showToast]
   );
 
   // Adds a dump folder from the prepare wizard, which then looks through it

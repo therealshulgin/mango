@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 fn default_language() -> String {
     "fr".to_string()
@@ -284,6 +284,17 @@ pub struct PrepareOptionSpec {
     pub gpu: Option<String>,
 }
 
+/// The files and options of a game's last successful preparation.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PrepareChoice {
+    /// The player's file or folder for each input, by the input's id. One left empty is not there.
+    #[serde(default)]
+    pub inputs: BTreeMap<String, String>,
+    /// Every option offered then, by its id: checked or not.
+    #[serde(default)]
+    pub options: BTreeMap<String, bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameEntry {
     pub id: String,
@@ -327,6 +338,9 @@ pub struct GameEntry {
     /// be prepared again before it plays.
     #[serde(default)]
     pub prepared_version: Option<String>,
+    /// What that preparation was made with, to make the next release's the same way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepare_choice: Option<PrepareChoice>,
     pub manual: bool,
     pub hidden: bool,
     #[serde(default = "default_true")]

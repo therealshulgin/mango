@@ -36,7 +36,7 @@ use crate::guards::sync_asset_scope;
 use crate::launcher::AppState;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 static VERSION: OnceLock<String> = OnceLock::new();
 
@@ -121,10 +121,16 @@ pub fn run() {
             });
             Ok(())
         })
-        .on_window_event(|_window, _event| {
+        .on_window_event(|window, event| {
             #[cfg(not(windows))]
-            if let tauri::WindowEvent::Focused(in_front) = _event {
+            if let tauri::WindowEvent::Focused(in_front) = event {
                 pads::IN_FRONT.store(*in_front, std::sync::atomic::Ordering::Relaxed);
+            }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if updater::holds_mango_open() {
+                    api.prevent_close();
+                    let _ = window.emit("closing", ());
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -188,12 +194,21 @@ pub fn run() {
             commands::saves::delete_save_backup,
             commands::saves::open_backups_folder,
             commands::updates::run_prepare_wizard,
+            commands::updates::prepare_again,
+            commands::updates::stop_prepare,
+            commands::closing::stay_open,
+            commands::closing::close_mango,
             commands::emulation::emulation_status,
             commands::emulation::install_emulation_engine,
             commands::self_update::check_mango_update,
             commands::self_update::install_mango_update,
             commands::self_update::restart_mango,
         ])
-        .run(context)
-        .expect("error while running Mango");
+        .build(context)
+        .expect("error while running Mango")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                updater::stop_all();
+            }
+        });
 }

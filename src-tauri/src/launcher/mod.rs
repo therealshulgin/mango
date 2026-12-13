@@ -8,6 +8,7 @@ pub mod output;
 mod stop;
 
 pub use self::stop::stop_game_process;
+pub(crate) use self::stop::force_to_close;
 use crate::config::save_library;
 use crate::models::{AdapterKind, GameEntry, GameStatusEvent};
 use crate::system;

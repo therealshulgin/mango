@@ -1,5 +1,5 @@
 //! Stopping a game: asked as by the cross of its window, so that it writes its save, then forced
-//! to when it does not answer.
+//! to when it does not answer. The prepare programs, which have no save, are forced to at once.
 
 use super::{lock_recover, AppState};
 use std::time::{Duration, Instant};
@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 
 /// Ends a game and the programs it started, without asking them.
 #[cfg(windows)]
-async fn force_to_close(pid: u32) -> Result<(), String> {
+pub(crate) async fn force_to_close(pid: u32) -> Result<(), String> {
     let mut tk = tokio::process::Command::new("taskkill.exe");
     tk.kill_on_drop(true).args(["/PID", &pid.to_string(), "/T", "/F"]).creation_flags(0x08000000);
     let out = tk.output().await.map_err(|_| "STOP_REFUSED".to_string())?;
@@ -20,7 +20,7 @@ async fn force_to_close(pid: u32) -> Result<(), String> {
 
 /// Ends a game and the programs it started, without asking them.
 #[cfg(not(windows))]
-async fn force_to_close(pid: u32) -> Result<(), String> {
+pub(crate) async fn force_to_close(pid: u32) -> Result<(), String> {
     match crate::close::force_to_close(pid) {
         true => Ok(()),
         false => Err("STOP_REFUSED".into()),

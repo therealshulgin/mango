@@ -9,7 +9,7 @@ pub async fn run_game_update(app: AppHandle, game: GameEntry) -> Result<GameEntr
     let gname = game.name.clone();
 
     let res = run_game_update_inner(&app, game).await;
-    if let Err(ref e) = res {
+    if let Some(e) = res.as_ref().err().filter(|e| *e != STOPPED) {
         emit_failure(&app, &gid, &gname, e);
     }
     res
@@ -247,10 +247,10 @@ async fn rebuild_after_update(
 /// - The release's tag stands for its version when its files do not tell it: keeping the old one
 ///   made the same update come back forever (NET-04), and the preparation below needs to see
 ///   that a new release came.
-/// - A recomp the player prepares is left to prepare: the prepare wizard opens once the update is
-///   done, with the dump folders searched and the options chosen there. The update used to run
-///   the new release's preparation itself, blind, without the player's dump, keys or options
-///   (NET-05, NET-14).
+/// - A recomp the player prepares is left to prepare: it is prepared again once the update is done,
+///   with the files and options of the last time (again.rs), or by the prepare wizard. The update
+///   used to run the new release's preparation itself, blind, without the player's dump, keys or
+///   options (NET-05, NET-14).
 pub(super) fn entry_after_update(
     game: &GameEntry,
     scanned: Option<GameEntry>,

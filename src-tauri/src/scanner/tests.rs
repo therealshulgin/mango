@@ -286,6 +286,7 @@ fn entry_at(install: &Path, exe: &Path, manual: bool) -> GameEntry {
         prepare_env: HashMap::new(),
         needs_prepare: false,
         prepared_version: None,
+        prepare_choice: None,
         manual,
         hidden: false,
         use_global_graphics: true,

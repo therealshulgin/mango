@@ -238,6 +238,13 @@ export const api = {
     inputs: Record<string, string>,
     optionIds: string[]
   ) => invoke<GameEntry>("run_prepare_wizard", { gameId, inputs, optionIds }),
+  /** Prepares a game just updated as it was the last time; null when the wizard has to ask. */
+  prepareAgain: (gameId: string) => invoke<GameEntry | null>("prepare_again", { gameId }),
+  stopPrepare: (gameId: string) => invoke<void>("stop_prepare", { gameId }),
+  /** Mango was asked to close while it prepares a game, which would end with it. */
+  onClosing: (cb: () => void): Promise<UnlistenFn> => listen("closing", () => cb()),
+  stayOpen: () => invoke<void>("stay_open"),
+  closeMango: () => invoke<void>("close_mango"),
 
   pickFolder: (title: string): Promise<string | null> =>
     pickOne({ directory: true, multiple: false, title }),

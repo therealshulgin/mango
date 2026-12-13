@@ -128,6 +128,7 @@ pub(super) async fn run_prepare_stream(
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("PROGRAM_START_FAILED|{}|{}", program.display(), e))?;
+    let watched = child.id().map(|pid| Watched::new(game_id, pid));
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -225,6 +226,9 @@ pub(super) async fn run_prepare_stream(
     let (err_tail, err_error) = drained(stderr_task, DRAIN).await;
 
     if !status.success() {
+        if watched.is_some_and(|builder| builder.stopped()) {
+            return Err(STOPPED.into());
+        }
         return Err(prepare_failure(
             out_error.or(err_error),
             &err_tail,
@@ -234,6 +238,9 @@ pub(super) async fn run_prepare_stream(
     }
     Ok(())
 }
+
+/// The player stopped the preparation: nothing to explain.
+pub(super) const STOPPED: &str = "PREPARE_CANCELLED";
 
 /// How long the last lines of a builder that ended have to be read.
 const DRAIN: Duration = Duration::from_secs(3);
@@ -321,7 +328,7 @@ pub async fn run_prepare_wizard(
     let gid = game.id.clone();
     let gname = game.name.clone();
     let res = run_prepare_wizard_inner(&app, game, inputs, option_ids).await;
-    if let Err(ref e) = res {
+    if let Some(e) = res.as_ref().err().filter(|e| *e != STOPPED) {
         emit_failure(&app, &gid, &gname, e);
     }
     res
@@ -361,18 +368,13 @@ pub(super) async fn run_prepare_wizard_inner(
         if val.contains(['\r', '\n', '\0']) {
             return Err(format!("PREPARE_INPUT_INVALID|{}", spec.label));
         }
-        let p = Path::new(val);
-        let missing = if spec.accepts_file && spec.accepts_folder {
-            (!p.is_file() && !p.is_dir()).then_some("PREPARE_PATH_NOT_FOUND")
-        } else if spec.accepts_folder {
-            (!p.is_dir()).then_some("PREPARE_FOLDER_NOT_FOUND")
-        } else {
-            (!p.is_file()).then_some("PREPARE_FILE_NOT_FOUND")
-        };
-        if let Some(code) = missing {
+        if let Some(code) = refusal(spec, Path::new(val)) {
             return Err(format!("{}|{}|{}", code, val, spec.label));
         }
     }
+
+    // The player's own files, kept for the next release
+    let choice = choice_made(&game, &inputs, &option_ids);
 
     // A .nup whose newest title is not the whole game: the builder gets a whole folder instead
     let mut inputs = inputs;
@@ -436,6 +438,7 @@ pub(super) async fn run_prepare_wizard_inner(
         let mut lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(slot) = lib.iter_mut().find(|g| g.id == updated.id) {
             slot.prepared_version = slot.installed_version.clone();
+            slot.prepare_choice = Some(choice);
             slot.needs_prepare = false;
             refresh_presence(slot);
             updated = slot.clone();

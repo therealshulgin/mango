@@ -134,8 +134,8 @@ export interface DumpCandidate {
   path: string;
   /** An extracted game (a folder holding exefs and romfs). */
   folder: boolean;
-  /** verified, id, file, name, keys (found in the dump folders) or emulator (keys of an emulator). */
-  reason: "verified" | "id" | "file" | "name" | "keys" | "emulator" | string;
+  /** verified, id, file, name, keys (found in the dump folders), emulator (keys of an emulator) or last (the last preparation's). */
+  reason: "verified" | "id" | "file" | "name" | "keys" | "emulator" | "last" | string;
   /** The emulator the keys come from. */
   source?: string | null;
   /** Sure enough to fill the input on its own. */
@@ -160,6 +160,12 @@ export interface PrepareOptionSpec {
   args: string[];
   default_checked: boolean;
   gpu?: string | null;
+}
+
+/** The files and options of a game's last successful preparation, by their ids. */
+export interface PrepareChoice {
+  inputs: Record<string, string>;
+  options: Record<string, boolean>;
 }
 
 export interface GameEntry {
@@ -196,6 +202,8 @@ export interface GameEntry {
   needs_prepare: boolean;
   /** The installed version the last successful preparation was made for. */
   prepared_version?: string | null;
+  /** What that preparation was made with: the next release is prepared the same way, by itself. */
+  prepare_choice?: PrepareChoice | null;
   manual: boolean;
   hidden: boolean;
   use_global_graphics: boolean;

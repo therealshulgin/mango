@@ -991,6 +991,10 @@ export default function App() {
           event={progressEv}
           logs={progressLogs}
           onDismiss={() => setProgressEv(null)}
+          onStop={() => {
+            sounds.back();
+            api.stopPrepare(progressEv.game_id).catch((e) => showToast(formatBackendError(lang, e)));
+          }}
         />
       )}
 

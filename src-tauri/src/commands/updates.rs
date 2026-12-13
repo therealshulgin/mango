@@ -159,8 +159,9 @@ pub async fn reinstall_game(
     Ok(reinstalled)
 }
 
-/// The player's files that fit each input of a game's prepare wizard, found in the dump folders
-/// (subfolders included) and, for keys, in the emulators' folders.
+/// The player's files that fit each input of a game's prepare wizard: those of its last
+/// preparation, then those found in the dump folders (subfolders included) and, for keys, in the
+/// emulators' folders.
 #[tauri::command]
 pub async fn find_dump_candidates(
     state: State<'_, AppState>,
@@ -175,12 +176,13 @@ pub async fn find_dump_candidates(
             .ok_or("GAME_NOT_FOUND")?
     };
     tokio::task::spawn_blocking(move || {
-        dumps::find_candidates(
+        let found = dumps::find_candidates(
             &game.name,
             Path::new(&game.install_dir),
             &game.prepare_inputs,
             &dirs,
-        )
+        );
+        updater::with_last_files(&game, found)
     })
     .await
     .map_err(|e| e.to_string())
@@ -205,6 +207,32 @@ pub async fn run_prepare_wizard(
     let updated = updater::run_prepare_wizard(app.clone(), game, inputs, option_ids).await?;
     sync_asset_scope(&app, std::slice::from_ref(&updated));
     Ok(updated)
+}
+
+/// Prepares a game just updated as it was the last time. Nothing when the wizard has to ask.
+#[tauri::command]
+pub async fn prepare_again(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<Option<GameEntry>, String> {
+    let _op_guard = ensure_not_running_and_lock_op(&state, &game_id)?;
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("GAME_NOT_FOUND")?
+    };
+    let prepared = updater::prepare_again(app.clone(), game).await?;
+    sync_asset_scope(&app, prepared.as_slice());
+    Ok(prepared)
+}
+
+/// Stops the preparation of a game, whoever started it.
+#[tauri::command]
+pub async fn stop_prepare(game_id: String) -> Result<(), String> {
+    updater::stop_preparing(&game_id).await
 }
 
 #[cfg(test)]

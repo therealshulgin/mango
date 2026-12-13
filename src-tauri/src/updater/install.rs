@@ -175,6 +175,7 @@ pub(super) async fn install_catalog_project_inner(
                 prepare_env: HashMap::new(),
                 needs_prepare: false,
                 prepared_version: None,
+                prepare_choice: None,
                 manual: true,
                 hidden: false,
                 use_global_graphics: true,

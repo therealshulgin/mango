@@ -1,0 +1,117 @@
+import React, { useCallback } from "react";
+import { api } from "../lib/api";
+import { formatBackendError, t, type Lang } from "../lib/i18n";
+import { sounds } from "../lib/sounds";
+import type { GameEntry, ProgressEvent } from "../types/mango";
+
+/** How a preparation ended. `ask`: nothing was started, the wizard has to ask the player. */
+export type Preparation = "done" | "failed" | "stopped" | "ask";
+
+/** The player stopped the prepare program: there is nothing to explain. */
+export const wasStopped = (e: unknown): boolean =>
+  (e instanceof Error ? e.message : String(e)).includes("PREPARE_CANCELLED");
+
+interface UsePreparationParams {
+  lang: Lang;
+  showToast: (msg: string) => void;
+  updateLib: React.Dispatch<React.SetStateAction<GameEntry[]>>;
+  opLockRef: React.RefObject<string | null>;
+  progressTargetRef: React.RefObject<string | null>;
+  setUpdatingGameId: React.Dispatch<React.SetStateAction<string | null>>;
+  setProgressLogs: React.Dispatch<React.SetStateAction<string[]>>;
+  setProgressEv: React.Dispatch<React.SetStateAction<ProgressEvent | null>>;
+  setPrepareGameId: React.Dispatch<React.SetStateAction<string | null>>;
+  setDetailGameId: React.Dispatch<React.SetStateAction<string | null>>;
+}
+
+/** Preparations, with their progress in the banner: the wizard's, and those made again by themselves. */
+export function usePreparation({
+  lang,
+  showToast,
+  updateLib,
+  opLockRef,
+  progressTargetRef,
+  setUpdatingGameId,
+  setProgressLogs,
+  setProgressEv,
+  setPrepareGameId,
+  setDetailGameId,
+}: UsePreparationParams) {
+  const run = useCallback(
+    async (game: GameEntry, prepare: () => Promise<GameEntry | null>): Promise<Preparation> => {
+      if (opLockRef.current) {
+        showToast(t(lang, "toast.opBusy"));
+        return "failed";
+      }
+      opLockRef.current = game.id;
+      progressTargetRef.current = game.id;
+      setUpdatingGameId(game.id);
+      setProgressLogs([]);
+      setProgressEv({
+        game_id: game.id,
+        title: game.name,
+        stage: "check",
+        progress: 0.03,
+        message: game.prepare_label || t(lang, "prep.starting"),
+        done: false,
+      });
+      try {
+        const prepared = await prepare();
+        if (!prepared) {
+          setProgressEv(null);
+          return "ask";
+        }
+        updateLib((prev) => prev.map((g) => (g.id === prepared.id ? prepared : g)));
+        sounds.confirm();
+        showToast(t(lang, "prep.finished", { name: game.name }));
+        return "done";
+      } catch (e) {
+        if (wasStopped(e)) {
+          setProgressEv(null);
+          showToast(t(lang, "prep.stopped", { name: game.name }));
+          return "stopped";
+        }
+        setProgressEv({
+          game_id: game.id,
+          title: game.name,
+          stage: "error",
+          progress: 1,
+          message: t(lang, "prep.failed"),
+          done: true,
+          error: formatBackendError(lang, e),
+        });
+        return "failed";
+      } finally {
+        opLockRef.current = null;
+        progressTargetRef.current = null;
+        setUpdatingGameId(null);
+      }
+    },
+    [lang, showToast, updateLib]
+  );
+
+  // From the wizard, which keeps what was filled in unless it went through
+  const handleStartPrepare = useCallback(
+    async (
+      game: GameEntry,
+      inputs: Record<string, string>,
+      optionIds: string[]
+    ): Promise<boolean> => {
+      if (!opLockRef.current) {
+        setPrepareGameId(null);
+        setDetailGameId(null);
+      }
+      return (await run(game, () => api.runPrepareWizard(game.id, inputs, optionIds))) === "done";
+    },
+    [run]
+  );
+
+  // After an update or a reinstall, with the files and options of the last preparation
+  const prepareAgain = useCallback(
+    async (game: GameEntry): Promise<Preparation> =>
+      game.prepare_choice ? run(game, () => api.prepareAgain(game.id)) : "ask",
+    [run]
+  );
+
+  return { handleStartPrepare, prepareAgain };
+}

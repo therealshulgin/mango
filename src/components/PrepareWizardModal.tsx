@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   Check,
   Cpu,
   File,
@@ -54,9 +55,11 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   );
   const [checkedOptions, setCheckedOptions] = useState<Set<string>>(() => {
     const before = lastTries.get(game.id)?.options;
+    const last = game.prepare_choice?.options ?? {};
     const initial = new Set<string>();
     for (const opt of game.prepare_options || []) {
-      if (before ? before.includes(opt.id) : opt.default_checked) initial.add(opt.id);
+      const checked = before ? before.includes(opt.id) : own(last, opt.id) ?? opt.default_checked;
+      if (checked) initial.add(opt.id);
     }
     return initial;
   });
@@ -69,13 +72,15 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
       ),
     [game.prepare_inputs]
   );
+  // The files of the last preparation come with those found
+  const toSearch = searchable || Boolean(game.prepare_choice);
   const dumpKey = dumpDirs.join("\n");
   const [candidates, setCandidates] = useState<Record<string, DumpCandidate[]>>({});
-  const [searching, setSearching] = useState(searchable);
+  const [searching, setSearching] = useState(toSearch);
 
   // Look for the player's files in their dump folders, and fill in the rows found for sure
   useEffect(() => {
-    if (!searchable) return;
+    if (!toSearch) return;
     let cancelled = false;
     setSearching(true);
     api
@@ -104,12 +109,13 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [game.id, searchable, dumpKey]);
+  }, [game.id, toSearch, dumpKey]);
 
   const foundLabel = (c: DumpCandidate) => {
     if (c.reason === "emulator") {
       return t(lang, "prep.foundEmulator", { name: c.source || "" });
     }
+    if (c.reason === "last") return t(lang, "prep.foundLast");
     const reason =
       c.reason === "verified"
         ? t(lang, "prep.reasonVerified")
@@ -299,6 +305,9 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                 const found = own(candidates, spec.id) ?? [];
                 const current = value ? found.find((c) => samePath(c.path, value)) : undefined;
                 const others = found.filter((c) => !samePath(c.path, value)).slice(0, 3);
+                // Why the wizard opens after an update: a file of the last time is not there any more
+                const last = own(game.prepare_choice?.inputs, spec.id);
+                const gone = !value && !searching && last && !found.some((c) => samePath(c.path, last));
                 return (
                   <div
                     key={spec.id}
@@ -379,6 +388,16 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                         </button>
                       )}
                     </div>
+
+                    {gone && (
+                      <div
+                        className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--warning)] min-w-0"
+                        title={last}
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{t(lang, "prep.lastGone", { name: baseName(last) })}</span>
+                      </div>
+                    )}
 
                     {current && (
                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--success)] min-w-0">

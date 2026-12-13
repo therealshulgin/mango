@@ -24,6 +24,8 @@ mod files;
 #[cfg(not(windows))]
 mod linux_release;
 mod prepare;
+mod again;
+mod builder;
 mod install;
 mod update;
 mod reinstall;
@@ -50,6 +52,10 @@ pub(crate) use self::files::find_fallback_exe;
 #[allow(unused_imports)]
 use self::prepare::*;
 #[allow(unused_imports)]
+use self::again::*;
+#[allow(unused_imports)]
+use self::builder::*;
+#[allow(unused_imports)]
 use self::install::*;
 #[allow(unused_imports)]
 use self::update::*;
@@ -60,6 +66,8 @@ use self::nup_folder::*;
 pub use self::install::install_catalog_project;
 pub(crate) use self::install::INSTALL_MARKER;
 pub use self::prepare::run_prepare_wizard;
+pub use self::again::{prepare_again, with_last_files};
+pub use self::builder::{holds_mango_open, is_preparing, keep_preparing, stop_all, stop_preparing};
 pub use self::reinstall::reinstall_game;
 pub use self::release::fetch_latest_release;
 pub use self::update::run_game_update;

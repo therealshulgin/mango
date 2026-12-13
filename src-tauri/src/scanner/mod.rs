@@ -89,6 +89,7 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
         }
         // What an update knows when the library does not (entry_after_update)
         fresh.prepared_version = prepared.or(fresh.prepared_version);
+        fresh.prepare_choice = old.prepare_choice;
 
         fresh.playtime_seconds = old.playtime_seconds;
         fresh.last_played = old.last_played;
