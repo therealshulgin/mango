@@ -43,12 +43,26 @@ const THUMB_SIDE = Math.ceil(
 );
 
 let picking = false;
+let tellPicking: () => void = () => {};
+
+/** Called, as long as it lasts, when a picker asked for is nowhere on the screen. */
+export const onPickerAwaited = (tell: () => void): void => {
+  tellPicking = tell;
+};
 
 /** Asks for one file or folder; null when the player gives up, or is already asked for one. */
 async function pickOne(options: OpenDialogOptions): Promise<string | null> {
   // A double click on a button opened two pickers of Windows
-  if (picking) return null;
+  if (picking) {
+    tellPicking();
+    return null;
+  }
   picking = true;
+  // With a disk of the PC asleep, Windows gives its answer once it has woken, seconds after the
+  // picker left the screen: it looked as if nothing had been chosen
+  const telling = window.setInterval(() => {
+    if (document.hasFocus()) tellPicking();
+  }, 1000);
   try {
     // Left to itself, GTK opens on the files used last, where there is no folder to pick
     const from = LINUX ? await homeDir().catch(() => undefined) : undefined;
@@ -56,6 +70,7 @@ async function pickOne(options: OpenDialogOptions): Promise<string | null> {
     return typeof res === "string" ? res : null;
   } finally {
     picking = false;
+    window.clearInterval(telling);
   }
 }
 
@@ -243,6 +258,10 @@ export const api = {
   onClosing: (cb: () => void): Promise<UnlistenFn> => listen("closing", () => cb()),
   stayOpen: () => invoke<void>("stay_open"),
   closeMango: () => invoke<void>("close_mango"),
+  /** Mango was asked to close with the settings open: what was changed there is kept first. */
+  onKeepSettings: (cb: () => void): Promise<UnlistenFn> => listen("keep-settings", () => cb()),
+  settingsToKeep: (some: boolean) => invoke<void>("settings_to_keep", { some }),
+  closeAgain: () => invoke<void>("close_again"),
 
   pickFolder: (title: string): Promise<string | null> =>
     pickOne({ directory: true, multiple: false, title }),

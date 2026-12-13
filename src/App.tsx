@@ -28,7 +28,7 @@ import { useLibraryActions } from "./hooks/useLibraryActions";
 import { useMangoUpdate } from "./hooks/useMangoUpdate";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
-import { api, baseName, isWebUrl } from "./lib/api";
+import { api, baseName, isWebUrl, onPickerAwaited } from "./lib/api";
 import { gameKey, groupCatalog, installedGame, projectOf } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { follow } from "./lib/follow";
@@ -200,6 +200,10 @@ export default function App() {
       toastTimerRef.current = null;
     }, 3600);
   }, []);
+
+  useEffect(() => {
+    onPickerAwaited(() => showToast(t(lang, "toast.pickerAwaited")));
+  }, [lang, showToast]);
 
   const runAutoFetchArtwork = useCallback(
     async (
@@ -910,6 +914,11 @@ export default function App() {
             setSettingsOpen(false);
           }}
           onSave={persistConfig}
+          onLater={(how) => {
+            const now = configRef.current;
+            const next = how(now);
+            persistConfig(next, next.scan_dirs !== now.scan_dirs);
+          }}
           onFetchArtworkNow={handleFetchArtworkFromSettings}
           onChangeGlobalGraphics={handleGlobalGraphicsChange}
           onApplyGlobalGraphicsAll={handleApplyGlobalGraphicsAll}

@@ -44,6 +44,8 @@ interface SettingsModalProps {
   fetchingArtwork: boolean;
   onClose: () => void;
   onSave: PersistConfig;
+  /** What is still to change once this window is gone, in the settings as they are then. */
+  onLater: (how: (now: MangoConfig) => MangoConfig) => void;
   onFetchArtworkNow: (
     cfg: MangoConfig,
     force: boolean,
@@ -65,6 +67,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   fetchingArtwork,
   onClose,
   onSave,
+  onLater,
   onFetchArtworkNow,
   onChangeGlobalGraphics,
   onApplyGlobalGraphicsAll,
@@ -110,13 +113,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
   }, []);
 
+  // A folder may come once this window is gone, Windows having taken its time: it goes straight to
+  // the settings then, unless "Cancel" gave it up
+  const goneRef = useRef<"closed" | "given up" | null>(null);
+  useEffect(() => {
+    goneRef.current = null;
+    return () => {
+      goneRef.current ??= "closed";
+    };
+  }, []);
+  const change = (how: (now: MangoConfig) => MangoConfig, said: string) => {
+    if (goneRef.current === "given up") return;
+    sounds.tick();
+    if (goneRef.current === null) {
+      setDraft(how);
+      return;
+    }
+    onLater(how);
+    onToast(said);
+  };
+
   const addFolder = (list: FolderSetting, dir: string) => {
     if (draft[list].some((d) => samePath(d, dir))) {
       onToast(t(lang, "set.alreadyAdded"));
       return;
     }
-    sounds.tick();
-    setDraft((prev) => ({ ...prev, [list]: [...prev[list], dir] }));
+    change(
+      (now) => ({ ...now, [list]: [...now[list], dir] }),
+      t(lang, "set.folderAdded", { dir })
+    );
   };
 
   const handlePickFolder = async (list: FolderSetting, title: TranslationKey) => {
@@ -145,17 +170,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handlePickDefaultInstall = async () => {
     const dir = await api.pickFolder(t(lang, "set.pickDefaultInstall"));
     if (dir) {
-      sounds.tick();
-      setDraft((prev) => ({ ...prev, default_install_dir: dir }));
+      change(
+        (now) => ({ ...now, default_install_dir: dir }),
+        t(lang, "toast.defaultInstallDir", { dir })
+      );
     }
   };
 
   /**
    * Closes the window, what was changed kept, however it is closed: a folder just added used to go
-   * with the cross or with B, without a word. Only "Cancel" gives it up.
+   * with the cross or with B, without a word. Only "Cancel" gives it up. False when it stays.
    */
-  const handleClose = async () => {
-    if (savingRef.current) return;
+  const handleClose = async (): Promise<boolean> => {
+    if (savingRef.current) return false;
     // Only what was changed here: the rest may have changed behind (the graphics tab, a dump
     // folder added in the prepare wizard). The covers' key always: a search from here saves it
     // too, and one taken out since would stay
@@ -168,7 +195,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
     if (same(next, config)) {
       onClose();
-      return;
+      return true;
     }
     const key = next.steamgriddb_api_key.trim();
     const keyChanged = key !== config.steamgriddb_api_key.trim() && key.length > 0;
@@ -178,8 +205,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     // Refused (the address of a catalog that is not https): the window stays, to correct it
     if (kept) onClose();
     else setActiveTab("general");
+    return kept;
   };
   useImperativeHandle(ref, () => ({ close: handleClose }));
+
+  // Mango itself closed, by the cross above this window's: kept too, then it closes
+  const closeRef = useRef(handleClose);
+  closeRef.current = handleClose;
+  useEffect(() => {
+    api.settingsToKeep(true).catch(() => {});
+  }, [draft]);
+  useEffect(() => {
+    const off = api.onKeepSettings(async () => {
+      if (await closeRef.current()) api.closeAgain().catch(() => {});
+    });
+    return () => {
+      api.settingsToKeep(false).catch(() => {});
+      off.then((stop) => stop()).catch(() => {});
+    };
+  }, []);
 
   return (
     <div
@@ -286,8 +330,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         >
           <button
             onClick={() => {
-              if (activeTab === "graphics") handleClose();
-              else if (!savingRef.current) onClose();
+              if (activeTab === "graphics") {
+                handleClose();
+              } else if (!savingRef.current) {
+                goneRef.current = "given up";
+                onClose();
+              }
             }}
             className="px-5 py-2 rounded-2xl text-xs font-bold cursor-pointer"
             style={{

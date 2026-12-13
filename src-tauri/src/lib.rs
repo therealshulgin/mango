@@ -127,9 +127,13 @@ pub fn run() {
                 pads::set_in_front(*in_front);
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if updater::holds_mango_open() {
+                let first = match commands::closing::keeps_settings_first() {
+                    true => Some("keep-settings"),
+                    false => updater::holds_mango_open().then_some("closing"),
+                };
+                if let Some(first) = first {
                     api.prevent_close();
-                    let _ = window.emit("closing", ());
+                    let _ = window.emit(first, ());
                 }
             }
         })
@@ -198,6 +202,8 @@ pub fn run() {
             commands::updates::stop_prepare,
             commands::closing::stay_open,
             commands::closing::close_mango,
+            commands::closing::settings_to_keep,
+            commands::closing::close_again,
             commands::emulation::install_emulation_engine,
             commands::self_update::check_mango_update,
             commands::self_update::install_mango_update,
