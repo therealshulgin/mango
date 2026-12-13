@@ -1,5 +1,5 @@
-# The types and the Rust tests, on Windows, at every push: no version goes out with a test that
-# fails. The tests that need the network (`live_`) are run by hand before a release.
+# The types and the Rust tests, on Windows and on Linux, at every push: no version goes out with a
+# test that fails. The tests that need the network (`live_`) are run by hand before a release.
 name: Tests
 
 on:
@@ -23,9 +23,14 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  windows:
+  tests:
     name: Types and Rust tests
-    runs-on: windows-latest
+    strategy:
+      # What fails on one system says nothing of the other
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
       run:
@@ -34,6 +39,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: What Tauri compiles against
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
 
       # Types first (tsc), then the build: Tauri embeds it, and does not compile without it
       - name: Interface
