@@ -210,9 +210,11 @@ fn words_of(lowercase: &str) -> Vec<&str> {
     lowercase.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect()
 }
 
-/// Builds for CPUs without AVX2 run slower: only worth it on such a CPU.
+/// Builds for CPUs without AVX2 run slower: only worth it on such a CPU. Some projects call theirs
+/// "compat".
 fn avx_score(lowercase: &str, cpu_has_avx2: bool) -> i32 {
-    let without = ["noavx", "no-avx", "no_avx", "non-avx"].iter().any(|m| lowercase.contains(m));
+    let without = ["noavx", "no-avx", "no_avx", "non-avx"].iter().any(|m| lowercase.contains(m))
+        || words_of(lowercase).contains(&"compat");
     match (without, cpu_has_avx2) {
         (false, _) => 0,
         (true, true) => -40,

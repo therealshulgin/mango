@@ -101,8 +101,9 @@ pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<Stri
     rom.into_iter().chain(typed).chain(direct).collect()
 }
 
-/// Starts the game's program: it, its number, and whether Windows asked for an administrator.
-async fn start(game: &GameEntry) -> Result<(Child, u32, bool), String> {
+/// Starts the game's program, its console out of sight with `hide_console`: it, its number, and whether
+/// Windows asked for an administrator.
+async fn start(game: &GameEntry, hide_console: bool) -> Result<(Child, u32, bool), String> {
     let exe_path = Path::new(&game.exe_path);
     let work_dir = resolve_working_directory(exe_path, game);
     system::let_run(exe_path);
@@ -110,7 +111,7 @@ async fn start(game: &GameEntry) -> Result<(Child, u32, bool), String> {
     system::own_env(cmd.as_std_mut());
     cmd.current_dir(work_dir).args(&game.launch_args).envs(&game.launch_env);
     #[cfg(windows)]
-    if exe_path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")) {
+    if hide_console || exe_path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")) {
         cmd.creation_flags(0x08000000);
     }
     // A group of its own: what the game starts is found again, even once its parent has ended
@@ -147,6 +148,7 @@ pub async fn launch_game_process(
     app: AppHandle,
     game: GameEntry,
     minimize: bool,
+    hide_console: bool,
 ) -> Result<(), String> {
     let exe_path = Path::new(&game.exe_path);
     if !exe_path.is_file() {
@@ -176,7 +178,7 @@ pub async fn launch_game_process(
         }
     };
 
-    let (mut child, pid, elevated) = start(&game).await?;
+    let (mut child, pid, elevated) = start(&game, hide_console).await?;
     // Its window may open behind Mango if the player touched the mouse meanwhile
     #[cfg(windows)]
     if pid != 0 {

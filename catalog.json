@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-12T23:40:32Z",
+  "updated_at": "2026-12-13T23:06:58Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -7377,6 +7377,504 @@
         "sha256": "b27e2e957fa760f4f483e2af30e03062034a6c0066984f2e284cc2cb430b2059"
       },
       "linux": true
+    }
+  ],
+  "more_items": [
+    {
+      "id": "dusklight",
+      "name": "The Legend of Zelda: Twilight Princess",
+      "project_name": "Dusklight",
+      "platform": "GameCube",
+      "description": "",
+      "repo": "TwilitRealm/dusklight",
+      "website": "https://github.com/TwilitRealm/dusklight",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda Twilight Princess",
+      "accent_color": "#818CF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Legend%20of%20Zelda%2C%20The%20-%20Twilight%20Princess%20(USA).png",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "Mods",
+        "Gyroscope"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "Mods",
+        "Gyro"
+      ],
+      "disc": {
+        "name": "The Legend of Zelda: Twilight Princess (GameCube)",
+        "ids": [
+          "GZ2E01",
+          "GZ2P01",
+          "GZ2J01"
+        ],
+        "args": [
+          "--dvd",
+          "{disc}",
+          "--cvar",
+          "video.enableFullscreen={fullscreen}"
+        ]
+      },
+      "saves": [
+        "{config}/TwilitRealm/Dusklight/EUR/Card A",
+        "{config}/TwilitRealm/Dusklight/USA/Card A",
+        "{config}/TwilitRealm/Dusklight/JAP/Card A",
+        "{local}/TwilitRealm/Dusklight/EUR/Card A",
+        "{local}/TwilitRealm/Dusklight/USA/Card A",
+        "{local}/TwilitRealm/Dusklight/JAP/Card A"
+      ],
+      "linux": true
+    },
+    {
+      "id": "melee-pc",
+      "name": "Super Smash Bros. Melee",
+      "project_name": "Melee PC",
+      "platform": "GameCube",
+      "description": "",
+      "repo": "999sian/melee-pc",
+      "website": "https://github.com/999sian/melee-pc",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Smash Bros. Melee",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Super%20Smash%20Bros.%20Melee%20(USA).png",
+      "tags": [
+        "Combat",
+        "En ligne",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Fighting",
+        "Online",
+        "Widescreen"
+      ],
+      "setup": "melee-pc",
+      "disc": {
+        "name": "Super Smash Bros. Melee (USA, Rev 2)",
+        "ids": [
+          "GALE01@2",
+          "GALP01"
+        ],
+        "args": [
+          "{disc}"
+        ]
+      },
+      "saves": [
+        "{config}/melee-pc/USA/Card A",
+        "{local}/melee-pc/USA/Card A"
+      ],
+      "linux": true
+    },
+    {
+      "id": "open-nectar",
+      "name": "Pikmin",
+      "project_name": "Open Nectar",
+      "platform": "GameCube",
+      "description": "Le disque se choisit une fois, dans son propre écran.",
+      "repo": "SSunnKing/Open-Nectar---Pikmin-Native-PC-Mobile-Port",
+      "website": "https://github.com/SSunnKing/Open-Nectar---Pikmin-Native-PC-Mobile-Port",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pikmin",
+      "accent_color": "#14B8A6",
+      "description_en": "The disc is chosen once, on its own screen.",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Pikmin%20(USA).png",
+      "tags": [
+        "Aventure",
+        "120 FPS",
+        "Coop locale",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Adventure",
+        "120 FPS",
+        "Local co-op",
+        "Widescreen"
+      ],
+      "setup": "sdl2",
+      "exe": "nectar-launcher.exe",
+      "saves": [
+        "{install}/save/card0"
+      ],
+      "linux": true
+    },
+    {
+      "id": "nookery",
+      "name": "Animal Crossing",
+      "project_name": "Nookery",
+      "platform": "GameCube",
+      "description": "",
+      "repo": "flyngmt/Nookery",
+      "website": "https://github.com/flyngmt/Nookery",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Animal Crossing",
+      "accent_color": "#06B6D4",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Animal%20Crossing%20(USA).png",
+      "tags": [
+        "Haut FPS",
+        "Écran large"
+      ],
+      "tags_en": [
+        "High FPS",
+        "Widescreen"
+      ],
+      "setup": "nookery",
+      "disc": {
+        "name": "Animal Crossing (USA)",
+        "ids": [
+          "GAFE01@0"
+        ],
+        "args": [
+          "{disc}"
+        ]
+      },
+      "saves": [
+        "{install}/save",
+        "{local}/Nookery/save"
+      ],
+      "linux": true
+    },
+    {
+      "id": "strikers",
+      "name": "Super Mario Strikers",
+      "project_name": "Strikers",
+      "platform": "GameCube",
+      "description": "",
+      "repo": "new-coke/strikers",
+      "website": "https://github.com/new-coke/strikers",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Strikers",
+      "accent_color": "#FB7185",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Super%20Mario%20Strikers%20(USA).png",
+      "tags": [
+        "Sport",
+        "Ultrawide",
+        "En ligne"
+      ],
+      "tags_en": [
+        "Sports",
+        "Ultrawide",
+        "Online"
+      ],
+      "exe": "strikers.exe",
+      "disc": {
+        "name": "Super Mario Strikers, Mario Smash Football (GameCube)",
+        "ids": [
+          "G4QE01",
+          "G4QP01",
+          "G4QJ01"
+        ],
+        "formats": [
+          "iso",
+          "gcm",
+          "nkit",
+          "ciso",
+          "gcz"
+        ],
+        "args": [
+          "--game"
+        ],
+        "env": {
+          "STRIKERS_DATA": "{disc}",
+          "STRIKERS_FULLSCREEN": "{fullscreen01}"
+        }
+      },
+      "saves": [
+        "{config}/Super Mario Strikers/EUR/Card A",
+        "{config}/Super Mario Strikers/USA/Card A",
+        "{config}/Super Mario Strikers/JAP/Card A",
+        "{local}/Super Mario Strikers/EUR/Card A",
+        "{local}/Super Mario Strikers/USA/Card A",
+        "{local}/Super Mario Strikers/JAP/Card A"
+      ],
+      "linux": true
+    },
+    {
+      "id": "luigis-mansion-recompiled",
+      "name": "Luigi's Mansion",
+      "project_name": "Luigi's Mansion Recompiled",
+      "platform": "GameCube",
+      "description": "",
+      "repo": "rob646464/luigis-mansion-recompiled",
+      "website": "https://github.com/rob646464/luigis-mansion-recompiled",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Luigi's Mansion",
+      "accent_color": "#0EA5E9",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Luigi's%20Mansion%20(USA).png",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "Ultrawide"
+      ],
+      "exe": "LuigisMansionRecomp.exe",
+      "disc": {
+        "name": "Luigi's Mansion (GameCube)",
+        "ids": [
+          "GLME01@0",
+          "GLMP01@0",
+          "GLMJ01@0"
+        ],
+        "args": [
+          "GLME01?--us-disc",
+          "GLMP01?--pal-disc",
+          "GLMJ01?--jpn-disc",
+          "{disc}",
+          "fullscreen?--fullscreen"
+        ],
+        "env": {
+          "LM_UPDATE_CHECK": "0"
+        }
+      },
+      "saves": [
+        "{config}/Luigi's Mansion Recompiled/EUR/Card A",
+        "{config}/Luigi's Mansion Recompiled/USA/Card A",
+        "{config}/Luigi's Mansion Recompiled/JAP/Card A",
+        "{local}/Luigi's Mansion Recompiled/EUR/Card A",
+        "{local}/Luigi's Mansion Recompiled/USA/Card A",
+        "{local}/Luigi's Mansion Recompiled/JAP/Card A"
+      ],
+      "linux": true
+    },
+    {
+      "id": "red-two",
+      "name": "Star Wars: Rogue Squadron II - Rogue Leader",
+      "project_name": "Red Two",
+      "platform": "GameCube",
+      "description": "",
+      "repo": "gminustwo/red_two",
+      "website": "https://github.com/gminustwo/red_two",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Star Wars Rogue Squadron II - Rogue Leader",
+      "accent_color": "#E11D48",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Star%20Wars%20-%20Rogue%20Squadron%20II%20-%20Rogue%20Leader%20(USA).png",
+      "tags": [
+        "Tir",
+        "4K",
+        "Écran large",
+        "Gyroscope"
+      ],
+      "tags_en": [
+        "Shooter",
+        "4K",
+        "Widescreen",
+        "Gyro"
+      ],
+      "disc": {
+        "name": "Star Wars Rogue Leader: Rogue Squadron II (GameCube)",
+        "ids": [
+          "GSWE64@0",
+          "GSWP64@0",
+          "GSWF64@0",
+          "GSWD64@0",
+          "GSWI64@0",
+          "GSWS64@0",
+          "GSWJ13@0"
+        ],
+        "formats": [
+          "iso",
+          "gcm",
+          "ciso",
+          "rvz",
+          "wia"
+        ],
+        "args": [
+          "--play",
+          "--disc={disc}"
+        ],
+        "env": {
+          "R2_SET": "fullscreen={fullscreen01};check_updates=0"
+        }
+      },
+      "saves": [
+        "{install}/user/saves",
+        "{local}/Red Two/saves"
+      ],
+      "linux": true
+    },
+    {
+      "id": "paper-cut",
+      "name": "Paper Mario: The Thousand-Year Door",
+      "project_name": "Paper Cut",
+      "platform": "GameCube",
+      "description": "",
+      "repo": "LLCOOLT/paper-cut",
+      "website": "https://github.com/LLCOOLT/paper-cut",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Paper Mario The Thousand-Year Door - Paper Cut",
+      "accent_color": "#EF4444",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Paper%20Mario%20-%20The%20Thousand-Year%20Door%20(USA).png",
+      "tags": [
+        "RPG",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "RPG",
+        "Mods",
+        "Widescreen"
+      ],
+      "setup": "paper-cut",
+      "exe": "Paper Cut.exe",
+      "disc": {
+        "name": "Paper Mario: The Thousand-Year Door (GameCube)",
+        "ids": [
+          "G8ME01",
+          "G8MP01",
+          "G8MJ01"
+        ],
+        "args": [
+          "{disc}"
+        ],
+        "env": {
+          "TTYD_DISC_DIRECT": "1",
+          "TTYD_SET_fullscreen": "{fullscreen01}",
+          "TTYD_SET_update_check": "0"
+        },
+        "programs": {
+          "G8ME01": "ttyd-us.exe",
+          "G8MP01": "ttyd-eu.exe",
+          "G8MJ01": "ttyd-jp.exe"
+        }
+      },
+      "saves": [
+        "{config}/ttyd/EUR/Card A",
+        "{config}/ttyd/USA/Card A",
+        "{config}/ttyd/JAP/Card A",
+        "{local}/ttyd/EUR/Card A",
+        "{local}/ttyd/USA/Card A",
+        "{local}/ttyd/JAP/Card A"
+      ],
+      "linux": true
+    },
+    {
+      "id": "skies-of-arcadia-legends",
+      "name": "Skies of Arcadia Legends",
+      "project_name": "Skies of Arcadia Legends Recomp",
+      "platform": "GameCube",
+      "description": "Le disque se choisit une fois, dans son propre écran.",
+      "repo": "ogdanimal/SkiesOfArcadiaLegends-Recomp",
+      "website": "https://github.com/ogdanimal/SkiesOfArcadiaLegends-Recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Skies of Arcadia Legends",
+      "accent_color": "#E11D48",
+      "description_en": "The disc is chosen once, on its own screen.",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Skies%20of%20Arcadia%20Legends%20(USA).png",
+      "tags": [
+        "RPG",
+        "60 FPS",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "RPG",
+        "60 FPS",
+        "Ultrawide"
+      ],
+      "exe": "Skies of Arcadia Legends.exe",
+      "saves": [
+        "{local}/Skies of Arcadia Legends/GC/USA/Card A",
+        "{local}/Skies of Arcadia Legends/GC/JAP/Card A"
+      ],
+      "linux": true
+    },
+    {
+      "id": "mgs-snakes",
+      "name": "Metal Gear Solid: The Twin Snakes",
+      "project_name": "Twin Snakes Recomp",
+      "platform": "GameCube",
+      "description": "",
+      "repo": "gminustwo/mgs-snakes",
+      "website": "https://github.com/gminustwo/mgs-snakes",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Metal Gear Solid The Twin Snakes",
+      "accent_color": "#60A5FA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Metal%20Gear%20Solid%20-%20The%20Twin%20Snakes%20(USA).png",
+      "tags": [
+        "Action",
+        "Ultrawide",
+        "Mods",
+        "Succès"
+      ],
+      "tags_en": [
+        "Action",
+        "Ultrawide",
+        "Mods",
+        "Achievements"
+      ],
+      "disc": {
+        "name": "Metal Gear Solid: The Twin Snakes (GameCube)",
+        "ids": [
+          "GGSEA4@0",
+          "GGSPA4@0",
+          "GGSJA4@0"
+        ],
+        "formats": [
+          "iso",
+          "gcm",
+          "nkit",
+          "gcz",
+          "rvz",
+          "wia"
+        ],
+        "args": [
+          "--play",
+          "--disc1={disc}"
+        ],
+        "env": {
+          "R2_SET": "fullscreen={fullscreen01};check_updates=0"
+        }
+      },
+      "saves": [
+        "{install}/user/saves",
+        "{local}/Twin Snakes Recomp/saves"
+      ],
+      "linux": true
+    },
+    {
+      "id": "eternal-darkness-recomp",
+      "name": "Eternal Darkness: Sanity's Requiem",
+      "project_name": "Eternal Darkness Recomp",
+      "platform": "GameCube",
+      "description": "",
+      "repo": "griches/EternalDarknessRecomp",
+      "website": "https://github.com/griches/EternalDarknessRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Eternal Darkness Sanity's Requiem",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts/Eternal%20Darkness%20-%20Sanity's%20Requiem%20(USA).png",
+      "tags": [
+        "Aventure",
+        "4K",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Adventure",
+        "4K",
+        "Widescreen"
+      ],
+      "exe": "EternalDarkness.exe",
+      "disc": {
+        "name": "Eternal Darkness: Sanity's Requiem (Europe)",
+        "ids": [
+          "GEDP01"
+        ],
+        "formats": [
+          "iso",
+          "gcm",
+          "nkit"
+        ],
+        "args": [
+          "--no-launcher",
+          "--iso",
+          "{disc}"
+        ]
+      },
+      "linux": false
     }
   ]
 }

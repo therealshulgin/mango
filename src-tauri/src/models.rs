@@ -485,13 +485,19 @@ pub struct DiscWanted {
     /// The formats the project reads, when it does not read them all: "iso", "gcm"...
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub formats: Vec<String>,
-    /// What its program takes to start on the disc. `{disc}` is the disc's path, `{fullscreen}` is
-    /// `true` or `false`, `{fullscreen01}` is `1` or `0`.
+    /// What its program takes to start on the disc, past its own screen: the whole command, whatever its
+    /// manifest says. `{disc}` is the disc's path, `{fullscreen}` is `true` or `false`, `{fullscreen01}`
+    /// is `1` or `0`. `GLMP01?--pal-disc` is for that disc alone, `fullscreen?--fullscreen` for a game
+    /// that fills the screen.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
     /// The same in its environment, for a project that reads it there.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// The program that plays each disc, by the disc's code, for a project that has one per region:
+    /// "ttyd-eu.exe" for "G8MP01".
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub programs: BTreeMap<String, String>,
 }
 
 /// The catalog in use (`catalog::current`).

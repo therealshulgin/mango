@@ -40,11 +40,11 @@ pub async fn launch_game(
         #[cfg(windows)]
         if game.platform != emulation::library::N64.platform {
             let (id, engine) = (game.id.clone(), emulation::engine_for(&game.platform).map_or("", |pin| pin.name));
-            launcher::launch_game_process(app.clone(), game, minimize).await?;
+            launcher::launch_game_process(app.clone(), game, minimize, false).await?;
             emulation::watch::watch(app, id, engine);
             return Ok(());
         }
-        return launcher::launch_game_process(app, game, minimize).await;
+        return launcher::launch_game_process(app, game, minimize, false).await;
     }
 
     // The player's files its manifest names there, those of the last preparation
@@ -70,6 +70,11 @@ pub async fn launch_game(
         game.exe_path = program.to_string_lossy().into_owned();
     }
     let past_screen = config.direct_play && !project_screen.unwrap_or(false);
+    // Started on a disc by the catalog's command, or on its own screen: its manifest's own command
+    // would do neither
+    if item.as_ref().is_some_and(|item| item.disc.is_some()) && !game.manual {
+        game.launch_args.clear();
+    }
     let prepared = match &item {
         Some(item) => crate::recomp_setup::prepare(&app, &game, item, &config, past_screen).await,
         None => crate::recomp_setup::Prepared::nothing(),
@@ -77,13 +82,19 @@ pub async fn launch_game(
     game.launch_env.extend(prepared.env);
 
     // Past the project's own screen, unless the player asks for it from the game's sheet
+    let mut hide_console = false;
     if prepared.ready && past_screen {
         game.launch_env.extend(prepared.direct_env);
         let direct = launcher::direct_args(&game).into_iter().chain(prepared.disc_args).collect();
         game.launch_args = launcher::past_its_screen(game.launch_args, prepared.rom_arg, direct);
+        if let Some(program) = prepared.disc_program {
+            game.exe_path = program.to_string_lossy().into_owned();
+        }
+        // Nothing to read nor to answer there, on its way to the game
+        hide_console = item.as_ref().is_some_and(|item| item.disc.is_some());
     }
 
-    launcher::launch_game_process(app, game, minimize).await
+    launcher::launch_game_process(app, game, minimize, hide_console).await
 }
 
 #[tauri::command]

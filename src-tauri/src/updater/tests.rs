@@ -182,6 +182,10 @@ fn no_avx2_build_only_on_cpus_without_avx2() {
         pick(&release, false).as_deref(),
         Some("mkw-recomp-0.1.24-windows-x64-noavx2.zip")
     );
+    // Red Two v1.5.4: called otherwise, and a little bigger
+    let release = [("RedTwo-v1.5.4-windows-x64.zip", 102), ("RedTwo-v1.5.4-windows-x64-compat.zip", 103)];
+    assert_eq!(pick(&release, true).as_deref(), Some("RedTwo-v1.5.4-windows-x64.zip"));
+    assert_eq!(pick(&release, false).as_deref(), Some("RedTwo-v1.5.4-windows-x64-compat.zip"));
 }
 
 #[test]

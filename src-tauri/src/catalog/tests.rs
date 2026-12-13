@@ -671,6 +671,7 @@ fn only_mangos_own_list_names_a_disc_and_the_folder_of_the_saves() {
         formats: Vec::new(),
         args: vec![arg.into(), "{disc}".into()],
         env: Default::default(),
+        programs: Default::default(),
     };
     let known = CatalogItem {
         disc: Some(disc("--dvd")),

@@ -9,6 +9,9 @@ published list can add a project, present it anew or withdraw it. It can never s
 already knows to another address, nor install it in another folder: those come with a new version.
 A list with fewer than half of the projects is refused, as it can only be damaged.
 
+The projects of the Wii U and the GameCube are in a list of their own, `more_items`: Mango 0.7.0 and older
+read `items` alone, and do not know these consoles. The tool puts each project in its list.
+
 ## The tool
 
 Node 18 or later, nothing to install. Without `--write`, nothing is changed. It reads public pages
@@ -25,7 +28,7 @@ only, and never downloads a release: the list of the files in its archive is eno
 | `node tools/catalog.mjs boxes` | List the boxes libretro has for the consoles Mango emulates, in `src-tauri/src/artwork/n64-boxes.txt`, `snes-boxes.txt`, `gamecube-boxes.txt` and `wiiu-boxes.txt`: Mango finds an emulated game's box there, by its title. The GameCube's also gives each game's name by the code of its discs, as Redump lists them. Ships with the next version. |
 
 `new` takes `--only id,id` and `--skip id,id`, and puts each project at its rank. The list is an array of projects, or an object that
-holds one, each with `id`, `game`, `name`, `repo` and `platform` (Switch, Switch 2, N64 or SNES). `genre`,
+holds one, each with `id`, `game`, `name`, `repo` and `platform` (Switch, Switch 2, N64, SNES, Wii U or GameCube). `genre`,
 `tags`, `systems`, `downloads` and `first` are used when present.
 
 ## Before adding a project
@@ -54,7 +57,7 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `id` | Unique, and never changed: letters, digits, `-` and `_`. |
 | `name` | The game. Two projects of the same game on the same console share one tile. |
 | `project_name` | The project, as its author writes it. |
-| `platform` | `Switch`, `Switch 2`, `N64` or `SNES`. |
+| `platform` | `Switch`, `Switch 2`, `N64`, `SNES`, `Wii U` or `GameCube`. |
 | `repo` | `owner/name` on GitHub, or `forgejo:host/owner/name`. |
 | `website` | The page of the project, https only. |
 | `adapter` | `recomp_manifest`, except for the few projects Mango handles on their own. |
@@ -68,8 +71,24 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `n64_ids` | The two letters in the header of the cartridge, such as `["ZL"]`: what tells Mango that a ROM is this game. |
 | `play_args` | What starts the game past the project's own screen, such as `["--game", "dk64"]` for an N64 recomp's menu. Only checked commands: Mango adds them while « Lancer directement le jeu » is on. Plain words only, four at most. |
 | `rom` | The one dump of its game a SNES recomp is built from: `name` as No-Intro gives it, `file` the name the project looks for beside its exe, `crc32` without a copier header, and `sha256` when the project checks it. Mango finds it in the player's dump folders and puts it there before the game starts. Without it, the game starts on the project's own screen. |
-| `setup` | How Mango sets the project up beyond its ROM, a profile of `src-tauri/src/recomp_setup.rs`: `snesrecomp` (the launcher RetroPortingToolKit's SNES recomps share), `dkc` (Donkey Kong Country 2 and 3), `fzerorecomp`, `sdl2` (a project on SDL 2, which reads a Nintendo controller by its letters), `phasedistorter` (EarthBound). Each gives player 1 the controller plugged in, names the ROM where the project reads it, and skips its launcher, as that project does it. |
+| `disc` | The player's disc a GameCube project starts on. Mango finds it in the dump folders, leaves it there, and tells the project where it is: see below. Without it, the game starts on the project's own screen. |
+| `saves` | Where the project keeps its saves, when its folder says nothing of it or is wrong: the first of these folders that is there. `{install}/save`, `{config}/ttyd/EUR/Card A` or `{local}/...`, as in a manifest. It must hold saves only: a backup takes it whole. |
+| `setup` | How Mango sets the project up beyond its ROM, a profile of `src-tauri/src/recomp_setup`: `snesrecomp` (the launcher RetroPortingToolKit's SNES recomps share), `dkc` (Donkey Kong Country 2 and 3), `fzerorecomp`, `sdl2` (a project on SDL 2, which reads a Nintendo controller by its letters), `phasedistorter` (EarthBound). Each gives player 1 the controller plugged in, names the ROM where the project reads it, and skips its launcher, as that project does it. `nookery`, `melee-pc` and `paper-cut` write the first settings of these three, which have no command for them: full screen, or the buttons by their place. |
 | `exe` | The program that plays the game, when the one Mango would pick is not it: `DKC2RecompSDL.exe` rather than its XInput build, `topgear.exe` rather than its launcher. |
+
+### The disc
+
+| Field of `disc` | |
+|---|---|
+| `name` | What the player is asked for: `Animal Crossing (USA)`. |
+| `ids` | The six characters each disc it takes starts with, `GZ2P01`, and the revision when only one will do: `GALE01@2`. |
+| `formats` | Those it reads, when it does not read them all: `iso`, `gcm`, `ciso`, `gcz`, `rvz`, `wia`, and `nkit` for an ISO that NKit made smaller. |
+| `args` | Its whole command line. `{disc}` is the path of the disc, `{fullscreen}` is `true` or `false`, `{fullscreen01}` is `1` or `0`. `GLMP01?--pal-disc` is for that disc alone, `fullscreen?--fullscreen` for a game that fills the screen. |
+| `env` | Its variables, with the same words in them. |
+| `programs` | The program of each disc, for a project that has one per region: `{ "G8MP01": "ttyd-eu.exe" }`. |
+
+Only checked commands, read in the project's source at the tag of its release. Mango's own catalog alone may
+name a disc or a saves folder: both are ignored in a catalog added by a player.
 
 `updated_at` is a full UTC date that the tool sets. Change it too when editing the file by hand:
 Mango ignores a list older than its own.

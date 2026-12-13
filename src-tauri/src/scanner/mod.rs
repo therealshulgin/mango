@@ -64,13 +64,16 @@ fn project_icon(game: &GameEntry, cover: &str) -> bool {
 }
 
 /// What a game's folder alone does not tell: where its project keeps its saves, when the catalog
-/// knows, and that it starts on files the player has not given yet.
+/// knows (better than a manifest written for another launcher), and that it starts on files the player
+/// has not given yet, unless the catalog tells Mango which disc to find.
 pub(crate) fn completed(mut game: GameEntry) -> GameEntry {
-    if game.saves_dir.is_none() {
-        let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
-        game.saves_dir = item.and_then(|item| crate::recomp_setup::known_saves(&game, &item));
+    let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
+    if let Some(saves) = item.as_ref().and_then(|item| crate::recomp_setup::known_saves(&game, item)) {
+        game.saves_dir = Some(saves);
     }
-    game.needs_prepare |= game.prepare_program.is_some() && crate::updater::waits_for_files(&game);
+    if game.prepare_program.is_some() && item.is_none_or(|item| item.disc.is_none()) {
+        game.needs_prepare |= crate::updater::waits_for_files(&game);
+    }
     game
 }
 

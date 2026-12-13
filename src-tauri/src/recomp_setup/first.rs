@@ -1,0 +1,84 @@
+//! What a project has no command for, written in its own settings before its very first start: full
+//! screen, the buttons by their place. Its file is never touched again: from then on, the settings are
+//! the player's.
+
+use super::*;
+
+/// Where SDL programs keep what is the player's: `%APPDATA%` on Windows, `~/.local/share` on Linux.
+pub(super) fn player_data() -> Option<PathBuf> {
+    if cfg!(windows) { std::env::var_os("APPDATA").map(PathBuf::from) } else { dirs::data_dir() }
+}
+
+/// The settings file of a project in `install`, and what it starts with. `data`: `player_data`.
+fn first_settings(setup: Setup, install: &Path, data: &Path, full_screen: bool) -> Option<(PathBuf, &'static str)> {
+    Some(match setup {
+        // Beside its exe on Windows, where its folder can be written
+        Setup::Nookery if full_screen => {
+            let folder = if cfg!(windows) { install.to_path_buf() } else { data.join("Nookery") };
+            (folder.join("config.json"), "{\n  \"video.windowMode\": 1\n}\n")
+        }
+        Setup::MeleePc => {
+            let text = if full_screen { "fullscreen 1\ncheck_updates 0\n" } else { "check_updates 0\n" };
+            (data.join("melee-pc").join("launcher.cfg"), text)
+        }
+        // It moves A, B, X and Y of a Nintendo controller to their letters, once for each model it has
+        // not seen: these are left where the GameCube has them
+        Setup::PaperCut => (
+            data.join("ttyd").join("bindings").join("printed_letters.ini"),
+            "057e_2009=1\n057e_2069=1\n057e_2008=1\n057e_2017=1\n",
+        ),
+        _ => return None,
+    })
+}
+
+/// Writes them, when the project has no such file yet.
+pub(super) fn write_first_settings(setup: Setup, install: &Path, full_screen: bool) {
+    let Some((file, text)) = player_data().and_then(|data| first_settings(setup, install, &data, full_screen)) else {
+        return;
+    };
+    let there = file.symlink_metadata().is_ok() || install.join("portable.txt").is_file();
+    if there || file.parent().is_none_or(|folder| std::fs::create_dir_all(folder).is_err()) {
+        return;
+    }
+    if let Err(e) = std::fs::write(&file, text) {
+        eprintln!("[mango] first settings not written in {}: {}", file.display(), e);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_starts_in_full_screen_the_first_time() {
+        let (install, data) = (Path::new("games/Port"), Path::new("data"));
+        let first = |setup: Setup, full_screen: bool| first_settings(setup, install, data, full_screen);
+        let (file, text) = first(Setup::Nookery, true).unwrap();
+        assert!(file.ends_with("config.json") && serde_json::from_str::<serde_json::Value>(text).unwrap()["video.windowMode"] == 1);
+        assert!(first(Setup::Nookery, false).is_none(), "a window is what it opens by itself");
+        assert_eq!(first(Setup::MeleePc, false).unwrap().1, "check_updates 0\n");
+        assert!(first(Setup::PaperCut, true).unwrap().0.ends_with(Path::new("ttyd/bindings/printed_letters.ini")));
+        assert!(first(Setup::Sdl2, true).is_none());
+    }
+
+    #[test]
+    fn settings_already_there_stay() {
+        let install = std::env::temp_dir().join(format!("mango-recomp-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&install).unwrap();
+        // Told to keep everything beside its exe by the player, it is left alone
+        std::fs::write(install.join("portable.txt"), "").unwrap();
+        write_first_settings(Setup::Nookery, &install, true);
+        assert!(!install.join("config.json").exists());
+        #[cfg(windows)]
+        {
+            std::fs::remove_file(install.join("portable.txt")).unwrap();
+            write_first_settings(Setup::Nookery, &install, true);
+            let config = install.join("config.json");
+            assert!(std::fs::read_to_string(&config).unwrap().contains("windowMode"));
+            std::fs::write(&config, "{\"video.windowMode\": 0}").unwrap();
+            write_first_settings(Setup::Nookery, &install, true);
+            assert_eq!(std::fs::read_to_string(&config).unwrap(), "{\"video.windowMode\": 0}");
+        }
+        let _ = std::fs::remove_dir_all(&install);
+    }
+}

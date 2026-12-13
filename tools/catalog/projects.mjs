@@ -37,7 +37,7 @@ function scoreForWindows(name) {
   if (isZip && has("setup")) score += 20;
   if (!isZip && (lc.includes("launcher") || has("setup"))) score += 30;
   if (has("update", "updater", "patch", "hotfix", "debug", "dbg")) score -= 60;
-  if (["noavx", "no-avx", "no_avx", "non-avx"].some((m) => lc.includes(m))) score -= 40;
+  if (["noavx", "no-avx", "no_avx", "non-avx"].some((m) => lc.includes(m)) || has("compat")) score -= 40;
   return score;
 }
 
@@ -60,7 +60,7 @@ function scoreForLinux(name) {
   if (in64Bits) score += 25;
   if (deck) score -= 40;
   if (has("update", "updater", "patch", "hotfix", "debug", "dbg")) score -= 60;
-  if (holds("noavx", "no-avx", "no_avx", "non-avx")) score -= 40;
+  if (holds("noavx", "no-avx", "no_avx", "non-avx") || has("compat")) score -= 40;
   return score;
 }
 

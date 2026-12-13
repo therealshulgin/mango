@@ -23,11 +23,13 @@ use std::sync::Mutex;
 use tauri::AppHandle;
 
 mod disc;
+mod first;
 mod pads;
 mod rom;
 mod saves;
 
 pub use self::disc::is_sound as is_sound_disc;
+use self::first::{player_data, write_first_settings};
 use self::pads::give_player_one;
 pub use self::rom::is_sound;
 use self::rom::{name_rom_in_cfg, place_rom};
@@ -47,6 +49,11 @@ pub enum Setup {
     Sdl2,
     /// Phase Distorter (EarthBound): imports its ROM once, into the player's AppData.
     PhaseDistorter,
+    /// GameCube projects that have no command for full screen, or put a Nintendo controller's buttons by
+    /// their letters: their first settings say otherwise.
+    Nookery,
+    MeleePc,
+    PaperCut,
 }
 
 impl Setup {
@@ -57,6 +64,9 @@ impl Setup {
             "fzerorecomp" => Self::FZeroRecomp,
             "sdl2" => Self::Sdl2,
             "phasedistorter" => Self::PhaseDistorter,
+            "nookery" => Self::Nookery,
+            "melee-pc" => Self::MeleePc,
+            "paper-cut" => Self::PaperCut,
             _ => return None,
         })
     }
@@ -94,11 +104,9 @@ pub fn program(game: &GameEntry, item: &CatalogItem) -> Option<PathBuf> {
     crate::system::is_program(&path).then_some(path)
 }
 
-/// Where Phase Distorter keeps the EarthBound it imported: in the player's data folder, as SDL
-/// names it.
+/// Where Phase Distorter keeps the EarthBound it imported.
 fn earthbound_pack() -> Option<PathBuf> {
-    let data = if cfg!(windows) { std::env::var_os("APPDATA").map(PathBuf::from) } else { dirs::data_dir() };
-    data.map(|data| data.join("ebsrc").join("EarthBoundCpp").join("earthbound.ebpak"))
+    player_data().map(|data| data.join("ebsrc").join("EarthBoundCpp").join("earthbound.ebpak"))
 }
 
 /// Phase Distorter imports its ROM without a window, then leaves: `--import-rom <rom> --import-only`.
@@ -133,13 +141,14 @@ pub struct Prepared {
     pub direct_env: Vec<(String, String)>,
     /// Its ROM, for a program that is told of it then.
     pub rom_arg: Option<String>,
-    /// What starts it on its disc.
+    /// What starts it on its disc, and the program that plays it when it has one for each.
     pub disc_args: Vec<String>,
+    pub disc_program: Option<PathBuf>,
 }
 
 impl Prepared {
     pub fn nothing() -> Self {
-        Prepared { ready: true, env: Vec::new(), direct_env: Vec::new(), rom_arg: None, disc_args: Vec::new() }
+        Prepared { ready: true, env: Vec::new(), direct_env: Vec::new(), rom_arg: None, disc_args: Vec::new(), disc_program: None }
     }
 }
 
@@ -151,7 +160,9 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         return prepared;
     };
     let setup = item.setup.as_deref().and_then(Setup::named);
+    let full_screen = config.global_graphics.display_mode != "windowed";
     if let Some(setup) = setup {
+        write_first_settings(setup, &dir, full_screen);
         give_player_one(setup, &dir).await;
         if setup.needs_places() {
             prepared.env.push(("SDL_GAMECONTROLLER_USE_BUTTON_LABELS".into(), "0".into()));
@@ -162,10 +173,11 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
     }
     if let Some(wanted) = item.disc.as_ref().filter(|_| direct) {
         match disc::look_for(app, game, wanted, &config.dump_dirs).await {
-            Some(found) => {
-                let full_screen = config.global_graphics.display_mode != "windowed";
-                let (args, env) = disc::told(wanted, &found, full_screen);
+            Some((found, code)) => {
+                let (args, env) = disc::told(wanted, &found, &code, full_screen);
                 prepared.disc_args = args;
+                let program = wanted.programs.get(&code).map(|name| dir.join(crate::system::program_name(name)));
+                prepared.disc_program = program.filter(|path| crate::system::is_program(path));
                 prepared.direct_env.extend(env);
             }
             None => prepared.ready = false,
@@ -198,7 +210,7 @@ mod tests {
 
     #[test]
     fn setups_and_programs_are_mangos_own() {
-        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter"] {
+        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut"] {
             assert!(Setup::named(name).is_some(), "{name}");
         }
         assert!(Setup::named("SNESRECOMP").is_none());
