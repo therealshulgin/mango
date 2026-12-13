@@ -57,9 +57,19 @@ fn unescaped(text: &str) -> std::ffi::OsString {
     OsStr::from_bytes(&out).to_os_string()
 }
 
-/// The folder the external disk holding `path` is mounted on, where the desktop and SteamOS mount
-/// them. `None` for what is on the system's own disk.
+/// The folder the external disk holding `path` is mounted on. `None` for what is on the system's own
+/// disk.
 pub(crate) fn mount_folder(path: &Path) -> Option<PathBuf> {
+    folder_of_disk(&mounts(), path)
+}
+
+fn folder_of_disk(mounts: &str, path: &Path) -> Option<PathBuf> {
+    // There now: where it is, which systems do not all choose alike (`/media/usb`)
+    let here = mounted(mounts).into_iter().filter(|folder| path.starts_with(folder));
+    if let Some(folder) = here.max_by_key(|folder| folder.as_os_str().len()) {
+        return Some(folder);
+    }
+    // Unplugged: where desktops and SteamOS mount them
     for (root, below) in [("/run/media", 2), ("/media", 2), ("/mnt", 1)] {
         if let Ok(inside) = path.strip_prefix(root) {
             let names: PathBuf = inside.components().take(below).collect();
@@ -81,9 +91,13 @@ fn room(folder: &Path) -> Option<(u64, u64)> {
     Some((disk.f_bavail as u64 * block, disk.f_blocks as u64 * block))
 }
 
+fn mounts() -> String {
+    std::fs::read_to_string("/proc/self/mounts").unwrap_or_default()
+}
+
 /// The disks a search for games goes through, besides the home folder.
 pub(crate) fn searched() -> Vec<PathBuf> {
-    mounted(&std::fs::read_to_string("/proc/self/mounts").unwrap_or_default())
+    mounted(&mounts())
 }
 
 /// The disks games can be installed on, one of them to offer first: the home folder's, then the
@@ -140,12 +154,23 @@ mod tests {
 
     #[test]
     fn a_path_tells_the_external_disk_it_is_on() {
-        let folder = |path: &str| mount_folder(Path::new(path)).map(|f| f.to_string_lossy().into_owned());
+        let on = |mounts: &str, path: &str| {
+            folder_of_disk(mounts, Path::new(path)).map(|f| f.to_string_lossy().into_owned())
+        };
+        let folder = |path: &str| on("", path);
         assert_eq!(folder("/run/media/deck/SD/Games/x").as_deref(), Some("/run/media/deck/SD"));
         assert_eq!(folder("/media/player/USB/x").as_deref(), Some("/media/player/USB"));
         assert_eq!(folder("/mnt/games/x/y").as_deref(), Some("/mnt/games"));
         assert_eq!(folder("/home/player/Games/x"), None);
         assert_eq!(folder("/mnt"), None);
+        // Plugged in, wherever the system put it
+        let mounts = "/dev/sdb1 /media/usb vfat rw 0 0\n/dev/mmcblk0p1 /run/media/mmcblk0p1 ext4 rw 0 0\n\
+            /dev/sdc1 /data xfs rw 0 0\n";
+        assert_eq!(on(mounts, "/media/usb/Games/x").as_deref(), Some("/media/usb"));
+        assert_eq!(on(mounts, "/run/media/mmcblk0p1/Games/x").as_deref(), Some("/run/media/mmcblk0p1"));
+        assert_eq!(on(mounts, "/data/Games/x").as_deref(), Some("/data"));
+        assert_eq!(on(mounts, "/media/player/USB/x").as_deref(), Some("/media/player/USB"));
+        assert_eq!(on(mounts, "/home/player/Games/x"), None);
     }
 
     #[test]

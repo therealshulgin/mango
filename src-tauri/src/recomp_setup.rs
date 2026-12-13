@@ -449,13 +449,13 @@ pub struct Prepared {
     pub env: Vec<(String, String)>,
     /// More of it, when the game starts past its launcher.
     pub direct_env: Vec<(String, String)>,
-    /// What its program is told then, ahead of the catalog's own `play_args`.
-    pub direct_args: Vec<String>,
+    /// Its ROM, for a program that is told of it then.
+    pub rom_arg: Option<String>,
 }
 
 impl Prepared {
     pub fn nothing() -> Self {
-        Prepared { ready: true, env: Vec::new(), direct_env: Vec::new(), direct_args: Vec::new() }
+        Prepared { ready: true, env: Vec::new(), direct_env: Vec::new(), rom_arg: None }
     }
 }
 
@@ -484,7 +484,7 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         // Their Linux builds are not all as recent: an early one knows its ROM as its first argument
         // alone, and takes `--no-launcher` for one
         if cfg!(not(windows)) && setup == Some(Setup::SnesRecomp) {
-            prepared.direct_args.push(rom.to_string_lossy().into_owned());
+            prepared.rom_arg = Some(rom.to_string_lossy().into_owned());
         }
         if setup.is_some_and(Setup::reads_rom_cfg) {
             name_rom_in_cfg(&dir, &rom);

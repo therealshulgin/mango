@@ -133,6 +133,42 @@ fn a_release_brings_its_rights_and_its_links_into_the_game_folder() {
     assert!(game.join("lib/libSDL3.so").is_file() && game.join("saves/slot1.txt").is_file());
 }
 
+#[test]
+fn the_links_of_a_release_never_lead_out_of_the_game() {
+    // As an AppImage unpacks itself: nothing looked at its links yet
+    let dir = Dir::new();
+    fs::write(dir.0.join("secret"), b"the player's").unwrap();
+    let release = dir.with("squashfs-root", &["AppRun*", "usr/lib/libz.so.1", "usr/share/data.bin"]);
+    for (at, to) in [
+        ("usr/lib/libz.so", "libz.so.1"),
+        ("usr/lib64", "lib"),
+        ("data", "usr/share"),
+        ("hosts", "/etc/hosts"),
+        ("out", "../secret"),
+        ("gone", "nowhere"),
+    ] {
+        std::os::unix::fs::symlink(to, release.join(at)).unwrap();
+    }
+    let game = dir.with("Game", &[]);
+    let mut journal = OverlayJournal::default();
+    overlay_release(&release, &game, &mut journal).unwrap();
+    journal.commit();
+    assert_eq!(fs::read_link(game.join("usr/lib/libz.so")).unwrap(), Path::new("libz.so.1"));
+    assert_eq!(fs::read_link(game.join("usr/lib64")).unwrap(), Path::new("lib"));
+    assert!(game.join("data/data.bin").is_file());
+    for out in ["hosts", "out", "gone"] {
+        assert!(fs::symlink_metadata(game.join(out)).is_err(), "{out}");
+    }
+    // Where a link cannot be made, a folder in its place for one, what it leads to comes instead
+    let other = dir.with("Other", &["data/mine.txt", "usr/lib64/old.so"]);
+    let mut journal = OverlayJournal::default();
+    overlay_release(&release, &other, &mut journal).unwrap();
+    assert!(other.join("data/data.bin").is_file() && other.join("data/mine.txt").is_file());
+    assert!(other.join("usr/lib64/libz.so").is_file() && !other.join("usr/lib64/libz.so").is_symlink());
+    journal.rollback();
+    assert!(!other.join("data/data.bin").exists() && other.join("data/mine.txt").is_file());
+}
+
 /// Installs and starts a project for real: `MANGO_LIVE_REPO=owner/name`, its release read on GitHub.
 #[tokio::test]
 #[ignore]

@@ -84,6 +84,17 @@ pub fn direct_args(game: &GameEntry) -> Vec<String> {
     }
 }
 
+/// The arguments that start a game past its project's own screen: its ROM, which an early Linux
+/// build only knows as the first one, what the player typed, then `direct`. What the player typed
+/// already is not said twice.
+pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<String>) -> Vec<String> {
+    let is_rom = |arg: &String| [".sfc", ".smc"].iter().any(|ext| arg.to_lowercase().ends_with(ext));
+    let rom = rom.filter(|_| !typed.iter().any(is_rom));
+    let said = direct.first().is_some_and(|first| typed.contains(first));
+    let direct = if said { Vec::new() } else { direct };
+    rom.into_iter().chain(typed).chain(direct).collect()
+}
+
 /// Starts the game's program: it, its number, and whether Windows asked for an administrator.
 async fn start(game: &GameEntry) -> Result<(Child, u32, bool), String> {
     let exe_path = Path::new(&game.exe_path);
@@ -284,5 +295,24 @@ mod tests {
         assert!(direct_args(&game("recomp_manifest", Some("Zelda64Recomp/Zelda64Recomp"))).is_empty());
         assert!(direct_args(&game("recomp_manifest", Some("someone/unknown"))).is_empty());
         assert!(direct_args(&game("emulated", None)).is_empty());
+    }
+
+    #[test]
+    fn a_rom_comes_first_and_nothing_is_said_twice() {
+        let list = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let told = |typed: &[&str], rom: Option<&str>, direct: &[&str]| {
+            past_its_screen(list(typed), rom.map(String::from), list(direct))
+        };
+        let rom = Some("/games/smw/smw.sfc");
+        assert_eq!(told(&[], rom, &["--no-launcher"]), ["/games/smw/smw.sfc", "--no-launcher"]);
+        assert_eq!(told(&["--fullscreen"], rom, &["--no-launcher"]), ["/games/smw/smw.sfc", "--fullscreen", "--no-launcher"]);
+        // Typed already, or nothing more to say: the ROM is told all the same
+        assert_eq!(told(&["--no-launcher"], rom, &["--no-launcher"]), ["/games/smw/smw.sfc", "--no-launcher"]);
+        assert_eq!(told(&[], rom, &[]), ["/games/smw/smw.sfc"]);
+        // The player's own ROM stays the one
+        assert_eq!(told(&["/hacks/Kaizo.SMC"], rom, &["--no-launcher"]), ["/hacks/Kaizo.SMC", "--no-launcher"]);
+        // Windows, and the N64 recomps
+        assert_eq!(told(&[], None, &["--game", "bt"]), ["--game", "bt"]);
+        assert_eq!(told(&["--game", "bk"], None, &["--game", "bt"]), ["--game", "bk"]);
     }
 }

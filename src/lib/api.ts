@@ -15,7 +15,6 @@ import type {
   DumpCandidate,
   DumpFolder,
   DllInfo,
-  EmulationStatus,
   GameEntry,
   GameGraphicsPreview,
   GameLogsResponse,
@@ -90,9 +89,8 @@ export const api = {
   launchGame: (gameId: string, projectScreen = false) =>
     invoke<void>("launch_game", { gameId, projectScreen }),
 
-  emulationStatus: () => invoke<EmulationStatus>("emulation_status"),
   installEmulationEngine: (console: string) =>
-    invoke<EmulationStatus>("install_emulation_engine", { console }),
+    invoke<void>("install_emulation_engine", { console }),
   stopGame: (gameId: string) => invoke<void>("stop_game", { gameId }),
 
   readIni: (path: string) => invoke<Record<string, string>>("read_ini", { path }),
@@ -308,7 +306,11 @@ export function formatRoom(bytes: number, lang: "fr" | "en" = "fr"): string {
   return `${digits.format(value)} ${unit}`;
 }
 
-const pathKey = (path: string) => path.trim().replace(/[\\/]+$/, "").toLowerCase();
+/** A path to compare with others: on Linux, another case is another file. */
+const pathKey = (path: string) => {
+  const plain = path.trim().replace(/[\\/]+$/, "");
+  return LINUX ? plain : plain.toLowerCase();
+};
 
 export const samePath = (a: string, b: string): boolean => pathKey(a) === pathKey(b);
 

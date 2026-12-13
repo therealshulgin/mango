@@ -247,6 +247,27 @@ fn the_exe_stays_as_it_was_when_the_new_one_cannot_take_its_place() {
 }
 
 #[test]
+#[cfg(windows)]
+fn an_antivirus_reading_the_new_exe_is_waited_for() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = temp_dir();
+    let exe = dir.join("Mango.exe");
+    let part = swap::download_path(&exe);
+    fs::write(&exe, b"the old Mango").unwrap();
+    fs::write(&part, b"the new Mango").unwrap();
+    let held = fs::OpenOptions::new().read(true).share_mode(1).open(&part).unwrap();
+    let reader = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        drop(held);
+    });
+    swap::replace(&exe, &part).unwrap();
+    assert_eq!(fs::read(&exe).unwrap(), b"the new Mango");
+    assert_eq!(fs::read(swap::old_path(&exe)).unwrap(), b"the old Mango");
+    reader.join().unwrap();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn mango_knows_whether_it_may_write_beside_its_exe() {
     let dir = temp_dir();
     let exe = dir.join("Mango.exe");

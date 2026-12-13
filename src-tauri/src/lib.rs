@@ -124,7 +124,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             #[cfg(not(windows))]
             if let tauri::WindowEvent::Focused(in_front) = event {
-                pads::IN_FRONT.store(*in_front, std::sync::atomic::Ordering::Relaxed);
+                pads::set_in_front(*in_front);
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if updater::holds_mango_open() {
@@ -198,7 +198,6 @@ pub fn run() {
             commands::updates::stop_prepare,
             commands::closing::stay_open,
             commands::closing::close_mango,
-            commands::emulation::emulation_status,
             commands::emulation::install_emulation_engine,
             commands::self_update::check_mango_update,
             commands::self_update::install_mango_update,

@@ -190,14 +190,6 @@ pub enum AdapterKind {
     Emulated,
 }
 
-/// The emulator Mango installs for the N64, as the settings show it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EmulationStatus {
-    pub engine: String,
-    pub version: String,
-    pub installed: bool,
-}
-
 /// The ROM behind an emulated game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RomRef {

@@ -7,16 +7,36 @@
 
 use serde::Serialize;
 use std::fs::{self, File};
-use std::io::Read;
-use std::os::fd::AsRawFd;
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 /// Mango's window has the keyboard: what is pressed is for it. A game gets the controllers alone.
-pub static IN_FRONT: AtomicBool = AtomicBool::new(true);
+static IN_FRONT: AtomicBool = AtomicBool::new(true);
+
+/// Rung as Mango comes back to the front, to tell the page at once what is held down then. It went
+/// by what was held as Mango left until then, for half a second: the selection moved by itself.
+static BELL: OnceLock<Option<File>> = OnceLock::new();
+
+fn new_bell() -> Option<File> {
+    // SAFETY: takes nothing, and gives a file of its own or a negative number
+    let bell = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
+    // SAFETY: just opened, for this `File` alone
+    (bell >= 0).then(|| unsafe { File::from_raw_fd(bell) })
+}
+
+/// Mango's window came to the front, or left it.
+pub fn set_in_front(now: bool) {
+    IN_FRONT.store(now, Ordering::Relaxed);
+    if let Some(mut bell) = BELL.get_or_init(new_bell).as_ref().filter(|_| now) {
+        let _ = bell.write_all(&1u64.to_ne_bytes());
+    }
+}
 
 /// Controllers are looked for this often: one just plugged in, one the session just opened to the
 /// player.
@@ -218,14 +238,20 @@ fn look_for(devices: &mut Vec<Device>, folder: &Path) {
     devices.extend(paths.iter().filter_map(|path| Device::open(path)));
 }
 
-/// Waits until one of the controllers has something to say, or `limit`.
-fn wait(devices: &[Device], limit: Duration) {
+/// Waits until one of the controllers has something to say, the bell rings, or `limit`.
+fn wait(devices: &[Device], bell: Option<&File>, limit: Duration) {
     let mut watched: Vec<libc::pollfd> = devices
         .iter()
-        .map(|d| libc::pollfd { fd: d.file.as_raw_fd(), events: libc::POLLIN, revents: 0 })
+        .map(|d| &d.file)
+        .chain(bell)
+        .map(|file| libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLIN, revents: 0 })
         .collect();
     // SAFETY: as many entries as told, alive for the call
     unsafe { libc::poll(watched.as_mut_ptr(), watched.len() as libc::nfds_t, limit.as_millis() as i32) };
+    // Heard: it is silent again until the next time
+    if let Some(mut bell) = bell {
+        let _ = bell.read(&mut [0; 8]);
+    }
 }
 
 /// Tells the page (`pad`) what the controller in hand does, as long as Mango is in front.
@@ -241,7 +267,7 @@ pub fn watch(app: AppHandle) {
                 look_for(&mut devices, Path::new("/dev/input"));
                 scanned = Some(Instant::now());
             }
-            wait(&devices, Duration::from_millis(500));
+            wait(&devices, BELL.get_or_init(new_bell).as_ref(), Duration::from_millis(500));
             let mut touched = None;
             devices.retain_mut(|device| match device.read() {
                 Some(changed) => {
@@ -300,6 +326,21 @@ mod tests {
         assert!(state.take(EV_ABS, ABS_HAT0X, 0) && state.take(EV_ABS, ABS_HAT0Y, 0));
         assert!(state.take(EV_KEY, 0x220, 1));
         assert_eq!(state.pad.buttons, 1 << 12);
+    }
+
+    #[test]
+    fn the_bell_ends_a_wait_once() {
+        let bell = new_bell().unwrap();
+        let waited = |limit: u64| {
+            let from = Instant::now();
+            wait(&[], Some(&bell), Duration::from_millis(limit));
+            from.elapsed()
+        };
+        for _ in 0..2 {
+            (&bell).write_all(&1u64.to_ne_bytes()).unwrap();
+        }
+        assert!(waited(5000) < Duration::from_secs(1));
+        assert!(waited(60) >= Duration::from_millis(50));
     }
 
     #[test]

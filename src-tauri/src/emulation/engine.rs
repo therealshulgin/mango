@@ -4,6 +4,7 @@
 //! remote catalog) once its command line and config format have been checked.
 
 use crate::config::{app_data_dir, engines_dir};
+use crate::guards::retrying;
 use crate::runtimes;
 use crate::updater::{download_file, emit_failure, emit_progress, emit_warning, ProgressText};
 use serde_json::json;
@@ -115,13 +116,14 @@ pub fn is_installed(pin: &EnginePin) -> bool {
     fs::metadata(exe_path(pin)).is_ok_and(|m| m.is_file() && m.len() == pin.size)
 }
 
-/// An earlier version of the engine is in place: Mango updated itself, and its pin with it.
+/// An earlier version of the engine is in place: Mango updated itself, and its pin with it. One
+/// from a zip is whole when it says which.
 pub fn has_earlier(pin: &EnginePin) -> bool {
-    exe_path(pin).is_file() && !is_installed(pin)
+    let whole = pin.archive.is_none() || engine_dir(pin).join(UNPACKED).is_file();
+    exe_path(pin).is_file() && whole && !is_installed(pin)
 }
 
 /// The files of an engine's zip, without its own folder and those Mango leaves out, into `dir`.
-/// What is already there (the saves) stays.
 fn unpack(zip_path: &Path, dir: &Path, archive: &Archive) -> Result<(), String> {
     let failed = |e: &dyn std::fmt::Display| format!("EMU_ENGINE_FAILED|{e}");
     let file = File::open(zip_path).map_err(|e| failed(&e))?;
@@ -149,6 +151,29 @@ fn unpack(zip_path: &Path, dir: &Path, archive: &Archive) -> Result<(), String> 
         io::copy(&mut entry, &mut out).map_err(|e| failed(&e))?;
     }
     Ok(())
+}
+
+/// Puts the files unpacked in `new` in `dir`, the engine's folder, over those of an earlier version;
+/// what else is there (the saves) stays. The program goes first: while a game is played with it, it
+/// cannot be replaced, and the earlier version stays whole.
+fn put_in_place(new: &Path, dir: &Path, pin: &EnginePin) -> Result<(), String> {
+    let failed = |e: &dyn std::fmt::Display| format!("EMU_ENGINE_FAILED|{e}");
+    let put = |rel: &Path| {
+        let to = dir.join(rel);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(|e| failed(&e))?;
+        }
+        retrying(|| fs::rename(new.join(rel), &to))
+            .or_else(|_| fs::copy(new.join(rel), &to).map(|_| ()))
+            .map_err(|e| failed(&e))
+    };
+    put(Path::new(pin.file_name))?;
+    // Cut short from here on, it is no version's until it is installed again
+    let _ = fs::remove_file(dir.join(UNPACKED));
+    for entry in walkdir::WalkDir::new(new).into_iter().flatten().filter(|e| e.file_type().is_file()) {
+        put(entry.path().strip_prefix(new).map_err(|e| failed(&e))?)?;
+    }
+    fs::write(dir.join(UNPACKED), pin.sha256).map_err(|e| failed(&e))
 }
 
 /// Uppercase hex of a digest.
@@ -264,11 +289,13 @@ async fn install_from(
     let dir = engine_dir(pin);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if let Some(archive) = pin.archive {
-        let (zip, into) = (part.clone(), dir.clone());
-        tokio::task::spawn_blocking(move || unpack(&zip, &into, &archive))
-            .await
-            .map_err(|e| e.to_string())??;
-        fs::write(dir.join(UNPACKED), pin.sha256).map_err(|e| e.to_string())?;
+        let (zip, new, owned) = (part.clone(), staging.join("unpacked"), *pin);
+        tokio::task::spawn_blocking(move || {
+            unpack(&zip, &new, &archive)?;
+            put_in_place(&new, &dir, &owned)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         let done = ProgressText::with("progress.engineInstalled", engine);
         emit_progress(app, game_id, title, "done", 1.0, done, None, true);
         return Ok(exe_path(pin));
@@ -407,6 +434,9 @@ mod tests {
         assert!(has_earlier(&zip_pin));
         fs::write(engine_dir(&zip_pin).join(UNPACKED), ARES.sha256).unwrap();
         assert!(!has_earlier(&zip_pin) && is_installed(&zip_pin));
+        // Cut short as it was put in place: no version's
+        fs::remove_file(engine_dir(&zip_pin).join(UNPACKED)).unwrap();
+        assert!(!has_earlier(&zip_pin) && !is_installed(&zip_pin));
         for pin in [&exe_pin, &zip_pin] {
             let _ = fs::remove_dir_all(engine_dir(pin));
         }
@@ -430,16 +460,49 @@ mod tests {
             zip.write_all(data).unwrap();
         }
         zip.finish().unwrap();
+        let new = root.join("staging").join("unpacked");
+        unpack(&zip_path, &new, &ARES.archive.unwrap()).unwrap();
+        assert_eq!(fs::read(new.join("ares.exe")).unwrap(), b"exe");
+        assert!(new.join("Database").join("Super Famicom.bml").is_file());
+        assert!(!new.join("Shaders").exists() && !new.join("elsewhere.txt").exists());
+        assert!(walkdir::WalkDir::new(&root).into_iter().flatten().all(|e| e.file_name() != "evil.txt"));
+
+        // Over an earlier version, whose saves stay
         let dir = root.join("engine");
         fs::create_dir_all(dir.join("saves")).unwrap();
         fs::write(dir.join("saves").join("game.ram"), b"save").unwrap();
-        unpack(&zip_path, &dir, &ARES.archive.unwrap()).unwrap();
+        fs::write(dir.join("ares.exe"), b"earlier").unwrap();
+        fs::write(dir.join(UNPACKED), "00").unwrap();
+        put_in_place(&new, &dir, &ARES).unwrap();
         assert_eq!(fs::read(dir.join("ares.exe")).unwrap(), b"exe");
         assert!(dir.join("Database").join("Super Famicom.bml").is_file());
-        assert!(!dir.join("Shaders").exists());
-        assert!(!root.join("evil.txt").exists() && !dir.join("elsewhere.txt").exists());
-        // The saves stay
         assert_eq!(fs::read(dir.join("saves").join("game.ram")).unwrap(), b"save");
+        assert_eq!(fs::read_to_string(dir.join(UNPACKED)).unwrap(), ARES.sha256);
+    }
+
+    /// A game is played with the earlier version as the new one comes.
+    #[test]
+    #[cfg(windows)]
+    fn an_engine_in_use_stays_whole() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = temp_dir("in-use");
+        let (new, dir) = (root.join("new"), root.join("engine"));
+        for (folder, data) in [(&new, &b"new"[..]), (&dir, b"earlier")] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("ares.exe"), data).unwrap();
+            fs::write(folder.join("SDL3.dll"), data).unwrap();
+        }
+        fs::write(dir.join(UNPACKED), "00").unwrap();
+        // As Windows holds a program it runs: read by all, replaced by none
+        let running = fs::OpenOptions::new().read(true).share_mode(1).open(dir.join("ares.exe")).unwrap();
+        assert!(put_in_place(&new, &dir, &ARES).unwrap_err().starts_with("EMU_ENGINE_FAILED|"));
+        for file in ["ares.exe", "SDL3.dll"] {
+            assert_eq!(fs::read(dir.join(file)).unwrap(), b"earlier", "{file}");
+        }
+        assert_eq!(fs::read_to_string(dir.join(UNPACKED)).unwrap(), "00", "still the earlier version");
+        drop(running);
+        put_in_place(&new, &dir, &ARES).unwrap();
+        assert_eq!(fs::read(dir.join("SDL3.dll")).unwrap(), b"new");
     }
 
     #[test]

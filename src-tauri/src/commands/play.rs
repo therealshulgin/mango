@@ -74,11 +74,8 @@ pub async fn launch_game(
     let direct_now = prepared.ready && config.direct_play && !project_screen.unwrap_or(false);
     if direct_now {
         game.launch_env.extend(prepared.direct_env);
-    }
-    let direct = launcher::direct_args(&game);
-    if direct_now && direct.first().is_some_and(|first| !game.launch_args.contains(first)) {
-        game.launch_args.extend(prepared.direct_args);
-        game.launch_args.extend(direct);
+        let direct = launcher::direct_args(&game);
+        game.launch_args = launcher::past_its_screen(game.launch_args, prepared.rom_arg, direct);
     }
 
     launcher::launch_game_process(app, game, minimize).await

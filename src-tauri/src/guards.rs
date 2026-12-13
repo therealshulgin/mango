@@ -253,20 +253,11 @@ pub(crate) fn ensure_allowed_image_path(state: &AppState, raw_path: &str) -> Res
     Err("PATH_NOT_ALLOWED".into())
 }
 
+/// A program of the game's own folders, which the player may pick to start it.
 pub(crate) fn is_allowed_game_executable(exe: &Path, install_dir: &str, data_dir: &str) -> bool {
-    if !exe.is_file() {
-        return false;
-    }
-    let ext_ok = exe
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| {
-            s.eq_ignore_ascii_case("exe")
-                || s.eq_ignore_ascii_case("cmd")
-                || s.eq_ignore_ascii_case("bat")
-        })
-        .unwrap_or(false);
-    if !ext_ok {
+    let name = exe.file_name().unwrap_or_default().to_string_lossy();
+    // On Linux a program has any name: what it holds tells
+    if !exe.is_file() || !crate::system::starts(&name) || cfg!(not(windows)) && !crate::system::is_program(exe) {
         return false;
     }
     let Ok(canon_exe) = std::fs::canonicalize(exe) else {
@@ -277,4 +268,34 @@ pub(crate) fn is_allowed_game_executable(exe: &Path, install_dir: &str, data_dir
         .filter(|d| !d.trim().is_empty())
         .filter_map(|d| std::fs::canonicalize(d).ok())
         .any(|root| path_starts_with_ci(&canon_exe, &root))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::system::test_kit::{exe, PROGRAM};
+
+    #[test]
+    fn a_game_s_program_is_picked_in_its_own_folder() {
+        let root = std::env::temp_dir().join(format!("mango-guards-{}", uuid::Uuid::new_v4()));
+        let game = root.join("Game");
+        std::fs::create_dir_all(game.join("bin")).unwrap();
+        for path in [game.join("bin").join(exe("game")), root.join(exe("other"))] {
+            std::fs::write(path, PROGRAM).unwrap();
+        }
+        std::fs::write(game.join("readme.txt"), b"read me").unwrap();
+        let allowed = |path: &Path| is_allowed_game_executable(path, &game.to_string_lossy(), "");
+        assert!(allowed(&game.join("bin").join(exe("game"))));
+        assert!(!allowed(&game.join("readme.txt")), "no program");
+        assert!(!allowed(&game.join(exe("gone"))), "not there");
+        assert!(!allowed(&root.join(exe("other"))), "another folder's");
+        assert!(!allowed(&game.join("..").join(exe("other"))), "another folder's, by a way round");
+        #[cfg(not(windows))]
+        {
+            std::fs::write(game.join("play.sh"), b"#!/bin/sh\n").unwrap();
+            std::fs::write(game.join("setup.exe"), b"MZ").unwrap();
+            assert!(allowed(&game.join("play.sh")) && !allowed(&game.join("setup.exe")));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

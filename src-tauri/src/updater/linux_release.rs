@@ -254,22 +254,36 @@ impl Links {
             return;
         };
         for at in made {
-            if !fs::canonicalize(&at).is_ok_and(|real| real.starts_with(&real_root)) {
+            if within(&at, &real_root).is_none() {
                 let _ = fs::remove_file(&at);
             }
         }
         // A disk without links, exFAT for one, gets copies. One may lead to another: as long as one
-        // more can be made
-        while let Some(i) = to_copy.iter().position(|(at, target)| copy_for_link(at, target, &real_root)) {
-            to_copy.remove(i);
+        // more can be made, the folders once the files in them are
+        for folders in [false, true] {
+            let copy = |(at, target): &(PathBuf, PathBuf)| copy_for_link(at, target, &real_root, folders);
+            while let Some(i) = to_copy.iter().position(copy) {
+                to_copy.remove(i);
+            }
         }
     }
 }
 
-/// Puts at `at` a copy of the file of `root` a link there would lead to. False when there is none.
-fn copy_for_link(at: &Path, target: &Path, root: &Path) -> bool {
-    let file = at.parent().and_then(|dir| fs::canonicalize(dir.join(target)).ok());
-    file.is_some_and(|file| file.starts_with(root) && file.is_file() && fs::copy(file, at).is_ok())
+/// Puts at `at` a copy of what a link there would lead to in `root`: a file or, with `folders`, a
+/// folder. False when there is none.
+fn copy_for_link(at: &Path, target: &Path, root: &Path, folders: bool) -> bool {
+    let Some(leads_to) = at.parent().and_then(|dir| within(&dir.join(target), root)) else {
+        return false;
+    };
+    if leads_to.is_file() {
+        return fs::copy(leads_to, at).is_ok();
+    }
+    folders
+        && files_for_link(at, &leads_to, root).into_iter().fold(false, |copied, (file, rel)| {
+            let to = at.join(rel);
+            let made = to.parent().is_some_and(|dir| fs::create_dir_all(dir).is_ok());
+            made && fs::copy(file, to).is_ok() || copied
+        })
 }
 
 #[cfg(test)]
@@ -322,12 +336,16 @@ mod tests {
         fs::create_dir_all(root.join("lib")).unwrap();
         fs::write(root.join("lib/libSDL3.so.0.4.0"), b"the library").unwrap();
         fs::write(dir.0.join("secret"), b"the player's").unwrap();
-        let copied = |at: &str, target: &str| copy_for_link(&root.join(at), Path::new(target), &root);
+        let copied = |at: &str, target: &str| copy_for_link(&root.join(at), Path::new(target), &root, true);
         // Not before what it leads to
         assert!(!copied("lib/libSDL3.so", "libSDL3.so.0"));
         assert!(copied("lib/libSDL3.so.0", "libSDL3.so.0.4.0") && copied("lib/libSDL3.so", "libSDL3.so.0"));
         assert_eq!(fs::read(root.join("lib/libSDL3.so")).unwrap(), b"the library");
-        assert!(!copied("out", "../secret") && !copied("folder", "lib") && !root.join("out").exists());
+        assert!(!copied("out", "../secret") && !root.join("out").exists());
+        // A folder comes whole, but for one the link lies in
+        assert!(copied("lib64", "lib"));
+        assert_eq!(fs::read(root.join("lib64/libSDL3.so.0")).unwrap(), b"the library");
+        assert!(!copied("here", ".") && !copied("lib/up", "..") && !root.join("here").exists());
     }
 
     #[test]

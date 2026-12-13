@@ -101,10 +101,8 @@ fn library_path() -> PathBuf {
 
 /// Where new recomps go until the player chooses a folder.
 pub fn default_install_dir() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from(r"C:\Games"))
-        .join("Games")
-        .join("Mango")
+    let no_home = if cfg!(windows) { r"C:\" } else { "/" };
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from(no_home)).join("Games").join("Mango")
 }
 
 /// The interface language of a first launch, after the display language of Windows.

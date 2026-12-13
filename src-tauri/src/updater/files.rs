@@ -328,16 +328,35 @@ impl OverlayJournal {
         fs::copy(src, target).map(|_| ()).map_err(failed)
     }
 
-    /// Copies the link `src` to `target`, what is there moved aside first. On a disk without links,
-    /// exFAT for one, the file it leads to is copied in its place.
+    /// Copies the link `src` of the release `root` to `target`, what is there moved aside first. One
+    /// that leads out of the release, or nowhere, is left out: an archive's were already, not those
+    /// an AppImage unpacks by itself. On a disk without links, exFAT for one, what it leads to is
+    /// copied in its place.
     #[cfg(not(windows))]
-    fn copy_link(&mut self, src: &Path, target: &Path) -> Result<(), String> {
+    fn copy_link(&mut self, src: &Path, target: &Path, root: &Path) -> Result<(), String> {
+        let Some(leads_to) = within(src, root) else {
+            return Ok(());
+        };
+        if let Some(parent) = target.parent() {
+            self.create_dir(parent)?;
+        }
         let failed = |e: std::io::Error| format!("COPY_FAILED|{}|{}", target.display(), e);
         let to = fs::read_link(src).map_err(failed)?;
         self.set_aside(target)?;
-        std::os::unix::fs::symlink(to, target)
-            .or_else(|e| if src.is_file() { fs::copy(src, target).map(|_| ()) } else { Err(e) })
-            .map_err(failed)
+        if std::os::unix::fs::symlink(to, target).is_ok() {
+            return Ok(());
+        }
+        if leads_to.is_file() {
+            return fs::copy(&leads_to, target).map(|_| ()).map_err(failed);
+        }
+        for (file, rel) in files_for_link(src, &leads_to, root) {
+            let copy = target.join(rel);
+            if let Some(parent) = copy.parent() {
+                self.create_dir(parent)?;
+            }
+            self.copy_file(&file, &copy)?;
+        }
+        Ok(())
     }
 
     /// Moves the file at `target` aside, if there is one: it goes once the release is kept, and
@@ -390,6 +409,31 @@ impl OverlayJournal {
     }
 }
 
+/// What `path` leads to, when that is in `root`, a real path.
+#[cfg(not(windows))]
+pub(super) fn within(path: &Path, root: &Path) -> Option<PathBuf> {
+    fs::canonicalize(path).ok().filter(|real| real.starts_with(root))
+}
+
+/// The files to copy where `link` would lead to `folder`, each with its place in it: all it holds,
+/// and what its own links to a file of `root` lead to. None for a link to a folder it lies in.
+#[cfg(not(windows))]
+pub(super) fn files_for_link(link: &Path, folder: &Path, root: &Path) -> Vec<(PathBuf, PathBuf)> {
+    if link.parent().and_then(|at| fs::canonicalize(at).ok()).is_none_or(|at| at.starts_with(folder)) {
+        return Vec::new();
+    }
+    walkdir::WalkDir::new(folder)
+        .follow_links(false)
+        .sort_by_file_name()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let file = within(entry.path(), root).filter(|file| file.is_file())?;
+            Some((file, entry.path().strip_prefix(folder).ok()?.to_path_buf()))
+        })
+        .collect()
+}
+
 /// The files a scan reads a game's version in. They are laid last: a game whose update was cut
 /// short (Mango closed, a power cut) still shows the version it had, and is offered it again.
 fn tells_version(rel: &Path) -> bool {
@@ -421,6 +465,8 @@ pub(super) fn overlay_release(
         })
         .unwrap_or_default();
 
+    #[cfg(not(windows))]
+    let real_root = fs::canonicalize(src_root).map_err(|e| e.to_string())?;
     let mut last = Vec::new();
     for entry in walkdir::WalkDir::new(src_root)
         .follow_links(false)
@@ -444,10 +490,7 @@ pub(super) fn overlay_release(
         let target = dst_root.join(rel);
         #[cfg(not(windows))]
         if entry.path_is_symlink() {
-            if let Some(p) = target.parent() {
-                journal.create_dir(p)?;
-            }
-            journal.copy_link(entry.path(), &target)?;
+            journal.copy_link(entry.path(), &target, &real_root)?;
             continue;
         }
         if entry.file_type().is_dir() {

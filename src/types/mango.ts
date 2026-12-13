@@ -19,12 +19,6 @@ export interface RomRef {
 }
 
 /** The emulator Mango installs for the N64. */
-export interface EmulationStatus {
-  engine: string;
-  version: string;
-  installed: boolean;
-}
-
 export interface GlobalGraphicsConfig {
   display_mode: string;
   resolution: string;
