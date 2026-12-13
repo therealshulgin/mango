@@ -7,7 +7,7 @@
 **Un lanceur léger, rapide et élégant - inspiré de la Nintendo Switch 2 - pour gérer, configurer, modder et mettre à jour vos recompilations statiques Nintendo Switch, Switch 2, Nintendo 64 & Super Nintendo sur PC, et jouer à vos jeux Nintendo 64 et Super Nintendo en émulation.**
 
 [![Version](https://img.shields.io/badge/version-0.7.0-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
-[![Plateforme](https://img.shields.io/badge/plateforme-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Plateforme](https://img.shields.io/badge/plateforme-Windows%20%7C%20Linux%20b%C3%AAta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
 [![Licence](https://img.shields.io/badge/licence-GPL--3.0-22C58B?style=for-the-badge)](LICENSE)
 [![Langues](https://img.shields.io/badge/UI-FR%20%7C%20EN-6366F1?style=for-the-badge)](#)
@@ -84,6 +84,10 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 > **Astuce - Mode Portable :** Créez un fichier vide nommé `portable.txt` dans le même dossier que `Mango.exe`. Mango stockera automatiquement toutes ses données dans `./data/`.
 
+### Linux (bêta)
+
+Mango existe aussi en AppImage, à part de la version Windows : la **[bêta Linux](https://github.com/therealshulgin/mango/releases/tag/linux-beta)**. Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule. Elle propose les 211 projets du catalogue qui publient une version Linux, et les jeux N64 émulés. Les jeux SNES émulés et le coffre DLSS / FSR sont réservés à Windows.
+
 ---
 
 ## Recompilations prises en charge
@@ -124,6 +128,8 @@ npx tauri build --no-bundle
 ```
 
 L'exécutable compilé est généré dans `src-tauri/target/release/mango.exe`.
+
+Sous Linux, `libwebkit2gtk-4.1-dev` et `librsvg2-dev` remplacent les outils Visual Studio et WebView2, et `npx tauri build` produit l'AppImage.
 
 ---
 

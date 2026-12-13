@@ -7,7 +7,7 @@
 **A fast, lightweight, Nintendo Switch 2-inspired library, settings manager & updater for static Nintendo Switch, Switch 2, Nintendo 64 and Super Nintendo PC recompilations, and for emulated Nintendo 64 and Super Nintendo games.**
 
 [![Version](https://img.shields.io/badge/version-0.7.0-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
-[![Platform](https://img.shields.io/badge/platform-Windows-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20beta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-22C58B?style=for-the-badge)](LICENSE)
 [![Languages](https://img.shields.io/badge/UI-EN%20%7C%20FR-6366F1?style=for-the-badge)](#)
@@ -84,6 +84,10 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 > **Tip - Portable Mode:** Create an empty file named `portable.txt` in the same folder as `Mango.exe`. Mango will automatically store all settings, artwork, runtimes, and save backups inside `./data/`.
 
+### Linux (Beta)
+
+Mango also comes as an AppImage, apart from the Windows version: the **[Linux beta](https://github.com/therealshulgin/mango/releases/tag/linux-beta)**. Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from then on. It offers the 211 projects of the catalog that publish a Linux build, and emulated N64 games. Emulated SNES games and the DLSS / FSR vault are for Windows only.
+
 ---
 
 ## Supported Recompilations
@@ -124,6 +128,8 @@ npx tauri build --no-bundle
 ```
 
 The compiled executable is output to `src-tauri/target/release/mango.exe`.
+
+On Linux, `libwebkit2gtk-4.1-dev` and `librsvg2-dev` take the place of the Visual Studio tools and WebView2, and `npx tauri build` makes the AppImage.
 
 ---
 
