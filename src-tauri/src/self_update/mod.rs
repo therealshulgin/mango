@@ -2,6 +2,9 @@
 //! signature by the release key covers the exe's version, size and SHA-256. Mango reads the latest
 //! one at start; a newer version is downloaded beside its exe, checked, then put in its place. It
 //! starts at the next launch, or at once through `restart`.
+//!
+//! The Linux beta does the same with its AppImage, from a release of its own whose files each new
+//! beta replaces. A Mango installed another way is updated that way.
 
 mod manifest;
 mod swap;
@@ -21,8 +24,17 @@ use tokio::io::AsyncWriteExt;
 
 /// Where the releases are published.
 const RELEASES: &str = "https://github.com/therealshulgin/mango/releases";
+#[cfg(windows)]
 const MANIFEST_ASSET: &str = "mango-update.json";
-const EXE_ASSET: &str = "Mango.exe";
+#[cfg(windows)]
+const FILE_ASSET: &str = "Mango.exe";
+#[cfg(not(windows))]
+const MANIFEST_ASSET: &str = "mango-update-linux.json";
+#[cfg(not(windows))]
+const FILE_ASSET: &str = "Mango-x86_64.AppImage";
+/// The tag of the Linux beta's release.
+#[cfg(not(windows))]
+const BETA: &str = "linux-beta";
 /// A manifest is a few hundred bytes.
 const MAX_MANIFEST: usize = 16 * 1024;
 /// Given to the Mango a restart starts, with the process id of the one that leaves.
@@ -66,12 +78,24 @@ impl Source {
         }
     }
 
+    #[cfg(windows)]
     fn manifest_url(&self) -> String {
         format!("{}/latest/download/{MANIFEST_ASSET}", self.base)
     }
 
-    fn exe_url(&self, version: Version) -> String {
-        format!("{}/download/v{version}/{EXE_ASSET}", self.base)
+    #[cfg(windows)]
+    fn file_url(&self, version: Version) -> String {
+        format!("{}/download/v{version}/{FILE_ASSET}", self.base)
+    }
+
+    #[cfg(not(windows))]
+    fn manifest_url(&self) -> String {
+        format!("{}/download/{BETA}/{MANIFEST_ASSET}", self.base)
+    }
+
+    #[cfg(not(windows))]
+    fn file_url(&self, _version: Version) -> String {
+        format!("{}/download/{BETA}/{FILE_ASSET}", self.base)
     }
 
     /// A server on this PC is reached directly: no proxy, and no check that its address is public.
@@ -132,7 +156,7 @@ async fn latest_manifest(source: &Source, key: &[u8; 32]) -> Result<Option<Manif
 async fn download(source: &Source, found: &Manifest, dest: &Path) -> Result<(), String> {
     let resp = source
         .client(None)?
-        .get(source.exe_url(found.version))
+        .get(source.file_url(found.version))
         .send()
         .await
         .and_then(|resp| resp.error_for_status())
@@ -179,7 +203,7 @@ pub async fn check() -> Result<Option<MangoUpdate>, String> {
     if cfg!(debug_assertions) && !source.local {
         return Ok(None);
     }
-    let Some(current) = Version::current() else {
+    let (Some(current), Some(exe)) = (Version::current(), crate::system::own_update_file()) else {
         return Ok(None);
     };
     let Some(found) = latest_manifest(&source, &RELEASE_KEY).await? else {
@@ -188,7 +212,6 @@ pub async fn check() -> Result<Option<MangoUpdate>, String> {
     if found.version <= current {
         return Ok(None);
     }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let update = MangoUpdate {
         version: found.version.to_string(),
         can_install: swap::can_write_beside(&exe),
@@ -220,7 +243,7 @@ pub async fn install() -> Result<MangoUpdate, String> {
         return Ok(ready(version));
     }
     let found = lock(&FOUND).clone().ok_or("SELF_UPDATE_NONE")?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::system::own_update_file().ok_or("SELF_UPDATE_NONE")?;
     let part = swap::download_path(&exe);
     let put_in_place = async {
         download(&Source::get(), &found, &part).await?;
@@ -240,7 +263,9 @@ pub async fn install() -> Result<MangoUpdate, String> {
 /// Starts the new Mango, which waits for this one to end, then ends this one.
 pub fn restart(app: &tauri::AppHandle) -> Result<(), String> {
     let (_, exe) = lock(&READY).clone().ok_or("SELF_UPDATE_NONE")?;
-    std::process::Command::new(&exe)
+    let mut command = std::process::Command::new(&exe);
+    crate::system::own_env(&mut command);
+    command
         .arg(AFTER_UPDATE)
         .arg(std::process::id().to_string())
         .spawn()
@@ -281,11 +306,21 @@ fn wait_for_exit(pid: u32, limit: Duration) {
 }
 
 #[cfg(not(windows))]
-fn wait_for_exit(_pid: u32, _limit: Duration) {}
+fn wait_for_exit(pid: u32, limit: Duration) {
+    // "4242 (mango) S 1 ...": `Z` once ended, until the program that started it takes note
+    let runs = || {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        stat.rsplit_once(") ").is_some_and(|(_, state)| !state.starts_with(['Z', 'X']))
+    };
+    let until = std::time::Instant::now() + limit;
+    while runs() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
 
 /// What the last update left beside the exe goes, in the background.
 pub fn clean_up() {
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(exe) = crate::system::own_update_file() {
         std::thread::spawn(move || swap::clean_leftovers(&exe));
     }
 }

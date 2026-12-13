@@ -101,6 +101,16 @@ pub fn open_folder(state: State<AppState>, path: String) -> Result<(), String> {
     crate::system::open_folder(&target).map_err(|e| e.to_string())
 }
 
+/// Opens a page in the player's browser. The interface's own way would give it the environment of
+/// Mango's AppImage, whose libraries a browser must not load.
+#[cfg(not(windows))]
+#[tauri::command]
+pub fn open_link(url: String) -> Result<(), String> {
+    let page = reqwest::Url::parse(&url).ok().filter(|url| matches!(url.scheme(), "https" | "http"));
+    let page = page.ok_or("PATH_NOT_ALLOWED")?;
+    crate::system::open(page.as_str().as_ref()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn create_shortcut(
     state: State<'_, AppState>,

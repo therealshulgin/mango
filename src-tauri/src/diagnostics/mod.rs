@@ -26,7 +26,7 @@ const MAX_LOG_READ_BYTES: u64 = 16 * 1024 * 1024;
 
 pub fn collect_system_diagnostics() -> SystemDiagnostics {
     SystemDiagnostics {
-        mango_version: env!("CARGO_PKG_VERSION").to_string(),
+        mango_version: crate::version().to_string(),
         portable_mode: is_portable_mode(),
         data_dir: app_data_dir().to_string_lossy().to_string(),
         os_info: here::os_info(),

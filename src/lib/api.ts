@@ -1,7 +1,9 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { homeDir } from "@tauri-apps/api/path";
 import { open as openDialog, type OpenDialogOptions } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { LINUX } from "./system";
 import type {
   AddManualGameRequest,
   ApplyGraphicsResult,
@@ -49,7 +51,9 @@ async function pickOne(options: OpenDialogOptions): Promise<string | null> {
   if (picking) return null;
   picking = true;
   try {
-    const res: string | string[] | null = await openDialog(options);
+    // Left to itself, GTK opens on the files used last, where there is no folder to pick
+    const from = LINUX ? await homeDir().catch(() => undefined) : undefined;
+    const res: string | string[] | null = await openDialog({ defaultPath: from, ...options });
     return typeof res === "string" ? res : null;
   } finally {
     picking = false;
@@ -98,7 +102,7 @@ export const api = {
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   openExternalUrl: async (url: string) => {
     if (!isWebUrl(url)) throw new Error(`Invalid URL: ${url}`);
-    await openUrl(url);
+    await (LINUX ? invoke("open_link", { url }) : openUrl(url));
   },
 
   checkMangoUpdate: () => invoke<MangoUpdate | null>("check_mango_update"),

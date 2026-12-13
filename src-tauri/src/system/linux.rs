@@ -120,12 +120,18 @@ pub(crate) fn let_run(path: &Path) {
     }
 }
 
+/// The file Mango's own updates replace: its AppImage. Installed another way, it is updated that way.
+pub(crate) fn own_update_file() -> Option<PathBuf> {
+    let variable = |name| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
+    let (file, dir) = (variable("APPIMAGE")?, variable("APPDIR")?);
+    // Started from a terminal or a file manager that is an AppImage itself, Mango has its variables
+    let exe = std::env::current_exe().ok()?;
+    exe.starts_with(fs::canonicalize(&dir).unwrap_or(dir)).then_some(file)
+}
+
 /// The file the player starts Mango from: its AppImage, or its program where it is installed.
 pub(crate) fn own_file() -> Option<PathBuf> {
-    std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|file| file.is_absolute())
-        .or_else(|| std::env::current_exe().ok())
+    own_update_file().or_else(|| std::env::current_exe().ok())
 }
 
 /// With NVIDIA's own driver, WebKit's fast path leaves the window blank or ends it. Set before the
@@ -149,15 +155,19 @@ pub(crate) fn prepare_window() {
 }
 
 /// What Mango's AppImage sets for Mango alone, besides the lists of folders it adds its own to.
-const MANGO_ONLY: [&str; 16] = [
-    "APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_BACKEND", "GDK_PIXBUF_MODULE_FILE", "GIO_EXTRA_MODULES",
-    "GSETTINGS_SCHEMA_DIR", "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SCANNER",
-    "GTK_DATA_PREFIX", "GTK_EXE_PREFIX", "GTK_IM_MODULE_FILE", "GTK_PATH", "GTK_THEME",
+const MANGO_ONLY: [&str; 17] = [
+    "APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_PIXBUF_MODULE_FILE", "GIO_EXTRA_MODULES", "GSETTINGS_SCHEMA_DIR",
+    "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SCANNER", "GST_REGISTRY_REUSE_PLUGIN_SCANNER",
+    "GTK_DATA_PREFIX", "GTK_EXE_PREFIX", "GTK_IM_MODULE_FILE", "GTK_PATH", "GTK_THEME", "PYTHONDONTWRITEBYTECODE",
 ];
 
 /// Gives `command` the player's own environment. Mango's AppImage points its libraries and its GTK
-/// at its own folder: a game would load those instead of the system's, and fail to start.
+/// at its own folder: a game would load those instead of the system's, and fail to start. Nor does
+/// it start there: what stays open would keep the AppImage in use after Mango.
 pub(crate) fn own_env(command: &mut Command) {
+    if command.get_current_dir().is_none() {
+        command.current_dir(dirs::home_dir().filter(|home| home.is_dir()).unwrap_or_else(|| "/".into()));
+    }
     // Tauri's, for its own window
     command.env_remove("WEBKIT_GST_ALLOWED_URI_PROTOCOLS");
     for name in SET_FOR_THE_WINDOW.get().into_iter().flatten() {
@@ -188,7 +198,11 @@ fn without_appdir(
         if !folders.iter().any(|f| ours(f)) {
             return None;
         }
-        let left = folders.into_iter().filter(|f| !ours(f) && !f.as_os_str().is_empty());
+        let mut left: Vec<_> = folders.into_iter().filter(|f| !ours(f) && !f.as_os_str().is_empty()).collect();
+        // There, the AppImage names the system's folder too, ahead of the player's own list
+        if name == "XDG_DATA_DIRS" && left.first().is_some_and(|first| first == Path::new("/usr/share")) {
+            left.remove(0);
+        }
         let left = std::env::join_paths(left).ok().filter(|l| !l.is_empty());
         Some((name, left))
     })
@@ -210,10 +224,17 @@ fn has_joystick(devices: &str) -> bool {
 
 /// Opens a folder in the player's file manager.
 pub(crate) fn open_folder(dir: &Path) -> std::io::Result<()> {
+    open(dir.as_os_str())
+}
+
+/// Opens a folder or a page with the program the player uses for it.
+pub(crate) fn open(target: &OsStr) -> std::io::Result<()> {
     let mut command = Command::new("xdg-open");
-    command.arg(dir);
+    command.arg(target);
     own_env(&mut command);
-    command.spawn().map(|_| ())
+    let mut opener = command.spawn()?;
+    std::thread::spawn(move || opener.wait());
+    Ok(())
 }
 
 #[cfg(test)]
@@ -287,7 +308,8 @@ mod tests {
             ("APPDIR", appdir),
             ("GTK_THEME", "Adwaita"),
             ("HOME", "/home/player"),
-            ("XDG_DATA_DIRS", "/usr/local/share:/usr/share"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_MangoAbc/usr/share/:/usr/share:/usr/local/share:/usr/share"),
+            ("GDK_BACKEND", "x11"),
             // Another folder whose name only starts the same
             ("OTHER", "/tmp/.mount_MangoAbcdef/lib"),
         ];
@@ -303,6 +325,7 @@ mod tests {
                 (text("LD_LIBRARY_PATH"), Some(text("/opt/cuda/lib"))),
                 (text("PATH"), Some(text("/usr/local/bin:/usr/bin"))),
                 (text("PYTHONHOME"), None),
+                (text("XDG_DATA_DIRS"), Some(text("/usr/local/share:/usr/share"))),
             ]
         );
     }

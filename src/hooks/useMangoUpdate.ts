@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
+import { LINUX } from "../lib/system";
 import type { MangoUpdate } from "../types/mango";
 
-/** Where a player gets the new version when Mango may not replace its own exe. */
-const RELEASE_PAGE = "https://github.com/therealshulgin/mango/releases/latest";
+/** Where a player gets the new version when Mango may not replace its own exe. The Linux beta has a release of its own. */
+const RELEASE_PAGE = `https://github.com/therealshulgin/mango/releases/${LINUX ? "tag/linux-beta" : "latest"}`;
 
 /**
  * Mango's own update, looked for once at start. With the setting on, a newer version is put in

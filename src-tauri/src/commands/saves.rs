@@ -190,9 +190,5 @@ pub fn open_backups_folder(state: State<AppState>, game_id: String) -> Result<()
     if !dir.is_dir() {
         return Err("PATH_NOT_ALLOWED".into());
     }
-    std::process::Command::new("explorer.exe")
-        .arg(&dir)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    crate::system::open_folder(&dir).map_err(|e| e.to_string())
 }

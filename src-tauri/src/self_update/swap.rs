@@ -1,5 +1,5 @@
-//! Mango's exe and the new one, side by side. Windows lets a running exe be renamed, not deleted:
-//! the old one moves aside as `<exe>.old`, and goes at the next start.
+//! Mango's exe, or its AppImage, and the new one, side by side. Windows lets a running exe be
+//! renamed, not deleted: the old one moves aside as `<exe>.old`, and goes at the next start.
 
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
@@ -44,6 +44,11 @@ pub(super) fn replace(exe: &Path, downloaded: &Path) -> Result<(), String> {
             return Err(format!("DELETE_FAILED|{}|{}", old.display(), e));
         }
         _ => {}
+    }
+    // A download has no right to be started, where that is one
+    #[cfg(not(windows))]
+    if let Ok(meta) = fs::metadata(exe) {
+        let _ = fs::set_permissions(downloaded, meta.permissions());
     }
     fs::rename(exe, &old).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", exe.display(), e))?;
     if let Err(e) = fs::rename(downloaded, exe) {

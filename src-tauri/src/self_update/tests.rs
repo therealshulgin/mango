@@ -1,4 +1,4 @@
-use super::manifest::{signed_text, verify, MAX_EXE};
+use super::manifest::{signed_text, verify, MAX_FILE};
 use super::*;
 use base64::Engine as _;
 use ring::rand::SystemRandom;
@@ -107,7 +107,7 @@ fn a_manifest_changed_after_its_signature_is_refused() {
 fn a_signed_manifest_still_describes_a_plausible_exe() {
     let signer = Signer::new();
     let sha256 = "AB".repeat(32);
-    for (size, sha256) in [(0, sha256.as_str()), (MAX_EXE + 1, sha256.as_str()), (10, "not hex")] {
+    for (size, sha256) in [(0, sha256.as_str()), (MAX_FILE + 1, sha256.as_str()), (10, "not hex")] {
         let manifest = signer.fields("0.7.0", size, sha256).to_string();
         assert!(verify(manifest.as_bytes(), &signer.public()).is_err(), "{size} {sha256}");
     }
@@ -118,13 +118,20 @@ fn a_signed_manifest_still_describes_a_plausible_exe() {
 
 #[test]
 fn only_plain_versions_are_read() {
-    for raw in ["1.2", "1.2.3.4", "v1.2.3", "01.2.3", "1.2.3-beta", "", "1..3", "1.2.3 ", "1.2.a"] {
+    for raw in [
+        "1.2", "1.2.3.4", "v1.2.3", "01.2.3", "1.2.3-beta", "", "1..3", "1.2.3 ", "1.2.a", "1.2.3-beta.",
+        "1.2.3-beta.01", "1.2.3-beta.x", "1.2.3-beta.1.2", "1.2.3-beta.1-beta.2", "1.2.3-rc.1", "1.2.3-beta.1/..",
+    ] {
         assert_eq!(Version::parse(raw), None, "{raw}");
     }
     let parse = |raw: &str| Version::parse(raw).unwrap();
     assert!(parse("0.10.0") > parse("0.9.12"));
     assert!(parse("1.0.0") > parse("0.99.99"));
     assert_eq!(parse("0.7.0").to_string(), "0.7.0");
+    // A beta comes before the version it prepares, and after the one before
+    let order = ["0.7.0", "0.7.1-beta.1", "0.7.1-beta.2", "0.7.1-beta.10", "0.7.1", "0.7.2-beta.1"];
+    assert!(order.windows(2).all(|pair| parse(pair[0]) < parse(pair[1])));
+    assert!(order.iter().all(|raw| parse(raw).to_string() == *raw));
     assert!(Version::current().is_some(), "this build's own version");
 }
 
@@ -154,13 +161,23 @@ fn only_a_server_on_this_pc_replaces_github() {
     }
 }
 
+/// Where each system reads its releases.
+const MANIFEST_PATH: &str = match cfg!(windows) {
+    true => "/latest/download/mango-update.json",
+    false => "/download/linux-beta/mango-update-linux.json",
+};
+const FILE_PATH: &str = match cfg!(windows) {
+    true => "/download/v99.0.0/Mango.exe",
+    false => "/download/linux-beta/Mango-x86_64.AppImage",
+};
+
 #[tokio::test]
 async fn a_newer_release_is_downloaded_checked_and_put_in_place() {
     let signer = Signer::new();
     let new_exe = b"the new Mango".to_vec();
     let source = serve(vec![
-        ("/latest/download/mango-update.json", signer.manifest("99.0.0", &new_exe)),
-        ("/download/v99.0.0/Mango.exe", new_exe.clone()),
+        (MANIFEST_PATH, signer.manifest("99.0.0", &new_exe)),
+        (FILE_PATH, new_exe.clone()),
     ])
     .await;
     let found = latest_manifest(&source, &signer.public()).await.unwrap().unwrap();
@@ -169,10 +186,13 @@ async fn a_newer_release_is_downloaded_checked_and_put_in_place() {
     let dir = temp_dir();
     let exe = dir.join("Mango.exe");
     fs::write(&exe, b"the old Mango").unwrap();
+    crate::system::let_run(&exe);
     let part = swap::download_path(&exe);
     download(&source, &found, &part).await.unwrap();
     swap::replace(&exe, &part).unwrap();
     assert_eq!(fs::read(&exe).unwrap(), new_exe);
+    #[cfg(not(windows))]
+    assert!(crate::system::may_run(&exe), "it can be started as the old one could");
     assert_eq!(fs::read(swap::old_path(&exe)).unwrap(), b"the old Mango");
     assert!(!part.exists());
 
@@ -190,7 +210,7 @@ async fn a_file_other_than_the_signed_one_is_refused() {
     let found = verify(&signer.manifest("99.0.0", &signed_exe), &signer.public()).unwrap();
     let dir = temp_dir();
     for served in [b"the other Mango!".to_vec(), b"shorter".to_vec(), [signed_exe.clone(), b"++".to_vec()].concat()] {
-        let source = serve(vec![("/download/v99.0.0/Mango.exe", served)]).await;
+        let source = serve(vec![(FILE_PATH, served)]).await;
         let part = dir.join("Mango.exe.new");
         assert_eq!(download(&source, &found, &part).await, Err("SELF_UPDATE_FILE".to_string()));
     }
@@ -203,7 +223,7 @@ async fn a_release_that_says_nothing_of_itself_offers_nothing() {
     assert_eq!(latest_manifest(&source, &RELEASE_KEY).await, Ok(None));
     // A manifest another key signed is refused from the network too
     let signer = Signer::new();
-    let source = serve(vec![("/latest/download/mango-update.json", signer.manifest("99.0.0", b"x"))]).await;
+    let source = serve(vec![(MANIFEST_PATH, signer.manifest("99.0.0", b"x"))]).await;
     assert_eq!(latest_manifest(&source, &RELEASE_KEY).await, Err("SELF_UPDATE_SIGNATURE".to_string()));
 }
 
@@ -248,14 +268,14 @@ fn a_restarted_mango_knows_which_one_to_wait_for() {
     assert_eq!(pid_after_update(&args(&["Mango.exe", "--after-update", "x"])), None);
 }
 
-#[cfg(windows)]
 #[test]
 fn a_restarted_mango_waits_for_the_one_that_leaves() {
     use std::time::Instant;
-    let mut leaving = std::process::Command::new("cmd")
-        .args(["/C", "ping -n 2 127.0.0.1 >nul"])
-        .spawn()
-        .unwrap();
+    let (shell, script) = match cfg!(windows) {
+        true => ("cmd", ["/C", "ping -n 2 127.0.0.1 >nul"]),
+        false => ("sh", ["-c", "sleep 0.8"]),
+    };
+    let mut leaving = std::process::Command::new(shell).args(script).spawn().unwrap();
     let started = Instant::now();
     wait_for_exit(leaving.id(), Duration::from_secs(15));
     assert!(started.elapsed() >= Duration::from_millis(500), "{:?}", started.elapsed());

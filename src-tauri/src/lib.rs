@@ -35,8 +35,15 @@ mod wording_tests;
 use crate::guards::sync_asset_scope;
 use crate::launcher::AppState;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::Manager;
+
+static VERSION: OnceLock<String> = OnceLock::new();
+
+/// This build's version, as its bundle carries it: `0.7.0`, or `0.7.1-beta.1` for the Linux beta.
+pub(crate) fn version() -> &'static str {
+    VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -45,8 +52,16 @@ pub fn run() {
         emulation::sdl::print_pads(&dll);
         return;
     }
+    let context = tauri::generate_context!();
+    let _ = VERSION.set(context.package_info().version.to_string());
     #[cfg(not(windows))]
-    system::prepare_window();
+    {
+        if std::env::args().nth(1).as_deref() == Some("--version") {
+            println!("Mango {}", version());
+            return;
+        }
+        system::prepare_window();
+    }
     self_update::wait_for_previous();
     let Some(instance) = instance::Instance::claim(&config::app_data_dir()) else {
         return;
@@ -121,6 +136,8 @@ pub fn run() {
             commands::settings::read_ini,
             commands::settings::write_ini,
             commands::play::open_folder,
+            #[cfg(not(windows))]
+            commands::play::open_link,
             commands::updates::check_game_update,
             commands::updates::check_all_updates,
             commands::updates::run_update_pipeline,
@@ -170,6 +187,6 @@ pub fn run() {
             commands::self_update::install_mango_update,
             commands::self_update::restart_mango,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Mango");
 }
