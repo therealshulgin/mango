@@ -1068,3 +1068,22 @@ fn an_update_undone_gives_every_file_back() {
     assert_eq!(fs::read_dir(&game).unwrap().count(), 2, "nothing else is left");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_path_is_put_in_an_argument_as_it_is() {
+    let (install, data) = (Path::new("/games/Game"), Path::new("/games/Game/data"));
+    let told = |args: &[&str], inputs: &[(&str, &str)]| {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        let inputs = inputs.iter().map(|(id, path)| (id.to_string(), path.to_string())).collect();
+        substitute_prepare_args(&args, &inputs, install, data)
+    };
+    let given = [("game", "/dumps/Game.nsp"), ("update", " ")];
+    assert_eq!(
+        told(&["--prepare", "--game={input:game}", "{input:game}/exefs", "--update", "{input:update}", "{install}/out", "{data}", "{other} {"], &given),
+        ["--prepare", "--game=/dumps/Game.nsp", "/dumps/Game.nsp/exefs", "/games/Game/out", "/games/Game/data", "{other} {"]
+    );
+    assert_eq!(told(&["{game}", "--update={input:update}"], &given), ["/dumps/Game.nsp"]);
+    // A folder of the player's named as what Mango looks for: it was looked for again, for ever
+    let odd = [("game", "/dumps/{input:game}/{install}.nsp"), ("update", "/dumps/{input:game}.nsp")];
+    assert_eq!(told(&["{input:game}", "{input:update}"], &odd), ["/dumps/{input:game}/{install}.nsp", "/dumps/{input:game}.nsp"]);
+}

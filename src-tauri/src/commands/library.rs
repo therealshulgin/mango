@@ -279,9 +279,7 @@ pub fn remove_game(state: State<AppState>, game_id: String) -> Result<Vec<GameEn
     if lock_recover(&state.running).contains_key(&game_id) {
         return Err("GAME_RUNNING".into());
     }
-    if is_game_busy(&game_id) {
-        return Err("GAME_BUSY".into());
-    }
+    let _removing = acquire_game_op(&game_id)?;
     let scan_dirs = lock_recover(&state.config).scan_dirs.clone();
     let mut lib = lock_recover(&state.library);
     take_out(&mut lib, &game_id, &scan_dirs);

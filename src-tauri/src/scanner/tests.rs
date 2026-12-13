@@ -1161,3 +1161,14 @@ fn a_game_the_library_holds_keeps_its_program() {
     assert_eq!(lib.len(), 1);
     assert!(lib[0].exe_path.ends_with(&exe("BanjoTooieRecompiled-Next")), "{}", lib[0].exe_path);
 }
+
+#[test]
+fn an_argument_that_names_no_folder_is_left_as_its_author_wrote_it() {
+    let (install, data) = (Path::new("games"), Path::new("data"));
+    for kept in ["/S", "--from=https://example.org/a/b", r"a\b/c", "--fullscreen"] {
+        assert_eq!(expand_argument(kept, install, data), kept);
+    }
+    let separator = std::path::MAIN_SEPARATOR_STR;
+    assert_eq!(expand_argument("{install}/saves/x", install, data), ["games", "saves", "x"].join(separator));
+    assert_eq!(expand_argument("{input:game}/exefs", install, data), ["{input:game}", "exefs"].join(separator));
+}

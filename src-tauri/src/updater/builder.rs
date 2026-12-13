@@ -1,15 +1,16 @@
-//! The prepare programs running now. A preparation may take all the processor for an hour, and one
-//! that starts by itself after an update is not always welcome: the player can stop it. It ends
-//! with Mango too, rather than go on with nothing to show for it, once the player is asked.
+//! The preparations going on. One may take all the processor for an hour, and one that starts by
+//! itself after an update is not always welcome: the player can stop it. It ends with Mango too,
+//! rather than go on with nothing to show for it, once the player is asked.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-/// A prepare program, by the game it builds.
+/// A preparation, by the game it builds.
 struct Builder {
     game_id: String,
-    pid: u32,
+    /// The program it runs now: none before the first one, nor between two.
+    pid: Option<u32>,
     stopped: bool,
 }
 
@@ -21,31 +22,43 @@ fn running() -> MutexGuard<'static, Vec<Builder>> {
     RUNNING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Held as long as a prepare program runs.
-pub(super) struct Watched {
-    pid: u32,
+/// Held as long as a game is prepared, whatever programs that takes.
+pub(super) struct Preparing {
+    game_id: String,
 }
 
-impl Watched {
-    pub(super) fn new(game_id: &str, pid: u32) -> Self {
-        running().push(Builder { game_id: game_id.to_string(), pid, stopped: false });
+impl Preparing {
+    pub(super) fn start(game_id: &str) -> Self {
+        running().push(Builder { game_id: game_id.to_string(), pid: None, stopped: false });
         WARNED.store(false, Ordering::SeqCst);
-        Watched { pid }
+        Preparing { game_id: game_id.to_string() }
+    }
+
+    pub(super) fn game_id(&self) -> &str {
+        &self.game_id
+    }
+
+    /// The program it runs from now on, none once it has ended: its number may then be another's.
+    pub(super) fn runs(&self, pid: Option<u32>) {
+        if let Some(builder) = running().iter_mut().find(|b| b.game_id == self.game_id) {
+            builder.pid = pid;
+        }
     }
 
     /// Whether the player stopped it.
     pub(super) fn stopped(&self) -> bool {
-        running().iter().any(|b| b.pid == self.pid && b.stopped)
+        running().iter().any(|b| b.game_id == self.game_id && b.stopped)
     }
 }
 
-impl Drop for Watched {
+impl Drop for Preparing {
     fn drop(&mut self) {
-        running().retain(|b| b.pid != self.pid);
+        running().retain(|b| b.game_id != self.game_id);
     }
 }
 
-/// Ends the prepare program of `game_id`, and those it started. Its game stays to prepare.
+/// Ends the preparation of `game_id`: its program and those it started, or before the next one. Its
+/// game stays to prepare.
 pub async fn stop_preparing(game_id: &str) -> Result<(), String> {
     let pid = {
         let mut running = running();
@@ -53,7 +66,10 @@ pub async fn stop_preparing(game_id: &str) -> Result<(), String> {
         builder.stopped = true;
         builder.pid
     };
-    crate::launcher::force_to_close(pid).await
+    match pid {
+        Some(pid) => crate::launcher::force_to_close(pid).await,
+        None => Ok(()),
+    }
 }
 
 /// A preparation is going on.
@@ -73,7 +89,7 @@ pub fn keep_preparing() {
 
 /// Ends every preparation, as Mango closes.
 pub fn stop_all() {
-    let left: Vec<u32> = running().iter().map(|builder| builder.pid).collect();
+    let left: Vec<u32> = running().iter().filter_map(|builder| builder.pid).collect();
     for pid in left {
         let _ = tauri::async_runtime::block_on(crate::launcher::force_to_close(pid));
     }
@@ -97,7 +113,8 @@ mod tests {
         };
         let mut child = command.kill_on_drop(true).spawn().unwrap();
         let game = format!("game-{}", uuid::Uuid::new_v4().simple());
-        let builder = Watched::new(&game, child.id().unwrap());
+        let builder = Preparing::start(&game);
+        builder.runs(child.id());
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(!builder.stopped());
         // Mango closed meanwhile: it asks once, and again if the player chose to wait
@@ -112,5 +129,11 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(10));
         drop(builder);
         assert_eq!(stop_preparing(&game).await, Err("NOT_RUNNING".to_string()));
+
+        // Between two programs, while files are put in place: it stops there, and Mango asks too
+        let builder = Preparing::start(&game);
+        assert!(is_preparing() && !builder.stopped());
+        assert_eq!(stop_preparing(&game).await, Ok(()));
+        assert!(builder.stopped());
     }
 }

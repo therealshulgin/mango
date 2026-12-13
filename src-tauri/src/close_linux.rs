@@ -23,18 +23,21 @@ pub fn ask_to_close(pid: u32) -> bool {
     let waits_for = |pid: u32| runs_a_script(pid) && game.iter().any(|child| running[child].parent == pid);
     // A script that waits for its game ends with it: ended before, the game was taken for over
     // while it wrote its save
-    let asked = game.iter().copied().filter(|&pid| !waits_for(pid));
+    let asked = game.iter().copied().filter(|&pid| !waits_for(pid) && !is_appimage_runtime(pid));
     send(asked, libc::SIGTERM)
 }
 
-/// Ends the game, and the programs it started, without asking.
+/// Ends the game, and the programs it started, without asking. The runtime of its AppImage leaves by
+/// itself after them, its files put away; alone, it is still unpacking them, and is ended too.
 pub fn force_to_close(pid: u32) -> bool {
-    send(game_of(pid, &running()).into_iter(), libc::SIGKILL)
+    let (runtime, game): (Vec<u32>, Vec<u32>) =
+        game_of(pid, &running()).into_iter().partition(|&pid| is_appimage_runtime(pid));
+    send(game.into_iter(), libc::SIGKILL) || send(runtime.into_iter(), libc::SIGKILL)
 }
 
 fn send(to: impl Iterator<Item = u32>, signal: i32) -> bool {
     let mut sent = false;
-    for pid in to.filter(|&pid| pid > 1 && !is_appimage_runtime(pid)) {
+    for pid in to.filter(|&pid| pid > 1) {
         // SAFETY: a program's number and a signal; one that ended meanwhile only makes it fail
         sent |= unsafe { libc::kill(pid as i32, signal) } == 0;
     }
@@ -197,5 +200,19 @@ mod tests {
         assert!(deaf.try_wait().unwrap().is_none(), "still there");
         assert!(force_to_close(deaf.id()));
         assert!(ended(&mut deaf).is_some());
+    }
+
+    #[test]
+    fn an_appimage_still_unpacking_itself_can_be_ended() {
+        let dir = std::env::temp_dir().join(format!("mango-unpacking-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Game-1.0-x86_64.AppImage");
+        fs::copy("/bin/sleep", &file).unwrap();
+        crate::system::let_run(&file);
+        let mut runtime = Command::new(&file).arg("30").process_group(0).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!ask_to_close(runtime.id()), "its files would go before the game");
+        assert!(force_to_close(runtime.id()) && ended(&mut runtime).is_some());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

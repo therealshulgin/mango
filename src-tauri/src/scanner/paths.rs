@@ -183,7 +183,17 @@ pub(super) fn stays_in_root_on_disk(path: &Path, root: &Path) -> bool {
     }
 }
 
-/// A manifest's path or argument, its separators as this system writes them.
+/// A manifest's argument or variable: a path when it names a folder or a file of the player's, else
+/// what its author wrote (`/S`, an address).
+pub(super) fn expand_argument(raw: &str, install: &Path, data: &Path) -> String {
+    if raw.contains('{') {
+        expand_template(raw, install, data)
+    } else {
+        raw.to_string()
+    }
+}
+
+/// A manifest's path, its separators as this system writes them.
 pub(super) fn expand_template(raw: &str, install: &Path, data: &Path) -> String {
     let other = if cfg!(windows) { '/' } else { '\\' };
     fill_templates(raw, install, data).replace(other, std::path::MAIN_SEPARATOR_STR)

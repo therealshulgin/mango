@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { api, baseName, samePath } from "../lib/api";
+import { lastTries } from "../hooks/usePreparation";
 import { own } from "../lib/own";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
@@ -30,14 +31,8 @@ interface PrepareWizardModalProps {
     game: GameEntry,
     inputs: Record<string, string>,
     optionIds: string[]
-  ) => Promise<boolean>;
+  ) => void;
 }
-
-/**
- * What the wizard was filled in with, per game, when its preparation was refused (a path mistyped)
- * or failed: the window closes as it starts, and opens again as the player left it.
- */
-const lastTries = new Map<string, { inputs: Record<string, string>; options: string[] }>();
 
 export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   game,
@@ -170,12 +165,10 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
     });
   };
 
-  const handleLaunchPrepare = async () => {
+  const handleLaunchPrepare = () => {
     if (!allRequiredFilled || busy) return;
     sounds.confirm();
-    const options = Array.from(checkedOptions);
-    lastTries.set(game.id, { inputs, options });
-    if (await onStartPrepare(game, inputs, options)) lastTries.delete(game.id);
+    onStartPrepare(game, inputs, Array.from(checkedOptions));
   };
 
   return (

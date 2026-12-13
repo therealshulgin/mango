@@ -18,9 +18,9 @@ pub async fn launch_game(
     game_id: String,
     project_screen: Option<bool>,
 ) -> Result<(), String> {
-    if is_game_busy(&game_id) {
-        return Err("GAME_BUSY".into());
-    }
+    // Until it runs: what gets it ready takes a while (its ROM looked for), and an update started
+    // meanwhile would change it under its feet
+    let _starting = acquire_game_op(&game_id)?;
     let config = lock_recover(&state.config).clone();
     let (minimize, global_graphics) = (config.minimize_on_launch, config.global_graphics.clone());
     let mut game = {

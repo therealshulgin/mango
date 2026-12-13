@@ -34,8 +34,9 @@ pub(super) fn refusal(spec: &PrepareInputSpec, path: &Path) -> Option<&'static s
 }
 
 /// The inputs and options of the last preparation, when they will do for the release that is there
-/// now. An option this release brings is as its project sets it. `None` when the player has to be
-/// asked: nothing kept, a file that is not there any more, an input that was not needed before.
+/// now. `None` when the player has to be asked: nothing kept, a file that is not there any more, an
+/// input that was not needed before, or an option this release brings and turns on by itself. Some
+/// send reports to their author; one that is off stays off.
 pub(super) fn same_choice(game: &GameEntry) -> Option<(HashMap<String, String>, Vec<String>)> {
     let choice = game.prepare_choice.as_ref()?;
     let mut inputs = HashMap::new();
@@ -51,8 +52,10 @@ pub(super) fn same_choice(game: &GameEntry) -> Option<(HashMap<String, String>, 
             _ => return None,
         }
     }
-    let checked = |id: &str, by_default: bool| choice.options.get(id).copied().unwrap_or(by_default);
-    let options = game.prepare_options.iter().filter(|o| checked(&o.id, o.default_checked));
+    if game.prepare_options.iter().any(|o| o.default_checked && !choice.options.contains_key(&o.id)) {
+        return None;
+    }
+    let options = game.prepare_options.iter().filter(|o| choice.options.get(&o.id) == Some(&true));
     Some((inputs, options.map(|o| o.id.clone()).collect()))
 }
 
@@ -170,10 +173,14 @@ mod tests {
         assert_eq!(inputs, HashMap::from([("game".into(), dump.clone()), ("update".into(), update.clone())]));
         assert_eq!(options, ["fsr"]);
 
-        // The next release drops an option and brings two: as their project sets them
+        // The next release drops an option and brings another, off: it stays so
         let mut next = prepared.clone();
-        next.prepare_options = vec![option("dlss", true), option("hdr", true), option("telemetry", false)];
-        assert_eq!(same_choice(&next).unwrap().1, ["hdr"]);
+        next.prepare_options = vec![option("dlss", true), option("hdr", false)];
+        assert_eq!(same_choice(&next).unwrap().1, Vec::<String>::new());
+        // One that is on by itself is shown to the player first
+        let mut reports = next.clone();
+        reports.prepare_options.push(option("send_reports", true));
+        assert_eq!(same_choice(&reports), None);
         // It brings an input it can do without, then one it cannot
         next.prepare_inputs.push(input("amiibo", "other", true));
         assert!(same_choice(&next).is_some());

@@ -203,12 +203,12 @@ export function useLibraryActions({
     [showToast, updateLib, prepareAgain, askToPrepare]
   );
 
-  // One update, its progress in the banner: the updated game, or null when it did not go through
+  // One update, its progress in the banner: the updated game, or how it did not go through
   const runUpdate = useCallback(
-    async (game: GameEntry): Promise<GameEntry | null> => {
+    async (game: GameEntry): Promise<GameEntry | "failed" | "stopped"> => {
       if (opLockRef.current) {
         showToast(t(lang, "toast.opBusy"));
-        return null;
+        return "failed";
       }
       opLockRef.current = game.id;
       progressTargetRef.current = game.id;
@@ -238,7 +238,7 @@ export function useLibraryActions({
         if (wasStopped(e)) {
           setProgressEv(null);
           showToast(t(lang, "prep.stopped", { name: game.name }));
-          return null;
+          return "stopped";
         }
         setProgressEv({
           game_id: game.id,
@@ -249,7 +249,7 @@ export function useLibraryActions({
           done: true,
           error: formatBackendError(lang, e),
         });
-        return null;
+        return "failed";
       } finally {
         opLockRef.current = null;
         progressTargetRef.current = null;
@@ -262,7 +262,7 @@ export function useLibraryActions({
   const handleRunUpdate = useCallback(
     async (game: GameEntry): Promise<boolean> => {
       const updated = await runUpdate(game);
-      if (!updated) return false;
+      if (typeof updated === "string") return false;
       // Not waited for: a preparation may take an hour
       void welcomeInstalled(updated, {
         done: t(lang, "toast.updated", { name: game.name }),
@@ -423,8 +423,10 @@ export function useLibraryActions({
       const toPrepare: GameEntry[] = [];
       for (const g of gamesToUpdate) {
         const updated = await runUpdate(g);
-        lastFailed = !updated;
-        if (!updated) {
+        // Stopped by the player: the others stay as they are
+        if (updated === "stopped") return;
+        lastFailed = updated === "failed";
+        if (updated === "failed") {
           failed += 1;
           continue;
         }

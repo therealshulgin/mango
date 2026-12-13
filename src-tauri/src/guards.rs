@@ -62,10 +62,6 @@ pub(crate) fn acquire_game_op(key: &str) -> Result<GameOpGuard, String> {
     })
 }
 
-pub(crate) fn is_game_busy(game_id: &str) -> bool {
-    lock_recover(busy_set()).contains(game_id)
-}
-
 pub(crate) fn ensure_not_running_and_lock_op(state: &AppState, game_id: &str) -> Result<GameOpGuard, String> {
     if lock_recover(&state.running).contains_key(game_id) {
         return Err("GAME_RUNNING".into());

@@ -779,6 +779,7 @@ export const en: Record<keyof typeof fr, string> = {
   "banner.stop": "Stop the preparation",
   "banner.stopAsk": "Stop the preparation?",
   "banner.stopYes": "Stop",
+  "banner.stopping": "Stopping...",
   "banner.stopNo": "Continue",
   "banner.closeAsk": "Closing Mango stops the preparation.",
   "banner.closeYes": "Close",

@@ -85,9 +85,10 @@ fn keep_last(lines: &mut Vec<String>, line: String) {
     }
 }
 
+/// Runs one program of a preparation, what it says shown in the banner.
 pub(super) async fn run_prepare_stream(
     app: &AppHandle,
-    game_id: &str,
+    preparing: &Preparing,
     title: &str,
     program: &Path,
     args: &[String],
@@ -100,6 +101,12 @@ pub(super) async fn run_prepare_stream(
     if !is_allowed_game_path(program, cwd) {
         return Err(format!("PREPARE_PROGRAM_REFUSED|{}", program.display()));
     }
+    if preparing.stopped() {
+        return Err(STOPPED.into());
+    }
+    let game_id = preparing.game_id();
+    // Before its first line, which may be long to come: the player can stop it from now on
+    emit_progress(app, game_id, title, "build", start_p, initial.clone(), None, false);
 
     // Invoke `Command::new(program)` directly even for `.cmd`/`.bat` so Rust's native Windows
     // batch-argument escaping (`cmd.exe /d /s /c` with outer quotes & metacharacter protection) applies.
@@ -121,14 +128,19 @@ pub(super) async fn run_prepare_stream(
         .stderr(std::process::Stdio::piped());
 
     #[cfg(windows)]
-    {
-        cmd.creation_flags(0x08000000);
-    }
+    cmd.creation_flags(0x08000000);
+    // A group of its own: what it starts is found again, even once its parent has ended
+    #[cfg(not(windows))]
+    cmd.process_group(0);
 
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("PROGRAM_START_FAILED|{}|{}", program.display(), e))?;
-    let watched = child.id().map(|pid| Watched::new(game_id, pid));
+    preparing.runs(child.id());
+    // Stopped as it started
+    if let Some(pid) = child.id().filter(|_| preparing.stopped()) {
+        let _ = crate::launcher::force_to_close(pid).await;
+    }
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -221,12 +233,14 @@ pub(super) async fn run_prepare_stream(
         (errs, reported)
     });
 
-    let status = child.wait().await.map_err(|e| e.to_string())?;
+    let status = child.wait().await;
+    preparing.runs(None);
+    let status = status.map_err(|e| e.to_string())?;
     let (out_tail, out_error) = drained(stdout_task, DRAIN).await;
     let (err_tail, err_error) = drained(stderr_task, DRAIN).await;
 
     if !status.success() {
-        if watched.is_some_and(|builder| builder.stopped()) {
+        if preparing.stopped() {
             return Err(STOPPED.into());
         }
         return Err(prepare_failure(
@@ -257,7 +271,8 @@ pub(super) async fn drained<T: Default>(mut reader: tokio::task::JoinHandle<T>, 
     }
 }
 
-/// Substitutes `{game}` and `{input:<id>}` placeholders across an argument list.
+/// Substitutes `{game}` and `{input:<id>}` placeholders across an argument list, once: a folder of the
+/// player's called so is a name like another.
 /// When a referenced input is empty, omits that argument — and pops its preceding `--flag`
 /// ONLY when the placeholder was passed as a separate value token (not `--flag={input:x}`).
 pub(super) fn substitute_prepare_args(
@@ -269,35 +284,31 @@ pub(super) fn substitute_prepare_args(
     let mut final_args: Vec<String> = Vec::new();
 
     for raw_arg in raw_args {
-        let mut current = fill_templates(raw_arg, install, data);
-        let mut omitted = false;
-
-        if current.contains("{game}") {
-            let val = inputs.get("game").map(|s| s.trim()).unwrap_or("");
-            if val.is_empty() {
-                omitted = true;
-            } else {
-                current = current.replace("{game}", val);
-            }
-        }
-
-        while !omitted {
-            let Some(start) = current.find("{input:") else {
+        let (mut current, mut omitted) = (String::new(), false);
+        let mut rest = raw_arg.as_str();
+        while let Some(start) = rest.find('{') {
+            let (before, from) = rest.split_at(start);
+            current.push_str(before);
+            let Some(end) = from.find('}') else {
+                rest = from;
                 break;
             };
-            let Some(rel_end) = current[start..].find('}') else {
-                break;
+            let (token, after) = from.split_at(end + 1);
+            rest = after;
+            let id = match token {
+                "{game}" => Some("game"),
+                _ => token.strip_prefix("{input:").and_then(|id| id.strip_suffix('}')),
             };
-            let end = start + rel_end;
-            let id = &current[start + 7..end];
-            let val = inputs.get(id).map(|s| s.trim()).unwrap_or("");
-            if val.is_empty() {
-                omitted = true;
-            } else {
-                let token = current[start..=end].to_string();
-                current = current.replace(&token, val);
+            match id {
+                Some(id) => {
+                    let value = inputs.get(id).map(|s| s.trim()).unwrap_or("");
+                    omitted |= value.is_empty();
+                    current.push_str(value);
+                }
+                None => current.push_str(&fill_templates(token, install, data)),
             }
         }
+        current.push_str(rest);
 
         if omitted {
             if !raw_arg.starts_with('-')
@@ -354,6 +365,7 @@ pub(super) async fn run_prepare_wizard_inner(
     if !prog_path.is_file() {
         return Err(format!("PREPARE_PROGRAM_MISSING|{}", prog_path.display()));
     }
+    let preparing = Preparing::start(&game.id);
 
     // Validate required inputs and verify file/folder existence according to `PrepareInputSpec`.
     // The label comes last in a coded error: the manifest's words may hold anything.
@@ -384,7 +396,7 @@ pub(super) async fn run_prepare_wizard_inner(
         };
         let is_nup = val.extension().is_some_and(|e| e.eq_ignore_ascii_case("nup"));
         if is_nup && val.is_file() {
-            if let Some(folder) = whole_game_folder(app, &game, &val).await? {
+            if let Some(folder) = whole_game_folder(app, &preparing, &game, &val).await? {
                 inputs.insert(spec.id.clone(), folder.to_string_lossy().to_string());
             }
         }
@@ -401,7 +413,7 @@ pub(super) async fn run_prepare_wizard_inner(
     }
 
     // The manifest's own label when it has one, in its author's words
-    let preparing = match game.prepare_label.as_deref().map(str::trim) {
+    let label = match game.prepare_label.as_deref().map(str::trim) {
         Some(label) if !label.is_empty() => ProgressText::Raw(label.to_string()),
         _ => ProgressText::key("progress.preparing"),
     };
@@ -411,14 +423,14 @@ pub(super) async fn run_prepare_wizard_inner(
         &game.name,
         "build",
         0.04,
-        preparing.clone(),
+        label.clone(),
         Some(format!("{} {}", prog_rel, final_args.join(" "))),
         false,
     );
 
     run_prepare_stream(
         app,
-        &game.id,
+        &preparing,
         &game.name,
         &prog_path,
         &final_args,
@@ -426,7 +438,7 @@ pub(super) async fn run_prepare_wizard_inner(
         &install_dir,
         0.05,
         0.96,
-        preparing,
+        label,
     )
     .await?;
 

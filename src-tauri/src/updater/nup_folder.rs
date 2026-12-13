@@ -150,6 +150,7 @@ fn count_files(dir: &Path) -> usize {
 /// `.nup` is then given as it is).
 pub(super) async fn whole_game_folder(
     app: &AppHandle,
+    preparing: &Preparing,
     game: &GameEntry,
     package: &Path,
 ) -> Result<Option<PathBuf>, String> {
@@ -212,7 +213,7 @@ pub(super) async fn whole_game_folder(
         emit_progress(app, &game.id, &game.name, "build", start, ProgressText::key(message), None, false);
         let ran = run_prepare_stream(
             app,
-            &game.id,
+            preparing,
             &game.name,
             &python,
             &args,

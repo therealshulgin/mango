@@ -146,7 +146,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const dir = await api.pickFolder(t(lang, "set.pickDefaultInstall"));
     if (dir) {
       sounds.tick();
-      setDraft({ ...draft, default_install_dir: dir });
+      setDraft((prev) => ({ ...prev, default_install_dir: dir }));
     }
   };
 
@@ -157,9 +157,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleClose = async () => {
     if (savingRef.current) return;
     // Only what was changed here: the rest may have changed behind (the graphics tab, a dump
-    // folder added in the prepare wizard)
+    // folder added in the prepare wizard). The covers' key always: a search from here saves it
+    // too, and one taken out since would stay
     const changed = (Object.keys(draft) as (keyof MangoConfig)[]).filter(
-      (key) => !same(draft[key], opened[key])
+      (key) => key === "steamgriddb_api_key" || !same(draft[key], opened[key])
     );
     const next: MangoConfig = {
       ...config,
@@ -284,7 +285,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           style={{ borderTop: "1px solid var(--border-subtle)" }}
         >
           <button
-            onClick={activeTab === "graphics" ? handleClose : onClose}
+            onClick={() => {
+              if (activeTab === "graphics") handleClose();
+              else if (!savingRef.current) onClose();
+            }}
             className="px-5 py-2 rounded-2xl text-xs font-bold cursor-pointer"
             style={{
               background: "var(--bg-canvas)",

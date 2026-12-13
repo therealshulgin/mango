@@ -455,13 +455,16 @@ export default function App() {
     setActiveTab,
   });
 
+  // Opened before the settings are read, or when they cannot be: there is no window yet, and
+  // nothing for the keyboard and the controller to be held by
+  const settingsShown = settingsOpen && configLoaded;
   const anyModalOpen =
     setup.open ||
     Boolean(openGroup) ||
     Boolean(detailGame) ||
     Boolean(artworkGame) ||
     Boolean(prepareGame) ||
-    settingsOpen ||
+    settingsShown ||
     updatesOpen ||
     addOpen;
 
@@ -481,7 +484,7 @@ export default function App() {
     setDetailGameId,
     updatesOpen,
     setUpdatesOpen,
-    settingsOpen,
+    settingsOpen: settingsShown,
     closeSettings,
     addOpen,
     setAddOpen,
@@ -652,7 +655,7 @@ export default function App() {
           onChangeDefaultInstallDir={async () => {
             const dir = await api.pickFolder(t(lang, "set.pickDefaultInstall"));
             if (dir) {
-              persistConfig({ ...config, default_install_dir: dir });
+              persistConfig({ ...configRef.current, default_install_dir: dir });
               showToast(t(lang, "toast.defaultInstallDir", { dir }));
             }
           }}
@@ -894,7 +897,7 @@ export default function App() {
         />
       )}
 
-      {settingsOpen && configLoaded && (
+      {settingsShown && (
         <SettingsModal
           ref={settingsRef}
           config={config}
@@ -998,9 +1001,15 @@ export default function App() {
           event={progressEv}
           logs={progressLogs}
           onDismiss={() => setProgressEv(null)}
-          onStop={() => {
+          onStop={async () => {
             sounds.back();
-            api.stopPrepare(progressEv.game_id).catch((e) => showToast(formatBackendError(lang, e)));
+            try {
+              await api.stopPrepare(progressEv.game_id);
+              return true;
+            } catch (e) {
+              showToast(formatBackendError(lang, e));
+              return false;
+            }
           }}
         />
       )}

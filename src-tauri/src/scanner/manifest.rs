@@ -270,7 +270,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             if let Some(args) = start.get("args").and_then(|v| v.as_array()) {
                 for a in args {
                     if let Some(s) = a.as_str() {
-                        launch_args.push(expand_template(s, dir, &data_dir));
+                        launch_args.push(expand_argument(s, dir, &data_dir));
                     }
                 }
             }
@@ -278,7 +278,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         if let Some(env_obj) = start.get("env").and_then(|v| v.as_object()) {
             for (k, v) in env_obj {
                 if let Some(vs) = v.as_str() {
-                    launch_env.insert(k.clone(), expand_template(vs, dir, &data_dir));
+                    launch_env.insert(k.clone(), expand_argument(vs, dir, &data_dir));
                 }
             }
         }
@@ -435,7 +435,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .map(|arr| {
             arr.iter()
                 .filter_map(|x| x.as_str())
-                .map(|s| expand_template(s, dir, &data_dir))
+                .map(|s| expand_argument(s, dir, &data_dir))
                 .collect()
         })
         .unwrap_or_default();
@@ -453,7 +453,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .and_then(|v| v.as_object())
         .map(|env| {
             env.iter()
-                .filter_map(|(k, v)| Some((k.clone(), expand_template(v.as_str()?, dir, &data_dir))))
+                .filter_map(|(k, v)| Some((k.clone(), expand_argument(v.as_str()?, dir, &data_dir))))
                 .collect()
         })
         .unwrap_or_default();

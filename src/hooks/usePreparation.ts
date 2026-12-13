@@ -7,6 +7,12 @@ import type { GameEntry, ProgressEvent } from "../types/mango";
 /** How a preparation ended. `ask`: nothing was started, the wizard has to ask the player. */
 export type Preparation = "done" | "failed" | "stopped" | "ask";
 
+/**
+ * What the wizard was filled in with, per game, when its preparation was refused (a path mistyped)
+ * or failed: the window closes as it starts, and opens again as the player left it.
+ */
+export const lastTries = new Map<string, { inputs: Record<string, string>; options: string[] }>();
+
 /** The player stopped the prepare program: there is nothing to explain. */
 export const wasStopped = (e: unknown): boolean =>
   (e instanceof Error ? e.message : String(e)).includes("PREPARE_CANCELLED");
@@ -61,6 +67,7 @@ export function usePreparation({
           setProgressEv(null);
           return "ask";
         }
+        lastTries.delete(game.id);
         updateLib((prev) => prev.map((g) => (g.id === prepared.id ? prepared : g)));
         sounds.confirm();
         showToast(t(lang, "prep.finished", { name: game.name }));
@@ -90,18 +97,15 @@ export function usePreparation({
     [lang, showToast, updateLib]
   );
 
-  // From the wizard, which keeps what was filled in unless it went through
+  // From the wizard: what was filled in is kept until it goes through
   const handleStartPrepare = useCallback(
-    async (
-      game: GameEntry,
-      inputs: Record<string, string>,
-      optionIds: string[]
-    ): Promise<boolean> => {
+    (game: GameEntry, inputs: Record<string, string>, optionIds: string[]) => {
       if (!opLockRef.current) {
         setPrepareGameId(null);
         setDetailGameId(null);
       }
-      return (await run(game, () => api.runPrepareWizard(game.id, inputs, optionIds))) === "done";
+      lastTries.set(game.id, { inputs, options: optionIds });
+      void run(game, () => api.runPrepareWizard(game.id, inputs, optionIds));
     },
     [run]
   );

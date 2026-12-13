@@ -178,6 +178,7 @@ async fn rebuild_after_update(
     game: &GameEntry,
     install_dir: &Path,
 ) -> Result<(), String> {
+    let preparing = || Preparing::start(&game.id);
     match game.adapter {
         // Their Windows setup alone does: on Linux, the player prepares them like any other
         _ if cfg!(not(windows)) => {}
@@ -187,7 +188,7 @@ async fn rebuild_after_update(
                 let args = vec!["--launcher-prepare".into(), "--dlss".into()];
                 run_prepare_stream(
                     app,
-                    &game.id,
+                    &preparing(),
                     &game.name,
                     &cmd_path,
                     &args,
@@ -224,7 +225,7 @@ async fn rebuild_after_update(
                 ];
                 run_prepare_stream(
                     app,
-                    &game.id,
+                    &preparing(),
                     &game.name,
                     &py,
                     &args,

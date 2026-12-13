@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -9,6 +9,8 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { topDialog } from "../lib/dialog";
+import { startOn } from "../lib/gridNav";
 import { progressText, t, type Lang } from "../lib/i18n";
 import type { ProgressEvent } from "../types/mango";
 
@@ -17,8 +19,9 @@ interface UpdateBannerProps {
   event: ProgressEvent;
   logs: string[];
   onDismiss: () => void;
-  /** Stops the preparation going on: it may take all the processor for an hour. */
-  onStop: () => void;
+  /** Stops the preparation going on: it may take all the processor for an hour. False when it
+   * could not. */
+  onStop: () => Promise<boolean>;
 }
 
 export const UpdateBanner: React.FC<UpdateBannerProps> = ({
@@ -31,7 +34,11 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   const [expanded, setExpanded] = useState(false);
   // Asked twice: a slip on the button, or on the cross of the window, would lose an hour of building
   const [asking, setAsking] = useState<"stop" | "close" | null>(null);
-  const building = event.stage === "build" && !event.done && !event.error;
+  // The program it runs ends at once, the files being put in place first
+  const [stopping, setStopping] = useState(false);
+  const goOnRef = useRef<HTMLButtonElement | null>(null);
+  const over = event.done || Boolean(event.error);
+  const building = event.stage === "build" && !over;
   useEffect(() => {
     const off = api.onClosing(() => setAsking("close"));
     return () => {
@@ -39,12 +46,22 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
     };
   }, []);
   useEffect(() => {
-    if (!building) setAsking(null);
-  }, [building]);
+    setAsking(null);
+    setStopping(false);
+  }, [event.game_id, over]);
+  // With a controller, the question takes the place of the button that asked it
+  useEffect(() => {
+    if (asking && goOnRef.current && !topDialog()) startOn(goOnRef.current);
+  }, [asking]);
+  const handleStop = async () => {
+    setStopping(true);
+    if (!(await onStop())) setStopping(false);
+  };
   const pct = Math.round(event.progress * 100);
   const toggleLabel = t(lang, expanded ? "banner.hideLogs" : "banner.showLogs");
   // Worded on each render: a language change shows at once, even on a finished operation
-  const text = event.error || progressText(lang, event);
+  const text =
+    event.error || (stopping ? t(lang, "banner.stopping") : progressText(lang, event));
   // Something left to the player: shown whole, apart from a success
   const warning = !event.error && event.warning;
 
@@ -52,6 +69,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
     <div
       role="status"
       aria-live="polite"
+      data-nav-menu="banner"
       className="fixed bottom-16 right-6 z-[60] w-[390px] max-w-[calc(100vw-3rem)] rounded-3xl overflow-hidden shadow-2xl animate-fade-up"
       style={{
         background: "var(--bg-surface)",
@@ -91,7 +109,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            {building && !asking && (
+            {building && !asking && !stopping && (
               <button
                 type="button"
                 onClick={() => setAsking("stop")}
@@ -118,7 +136,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
                 )}
               </button>
             )}
-            {(event.done || event.error) && (
+            {over && (
               <button
                 type="button"
                 onClick={onDismiss}
@@ -132,11 +150,12 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
           </div>
         </div>
 
-        {building && asking && (
+        {asking && !over && (
           <div className="flex items-center justify-between gap-2 text-xs font-semibold">
             <span>{t(lang, asking === "close" ? "banner.closeAsk" : "banner.stopAsk")}</span>
             <span className="flex items-center gap-1.5 shrink-0">
               <button
+                ref={goOnRef}
                 type="button"
                 onClick={() => {
                   if (asking === "close") api.stayOpen().catch(() => {});
@@ -151,7 +170,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
                 type="button"
                 onClick={() => {
                   if (asking === "close") api.closeMango().catch(() => {});
-                  else onStop();
+                  else handleStop();
                   setAsking(null);
                 }}
                 className="px-3 py-1 rounded-full font-bold text-white cursor-pointer hover:brightness-110"

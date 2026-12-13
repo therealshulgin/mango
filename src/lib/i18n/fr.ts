@@ -779,6 +779,7 @@ export const fr = {
   "banner.stop": "Arrêter la préparation",
   "banner.stopAsk": "Arrêter la préparation ?",
   "banner.stopYes": "Arrêter",
+  "banner.stopping": "Arrêt en cours...",
   "banner.stopNo": "Continuer",
   "banner.closeAsk": "Fermer Mango arrête la préparation.",
   "banner.closeYes": "Fermer",
