@@ -1,0 +1,196 @@
+//! What Mango sets up in a recomp's folder before starting it, for the player: the one dump of
+//! its game it was built from, the controller, and the program that plays it.
+//!
+//! SNES recomps take one dump of their game and refuse any other. Mango finds it in the dump
+//! folders by the CRC-32 its catalog entry gives, checks it as the project will, and puts it
+//! beside the exe under the name the project looks for, named in its `rom.cfg` when it reads
+//! one: started past its launcher, the game plays at once. Many of their launchers also give
+//! player 1 the keyboard; with a controller plugged in, Mango gives it the controller, in the file
+//! each project reads (`Setup`).
+
+use crate::ini_editor::{read_ini_map, write_ini_updates};
+use crate::models::{CatalogItem, GameEntry, MangoConfig, RomWanted};
+use crate::updater::{emit_progress, emit_warning, ProgressText};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::AppHandle;
+
+mod pads;
+mod rom;
+
+use self::pads::give_player_one;
+pub use self::rom::is_sound;
+use self::rom::{name_rom_in_cfg, place_rom};
+
+/// What Mango knows of how a project is set up beyond its ROM, named by its catalog entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setup {
+    /// The launcher RetroPortingToolKit's SNES recomps share (snesrecomp and recomp-ui): player 1
+    /// in `config.ini [Controller]`, the ROM beside the exe, `--no-launcher` from the catalog.
+    SnesRecomp,
+    /// Donkey Kong Country 2 and 3: player 1 in `launcher.cfg`, the ROM named in `rom.cfg`, SDL 2.
+    Dkc,
+    /// F-Zero Recomp, a fork of the same launcher: player 1 in `config.ini [Settings]`, `rom.cfg`.
+    FZeroRecomp,
+    /// A project on SDL 2, which would read a Nintendo controller by the letters on its buttons.
+    Sdl2,
+    /// Phase Distorter (EarthBound): imports its ROM once, into the player's AppData.
+    PhaseDistorter,
+}
+
+impl Setup {
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "snesrecomp" => Self::SnesRecomp,
+            "dkc" => Self::Dkc,
+            "fzerorecomp" => Self::FZeroRecomp,
+            "sdl2" => Self::Sdl2,
+            "phasedistorter" => Self::PhaseDistorter,
+            _ => return None,
+        })
+    }
+
+    /// Its launcher is skipped by `SNESRECOMP_NO_LAUNCHER`, where an argument would not do.
+    fn skipped_by_variable(self) -> bool {
+        matches!(self, Self::Dkc | Self::FZeroRecomp)
+    }
+
+    /// SDL 2 reads a Nintendo controller by the letters on its buttons, the SNES B on the right,
+    /// unless told to read them by their place.
+    fn needs_places(self) -> bool {
+        matches!(self, Self::Dkc | Self::Sdl2)
+    }
+
+    /// It finds its ROM by the path `rom.cfg` holds, beside its exe.
+    fn reads_rom_cfg(self) -> bool {
+        matches!(self, Self::Dkc | Self::FZeroRecomp)
+    }
+}
+
+/// A program of the project's folder, never a path: `DKC2RecompSDL.exe`.
+pub fn is_plain_exe_name(file: &str) -> bool {
+    (5..=120).contains(&file.len())
+        && !file.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        && !file.chars().any(char::is_control)
+        && !file.starts_with('.')
+        && file.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// The program `item` names, in the folder of `game`'s exe, when it is there.
+pub fn program(game: &GameEntry, item: &CatalogItem) -> Option<PathBuf> {
+    let name = item.exe.as_deref().filter(|e| is_plain_exe_name(e))?;
+    let path = Path::new(&game.exe_path).parent()?.join(crate::system::program_name(name));
+    crate::system::is_program(&path).then_some(path)
+}
+
+/// Where Phase Distorter keeps the EarthBound it imported: in the player's data folder, as SDL
+/// names it.
+fn earthbound_pack() -> Option<PathBuf> {
+    let data = if cfg!(windows) { std::env::var_os("APPDATA").map(PathBuf::from) } else { dirs::data_dir() };
+    data.map(|data| data.join("ebsrc").join("EarthBoundCpp").join("earthbound.ebpak"))
+}
+
+/// Phase Distorter imports its ROM without a window, then leaves: `--import-rom <rom> --import-only`.
+async fn import_rom(exe: &Path, rom: &Path) -> bool {
+    let mut command = tokio::process::Command::new(exe);
+    crate::system::own_env(command.as_std_mut());
+    command
+        .arg("--import-rom")
+        .arg(rom)
+        .arg("--import-only")
+        .current_dir(exe.parent().unwrap_or(Path::new(".")))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(120), command.status()).await,
+        Ok(Ok(status)) if status.success()
+    )
+}
+
+/// What a launch takes from the setup.
+#[derive(Debug)]
+pub struct Prepared {
+    /// False when its ROM is wanted and missing: the project's own screen then asks for it.
+    pub ready: bool,
+    /// The game's environment, every time.
+    pub env: Vec<(String, String)>,
+    /// More of it, when the game starts past its launcher.
+    pub direct_env: Vec<(String, String)>,
+    /// Its ROM, for a program that is told of it then.
+    pub rom_arg: Option<String>,
+}
+
+impl Prepared {
+    pub fn nothing() -> Self {
+        Prepared { ready: true, env: Vec::new(), direct_env: Vec::new(), rom_arg: None }
+    }
+}
+
+/// Sets up `game`, a project of `item`, before it starts: its controller, then its ROM.
+pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, config: &MangoConfig) -> Prepared {
+    let mut prepared = Prepared::nothing();
+    let Some(dir) = Path::new(&game.exe_path).parent().filter(|d| d.is_dir()).map(Path::to_path_buf) else {
+        return prepared;
+    };
+    let setup = item.setup.as_deref().and_then(Setup::named);
+    if let Some(setup) = setup {
+        give_player_one(setup, &dir).await;
+        if setup.needs_places() {
+            prepared.env.push(("SDL_GAMECONTROLLER_USE_BUTTON_LABELS".into(), "0".into()));
+        }
+        if setup.skipped_by_variable() {
+            prepared.direct_env.push(("SNESRECOMP_NO_LAUNCHER".into(), "1".into()));
+        }
+    }
+    let Some(wanted) = item.rom.clone().filter(is_sound) else {
+        return prepared;
+    };
+    prepared.ready = place_rom(app, game, &dir, wanted.clone(), &config.dump_dirs).await;
+    if prepared.ready {
+        let rom = dir.join(&wanted.file);
+        // Their Linux builds are not all as recent: an early one knows its ROM as its first argument
+        // alone, and takes `--no-launcher` for one
+        if cfg!(not(windows)) && setup == Some(Setup::SnesRecomp) {
+            prepared.rom_arg = Some(rom.to_string_lossy().into_owned());
+        }
+        if setup.is_some_and(Setup::reads_rom_cfg) {
+            name_rom_in_cfg(&dir, &rom);
+        }
+        if setup == Some(Setup::PhaseDistorter) && earthbound_pack().is_some_and(|pack| !pack.is_file()) {
+            import_rom(Path::new(&game.exe_path), &rom).await;
+        }
+    }
+    prepared
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setups_and_programs_are_mangos_own() {
+        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter"] {
+            assert!(Setup::named(name).is_some(), "{name}");
+        }
+        assert!(Setup::named("SNESRECOMP").is_none());
+        assert!(Setup::named("anything").is_none());
+        assert!(Setup::Dkc.skipped_by_variable() && Setup::Dkc.needs_places() && Setup::Dkc.reads_rom_cfg());
+        assert!(Setup::FZeroRecomp.skipped_by_variable() && !Setup::FZeroRecomp.needs_places());
+        assert!(!Setup::SnesRecomp.skipped_by_variable() && !Setup::SnesRecomp.reads_rom_cfg());
+        assert!(Setup::Sdl2.needs_places() && !Setup::Sdl2.skipped_by_variable());
+        for good in ["DKC2RecompSDL.exe", "Phase Distorter.exe", "zamn.exe", "TOPGEAR.EXE"] {
+            assert!(is_plain_exe_name(good), "{good}");
+        }
+        for bad in ["../zamn.exe", "C:\\zamn.exe", "sub/zamn.exe", "zamn.bat", ".exe", "zamn", "zamn.exe.txt"] {
+            assert!(!is_plain_exe_name(bad), "{bad}");
+        }
+    }
+}
