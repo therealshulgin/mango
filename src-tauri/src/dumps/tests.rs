@@ -451,7 +451,7 @@ fn a_dump_listed_without_its_size_is_checked_on_files_that_fit_only() {
     let file = found(named, false, "z64".into(), rom.len() as u64);
     let facts = facts_of(&file, true);
     let names = GameNames::new("Test Game");
-    let families = HashSet::new();
+    let families = Families::default();
     let in_time = score(&needs[0], &file, &facts, &names, &families, Instant::now() + WIZARD.time);
     assert_eq!(in_time.map(|s| s.reason), Some("verified"));
     let late = score(&needs[0], &file, &facts, &names, &families, Instant::now());
@@ -522,4 +522,132 @@ fn the_library_looks_for_roms_in_folders_of_roms() {
     tmp.file(&format!(r"Ports\Bananza\{}", exe("dkb")), PROGRAM);
     tmp.file(r"Ports\Bananza\data\game.z64", &rom);
     assert_eq!(n64_roms(&[tmp.path()]), [shelf]);
+}
+
+#[test]
+fn each_disc_of_a_game_in_two_goes_to_its_row() {
+    use super::discs::tests::header;
+    // Twin Snakes Recomp's manifest: both rows take the same IDs
+    let install = TempDir::new();
+    install.file(
+        "recomplauncher.json",
+        br#"{"format": 1, "inputs": [
+            {"id": "disc1", "role": "disc", "formats": [{"type": "file", "extensions": ["rvz", "iso", "gcm", "wia", "gcz"]}],
+             "check": {"ids": ["GGSEA4", "GGSPA4", "GGSJA4"]}},
+            {"id": "disc2", "role": "disc", "formats": [{"type": "file", "extensions": ["rvz", "iso", "gcm", "wia", "gcz"]}],
+             "check": {"ids": ["GGSEA4", "GGSPA4", "GGSJA4"]}}]}"#,
+    );
+    let dumps = TempDir::new();
+    dumps.file("GC/mgs b.iso", &header("GGSPA4", 1, 0, "METAL GEAR SOLID"));
+    dumps.file("GC/mgs a.iso", &header("GGSPA4", 0, 0, "METAL GEAR SOLID"));
+    // Another game whose name fits better, and a file that is no disc
+    dumps.file("GC/Metal Gear Solid - The Twin Snakes.iso", &header("GMSP01", 0, 0, "SUPER MARIO SUNSHINE"));
+    let discs = [spec("disc1", "disc", true, false, &["rvz", "iso"]), spec("disc2", "disc", true, false, &["rvz", "iso"])];
+    let found = find_candidates_in("Metal Gear Solid: The Twin Snakes", &install.0, &discs, &[dumps.path()], &[]);
+    assert_eq!(best(&found, "disc1"), Some(("mgs a.iso".into(), "id".into(), true)));
+    assert_eq!(best(&found, "disc2"), Some(("mgs b.iso".into(), "id".into(), true)));
+    assert_eq!((found["disc1"].len(), found["disc2"].len()), (1, 1));
+}
+
+#[test]
+fn a_wii_u_game_goes_to_the_project_that_takes_it() {
+    use super::wiiu::tests::{app_xml, archive};
+    // New Super Mario Bros. U's manifest
+    let install = TempDir::new();
+    install.file(
+        "recomplauncher.json",
+        br#"{"format": 1, "inputs": [
+            {"id": "game", "formats": [{"type": "file", "extensions": ["wua"]}, {"type": "folder"},
+              {"type": "file", "extensions": ["wud", "wux", "iso"], "requires": ["common"]}],
+             "check": {"file": "code/red-pro2.rpx", "ids": ["0005000010101d00", "0005000010101e00"]}},
+            {"id": "update", "role": "update", "optional": true, "formats": [{"type": "folder"}]},
+            {"id": "luigi", "role": "dlc", "optional": true, "formats": [{"type": "folder"}]}]}"#,
+    );
+    let inputs = [
+        spec("game", "game", true, true, &["wua", "wud", "wux", "iso"]),
+        spec("update", "update", false, true, &[]),
+        spec("luigi", "dlc", false, true, &[]),
+    ];
+    let look = |dumps: &TempDir| find_candidates_in("New Super Mario Bros. U", &install.0, &inputs, &[dumps.path()], &[]);
+    let dumps = TempDir::new();
+    let extracted = |folder: &str, id: &str, program: &str| {
+        for sub in ["content", "meta"] {
+            dumps.dir(&format!("{folder}/{sub}"));
+        }
+        dumps.file(&format!("{folder}/code/app.xml"), app_xml(id, "0000").as_bytes());
+        dumps.file(&format!("{folder}/code/{program}"), b"");
+    };
+    // Its archive, update inside, is the game all the same
+    dumps.file("Wii U/mario (EU) (Update 1.3.0).wua", &archive(&["0005000010101e00_v0", "0005000e10101e00_v64"]));
+    dumps.file("Wii U/New Super Mario Bros. U Deluxe.wua", &archive(&["0005000010143600_v0"]));
+    extracted("Wii U/patch", "0005000E10101E00", "red-pro2.rpx");
+    // A Switch game extracted under the same name
+    dumps.dir("Switch/New Super Mario Bros. U/exefs");
+    dumps.dir("Switch/New Super Mario Bros. U/romfs");
+    let found = look(&dumps);
+    assert_eq!(best(&found, "game"), Some(("mario (EU) (Update 1.3.0).wua".into(), "id".into(), true)));
+    assert_eq!(found["game"].len(), 1, "{:?}", found["game"]);
+    assert_eq!(best(&found, "update"), Some(("patch".into(), "id".into(), true)));
+    assert!(!found.contains_key("luigi"), "the add-on is asked for by a folder inside it");
+
+    // Extracted, it is the game too
+    let dumps = TempDir::new();
+    for sub in ["content", "meta"] {
+        dumps.dir(&format!("nsmbu/{sub}"));
+    }
+    dumps.file("nsmbu/code/app.xml", app_xml("0005000010101D00", "0000").as_bytes());
+    dumps.file("nsmbu/code/red-pro2.rpx", b"");
+    assert_eq!(best(&look(&dumps), "game"), Some(("nsmbu".into(), "id".into(), true)));
+
+    // And never goes to a Switch project
+    let deluxe = [spec("game", "game", true, true, &["nsp"])];
+    let install = TempDir::new();
+    assert!(find_candidates_in("nsmbu", &install.0, &deluxe, &[dumps.path()], &[]).is_empty());
+}
+
+#[test]
+fn the_library_s_discs_and_wii_u_games() {
+    use super::discs::tests::header;
+    use super::wiiu::tests::{app_xml, archive};
+    let tmp = TempDir::new();
+    let disc = tmp.file("Gamecube/Sunshine.rvz", &header("GMSP01", 0, 0, ""));
+    let archived = tmp.file("Wii U/WWHD.wua", &archive(&["0005000010143600_v0"]));
+    tmp.dir("Wii U/Zelda/content");
+    tmp.dir("Wii U/Zelda/meta");
+    tmp.file("Wii U/Zelda/content/inside.iso", b"x");
+    let program = tmp.file("Wii U/Zelda/code/Zelda.rpx", b"");
+    tmp.file("Wii U/Zelda/code/app.xml", app_xml("000500001019E600", "0051").as_bytes());
+    // A program's folders by the same names are no game
+    for sub in ["code", "content", "meta"] {
+        tmp.dir(&format!("Website/{sub}"));
+    }
+    tmp.file("Website/content/disc.iso", b"x");
+    let mut discs = disc_images(&[tmp.path()]);
+    discs.sort();
+    assert_eq!(discs, [disc, tmp.0.join("Website").join("content").join("disc.iso")]);
+    let mut games = wiiu_games(&[tmp.path()]);
+    games.sort();
+    assert_eq!(games, [archived, program]);
+}
+
+/// With folders of GameCube and Wii U dumps in `MANGO_DUMPS`, separated by `;`: what Mango reads
+/// of each file. Skipped without the variable.
+#[test]
+#[ignore]
+fn live_the_player_s_discs_tell_their_games() {
+    let Ok(dirs) = std::env::var("MANGO_DUMPS") else {
+        eprintln!("MANGO_DUMPS not set: skipped");
+        return;
+    };
+    let dirs: Vec<String> = dirs.split(';').map(str::to_string).collect();
+    for path in disc_images(&dirs) {
+        eprintln!("{}\n    {:?}", path.display(), discs::read_disc(&path));
+    }
+    for path in wiiu_games(&dirs) {
+        let titles = if path.extension().is_some_and(|e| e == "wua") { wiiu::archive_titles(&path) } else { None };
+        eprintln!("{}\n    {:x?}", path.display(), titles);
+    }
+    for dir in &dirs {
+        eprintln!("{:?}", dumps_in(Path::new(dir), &HashSet::new()));
+    }
 }

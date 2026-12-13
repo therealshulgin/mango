@@ -1,5 +1,7 @@
 //! The folders of this PC that hold dumps, which the first launch offers to keep.
 
+use super::discs::{read_disc, DISC_EXTENSIONS};
+use super::wiiu::LOCKED_EXTENSIONS;
 use super::*;
 use crate::models::DumpFolder;
 use std::collections::BTreeMap;
@@ -11,7 +13,7 @@ const DISCOVERY: Reach = Reach { depth: 4, entries: 250_000, time: Duration::fro
 /// Words that tell a folder is kept for dumps, or for a console: what it holds goes together.
 const FOLDER_WORDS: &[&str] = &[
     "rom", "roms", "dump", "dumps", "nup", "nups", "nsp", "nsps", "xci", "xcis", "iso", "isos",
-    "n64", "snes", "sfc", "switch", "switch2", "nintendo",
+    "n64", "snes", "sfc", "switch", "switch2", "nintendo", "gamecube", "wiiu",
 ];
 
 /// More folders than this side by side, their names telling nothing (one per game), are offered
@@ -32,19 +34,31 @@ pub(super) fn is_installed_game(dir: &Path) -> bool {
 /// The dumps below `roots`, known by their extensions (nothing is opened), installed games aside.
 fn dumps_below(roots: &[PathBuf], reach: &Reach) -> Vec<Found> {
     let text = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
-    let extensions = text(&["nup", "xci", "xcz", "nsp", "nsz", "iso", "z64", "n64", "v64", "sfc", "smc", "zip"]);
+    let mut extensions = text(&["nup", "xci", "xcz", "nsp", "nsz", "z64", "n64", "v64", "sfc", "smc", "zip", "wua"]);
+    extensions.extend(text(&DISC_EXTENSIONS));
+    extensions.extend(text(&LOCKED_EXTENSIONS));
     walk(roots, &extensions, &text(&["prod.keys"]), true, reach, is_installed_game)
 }
 
 impl DumpFolder {
-    /// Counts `found` in. The zips among `known`, the ROMs the library has, are not opened again.
+    /// Counts `found` in. The zips and discs among `known`, the library's, are not opened again.
     fn add(&mut self, found: &Found, known: &HashSet<PathBuf>) {
         match found.ext.as_str() {
+            _ if found.wiiu => self.wiiu += 1,
             _ if found.folder => self.extracted += 1,
             _ if found.name == "prod.keys" => self.keys = true,
             "nup" => self.nup += 1,
             "xci" | "xcz" | "nsp" | "nsz" => self.packages += 1,
+            "wua" => self.wiiu += 1,
+            ext if LOCKED_EXTENSIONS.contains(&ext) => self.wiiu_locked += 1,
+            ext if DISC_EXTENSIONS.contains(&ext)
+                && (known.contains(&found.path) || read_disc(&found.path).is_some()) =>
+            {
+                self.gamecube += 1
+            }
             "iso" => self.iso += 1,
+            // Another console's disc
+            ext if DISC_EXTENSIONS.contains(&ext) => {}
             "sfc" | "smc" => self.snes_roms += 1,
             "zip" if known.contains(&found.path) || crate::emulation::snes::is_rom_zip(&found.path) => {
                 self.snes_roms += 1
@@ -58,6 +72,9 @@ impl DumpFolder {
     fn join(&mut self, other: DumpFolder) {
         self.n64_roms += other.n64_roms;
         self.snes_roms += other.snes_roms;
+        self.gamecube += other.gamecube;
+        self.wiiu += other.wiiu;
+        self.wiiu_locked += other.wiiu_locked;
         self.nup += other.nup;
         self.packages += other.packages;
         self.iso += other.iso;
@@ -66,7 +83,8 @@ impl DumpFolder {
     }
 
     fn dumps(&self) -> usize {
-        self.n64_roms + self.snes_roms + self.nup + self.packages + self.iso + self.extracted
+        let games = self.n64_roms + self.snes_roms + self.gamecube + self.wiiu + self.wiiu_locked;
+        games + self.nup + self.packages + self.iso + self.extracted
     }
 
     /// Holds something that can only be a dump: an ISO may be anything (a Windows image).
@@ -254,6 +272,28 @@ mod tests {
         let disk = Disk::with(&[r"Games\Pikmin.nsp", r"Games\Bananza.iso"]);
         assert_eq!(disk.offered("Games")[0].1.iso, 1);
         assert_eq!(dumps_in(&disk.0.join("Games"), &HashSet::new()).iso, 1);
+    }
+
+    #[test]
+    fn gamecube_and_wii_u_games_are_counted() {
+        use crate::dumps::discs::tests::header;
+        let disk = Disk::with(&[r"Gamecube\ISOs\windows.iso", r"Gamecube\ISOs\wii.rvz", r"Wii\ISOs\game.wua", r"Wii\ISOs\locked.wux"]);
+        let folder = disk.0.join("Gamecube").join("ISOs");
+        for name in ["Zelda.iso", "Sunshine.rvz"] {
+            std::fs::write(folder.join(name), header("GZ2P01", 0, 0, "Zelda")).unwrap();
+        }
+        let offered = disk.offered("");
+        // Another console's disc is not counted, an unknown image is
+        assert_eq!(
+            offered,
+            [
+                (r"Gamecube".to_string(), DumpFolder { gamecube: 2, iso: 1, ..Default::default() }),
+                (r"Wii\ISOs".to_string(), DumpFolder { wiiu: 1, wiiu_locked: 1, ..Default::default() }),
+            ]
+        );
+        // A disc the library has is not read again
+        std::fs::write(folder.join("Zelda.iso"), b"changed meanwhile").unwrap();
+        assert_eq!(dumps_in(&folder, &HashSet::from([folder.join("Zelda.iso")])).gamecube, 2);
     }
 
     #[test]

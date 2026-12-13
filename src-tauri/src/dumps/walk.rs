@@ -77,7 +77,7 @@ pub(super) fn walk(
             continue;
         };
         let mut subdirs = Vec::new();
-        let (mut exefs, mut romfs) = (false, false);
+        let (mut exefs, mut romfs, mut wiiu) = (false, false, 0);
         for entry in entries.flatten() {
             listed += 1;
             let Ok(kind) = entry.file_type() else {
@@ -88,6 +88,7 @@ pub(super) fn walk(
                 let lower = name.to_ascii_lowercase();
                 exefs |= lower == "exefs";
                 romfs |= lower == "romfs";
+                wiiu += usize::from(wiiu::GAME_FOLDERS.contains(&lower.as_str()));
                 if depth < reach.depth && !skipped_dir(&name) {
                     subdirs.push(entry.path());
                 }
@@ -103,10 +104,12 @@ pub(super) fn walk(
                 }
             }
         }
-        if exefs && romfs {
+        // Any program may keep folders by these names: a Wii U game's says which title it is
+        let wiiu = wiiu == wiiu::GAME_FOLDERS.len() && dir.join("code").join("app.xml").is_file();
+        if (exefs && romfs) || wiiu {
             // An extracted game: what's inside isn't a dump, and its romfs can hold thousands
             if want_folders {
-                out.push(found(dir, true, String::new(), 0));
+                out.push(Found { wiiu, ..found(dir, true, String::new(), 0) });
             }
             continue;
         }
@@ -138,6 +141,7 @@ pub(super) fn found(path: PathBuf, folder: bool, ext: String, size: u64) -> Foun
         context,
         path,
         folder,
+        wiiu: false,
         ext,
         size,
         name,

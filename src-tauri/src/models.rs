@@ -536,12 +536,21 @@ pub struct DumpFolder {
     /// SNES ROMs, zipped or not.
     #[serde(default)]
     pub snes_roms: usize,
+    /// GameCube discs, in any format.
+    #[serde(default)]
+    pub gamecube: usize,
+    /// Wii U games Mango can read: `.wua` archives and extracted games.
+    #[serde(default)]
+    pub wiiu: usize,
+    /// Wii U disc images, which take keys Mango never has.
+    #[serde(default)]
+    pub wiiu_locked: usize,
     /// `.nup` packages.
     pub nup: usize,
     /// XCI and NSP files, compressed or not.
     pub packages: usize,
     pub iso: usize,
-    /// Extracted games: folders holding exefs and romfs.
+    /// Extracted Switch games: folders holding exefs and romfs.
     pub extracted: usize,
     /// Holds a prod.keys.
     pub keys: bool,

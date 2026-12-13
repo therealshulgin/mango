@@ -14,6 +14,10 @@ pub(super) struct Need {
     pub(super) extensions: Vec<String>,
     /// `check.ids` that are Switch or Switch 2 title IDs.
     pub(super) switch_ids: Vec<u64>,
+    /// `check.ids` that are Wii U title IDs.
+    pub(super) wiiu_ids: Vec<u64>,
+    /// For one disc of a game in several: its number, 0 for the first.
+    pub(super) disc_number: Option<u8>,
     /// Other `check.ids` (an N64 or GameCube game code...), uppercase.
     pub(super) other_ids: Vec<String>,
     pub(super) n64_id: Option<String>,
@@ -77,10 +81,11 @@ pub(super) fn build_needs(inputs: &[PrepareInputSpec], manifest: &HashMap<String
                     .filter(char::is_ascii_alphanumeric)
                     .collect::<String>()
                     .to_ascii_uppercase();
-                match switch_title_id(&id) {
-                    Some(title) => need.switch_ids.push(title),
-                    None if id.len() >= 3 => need.other_ids.push(id),
-                    None => {}
+                match (switch_title_id(&id), wiiu::title_id(&id)) {
+                    (Some(title), _) => need.switch_ids.push(title),
+                    (_, Some(title)) => need.wiiu_ids.push(title),
+                    _ if id.len() >= 3 => need.other_ids.push(id),
+                    _ => {}
                 }
             }
             need.n64_id = check
@@ -124,6 +129,9 @@ pub(super) fn build_needs(inputs: &[PrepareInputSpec], manifest: &HashMap<String
             .map(str::to_lowercase)
             .filter(|s| !s.is_empty());
 
+        if need.role == "disc" {
+            need.disc_number = disc_number(&spec.id).or_else(|| disc_number(&spec.label));
+        }
         if need.role == "key" {
             let hint = format!("{} {}", spec.id, spec.label).to_lowercase();
             need.key_file = if hint.contains("common") {
@@ -137,4 +145,19 @@ pub(super) fn build_needs(inputs: &[PrepareInputSpec], manifest: &HashMap<String
         needs.push(need);
     }
     needs
+}
+
+/// The disc a row asks for: "disc2", or "Disc 2 (.rvz, .iso)", is the second.
+fn disc_number(text: &str) -> Option<u8> {
+    let lower = text.to_lowercase();
+    let (_, after) = lower.split_once("disc")?;
+    let digit = after.trim_start_matches([' ', '-', '_']).chars().next()?.to_digit(10)?;
+    u8::try_from(digit.checked_sub(1)?).ok()
+}
+
+/// The games the wizard's rows are about, whichever of their titles each row takes.
+#[derive(Debug, Default)]
+pub(super) struct Families {
+    pub(super) switch: HashSet<u64>,
+    pub(super) wiiu: HashSet<u32>,
 }

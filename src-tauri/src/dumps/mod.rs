@@ -1,11 +1,12 @@
 //! Finds the player's own dumps for the prepare wizard, in the dump folders set in the settings
-//! (subfolders included): ROMs, `.nup` packages, XCI/NSP, extracted games (`exefs` + `romfs`)
-//! and `prod.keys` / `title.keys`.
+//! (subfolders included): ROMs, `.nup` packages, XCI/NSP, extracted games (`exefs` + `romfs`),
+//! GameCube discs, Wii U archives and `prod.keys` / `title.keys`.
 //!
 //! Each input of the recomp's `recomplauncher.json` says what it takes (formats, `check.ids`,
 //! `check.n64_id`, `check.nup_build_id`, `dumps`, `name`). A file is recognised by what can be
 //! read from it cheaply and without keys (an N64 ROM header, the titles of a `.nup`, the tickets
-//! of an NSP, the program ID in an extracted game's `main.npdm`, a title ID in its name), then by
+//! of an NSP, the program ID in an extracted game's `main.npdm`, a GameCube disc's header, the list
+//! of files of a `.wua`, a title ID in its name), then by
 //! its name and its folders' names. Nothing is copied, moved or sent anywhere: the wizard only
 //! gets paths, which the player sees before preparing.
 
@@ -23,6 +24,8 @@ use crate::models::{DumpCandidate, PrepareInputSpec};
 mod walk;
 mod names;
 mod headers;
+pub(crate) mod discs;
+pub(crate) mod wiiu;
 mod needs;
 mod score;
 mod discover;
@@ -49,8 +52,10 @@ const MAX_CANDIDATES: usize = 4;
 #[derive(Debug, Clone)]
 struct Found {
     path: PathBuf,
-    /// An extracted game: a folder holding `exefs` and `romfs`.
+    /// An extracted game: a folder holding `exefs` and `romfs`, or a Wii U game's (`wiiu`).
     folder: bool,
+    /// An extracted Wii U game: a folder holding `code`, `content` and `meta`.
+    wiiu: bool,
     ext: String,
     size: u64,
     /// The file or folder name, lowercase.
@@ -72,6 +77,10 @@ struct Facts {
     not_nup: bool,
     /// An N64 ROM's 4-character game code (NSME) and byte order.
     n64: Option<(String, N64Order)>,
+    /// The GameCube disc an image holds.
+    disc: Option<discs::Disc>,
+    /// The titles of a Wii U archive or extracted game.
+    wiiu: Vec<wiiu::Title>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +122,30 @@ pub(crate) fn snes_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
             _ => (MIN_ROM_SIZE..=MAX_ROM_SIZE).contains(&f.size),
         })
         .map(|f| f.path)
+        .collect()
+}
+
+/// The disc images of the dump folders, subfolders included, that may be a GameCube game's: their
+/// header is read by the library, installed games are not entered.
+pub(crate) fn disc_images(dump_dirs: &[String]) -> Vec<PathBuf> {
+    let roots = distinct_roots(dump_dirs);
+    let extensions: HashSet<String> = discs::DISC_EXTENSIONS.iter().map(|e| e.to_string()).collect();
+    walk(&roots, &extensions, &HashSet::new(), false, &LIBRARY, discover::is_installed_game)
+        .into_iter()
+        .filter(|f| !f.folder)
+        .map(|f| f.path)
+        .collect()
+}
+
+/// The Wii U games of the dump folders, subfolders included: `.wua` archives, and the program of
+/// each extracted game. Their titles are read by the library, installed games are not entered.
+pub(crate) fn wiiu_games(dump_dirs: &[String]) -> Vec<PathBuf> {
+    let roots = distinct_roots(dump_dirs);
+    let extensions = HashSet::from(["wua".to_string()]);
+    walk(&roots, &extensions, &HashSet::new(), true, &LIBRARY, discover::is_installed_game)
+        .into_iter()
+        .filter(|f| f.wiiu || !f.folder)
+        .filter_map(|f| if f.folder { wiiu::folder_program(&f.path) } else { Some(f.path) })
         .collect()
 }
 
@@ -177,10 +210,10 @@ fn find_candidates_in(
         .collect();
 
     let names = GameNames::new(game_name);
-    let families: HashSet<u64> = needs
-        .iter()
-        .flat_map(|n| n.switch_ids.iter().map(|id| family(*id)))
-        .collect();
+    let families = Families {
+        switch: needs.iter().flat_map(|n| n.switch_ids.iter().map(|id| family(*id))).collect(),
+        wiiu: needs.iter().flat_map(|n| n.wiiu_ids.iter().map(|id| wiiu::game_of(*id))).collect(),
+    };
 
     // Files are opened when there aren't too many to look at, or when their name fits
     let facts: Vec<Facts> = found

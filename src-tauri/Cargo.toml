@@ -32,6 +32,8 @@ base64 = "0.22"
 sha2 = "0.11"
 # Already built for rustls: checks the signature of Mango's own updates
 ring = "0.17"
+# Already built for zip: the header of a GameCube disc kept as .gcz, and Linux's .tar.gz releases
+flate2 = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
@@ -52,7 +54,6 @@ windows-sys = { version = "0.61", features = [
 [target.'cfg(not(windows))'.dependencies]
 libc = "0.2"
 # The releases of Linux projects: .tar.gz and .tar.xz
-flate2 = "1"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
 tar = { version = "0.4", default-features = false }
 

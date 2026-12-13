@@ -18,7 +18,7 @@ pub(super) fn score(
     f: &Found,
     facts: &Facts,
     names: &GameNames,
-    families: &HashSet<u64>,
+    families: &Families,
     deadline: Instant,
 ) -> Option<Scored> {
     // The format the row takes
@@ -52,6 +52,13 @@ pub(super) fn score(
         }
     }
 
+    // A Wii U game goes to a project that takes one, and no other console's game does
+    let takes_wiiu = !families.wiiu.is_empty() || need.extensions.iter().any(|e| e == "wua");
+    let is_wiiu = f.wiiu || !facts.wiiu.is_empty();
+    if (f.folder && takes_wiiu != f.wiiu) || (is_wiiu && !takes_wiiu) {
+        return None;
+    }
+
     let mut score = 0;
     let mut reason: Option<&'static str> = None;
 
@@ -67,9 +74,11 @@ pub(super) fn score(
     }
     // Other IDs (an N64 or GameCube game code...): in the ROM header or the name
     if !need.other_ids.is_empty() {
-        let code = facts.n64.as_ref().map(|(c, _)| c.as_str());
+        let code = facts.n64.as_ref().map(|(c, _)| c.as_str()).or(facts.disc.as_ref().map(|d| d.id.as_str()));
         let hit = need.other_ids.iter().any(|id| {
             code.is_some_and(|c| c == id)
+                // A disc's code starts with its game's: GALE is any GALE01
+                || facts.disc.as_ref().is_some_and(|d| d.id.starts_with(id.as_str()))
                 || f.words.iter().any(|w| w.eq_ignore_ascii_case(id))
         });
         if hit {
@@ -77,6 +86,34 @@ pub(super) fn score(
             reason = Some("id");
         } else if code.is_some() {
             return None;
+        }
+    }
+
+    // One disc of a game in several is never taken for another
+    if let (Some(wanted), Some(disc)) = (need.disc_number, &facts.disc) {
+        if disc.number != wanted {
+            return None;
+        }
+    }
+
+    // Wii U titles: the game they belong to, and whether it is the game itself or its update. An
+    // add-on is asked for by a folder inside it, which the player picks
+    if is_wiiu {
+        let wanted = match need.role.as_str() {
+            "update" => wiiu::TitleKind::Update,
+            "dlc" => return None,
+            _ => wiiu::TitleKind::Game,
+        };
+        let fits = |title: &wiiu::Title| {
+            title.kind() == Some(wanted)
+                && (families.wiiu.is_empty() || families.wiiu.contains(&wiiu::game_of(title.id)))
+        };
+        if !facts.wiiu.iter().any(fits) {
+            return None;
+        }
+        if !families.wiiu.is_empty() {
+            score += 100;
+            reason = Some("id");
         }
     }
 
@@ -97,6 +134,7 @@ pub(super) fn score(
     // A file named as an update (or as DLC, when nothing else tells) is never sure to be the game
     let doubtful = wanted == Kind::Base
         && !f.folder
+        && !is_wiiu
         && (named(Kind::Update) || (facts.title_ids.is_empty() && named(Kind::Dlc)));
     // A title that holds code is never DLC, whatever its ID ends with
     let title_kind = |id: u64| match kind(id) {
@@ -104,8 +142,8 @@ pub(super) fn score(
         k => k,
     };
     if !facts.title_ids.is_empty() {
-        if !families.is_empty() {
-            if !facts.title_ids.iter().any(|id| families.contains(&family(*id))) {
+        if !families.switch.is_empty() {
+            if !facts.title_ids.iter().any(|id| families.switch.contains(&family(*id))) {
                 return None; // another game's copy
             }
             let exact = facts.title_ids.iter().any(|id| need.switch_ids.contains(id));
