@@ -11,7 +11,7 @@ const DISCOVERY: Reach = Reach { depth: 4, entries: 250_000, time: Duration::fro
 /// Words that tell a folder is kept for dumps, or for a console: what it holds goes together.
 const FOLDER_WORDS: &[&str] = &[
     "rom", "roms", "dump", "dumps", "nup", "nups", "nsp", "nsps", "xci", "xcis", "iso", "isos",
-    "n64", "switch", "switch2", "nintendo",
+    "n64", "snes", "sfc", "switch", "switch2", "nintendo",
 ];
 
 /// More folders than this side by side, their names telling nothing (one per game), are offered
@@ -37,7 +37,8 @@ fn dumps_below(roots: &[PathBuf], reach: &Reach) -> Vec<Found> {
 }
 
 impl DumpFolder {
-    fn add(&mut self, found: &Found) {
+    /// Counts `found` in. The zips among `known`, the ROMs the library has, are not opened again.
+    fn add(&mut self, found: &Found, known: &HashSet<PathBuf>) {
         match found.ext.as_str() {
             _ if found.folder => self.extracted += 1,
             _ if found.name == "prod.keys" => self.keys = true,
@@ -45,7 +46,9 @@ impl DumpFolder {
             "xci" | "xcz" | "nsp" | "nsz" => self.packages += 1,
             "iso" => self.iso += 1,
             "sfc" | "smc" => self.snes_roms += 1,
-            "zip" if crate::emulation::snes::is_rom_zip(&found.path) => self.snes_roms += 1,
+            "zip" if known.contains(&found.path) || crate::emulation::snes::is_rom_zip(&found.path) => {
+                self.snes_roms += 1
+            }
             "zip" => {}
             _ if (0x1000..=N64_ROM_MAX_SIZE).contains(&found.size) => self.n64_roms += 1,
             _ => {}
@@ -82,11 +85,13 @@ pub fn discover_folders() -> Vec<DumpFolder> {
     group(&dumps_below(&roots, &DISCOVERY), &roots)
 }
 
-/// What is in one folder, the player's choice, as far as the wizard will look.
-pub fn dumps_in(folder: &Path) -> DumpFolder {
+/// What is in one folder, the player's choice, as far as the wizard will look. The zips among
+/// `known`, the ROMs the library has, are not opened again: two thousand of them take a hard disk
+/// 15 s.
+pub fn dumps_in(folder: &Path, known: &HashSet<PathBuf>) -> DumpFolder {
     let mut all = DumpFolder { path: folder.to_string_lossy().to_string(), ..Default::default() };
     for found in &dumps_below(&[folder.to_path_buf()], &WIZARD) {
-        all.add(found);
+        all.add(found, known);
     }
     all
 }
@@ -96,6 +101,8 @@ pub fn dumps_in(folder: &Path) -> DumpFolder {
 fn group(found: &[Found], roots: &[PathBuf]) -> Vec<DumpFolder> {
     let mut groups: BTreeMap<PathBuf, DumpFolder> = BTreeMap::new();
     let mut unnamed: BTreeMap<PathBuf, DumpFolder> = BTreeMap::new();
+    // The first launch: no library yet
+    let known = HashSet::new();
     for f in found {
         let Some(root) = roots.iter().find(|r| f.path.starts_with(r)) else {
             continue;
@@ -111,8 +118,8 @@ fn group(found: &[Found], roots: &[PathBuf]) -> Vec<DumpFolder> {
             p.file_name().is_some_and(|name| named_for_dumps(&name.to_string_lossy()))
         });
         match (named, above.first()) {
-            (Some(dir), _) => groups.entry(dir.to_path_buf()).or_default().add(f),
-            (None, Some(dir)) => unnamed.entry(dir.to_path_buf()).or_default().add(f),
+            (Some(dir), _) => groups.entry(dir.to_path_buf()).or_default().add(f, &known),
+            (None, Some(dir)) => unnamed.entry(dir.to_path_buf()).or_default().add(f, &known),
             (None, None) => {}
         }
     }
@@ -246,7 +253,7 @@ mod tests {
         // Beside dumps, or in a folder the player picked, it counts
         let disk = Disk::with(&[r"Games\Pikmin.nsp", r"Games\Bananza.iso"]);
         assert_eq!(disk.offered("Games")[0].1.iso, 1);
-        assert_eq!(dumps_in(&disk.0.join("Games")).iso, 1);
+        assert_eq!(dumps_in(&disk.0.join("Games"), &HashSet::new()).iso, 1);
     }
 
     #[test]
@@ -274,18 +281,26 @@ mod tests {
         ]);
         // Too small to be a ROM
         std::fs::write(disk.0.join(native(r"My files\tiny.z64")), b"no").unwrap();
-        let found = dumps_in(&disk.0.join("My files"));
+        let found = dumps_in(&disk.0.join("My files"), &HashSet::new());
         assert_eq!(found.path, disk.0.join("My files").to_string_lossy());
         assert_eq!((found.nup, found.n64_roms, found.keys), (1, 1, true));
-        assert_eq!(dumps_in(&disk.0.join("Empty")).dumps(), 0);
+        assert_eq!(dumps_in(&disk.0.join("Empty"), &HashSet::new()).dumps(), 0);
+    }
+
+    #[test]
+    fn a_zip_the_library_plays_is_counted_without_being_opened() {
+        let disk = Disk::with(&[r"SNES\Known.zip", r"SNES\Other.zip", r"SNES\Loose.sfc"]);
+        let folder = disk.0.join("SNES");
+        assert_eq!(dumps_in(&folder, &HashSet::new()).snes_roms, 1, "neither is a zip that can be read");
+        assert_eq!(dumps_in(&folder, &HashSet::from([folder.join("Known.zip")])).snes_roms, 2);
     }
 
     #[test]
     fn a_folder_is_named_for_dumps_by_whole_words() {
-        for name in ["ROMs", "roms n64", "Switch 1 et 2", "Nintendo Switch", "NSP", "my-dumps"] {
+        for name in ["ROMs", "roms n64", "SNES", "sfc", "Switch 1 et 2", "Nintendo Switch", "NSP", "my-dumps"] {
             assert!(named_for_dumps(name), "{name}");
         }
-        for name in ["Chrome", "Romans", "Emulation", "Games", "Isolation", "switchboard"] {
+        for name in ["Chrome", "Romans", "Emulation", "Games", "Isolation", "snes9x", "switchboard"] {
             assert!(!named_for_dumps(name), "{name}");
         }
     }

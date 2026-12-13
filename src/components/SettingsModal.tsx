@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
-import { api } from "../lib/api";
+import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { api, samePath } from "../lib/api";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
-import { resolveLang, t } from "../lib/i18n";
+import { resolveLang, t, type TranslationKey } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type {
   DiscoveredFolder,
@@ -25,7 +25,18 @@ import { SystemStrip } from "./settings/SystemStrip";
 
 export type SettingsTab = "general" | "graphics";
 
+/** What the keyboard and the controller ask of the window. */
+export interface SettingsWindow {
+  /** Closes it as its cross does, with what was changed kept. */
+  close: () => void;
+}
+
+type FolderSetting = "dump_dirs" | "scan_dirs";
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 interface SettingsModalProps {
+  ref?: React.Ref<SettingsWindow>;
   config: MangoConfig;
   initialTab?: SettingsTab;
   library: GameEntry[];
@@ -46,6 +57,7 @@ interface SettingsModalProps {
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
+  ref,
   config,
   initialTab = "general",
   library,
@@ -71,6 +83,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     language: resolveLang(config.language),
     catalog_url: config.catalog_url || "",
   });
+  const [opened] = useState(draft);
+  const savingRef = useRef(false);
 
   const [discovering, setDiscovering] = useState(false);
   const [discovered, setDiscovered] = useState<DiscoveredFolder[] | null>(null);
@@ -96,13 +110,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
   }, []);
 
-  const handleAddScanDir = async () => {
-    const dir = await api.pickFolder(t(lang, "set.pickScanDir"));
-    if (!dir) return;
-    if (!draft.scan_dirs.includes(dir)) {
-      sounds.tick();
-      setDraft({ ...draft, scan_dirs: [...draft.scan_dirs, dir] });
+  const addFolder = (list: FolderSetting, dir: string) => {
+    if (draft[list].some((d) => samePath(d, dir))) {
+      onToast(t(lang, "set.alreadyAdded"));
+      return;
     }
+    sounds.tick();
+    setDraft((prev) => ({ ...prev, [list]: [...prev[list], dir] }));
+  };
+
+  const handlePickFolder = async (list: FolderSetting, title: TranslationKey) => {
+    const dir = await api.pickFolder(t(lang, title));
+    if (dir) addFolder(list, dir);
+  };
+
+  const handleRemoveFolder = (list: FolderSetting, dir: string) => {
+    sounds.back();
+    setDraft((prev) => ({ ...prev, [list]: prev[list].filter((d) => d !== dir) }));
   };
 
   const handleDiscoverDrives = async () => {
@@ -118,38 +142,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleAddDiscovered = (folderPath: string) => {
-    if (!draft.scan_dirs.some((d) => d.toLowerCase() === folderPath.toLowerCase())) {
-      sounds.confirm();
-      setDraft({ ...draft, scan_dirs: [...draft.scan_dirs, folderPath] });
-    }
-  };
-
-  const handleRemoveScanDir = (dir: string) => {
-    sounds.back();
-    setDraft({
-      ...draft,
-      scan_dirs: draft.scan_dirs.filter((d) => d !== dir),
-    });
-  };
-
-  const handleAddDumpDir = async () => {
-    const dir = await api.pickFolder(t(lang, "set.pickDumpDir"));
-    if (!dir) return;
-    if (!draft.dump_dirs.some((d) => d.toLowerCase() === dir.toLowerCase())) {
-      sounds.tick();
-      setDraft((prev) => ({ ...prev, dump_dirs: [...prev.dump_dirs, dir] }));
-    }
-  };
-
-  const handleRemoveDumpDir = (dir: string) => {
-    sounds.back();
-    setDraft((prev) => ({
-      ...prev,
-      dump_dirs: prev.dump_dirs.filter((d) => d !== dir),
-    }));
-  };
-
   const handlePickDefaultInstall = async () => {
     const dir = await api.pickFolder(t(lang, "set.pickDefaultInstall"));
     if (dir) {
@@ -158,25 +150,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleSubmit = async () => {
-    sounds.confirm();
-    const dirsChanged =
-      JSON.stringify(draft.scan_dirs) !== JSON.stringify(config.scan_dirs);
-    const keyChanged =
-      draft.steamgriddb_api_key.trim() !== config.steamgriddb_api_key.trim() &&
-      draft.steamgriddb_api_key.trim().length > 0;
-    const mergedDraft: MangoConfig = {
-      ...draft,
-      global_graphics: config.global_graphics,
+  /**
+   * Closes the window, what was changed kept, however it is closed: a folder just added used to go
+   * with the cross or with B, without a word. Only "Cancel" gives it up.
+   */
+  const handleClose = async () => {
+    if (savingRef.current) return;
+    // Only what was changed here: the rest may have changed behind (the graphics tab, a dump
+    // folder added in the prepare wizard)
+    const changed = (Object.keys(draft) as (keyof MangoConfig)[]).filter(
+      (key) => !same(draft[key], opened[key])
+    );
+    const next: MangoConfig = {
+      ...config,
+      ...Object.fromEntries(changed.map((key) => [key, draft[key]])),
     };
+    if (same(next, config)) {
+      onClose();
+      return;
+    }
+    const key = next.steamgriddb_api_key.trim();
+    const keyChanged = key !== config.steamgriddb_api_key.trim() && key.length > 0;
+    savingRef.current = true;
+    const kept = await onSave(next, !same(next.scan_dirs, config.scan_dirs), keyChanged);
+    savingRef.current = false;
     // Refused (the address of a catalog that is not https): the window stays, to correct it
-    if (await onSave(mergedDraft, dirsChanged, keyChanged)) onClose();
+    if (kept) onClose();
+    else setActiveTab("general");
   };
+  useImperativeHandle(ref, () => ({ close: handleClose }));
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-black/65 backdrop-blur-sm"
-      {...closeOnBackdrop(onClose)}
+      {...closeOnBackdrop(handleClose)}
     >
       <div
         ref={dialogRef}
@@ -198,7 +205,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           activeGfxCount={activeGfxCount}
-          onClose={onClose}
+          onClose={handleClose}
         />
 
         {/* A tab opens at its top, wherever the one before was scrolled to */}
@@ -223,13 +230,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <ScanDirsSection
                 lang={lang}
                 draft={draft}
+                scanned={config.scan_dirs}
                 library={library}
                 discovering={discovering}
                 discovered={discovered}
                 onDiscoverDrives={handleDiscoverDrives}
-                onAddScanDir={handleAddScanDir}
-                onAddDiscovered={handleAddDiscovered}
-                onRemoveScanDir={handleRemoveScanDir}
+                onAddScanDir={() => handlePickFolder("scan_dirs", "set.pickScanDir")}
+                onAddDiscovered={(dir) => addFolder("scan_dirs", dir)}
+                onRemoveScanDir={(dir) => handleRemoveFolder("scan_dirs", dir)}
                 onRestoreRemoved={onRestoreRemoved}
               />
 
@@ -237,8 +245,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <DumpDirsSection
                 lang={lang}
                 draft={draft}
-                onAddDumpDir={handleAddDumpDir}
-                onRemoveDumpDir={handleRemoveDumpDir}
+                onAddDumpDir={() => handlePickFolder("dump_dirs", "set.pickDumpDir")}
+                onRemoveDumpDir={(dir) => handleRemoveFolder("dump_dirs", dir)}
               />
 
               {/* Default Install Dir */}
@@ -276,7 +284,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           style={{ borderTop: "1px solid var(--border-subtle)" }}
         >
           <button
-            onClick={onClose}
+            onClick={activeTab === "graphics" ? handleClose : onClose}
             className="px-5 py-2 rounded-2xl text-xs font-bold cursor-pointer"
             style={{
               background: "var(--bg-canvas)",
@@ -288,7 +296,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
           {activeTab === "general" && (
             <button
-              onClick={handleSubmit}
+              onClick={() => {
+                sounds.confirm();
+                handleClose();
+              }}
               className="px-6 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer"
               style={{
                 background:

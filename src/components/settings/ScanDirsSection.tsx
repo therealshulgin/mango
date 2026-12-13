@@ -1,13 +1,17 @@
 import React from "react";
-import { FolderPlus, Loader2, Radar, Trash2 } from "lucide-react";
-import { isWithin } from "../../lib/api";
+import { FolderPlus, Loader2, Radar } from "lucide-react";
+import { api, isWithin, samePath } from "../../lib/api";
 import { t, tCount, type Lang } from "../../lib/i18n";
 import { exampleFolder } from "../../lib/system";
 import type { DiscoveredFolder, GameEntry, MangoConfig } from "../../types/mango";
+import { FolderList } from "./FolderList";
+import { useFolderContents } from "./useFolderContents";
 
 interface ScanDirsSectionProps {
   lang: Lang;
   draft: MangoConfig;
+  /** The folders the library was scanned from. */
+  scanned: string[];
   library: GameEntry[];
   discovering: boolean;
   discovered: DiscoveredFolder[] | null;
@@ -25,6 +29,7 @@ interface ScanDirsSectionProps {
 export const ScanDirsSection: React.FC<ScanDirsSectionProps> = ({
   lang,
   draft,
+  scanned,
   library,
   discovering,
   discovered,
@@ -37,6 +42,15 @@ export const ScanDirsSection: React.FC<ScanDirsSectionProps> = ({
   const removedCount = library.filter((g) => g.hidden).length;
   const countGamesInDir = (dir: string) =>
     library.filter((g) => !g.hidden && isWithin(g.install_dir, dir)).length;
+
+  // The library has no game yet of a folder just added: Mango looks into it
+  const added = draft.scan_dirs.filter((dir) => !scanned.includes(dir));
+  const contents = useFolderContents(added, api.inspectRecompFolder);
+  const holds = (dir: string) => {
+    const found = contents[dir];
+    if (added.includes(dir) && found === undefined) return t(lang, "setup.looking");
+    return t(lang, "set.gamesInDir", { count: found?.game_count ?? countGamesInDir(dir) });
+  };
 
   return (
     <section className="space-y-2.5">
@@ -97,9 +111,7 @@ export const ScanDirsSection: React.FC<ScanDirsSectionProps> = ({
               : t(lang, "set.discoveredNone")}
           </div>
           {discovered.map((f) => {
-            const isAdded = draft.scan_dirs.some(
-              (d) => d.toLowerCase() === f.path.toLowerCase()
-            );
+            const isAdded = draft.scan_dirs.some((d) => samePath(d, f.path));
             return (
               <div
                 key={f.path}
@@ -146,54 +158,16 @@ export const ScanDirsSection: React.FC<ScanDirsSectionProps> = ({
       )}
 
       <div className="space-y-2">
-        {draft.scan_dirs.length === 0 && (
-          <div
-            className="rounded-2xl p-4 text-xs text-center"
-            style={{
-              background: "var(--bg-canvas)",
-              color: "var(--text-muted)",
-            }}
-          >
-            {t(lang, "set.noDirs")} <code>{exampleFolder("Games/Recomps")}</code>.
-          </div>
-        )}
-        {draft.scan_dirs.map((dir) => {
-          const count = countGamesInDir(dir);
-          return (
-            <div
-              key={dir}
-              className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl"
-              style={{
-                background: "var(--bg-canvas)",
-                border: "1px solid var(--border-subtle)",
-              }}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-mono truncate select-text">
-                  {dir}
-                </span>
-                <span
-                  className="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0"
-                  style={{
-                    background: "var(--bg-surface)",
-                    color: "var(--text-muted)",
-                  }}
-                >
-                  {t(lang, "set.gamesInDir", { count })}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleRemoveScanDir(dir)}
-                title={t(lang, "drawer.removeBtn")}
-                aria-label={t(lang, "drawer.removeBtn")}
-                className="p-1.5 rounded-xl text-[var(--danger)] hover:bg-red-500/15 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          );
-        })}
+        <FolderList
+          lang={lang}
+          folders={draft.scan_dirs.map((path) => ({ path, holds: holds(path) }))}
+          empty={
+            <>
+              {t(lang, "set.noDirs")} <code>{exampleFolder("Games/Recomps")}</code>.
+            </>
+          }
+          onRemove={handleRemoveScanDir}
+        />
         {removedCount > 0 && (
           <div
             className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-xs"

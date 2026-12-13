@@ -54,7 +54,7 @@ interface UseAppNavigationParams {
   updatesOpen: boolean;
   setUpdatesOpen: React.Dispatch<React.SetStateAction<boolean>>;
   settingsOpen: boolean;
-  setSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  closeSettings: () => void;
   addOpen: boolean;
   setAddOpen: React.Dispatch<React.SetStateAction<boolean>>;
   anyModalOpen: boolean;
@@ -91,7 +91,7 @@ export function useAppNavigation({
   updatesOpen,
   setUpdatesOpen,
   settingsOpen,
-  setSettingsOpen,
+  closeSettings,
   addOpen,
   setAddOpen,
   anyModalOpen,
@@ -181,8 +181,7 @@ export function useAppNavigation({
           sounds.back();
           setUpdatesOpen(false);
         } else if (settingsOpen) {
-          sounds.back();
-          setSettingsOpen(false);
+          closeSettings();
         } else if (addOpen) {
           sounds.back();
           setAddOpen(false);
@@ -311,6 +310,7 @@ export function useAppNavigation({
       detailGame,
       updatesOpen,
       settingsOpen,
+      closeSettings,
       addOpen,
       anyModalOpen,
       activeTab,

@@ -1,0 +1,16 @@
+import type { DumpFolder } from "../types/mango";
+import { t, tCount, type Lang } from "./i18n";
+
+/** What a dump folder holds: "263 ROM N64 · 1810 ROM SNES · 4 .nup · prod.keys". */
+export function dumpsOf(lang: Lang, f: DumpFolder): string {
+  const parts = [
+    f.n64_roms > 0 ? tCount(lang, "setup.n64Roms", f.n64_roms) : "",
+    (f.snes_roms ?? 0) > 0 ? tCount(lang, "setup.snesRoms", f.snes_roms ?? 0) : "",
+    f.nup > 0 ? t(lang, "setup.nup", { count: f.nup }) : "",
+    f.packages > 0 ? t(lang, "setup.packages", { count: f.packages }) : "",
+    f.iso > 0 ? t(lang, "setup.iso", { count: f.iso }) : "",
+    f.extracted > 0 ? tCount(lang, "setup.extracted", f.extracted) : "",
+    f.keys ? "prod.keys" : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : t(lang, "setup.noDump");
+}

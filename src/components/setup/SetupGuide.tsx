@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, isWithin } from "../../lib/api";
 import { useDialog } from "../../lib/dialog";
+import { dumpsOf } from "../../lib/dumps";
 import { startOn } from "../../lib/gridNav";
 import {
   formatBackendError,
@@ -50,20 +51,6 @@ const SCREENS: [TranslationKey, TranslationKey][] = [
   ["setup.dumpsTitle", "setup.dumpsDesc"],
   ["setup.recompsTitle", "setup.recompsDesc"],
 ];
-
-/** What a dump folder holds: "263 ROM N64 · 1810 ROM SNES · 4 .nup · prod.keys". */
-function dumpsOf(lang: Lang, f: DumpFolder): string {
-  const parts = [
-    f.n64_roms > 0 ? tCount(lang, "setup.n64Roms", f.n64_roms) : "",
-    (f.snes_roms ?? 0) > 0 ? tCount(lang, "setup.snesRoms", f.snes_roms ?? 0) : "",
-    f.nup > 0 ? t(lang, "setup.nup", { count: f.nup }) : "",
-    f.packages > 0 ? t(lang, "setup.packages", { count: f.packages }) : "",
-    f.iso > 0 ? t(lang, "setup.iso", { count: f.iso }) : "",
-    f.extracted > 0 ? tCount(lang, "setup.extracted", f.extracted) : "",
-    f.keys ? "prod.keys" : "",
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : t(lang, "setup.noDump");
-}
 
 /** The recomps of a folder: "9 jeux · Mario Kart World, Super Mario Odyssey..." */
 function gamesOf(lang: Lang, f: DiscoveredFolder): string {

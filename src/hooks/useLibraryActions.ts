@@ -1,5 +1,5 @@
 import React, { useCallback } from "react";
-import { api, baseName } from "../lib/api";
+import { api, baseName, samePath } from "../lib/api";
 import { formatBackendError, t, tCount, type Lang } from "../lib/i18n";
 import { isConsoleShown } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
@@ -468,10 +468,13 @@ export function useLibraryActions({
     if (!dir) return;
     const current = configRef.current;
     const dirs = current.dump_dirs ?? [];
-    if (dirs.some((d) => d.toLowerCase() === dir.toLowerCase())) return;
+    if (dirs.some((d) => samePath(d, dir))) {
+      showToast(t(lang, "set.alreadyAdded"));
+      return;
+    }
     sounds.confirm();
     persistConfig({ ...current, dump_dirs: [...dirs, dir] });
-  }, [lang, persistConfig]);
+  }, [lang, persistConfig, showToast]);
 
   return {
     handleLaunch,

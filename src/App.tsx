@@ -13,7 +13,11 @@ import { KindFilter, type GameKind } from "./components/KindFilter";
 import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
 import { SetupGuide } from "./components/setup/SetupGuide";
-import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
+import {
+  SettingsModal,
+  type SettingsTab,
+  type SettingsWindow,
+} from "./components/SettingsModal";
 import { TopBar, type MainTab } from "./components/TopBar";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { UpdatesModal } from "./components/UpdatesModal";
@@ -106,6 +110,8 @@ export default function App() {
   const [prepareGameId, setPrepareGameId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const settingsRef = useRef<SettingsWindow | null>(null);
+  const closeSettings = useCallback(() => settingsRef.current?.close(), []);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
 
@@ -476,7 +482,7 @@ export default function App() {
     updatesOpen,
     setUpdatesOpen,
     settingsOpen,
-    setSettingsOpen,
+    closeSettings,
     addOpen,
     setAddOpen,
     anyModalOpen,
@@ -890,6 +896,7 @@ export default function App() {
 
       {settingsOpen && configLoaded && (
         <SettingsModal
+          ref={settingsRef}
           config={config}
           initialTab={settingsTab}
           library={library}

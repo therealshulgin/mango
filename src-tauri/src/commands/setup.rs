@@ -1,8 +1,11 @@
-//! The first launch: the disks and the folders its screens offer.
+//! The disks and the folders the first launch offers, and what the player's own hold.
 
+use crate::guards::lock_recover;
+use crate::launcher::AppState;
 use crate::models::{DiscoveredFolder, DumpFolder, InstallDrive};
 use crate::{drives, dumps, scanner};
 use std::path::{Path, PathBuf};
+use tauri::State;
 
 /// Disks may be asleep: never on the interface's thread.
 async fn on_disk<T: Send + 'static>(
@@ -23,8 +26,13 @@ pub async fn discover_dump_folders() -> Result<Vec<DumpFolder>, String> {
 
 /// What is in a folder the player picked for their dumps.
 #[tauri::command]
-pub async fn inspect_dump_folder(path: PathBuf) -> Result<DumpFolder, String> {
-    on_disk(move || dumps::dumps_in(Path::new(&path))).await
+pub async fn inspect_dump_folder(state: State<'_, AppState>, path: PathBuf) -> Result<DumpFolder, String> {
+    let known = lock_recover(&state.library)
+        .iter()
+        .filter_map(|game| game.rom.as_ref())
+        .map(|rom| PathBuf::from(&rom.path))
+        .collect();
+    on_disk(move || dumps::dumps_in(&path, &known)).await
 }
 
 /// What is in a folder the player picked for the recomps already installed.
