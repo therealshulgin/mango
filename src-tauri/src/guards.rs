@@ -230,27 +230,25 @@ pub(crate) fn ensure_allowed_image_path(state: &AppState, raw_path: &str) -> Res
         }
     }
 
-    let lib = lock_recover(&state.library);
-    for g in lib.iter() {
-        for exact in [&g.cover_path, &g.icon_path] {
-            if let Some(p) = exact {
-                if let Ok(cp) = std::fs::canonicalize(p) {
-                    if path_equals_ci(&target, &cp) {
-                        return Ok(target);
-                    }
-                }
-            }
+    let (images, folders): (Vec<String>, Vec<String>) = {
+        let lib = lock_recover(&state.library);
+        let images = || lib.iter().flat_map(|g| [&g.cover_path, &g.icon_path]).flatten();
+        // Written as the library has it, which is how the interface asks for it
+        if images().any(|image| image == raw_path) {
+            return Ok(target);
         }
-        for dir_str in [&g.install_dir, &g.data_dir] {
-            if let Ok(cd) = std::fs::canonicalize(dir_str) {
-                if path_starts_with_ci(&target, &cd) {
-                    return Ok(target);
-                }
-            }
-        }
+        (images().cloned().collect(), lib.iter().flat_map(|g| [&g.install_dir, &g.data_dir]).cloned().collect())
+    };
+    // The disk is read without holding the library: two thousand games take seconds, and everything
+    // waited for each image
+    let real = |path: &String| std::fs::canonicalize(path).ok();
+    let allowed = images.iter().filter_map(real).any(|image| path_equals_ci(&target, &image))
+        || folders.iter().filter_map(real).any(|folder| path_starts_with_ci(&target, &folder));
+    if allowed {
+        Ok(target)
+    } else {
+        Err("PATH_NOT_ALLOWED".into())
     }
-
-    Err("PATH_NOT_ALLOWED".into())
 }
 
 /// A program of the game's own folders, which the player may pick to start it.
@@ -274,6 +272,36 @@ pub(crate) fn is_allowed_game_executable(exe: &Path, install_dir: &str, data_dir
 mod tests {
     use super::*;
     use crate::system::test_kit::{exe, PROGRAM};
+
+    #[test]
+    fn only_the_images_of_the_library_s_games_are_shown() {
+        let root = std::env::temp_dir().join(format!("mango-images-{}", uuid::Uuid::new_v4()));
+        let game = root.join("Game");
+        std::fs::create_dir_all(game.join("art")).unwrap();
+        let text = |path: PathBuf| path.to_string_lossy().into_owned();
+        let image = |path: PathBuf| {
+            std::fs::write(&path, b"an image").unwrap();
+            text(path)
+        };
+        let (icon, inside) = (image(game.join("icon.png")), image(game.join("art").join("box.png")));
+        let (cover, other) = (image(root.join("cover.png")), image(root.join("other.png")));
+        let entry = serde_json::json!({
+            "id": "game", "name": "Game", "platform": "Switch", "adapter": "manual", "install_dir": text(game.clone()),
+            "data_dir": "", "exe_path": "", "launch_args": [], "launch_env": {}, "accent_color": "#FF6B4A",
+            "playtime_seconds": 0, "settings_schema": [], "prepare_args": [], "manual": true, "hidden": false,
+            "cover_path": cover, "icon_path": icon,
+        });
+        let state = AppState {
+            config: Mutex::new(config::default_config()),
+            library: Mutex::new(vec![serde_json::from_value(entry).unwrap()]),
+            running: Default::default(),
+        };
+        let shown = |path: &str| ensure_allowed_image_path(&state, path).is_ok();
+        assert!(shown(&cover) && shown(&icon) && shown(&inside));
+        assert!(shown(&text(root.join("Game").join("..").join("cover.png"))), "the same one, written another way");
+        assert!(!shown(&other) && !shown(&text(game.join("..").join("other.png"))) && !shown(&text(root.join("gone.png"))));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_game_s_program_is_picked_in_its_own_folder() {
