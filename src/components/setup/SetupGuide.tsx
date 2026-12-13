@@ -10,7 +10,7 @@ import {
   type Lang,
   type TranslationKey,
 } from "../../lib/i18n";
-import { FIRST_CONSOLES, PLATFORMS, withConsole } from "../../lib/platforms";
+import { FIRST_CONSOLES, PLATFORMS, isExperimental, withConsole } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
 import type {
   DiscoveredFolder,
@@ -200,11 +200,12 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
       default_install_dir: folder,
       dump_dirs: settled(config.dump_dirs, dumps),
       scan_dirs: settled(config.scan_dirs, recomps),
-      // The consoles of the recomps found show, beside the Switches
+      // The consoles of the recomps found show, beside the Switches. An experimental one waits for
+      // the player to turn it on
       recomp_consoles: PLATFORMS.filter(
         (p) =>
           (config.recomp_consoles ?? FIRST_CONSOLES).includes(p) ||
-          recomps.kept.some((r) => r.found?.platforms?.includes(p))
+          (!isExperimental(p) && recomps.kept.some((r) => r.found?.platforms?.includes(p)))
       ),
       // Emulation of a console whose ROMs were found
       emulated_consoles: emulated.filter((c) => (romsFound[c] ?? 0) > 0),

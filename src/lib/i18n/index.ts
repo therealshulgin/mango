@@ -109,6 +109,10 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   EMU_ENGINE_CHECK: ["err.emuEngineCheck"],
   EMU_ENGINE_SIGNATURE: ["err.emuEngineSignature"],
   EMU_ENGINE_FAILED: ["err.emuEngineFailed", "detail"],
+  EMU_GAME_FAILED: ["err.emuGameFailed", "engine"],
+  EMU_VCREDIST: ["err.emuVcredist", "engine"],
+  EMU_VCREDIST_REFUSED: ["err.emuVcredistRefused"],
+  EMU_VCREDIST_FAILED: ["err.emuVcredistFailed", "detail"],
   SELF_UPDATE_SIGNATURE: ["err.selfUpdateSignature"],
   SELF_UPDATE_FILE: ["err.selfUpdateFile"],
   SELF_UPDATE_NONE: ["err.selfUpdateNone"],
@@ -200,6 +204,11 @@ export function formatBackendError(lang: Lang, raw: unknown): string {
     return t(lang, key, params);
   }
   return s;
+}
+
+/** The emulator that cannot start without Microsoft's Visual C++ runtime, when that is the error. */
+export function missingRuntimeFor(raw: unknown): string | null {
+  return /\bEMU_VCREDIST\|([^|\r\n]+)/.exec(raw instanceof Error ? raw.message : String(raw))?.[1] ?? null;
 }
 
 /**

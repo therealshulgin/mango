@@ -2,8 +2,8 @@
 //!
 //! Windows lets a program Mango started come to the front, unless the player touched the mouse or
 //! the keyboard in Mango while the game loaded: its window then opens behind Mango, or before it
-//! without the keyboard, which Mango keeps. Mango, still in front, has the right to hand it over,
-//! and does so once. A player who went to another program meanwhile is left there.
+//! without the keyboard, which Mango keeps. Mango, still in front, has the right to hand it over.
+//! A player who went to another program meanwhile is left there.
 
 use crate::close::with_children;
 use std::collections::HashSet;
@@ -18,6 +18,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// A game may take this long to show its window: an emulator reads its game first.
 const WAIT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(100);
+/// Its window may be made again, or grow to the whole screen, for a moment after it shows: the front
+/// went back to Mango, once, as Dolphin did.
+const SETTLES: Duration = Duration::from_secs(4);
+const TRIES: u32 = 15;
 
 /// Who has the front of the screen, as the game's window shows.
 #[derive(Debug, PartialEq, Eq)]
@@ -49,11 +53,16 @@ fn owner(window: HWND) -> Option<u32> {
     (pid != 0).then_some(pid)
 }
 
-/// The biggest window `game` shows: its console is not it, nor a window too small to play in.
+/// The biggest window `game` shows.
 fn window_of(game: &HashSet<u32>) -> Option<HWND> {
+    shown_by(game).into_iter().max_by_key(|&(area, _)| area).map(|(_, window)| window)
+}
+
+/// The windows `game` shows, each with its size: not its console, nor one too small to play in.
+fn shown_by(game: &HashSet<u32>) -> Vec<(i64, HWND)> {
     struct Search<'a> {
         game: &'a HashSet<u32>,
-        best: Option<(i64, HWND)>,
+        found: Vec<(i64, HWND)>,
     }
     unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
         // SAFETY: the `Search` below, alive while `EnumWindows` runs
@@ -68,17 +77,17 @@ fn window_of(game: &HashSet<u32>) -> Option<HWND> {
                 && GetWindowRect(window, &mut rect) != 0
             {
                 let area = i64::from(rect.right - rect.left) * i64::from(rect.bottom - rect.top);
-                if area >= 200 * 150 && search.best.is_none_or(|(best, _)| area > best) {
-                    search.best = Some((area, window));
+                if area >= 200 * 150 {
+                    search.found.push((area, window));
                 }
             }
         }
         1
     }
-    let mut search = Search { game, best: None };
+    let mut search = Search { game, found: Vec::new() };
     // SAFETY: `look` gets back the pointer given here, and nothing keeps it
     unsafe { EnumWindows(Some(look), &mut search as *mut Search as LPARAM) };
-    search.best.map(|(_, window)| window)
+    search.found
 }
 
 /// Sends an empty message to the window of the game `pid`, found in `window` from one call to the
@@ -95,24 +104,32 @@ pub fn keep_full_screen(window: &mut Option<HWND>, pid: u32) {
     }
 }
 
-/// Once the window of the game `pid` started shows, gives it the front if Mango still has it.
+/// How many windows the game `pid` shows, its console and the smallest left out.
+pub fn windows_shown(pid: u32) -> usize {
+    shown_by(&with_children(pid)).len()
+}
+
+/// Once the window of the game `pid` started shows, gives it the front if Mango still has it, and
+/// again if Mango gets it back while the window settles.
 pub fn hand_over(pid: u32) {
     std::thread::spawn(move || {
         let mango = std::process::id();
-        let until = Instant::now() + WAIT;
+        let started = Instant::now();
+        let mut shown: Option<Instant> = None;
         let mut tries = 0;
-        while Instant::now() < until {
+        while shown.map_or(started.elapsed() < WAIT, |at| at.elapsed() < SETTLES) {
             std::thread::sleep(POLL);
             let game = with_children(pid);
             let Some(window) = window_of(&game) else {
                 continue;
             };
+            shown.get_or_insert_with(Instant::now);
             // SAFETY: a question with no argument
             let foreground = owner(unsafe { GetForegroundWindow() });
             match front_of(foreground, mango, &game) {
-                Front::Nobody => continue,
-                Front::Game | Front::Other => return,
-                Front::Mango if tries >= 5 => return,
+                Front::Nobody | Front::Game => continue,
+                Front::Other => return,
+                Front::Mango if tries >= TRIES => return,
                 Front::Mango => {
                     tries += 1;
                     // SAFETY: the game's own window; Mango, in front, may give its place

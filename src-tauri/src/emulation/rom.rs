@@ -89,7 +89,9 @@ pub fn display_name(file_name: &str) -> String {
         Some((main, sub)) => (main.trim(), Some(sub.trim())),
         None => (title, None),
     };
-    let main = ["The", "A", "An"]
+    const ARTICLES: [&str; 14] =
+        ["The", "A", "An", "Le", "La", "Les", "Die", "Der", "Das", "El", "Los", "Las", "Il", "Gli"];
+    let main = ARTICLES
         .iter()
         .find_map(|article| {
             main.strip_suffix(&format!(", {article}"))
@@ -170,6 +172,8 @@ mod tests {
             ("Dr. Mario 64 (USA).z64", "Dr. Mario 64"),
             ("GoldenEye 007 [!].z64", "GoldenEye 007"),
             ("Homebrew Demo.z64", "Homebrew Demo"),
+            ("Chroniken von Narnia, Die - Der Konig von Narnia (Germany).iso", "Die Chroniken von Narnia: Der Konig von Narnia"),
+            ("Schtroumpfs, Les (Europe).sfc", "Les Schtroumpfs"),
         ];
         for (file, title) in cases {
             assert_eq!(display_name(file), title, "{file}");

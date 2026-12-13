@@ -375,8 +375,7 @@ mod tests {
             path: rom.to_string_lossy().to_string(),
             game_code: "NGMP".into(),
             sha256: None,
-            size: 0,
-            modified: 0,
+            ..Default::default()
         });
         let mut lib = vec![game.clone()];
         take_out(&mut lib, &game.id, &[]);

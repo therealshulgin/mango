@@ -1,0 +1,2184 @@
+GC	007 - Agent Under Fire (Europe)	GW7P
+GC	007 - Agent Under Fire (USA)	GW7E
+GC	007 - Agent Under Fire (USA) (Rev 1)
+GC	007 - Agent im Kreuzfeuer (DE)
+GC	007 - Agent im Kreuzfeuer (Germany)	GW7D
+GC	007 - Alles oder Nichts (DE)
+GC	007 - Alles oder Nichts (Germany)	GEND
+GC	007 - Bons Baisers de Russie (FR)
+GC	007 - Bons Baisers de Russie (France)
+GC	007 - Espion pour Cible (FR)
+GC	007 - Espion pour Cible (France)
+GC	007 - Everything or Nothing (Europe)
+GC	007 - Everything or Nothing (Europe) (En,It,Nl,Sv)	GENP
+GC	007 - Everything or Nothing (Japan)	GENJ
+GC	007 - Everything or Nothing (USA)	GENE
+GC	007 - From Russia with Love (Europe)	GLZP
+GC	007 - From Russia with Love (USA)	GLZE
+GC	007 - Liebesgruesse aus Moskau (Germany)
+GC	007 - Liebesgrusse aus Moskau (DE)
+GC	007 - Nightfire (DE)
+GC	007 - Nightfire (ES)
+GC	007 - Nightfire (Europe)
+GC	007 - Nightfire (Europe) (En,It,Nl,Sv)	GO7P
+GC	007 - Nightfire (FR)
+GC	007 - Nightfire (France)	GO7F
+GC	007 - Nightfire (Germany)	GO7D
+GC	007 - Nightfire (Spain)	GO7S
+GC	007 - Nightfire (USA)	GO7E
+GC	007 - Quitte ou Double (FR)
+GC	007 - Quitte ou Double (France)	GENF
+GC	007 - Todo o Nada (ES)
+GC	007 - Todo o Nada (Spain)	GENS
+GC	007_ Everything or Nothing (USA)
+GC	007_ From Russia With Love (USA)
+GC	007_ NightFire (USA)
+GC	1080 Avalanche (Dai Won - Nintendo) (KR)
+GC	1080 Avalanche (Europe) (En,Fr,De,Es,It)	GTEP
+GC	1080 Avalanche (Korea)	GTEW
+GC	1080 Avalanche (Nintendo) (Europe) (M5)
+GC	1080 Avalanche (Nintendo) (USA)
+GC	1080 Avalanche (USA)	GTEE
+GC	1080 Silver Storm (Japan)	GTEJ
+GC	1080 Silver Storm (Nintendo) (Japan)
+GC	1080° Avalanche (Europe)
+GC	1080° Avalanche (USA)
+GC	1080° Silver Storm (Japan)
+GC	18 Wheeler - American Pro Trucker (Europe)
+GC	18 Wheeler - American Pro Trucker (Europe) (En,Fr,De,Es)	GWEP
+GC	18 Wheeler - American Pro Trucker (Japan)	GWEJ
+GC	18 Wheeler - American Pro Trucker (USA)	GWEE
+GC	18 Wheeler American Pro Trucker (Europe)
+GC	18 Wheeler_ American Pro Trucker (Japan)
+GC	18 Wheeler_ American Pro Trucker (USA)
+GC	2 Games in 1 - Bob L'eponge - Le Film + Tak 2 - Le Sceptre des Reves (France) (Disc 1) (Bob L'eponge - Le Film)
+GC	2 Games in 1 - Bob L'eponge - Le Film + Tak 2 - Le Sceptre des Reves (France) (Disc 2) (Tak 2 - Le Sceptre des Reves)
+GC	2 Games in 1 - Bob L'eponge - Le Film + Tak 2 - Le Sceptre des Reves (THQ) (FR) (Disc 2 of 2) (Tak 2 - Le Sceptre des Reves)
+GC	2 Games in 1 - Bob L'eponge - Le Film + Tak 2 - Le Sceptre des Reves (THQ) (FR) (fr-nl) (Disc 1 of 2) (Bob L'eponge - Le Film)
+GC	2 Games in 1 - Die Unglaublichen + Findet Nemo (THQ) (DE) (Disc 1 of 2) (Die Unglaublichen)
+GC	2 Games in 1 - Die Unglaublichen + Findet Nemo (THQ) (DE) (Disc 2 of 2) (Findet Nemo)
+GC	2 Games in 1 - Disney-Pixar Die Unglaublichen + Disney-Pixar Findet Nemo (Germany) (Disc 1)
+GC	2 Games in 1 - Disney-Pixar Die Unglaublichen + Disney-Pixar Findet Nemo (Germany) (Disc 2)
+GC	2 Games in 1 - Disney-Pixar Les Indestructibles + Disney-Pixar Le Monde de Nemo (France) (Disc 1) (Les Indestructibles)
+GC	2 Games in 1 - Disney-Pixar Les Indestructibles + Disney-Pixar Le Monde de Nemo (France) (Disc 2) (Le Monde de Nemo)
+GC	2 Games in 1 - Les Indestructibles + Le Monde de Nemo (THQ) (FR) (Disc 1 of 2) (Les Indestructibles)
+GC	2 Games in 1 - Les Indestructibles + Le Monde de Nemo (THQ) (FR) (Disc 2 of 2) (Le Monde de Nemo)
+GC	2 Games in 1 - Nickelodeon SpongeBob Schwammkopf - Der Film + Nickelodeon SpongeBob Schwammkopf - Schlacht um Bikini Bottom (Germany) (Disc 1)	GU4Y
+GC	2 Games in 1 - Nickelodeon SpongeBob Schwammkopf - Der Film + Nickelodeon SpongeBob Schwammkopf - Schlacht um Bikini Bottom (Germany) (Disc 2)
+GC	2 Games in 1 - Nickelodeon SpongeBob Schwammkopf - Der Film + Nickelodeon Tak 2 - Der Stab der Traeume (Germany) (Disc 1)
+GC	2 Games in 1 - Nickelodeon SpongeBob Schwammkopf - Der Film + Nickelodeon Tak 2 - Der Stab der Traeume (Germany) (Disc 2)
+GC	2 Games in 1 - SpongeBob Schwammkopf - Der Film + SpongeBob Squarepants - Battle for Bikini Bottom (THQ) (DE) (Disc 1 of 2) (SpongeBob Schwammkopf - Der Film)
+GC	2 Games in 1 - SpongeBob Schwammkopf - Der Film + SpongeBob Squarepants - Battle for Bikini Bottom (THQ) (DE) (Disc 2 of 2) (SpongeBob Squarepants - Battle for Bikini Botto
+GC	2 Games in 1 - SpongeBob Schwammkopf - Der Film + Tak 2 - Der Stab der Traume (THQ) (DE) (Disc 1 of 2) (SpongeBob Schwammkopf - Der Film)
+GC	2 Games in 1 - SpongeBob Schwammkopf - Der Film + Tak 2 - Der Stab der Traume (THQ) (DE) (Disc 2 of 2) (Tak 2 - Der Stab der Traume)
+GC	2 Games in 1_ The Incredibles _ Finding Nemo (Europe)
+GC	2 Games in 1_ The SpongeBob SquarePants Movie _ Battle for Bikini Bottom (Europe)
+GC	2 Games in 1_ The SpongeBob SquarePants Movie _ Tak 2_ The Staff of Dreams (Europe)
+GC	2002 FIFA World Cup (Europe)	GFSP
+GC	2002 FIFA World Cup (Europe) (Fr,Nl)	GFSX
+GC	2002 FIFA World Cup (France)	GFSF
+GC	2002 FIFA World Cup (Germany)	GFSD
+GC	2002 FIFA World Cup (Japan)	GFIJ
+GC	2002 FIFA World Cup (USA)	GFIE
+GC	2002 FIFA World Cup Korea Japan (Europe)
+GC	2002 FIFA World Cup Korea Japan (FR-NL)
+GC	2002 FIFA World Cup Korea Japan (Japan)
+GC	2002 FIFA World Cup Korea Japan (USA)
+GC	4 Fantastiques, Les (FR)
+GC	4 Fantastiques, Les (France)	GF4F
+GC	4X4 EVO 2 (Universal) (USA)
+GC	4x4 Evo 2 (USA)	GE4E
+GC	ATV - Quad Power Racing 2 (2002-10-01) (Europe) (Beta)
+GC	ATV - Quad Power Racing 2 (Europe) (En,Fr,De,Es,It)	GATP
+GC	ATV - Quad Power Racing 2 (Europe) (M5)
+GC	ATV - Quad Power Racing 2 (USA)	GATE
+GC	ATV Quad Power Racing 2 (Europe)
+GC	ATV Quad Power Racing 2 (USA)
+GC	Ace Golf (Eidos) (Europe) (en-fr)
+GC	Ace Golf (Europe)
+GC	Ace Golf (Europe) (En,Fr)	GWGP
+GC	Action Replay
+GC	Action Replay Max (USA) (En,Fr,De,Es,It,Pt) (Unl)
+GC	Action Replay Ultimate Cheats for Use with Mario Kart - Double Dash!! (UK) (Unl)
+GC	Action Replay Ultimate Cheats for Use with Pokemon Colosseum (UK) (Unl)
+GC	Action Replay Ultimate Cheats fuer Enter the Matrix (Germany) (Unl)
+GC	Action Replay Ultimate Cheats fuer Pokemon Colosseum (Germany) (Unl)
+GC	Action Replay Ultimate Codes Greatest Hits - Best Buy Achievers Weekend 2004 (USA) (Unl)
+GC	Action Replay Ultimate Codes Max Pack (USA) (Unl)
+GC	Action Replay Ultimate Codes for Use with Enter the Matrix (USA) (Unl)
+GC	Action Replay Ultimate Codes for Use with Final Fantasy - Crystal Chronicles (USA) (Unl)
+GC	Action Replay Ultimate Codes for Use with Soul Calibur II (USA) (Unl)
+GC	Action Replay Ultimate Codes for Use with The Legend of Zelda - Twilight Princess (USA) (Unl)
+GC	Action Replay Ultimate Codes for Use with Wario World (USA) (Unl)
+GC	Action Replay Ultimative Cheatcodes fuer Final Fantasy - Crystal Chronicles (Germany) (Unl)
+GC	Action Replay Ultimative Cheats Greatest Hits 2003 (Germany) (Unl)
+GC	Action Replay for GameCube (Europe) (Unl)
+GC	Action Replay for GameCube (Europe) (Unl) (Version 1.0E)
+GC	Action Replay for GameCube (Europe) (Unl) (Version 1.14b)
+GC	Action Replay for GameCube (USA) (En,Fr,De,Es) (Unl) (Version 1.08)
+GC	Action Replay for GameCube (USA) (Unl) (Version 1.06)
+GC	Action Replay for GameCube (USA) (Unl) (Version 1.12)
+GC	Action Replay for GameCube (USA) (Unl) (Version 1.20)
+GC	Advance Game Port (USA) (Unl)
+GC	Advance Game Port (USA) (Unl) (Rev 1)
+GC	Advance Game Port (USA, Europe) (Unl) (Rev 2)
+GC	Adventures of Jimmy Neutron, The - Boy Genius - Attack of the Twonkies (THQ) (USA)
+GC	Adventures of Jimmy Neutron, The - Boy Genius - Jet Fusion (THQ) (USA)
+GC	Aggressive Inline (Europe)
+GC	Aggressive Inline (Europe) (En,Fr,De,Es)	GILP
+GC	Aggressive Inline (USA)	GILE
+GC	Aggressive Inline - Featuring Taig Khris (Europe)
+GC	Aging Disc DOL-USA Ver. 07 (USA)
+GC	Alien Hominid (O-3 Entertainment) (USA)
+GC	Alien Hominid (USA)	GAHE
+GC	All-Star Baseball 2002 (USA)	GA2E
+GC	All-Star Baseball 2003 (Japan)
+GC	All-Star Baseball 2003 (USA)
+GC	All-Star Baseball 2003 - Featuring Derek Jeter (Japan)
+GC	All-Star Baseball 2003 - Featuring Derek Jeter (USA)
+GC	All-Star Baseball 2003 featuring Derek Jeter (Japan)	GA3J
+GC	All-Star Baseball 2003 featuring Derek Jeter (USA)	GA3E
+GC	All-Star Baseball 2004 (USA)
+GC	All-Star Baseball 2004 - Featuring Derek Jeter (USA)
+GC	All-Star Baseball 2004 featuring Derek Jeter (USA)	GA4E
+GC	Amazing Island (USA)	GKAE
+GC	American Chopper 2 - Full Throttle (USA)	GAPE
+GC	Animal Crossing (Australia)	GAFU
+GC	Animal Crossing (Europe)
+GC	Animal Crossing (Europe) (En,Fr,De,Es,It)	GAFP
+GC	Animal Crossing (Nintendo) (AU)
+GC	Animal Crossing (Nintendo) (Europe) (M5)
+GC	Animal Crossing (Nintendo) (USA)
+GC	Animal Crossing (USA)
+GC	Animal Forest + (Japan)
+GC	Animaniacs - The Great Edgar Hunt (Europe) (En,Fr,De,Es,It)	GANP
+GC	Animaniacs - The Great Edgar Hunt (Ignition) (Europe) (M5)
+GC	Animaniacs - The Great Edgar Hunt (Ignition) (USA)
+GC	Animaniacs - The Great Edgar Hunt (USA)	GANE
+GC	Animaniacs_ The Great Edgar Hunt (Europe)
+GC	Animaniacs_ The Great Edgar Hunt (USA)
+GC	Ant Bully, The (USA) (En,Fr)	GAXE
+GC	Aquaman - Battle for Atlantis (TDK Mediactive) (USA)
+GC	Aquaman - Battle for Atlantis (USA)	GAQE
+GC	Aquaman_ Battle of Atlantis (USA)
+GC	Army Men - Air Combat - The Elite Missions (3DO) (USA)
+GC	Army Men - Air Combat - The Elite Missions (USA)	GACE
+GC	Army Men - RTS (USA)	GARE
+GC	Army Men - RTS - Real Time Strategy (Global Star) (USA)
+GC	Army Men - Sarge's War (Global Star) (USA)
+GC	Army Men - Sarge's War (USA)	GAME
+GC	Army Men Sarge's War (USA)
+GC	Army Men_ Air Combat The Elite Missions (USA)
+GC	Army Men_ RTS (USA)
+GC	Asterix _ Obelix - XXL (Atari) (Europe) (M5)
+GC	Asterix _ Obelix XXL (Europe)
+GC	Asterix & Obelix XXL (Europe) (En,Fr,De,Es,It)	GAGP
+GC	Atsumare!! Made in Wario (Japan)	GZWJ
+GC	Atsumare!! Made in Wario (Nintendo) (Japan)
+GC	Auto Modellista (Capcom) (USA)
+GC	Auto Modellista (USA)	GAUE
+GC	Auto Modellista - U.S.-tuned (Capcom) (Japan)
+GC	Auto Modellista - U.S.-tuned (Japan)	GAUJ
+GC	Auto Modellista_ U.S.-tuned (Japan)
+GC	Avatar - The Last Airbender (THQ) (USA)
+GC	Avatar The Last Airbender (USA)
+GC	Avatar_ The Legend of Aang (Europe)
+GC	BMX XXX (Europe) (En,Fr,De,Es)	GB3P
+GC	BMX XXX (USA)	GB3E
+GC	Backyard Baseball (USA)	GBKE
+GC	Backyard Football (USA)	GBFE
+GC	Backyard Sports - Baseball 2007 (USA)	GA7E
+GC	Bad Boys - Miami Takedown (USA)	GOBE
+GC	Bad Boys II (Europe) (En,Fr,De,Es,It)	GOBP
+GC	Bakuten Shoot Beyblade 2002 - Nettou! Magne Tag Battle! (Japan)	GBTJ
+GC	Baldur's Gate - Dark Alliance (Europe) (Rev 1)	GDEP
+GC	Baldur's Gate - Dark Alliance (France)	GDEF
+GC	Baldur's Gate - Dark Alliance (Germany)	GDED
+GC	Baldur's Gate - Dark Alliance (USA)	GDEE
+GC	Baseball 2003, The - Battle Ball Park Sengen Perfect Play Pro Yakyuu (Japan)	GBPJ
+GC	Baten Kaitos - Eternal Wings and the Lost Ocean (Europe) (En,Fr,De,Es,It) (Disc 1)	GKBP
+GC	Baten Kaitos - Eternal Wings and the Lost Ocean (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Baten Kaitos - Eternal Wings and the Lost Ocean (USA) (Disc 1)	GKBE
+GC	Baten Kaitos - Eternal Wings and the Lost Ocean (USA) (Disc 2)
+GC	Baten Kaitos - Owaranai Tsubasa to Ushinawareta Umi (Japan) (Disc 1)	GKBJ
+GC	Baten Kaitos - Owaranai Tsubasa to Ushinawareta Umi (Japan) (Disc 2)
+GC	Baten Kaitos - Owaranai Tsubasa to Ushinawareta Umi (Japan) (Special Taiken Disc)	D66J
+GC	Baten Kaitos Eternal Wings and the Lost Ocean (USA)
+GC	Baten Kaitos II - Hajimari no Tsubasa to Kamigami no Shishi (Japan) (Disc 1) (Rev 1)	GK4J
+GC	Baten Kaitos II - Hajimari no Tsubasa to Kamigami no Shishi (Japan) (Disc 1) (Rev 2)
+GC	Baten Kaitos II - Hajimari no Tsubasa to Kamigami no Shishi (Japan) (Disc 2) (Rev 1)
+GC	Baten Kaitos II - Hajimari no Tsubasa to Kamigami no Shishi (Japan) (Disc 2) (Rev 2)
+GC	Baten Kaitos Origins (USA)
+GC	Baten Kaitos Origins (USA) (Disc 1)
+GC	Baten Kaitos Origins (USA) (Disc 2)
+GC	Batman - Dark Tomorrow (Europe) (En,Fr,De,Es,It) (Rev 1)	GBMP
+GC	Batman - Dark Tomorrow (Japan)	GBMJ
+GC	Batman - Dark Tomorrow (USA) (Rev 1)	GBME
+GC	Batman - Rise of Sin Tzu (Europe) (En,Fr,De,Es,It)	GUZP
+GC	Batman - Rise of Sin Tzu (USA) (En,Fr,Es)	GUZE
+GC	Batman - Vengeance (Europe) (En,Fr,De,Es,It)	GBVP
+GC	Batman - Vengeance (USA) (En,Fr,Es)	GBVE
+GC	Batman Begins (Europe) (En,Fr,De,Es,Nl)	GINX
+GC	Batman Begins (USA)	GINE
+GC	Battalion Wars (Europe) (En,Fr,De,Es,It)	G8WP
+GC	Battalion Wars (USA)
+GC	Battle Houshin (Japan)	GBHJ
+GC	Battle Stadium D.O.N (Japan)	G8SJ
+GC	Beach Spikers - Virtua Beach Volleyball (Europe) (En,Fr,De,Es,It)	GBSP
+GC	Beach Spikers - Virtua Beach Volleyball (Japan) (Rev 1)	GBSJ
+GC	Beach Spikers - Virtua Beach Volleyball (Japan) (Taikenban)	DBSJ
+GC	Beach Spikers - Virtua Beach Volleyball (USA)	GBSE
+GC	Beyblade VForce - Super Tournament Battle (Europe) (En,Fr,De,Es,It)	GBTP
+GC	Beyblade VForce - Super Tournament Battle (USA)	GBTE
+GC	Beyond Good _ Evil (Europe)
+GC	Beyond Good & Evil (Europe) (De,It)	GGEX
+GC	Beyond Good & Evil (Europe) (En,Es)	GGEP
+GC	Beyond Good & Evil (Europe) (Fr,Nl)	GGEY
+GC	Beyond Good _ Evil (USA)
+GC	Beyond Good & Evil (USA) (En,Es)	GGEE
+GC	Big Air Freestyle (Europe) (En,Fr,De,Es,It)	GMRP
+GC	Big Air Freestyle (USA)	GMRE
+GC	Big Mutha Truckers (Europe) (En,Fr,De,Es,It)	GT8P
+GC	Big Mutha Truckers (USA)	GT8E
+GC	Billy Hatcher and the Giant Egg (Europe) (En,Ja,Fr,De,Es,It)	GEZP
+GC	Billy Hatcher and the Giant Egg (USA)	GEZE
+GC	Biohazard (Japan) (Disc 1)	GBIJ
+GC	Biohazard (Japan) (Disc 2)
+GC	Biohazard (Japan) (Movie Demo Disc)	DBIJ
+GC	Biohazard (Japan) (Tokubetsu-ban)
+GC	Biohazard - Code - Veronica - Kanzenban (Japan) (Disc 1)	GCDJ
+GC	Biohazard - Code - Veronica - Kanzenban (Japan) (Disc 2)
+GC	Biohazard 2 (Japan)	GHAJ
+GC	Biohazard 3 - Last Escape (Japan)	GLEJ
+GC	Biohazard 4 (Japan) (Disc 1)	G4BJ
+GC	Biohazard 4 (Japan) (Disc 2)
+GC	Biohazard 4 (Japan) (En,Ja) (Taikenban)	P4BJ
+GC	Biohazard Zero (Japan) (Disc 1)	GBZJ
+GC	Biohazard Zero (Japan) (Disc 2)
+GC	Biohazard Zero - Trial Edition (Japan)
+GC	Bionicle (Europe)
+GC	Bionicle (Europe) (En,Fr,De,Es,It,Da)	GVOP
+GC	Bionicle (USA)	GVOE
+GC	Bionicle Heroes (USA)
+GC	Bionicle Heroes (USA) (Rev 1)	GVHE
+GC	Black & Bruised (Europe) (En,Fr,De)	G2BP
+GC	Black & Bruised (USA)	G2BE
+GC	Bleach GC - Tasogare ni Mamieru Shinigami (Japan)	GIGJ
+GC	Blood Omen 2 - The Legacy of Kain Series (Europe)	GO2P
+GC	Blood Omen 2 - The Legacy of Kain Series (France)	GO2F
+GC	Blood Omen 2 - The Legacy of Kain Series (Germany)	GO2D
+GC	Blood Omen 2 - The Legacy of Kain Series (USA)	GO2E
+GC	BloodRayne (Europe)	GBDP
+GC	BloodRayne (France)	GBDF
+GC	BloodRayne (Spain)	GBDS
+GC	BloodRayne (USA)	GBDE
+GC	Bloody Roar - Extreme (Japan)	GBRJ
+GC	Bloody Roar - Primal Fury (Europe)	GBLP
+GC	Bloody Roar - Primal Fury (USA)	GBLE
+GC	Bloody Roar_ Primal Fury (Europe)
+GC	Blowout (USA)	GWOE
+GC	Bokujou Monogatari - Shiawase no Uta (Japan)	G4AJ
+GC	Bokujou Monogatari - Shiawase no Uta (Japan) (Rev 1)
+GC	Bokujou Monogatari - Shiawase no Uta for World (Japan)	G4WJ
+GC	Bokujou Monogatari - Wonderful Life (Japan)	GYWJ
+GC	Bokujou Monogatari - Wonderful Life (Japan) (Rev 1)
+GC	Bokujou Monogatari - Wonderful Life for Girl (Japan)	G4GJ
+GC	Bomberman Generation (Europe) (En,Fr,De)	GBGP
+GC	Bomberman Generation (Japan)	GBGJ
+GC	Bomberman Generation (USA)	GBGE
+GC	Bomberman Generation (USA) (Rev 1)
+GC	Bomberman Jetters (Japan)	GJBJ
+GC	Bomberman Jetters (USA)	GJBE
+GC	Bomberman Land 2 (Japan)	GB2J
+GC	Bratz - Forever Diamondz (Europe) (En,Fr)	GVDP
+GC	Bratz - Forever Diamondz (USA)	GVDE
+GC	Bratz - Rock Angelz (Europe)	GR6P
+GC	Bratz - Rock Angelz (France)	GR6F
+GC	Bratz - Rock Angelz (Germany)	GR6D
+GC	Bratz - Rock Angelz (USA)	GR6E
+GC	Buffy contre les Vampires - Chaos Bleeds (France)	GCQF
+GC	Buffy im Bann der Daemonen - Chaos Bleeds (Germany)
+GC	Buffy the Vampire Slayer - Chaos Bleeds (Europe)	GCQP
+GC	Buffy the Vampire Slayer - Chaos Bleeds (USA)	GCQE
+GC	Burnout (Europe) (En,Fr,De,Es,It)	GBOP
+GC	Burnout (USA)	GBOE
+GC	Burnout 2 - Point of Impact (Europe) (En,Fr,De,Es,It)	GB4P
+GC	Burnout 2 - Point of Impact (USA)	GB4E
+GC	Bust-A-Move 3000 (USA)	G3SE
+GC	Butt-Ugly Martians - Zoom or Doom! (Europe) (En,Fr,De,Es,It)	GZMP
+GC	Cabela's Big Game Hunter 2005 Adventures (USA)	GG5E
+GC	Cabela's Dangerous Hunts 2 (USA)	GVKE
+GC	Cabela's Outdoor Adventures (USA)	GOAE
+GC	Call of Duty - Finest Hour (Europe)	GCOP
+GC	Call of Duty - Finest Hour (France)	GCOF
+GC	Call of Duty - Finest Hour (Germany)	GCOD
+GC	Call of Duty - Finest Hour (USA)	GCOE
+GC	Call of Duty 2 - Big Red One (Europe)	GQCP
+GC	Call of Duty 2 - Big Red One (France)	GQCF
+GC	Call of Duty 2 - Big Red One (Germany)	GQCD
+GC	Call of Duty 2 - Big Red One (Italy)	GQCI
+GC	Call of Duty 2 - Big Red One (Spain)	GQCS
+GC	Call of Duty 2 - Big Red One (USA)	GQCE
+GC	Capcom vs. SNK 2 EO (Japan) (Rev 1)	GEOJ
+GC	Capcom vs. SNK 2 EO (Japan) (Tentou Taikenban)	DEOJ
+GC	Capcom vs. SNK 2 EO (USA)	GEOE
+GC	Capcom vs. SNK 2 EO - Millionaire Fighting 2001 (Europe)	GEOP
+GC	Captain Tsubasa - Ougon Sedai no Chousen (Japan) (Rev 1)	GKTJ
+GC	Carmen Sandiego - The Secret of the Stolen Drums (Europe) (De,Es)	G3DX
+GC	Carmen Sandiego - The Secret of the Stolen Drums (Europe) (En,Fr)	G3DP
+GC	Carmen Sandiego - The Secret of the Stolen Drums (USA) (En,Fr)	G3DE
+GC	Casper - Spirit Dimensions (Europe) (En,Fr,De,Es,It)	GCPP
+GC	Casper - Spirit Dimensions (USA)	GCPE
+GC	Castleween (Europe)
+GC	Castleween (Europe) (En,Fr,De,Es,It)	GCWP
+GC	Catwoman (Europe) (En,Fr,De,Es,It,Nl)	GCZP
+GC	Catwoman (USA)	GCZE
+GC	Cel Damage (Europe)	GCLP
+GC	Cel Damage (USA)	GCLE
+GC	Chaos Field (USA)	GKFE
+GC	Chaos Field Expanded (Japan) (Rev 2)	GKFJ
+GC	Charinko Hero (Japan) (Rev 1)	GTHJ
+GC	Charlie and the Chocolate Factory (Europe) (En,Fr,Es,Nl)
+GC	Charlie and the Chocolate Factory (USA)	G4CE
+GC	Charlie's Angels (Europe) (En,Fr,De)	GCGP
+GC	Charlie's Angels (USA) (En,Fr)	GCGE
+GC	Chibi-Robo! (Europe) (En,Fr,De,Es,It)	GGTP
+GC	Chibi-Robo! (Japan) (Rev 1)	GGTJ
+GC	Chibi-Robo! Plug into Adventure! (USA)
+GC	ChibiRobo! (Japan) (Rev 1)
+GC	Choro Q! (Japan)	GQAJ
+GC	Chronicles of Narnia, The - The Lion, the Witch and the Wardrobe (Europe)	GLVP
+GC	Chronicles of Narnia, The - The Lion, the Witch and the Wardrobe (USA)	GLVE
+GC	Chroniken von Narnia, Die - Der Koenig von Narnia (Germany)
+GC	City Racer (USA)	GRQE
+GC	Cocoto Funfair (Europe) (En,Fr,De,Es,It)	GOUP
+GC	Cocoto Kart Racer (Europe) (En,Fr,De,Es,It)	GC5P
+GC	Cocoto Platform Jumper (Europe) (En,Fr,De,Es,It)	GC7P
+GC	Codename - Kids Next Door - Operation - V.I.D.E.O.G.A.M.E. (Europe)	GKZP
+GC	Codename - Kids Next Door - Operation - V.I.D.E.O.G.A.M.E. (USA)	GKZE
+GC	Codename - Kids Next Door - Operation - V.I.D.E.O.S.P.I.E.L. (Germany)	GKZD
+GC	Conan (Europe) (En,Fr,De,Es,It) (Disc 1)	GC9P
+GC	Conan (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Conflict - Desert Storm (Europe) (En,Fr,De,Es,It)	GCFP
+GC	Conflict - Desert Storm (USA)	GCFE
+GC	Conflict - Desert Storm (USA) (Rev 1)
+GC	Conflict - Desert Storm II (Europe) (En,Fr,De,Es,It)	GC2P
+GC	Conflict - Desert Storm II - Back to Baghdad (USA)	GC2E
+GC	Crash Bandicoot - Gatchanko World (Japan)	G9RJ
+GC	Crash Bandicoot - The Wrath of Cortex (Europe) (En,Fr,De,Es,It,Nl)	GCBP
+GC	Crash Bandicoot - The Wrath of Cortex (Europe) (En,Fr,De,Es,It,Nl) (Rev 1)
+GC	Crash Bandicoot - The Wrath of Cortex (USA)	GCBE
+GC	Crash Bandicoot 4 - Sakuretsu! Majin Power (Japan)	GCBJ
+GC	Crash Nitro Kart (Europe)	GCNP
+GC	Crash Nitro Kart (USA)	GCNE
+GC	Crash Tag Team Racing (Europe, Australia)	G9RP
+GC	Crash Tag Team Racing (France)	G9RF
+GC	Crash Tag Team Racing (Germany)	G9RD
+GC	Crash Tag Team Racing (Netherlands)	G9RH
+GC	Crash Tag Team Racing (USA)	G9RE
+GC	Crazy Taxi (Europe) (En,Fr,De,Es)	GCTP
+GC	Crazy Taxi (Japan)	GCTJ
+GC	Crazy Taxi (USA)	GCTE
+GC	Cubivore - Survival of the Fittest (USA)	GCVE
+GC	Cubix Robots for Everyone - Showdown (USA)	GCAE
+GC	Curious George (USA)	G3JE
+GC	Custom Robo (USA)	GXCE
+GC	Custom Robo - Battle Revolution (Japan)	GXCJ
+GC	Dairantou Smash Brothers DX (Japan) (En,Ja)	GALJ
+GC	Dairantou Smash Brothers DX (Japan) (En,Ja) (Rev 1)
+GC	Dairantou Smash Brothers DX (Japan) (En,Ja) (Rev 2)
+GC	Dairantou Smash Brothers DX (Japan) (Taikenban)	DALJ
+GC	Dakar 2 (Europe) (En,Fr,De,Es,It)	GPDP
+GC	Dakar 2 - The World's Ultimate Rally (USA) (En,Fr,De,Es,It)
+GC	Dance Dance Revolution - Mario Mix (USA) (Rev 1)	GWZE
+GC	Dance Dance Revolution with Mario (Japan)	GWZJ
+GC	Dancing Stage Mario Mix (Europe) (En,Fr,De,Es,It)	GWZP
+GC	Dark Summit (Europe) (En,Fr,De)	GDSP
+GC	Dark Summit (USA)	GDSE
+GC	Darkened Skye (Europe) (En,Fr,De)	GDQP
+GC	Darkened Skye (USA)	GDQE
+GC	Dave Mirra Freestyle BMX 2 (Europe)	GBXP
+GC	Dave Mirra Freestyle BMX 2 (USA)	GBXE
+GC	Dead to Rights (Europe) (En,Fr,Es,It)	GDRP
+GC	Dead to Rights (USA)	GDRE
+GC	Def Jam - Fight for NY (Europe) (En,Fr)	GNWP
+GC	Def Jam - Fight for NY (USA)	GNWE
+GC	Def Jam - Vendetta (Europe)	GDTP
+GC	Def Jam - Vendetta (USA)	GDTE
+GC	Defender (USA)	GDFE
+GC	Defender - For All Mankind (Europe) (En,Fr,De,Es,It)	GDFP
+GC	Densetsu no Quiz-ou Kettei-sen (Japan)
+GC	Desastreuses Aventures des Orphelins Baudelaire, Les - D'Apres Lemony Snicket (France)
+GC	Die Hard - Vendetta (Europe) (En,Fr)	GDIP
+GC	Die Hard - Vendetta (Europe) (Es,It)	GDIY
+GC	Die Hard - Vendetta (Germany) (En,De)	GDIX
+GC	Die Hard - Vendetta (USA)	GDIE
+GC	Digimon Battle Chronicle (Japan)	G2DJ
+GC	Digimon Rumble Arena 2 (Europe) (En,Fr,De,Es)	GD6P
+GC	Digimon Rumble Arena 2 (USA)	GD6E
+GC	Digimon World 4 (USA)	GDJE
+GC	Digimon World X (Japan)	GDJJ
+GC	Dinotopia - The Sunstone Odyssey (USA)	GD4E
+GC	Disney Chicken Little (France)	GHCF
+GC	Disney Les Aventures de Porcinet (France)	GPLF
+GC	Disney Sports - American Football (Japan)	GDWJ
+GC	Disney Sports - Basketball (Europe) (En,Fr,De,Es,It)	GDLP
+GC	Disney Sports - Basketball (Japan)	GDLJ
+GC	Disney Sports - Basketball (USA)	GDLE
+GC	Disney Sports - Football (Europe) (En,Fr,De,Es,It)	GDKP
+GC	Disney Sports - Football (USA)	GDWE
+GC	Disney Sports - Skateboarding (Europe) (En,Fr,De,Es,It)	GDXP
+GC	Disney Sports - Skateboarding (Japan)	GDXJ
+GC	Disney Sports - Skateboarding (USA)	GDXE
+GC	Disney Sports - Soccer (Japan)	GDKJ
+GC	Disney Sports - Soccer (USA)	GDKE
+GC	Disney's Chicken Little (Europe)	GHCP
+GC	Disney's Chicken Little (Japan)	GHCJ
+GC	Disney's Chicken Little (USA)	GHCE
+GC	Disney's Donald Duck - Goin' Quackers (USA) (En,Fr)	GDDE
+GC	Disney's Donald Duck - Quack Attack (Europe) (En,Fr,De,Es,It)	GDDP
+GC	Disney's Extreme Skate Adventure (Europe)	GEXP
+GC	Disney's Extreme Skate Adventure (Europe) (Es,It)	GEXY
+GC	Disney's Extreme Skate Adventure (Europe) (Fr,De)	GEXX
+GC	Disney's Extreme Skate Adventure (USA)	GEXE
+GC	Disney's Hide & Sneak (Europe) (En,Fr,De)	GHVP
+GC	Disney's Hide & Sneak (USA) (Rev 1)	GHVE
+GC	Disney's Magical Mirror Starring Mickey Mouse (Europe) (En,Fr,De,Es,It)	GDMP
+GC	Disney's Magical Mirror Starring Mickey Mouse (USA)	GDME
+GC	Disney's Mickey Mouse no Fushigi na Kagami (Japan) (Rev 1)	GDMJ
+GC	Disney's Mickey to Minnie Trick & Chase (Japan)	GAAJ
+GC	Disney's PK - Out of the Shadows (USA) (En,Fr,De,It)	GPKE
+GC	Disney's Party (Europe) (En,Fr,De,Es,It)	GMTP
+GC	Disney's Party (USA)	GMTE
+GC	Disney's Piglet's Big Game (Europe)	GPLP
+GC	Disney's Piglet's Big Game (USA)	GPLE
+GC	Disney's Tarzan - Freeride (Europe) (En,Fr,De,Es,It)	GTZP
+GC	Disney's Tarzan - Untamed (USA) (En,Fr)	GTZE
+GC	Disney's The Haunted Mansion (USA)	GHYE
+GC	Disney's Winnie the Pooh's Rumbly Tumbly Adventure (Europe) (En,Fr,De,Es,It,Nl)	GWHP
+GC	Disney's Winnie the Pooh's Rumbly Tumbly Adventure (USA) (En,Fr,Es)	GWHE
+GC	Disney-Pixar Cars (Europe)	GKJP
+GC	Disney-Pixar Cars (France)	GKJF
+GC	Disney-Pixar Cars (Germany)	GKJD
+GC	Disney-Pixar Cars (Japan)	GKJJ
+GC	Disney-Pixar Cars (Netherlands)	GKJH
+GC	Disney-Pixar Cars (Spain)	GKJS
+GC	Disney-Pixar Cars (USA)	GKJE
+GC	Disney-Pixar Die Unglaublichen (Germany)	GICD
+GC	Disney-Pixar Finding Nemo (Europe)	GNEP
+GC	Disney-Pixar Finding Nemo (Japan)	GFNJ
+GC	Disney-Pixar Finding Nemo (USA)	GNEE
+GC	Disney-Pixar Finding Nemo (USA) (Rev 1)
+GC	Disney-Pixar Le Monde de Nemo (France)	GNEF
+GC	Disney-Pixar Les Indestructibles (France)	GICF
+GC	Disney-Pixar Monsters, Inc. - Scream Arena (Europe) (En,Fr,De,Es,It)	GMNP
+GC	Disney-Pixar Monsters, Inc. - Scream Arena (USA)	GMNE
+GC	Disney-Pixar Mr. Incredible (Japan)	GICJ
+GC	Disney-Pixar Ratatouille (France)	GLLF
+GC	Disney-Pixar Ratatouille (USA)	GLLE
+GC	Disney-Pixar The Incredibles (Europe)	GICP
+GC	Disney-Pixar The Incredibles (Netherlands)	GICH
+GC	Disney-Pixar The Incredibles (USA)	GICE
+GC	Disney-Pixar The Incredibles - Rise of the Underminer (Europe) (En,Fr)	GIQX
+GC	Disney-Pixar The Incredibles - Rise of the Underminer (Europe) (Fr,De)	GIQY
+GC	Disney-Pixar The Incredibles - Rise of the Underminer (USA)	GIQE
+GC	Disneys Ferkels grosses Abenteuer-Spiel (Germany)	GPLD
+GC	Disneys Himmel und Huhn (Germany)	GHCD
+GC	Dokapon DX - Wataru Sekai wa Oni Darake (Japan)	GDNJ
+GC	Donkey Kong Jungle Beat (Europe) (En,Fr,De,Es,It)	GYBP
+GC	Donkey Kong Jungle Beat (Japan)	GYBJ
+GC	Donkey Kong Jungle Beat (USA)	GYBE
+GC	Donkey Konga (Europe)
+GC	Donkey Konga (Europe) (En,Fr,De,Es,It)	GKGP
+GC	Donkey Konga (Japan)	GKGJ
+GC	Donkey Konga (USA)	GKGE
+GC	Donkey Konga 2 (Europe)
+GC	Donkey Konga 2 (Europe) (En,Fr,De,Es,It)	GY2P
+GC	Donkey Konga 2 (USA)	GY2E
+GC	Donkey Konga 3 (Japan)
+GC	Donkey Konga 3 (USA)
+GC	Donkey Konga 3 - Tabehoudai! Haru Mogitate 50-kyoku (Japan)	GY3J
+GC	Doraemon - Minna de Asobou! Miniland (Japan)	GDAJ
+GC	Doshin the Giant (Europe) (En,Fr,De,Es,It)	GKDP
+GC	Doubutsu Banchou (Japan)	GDBJ
+GC	Doubutsu no Mori + (Japan)	GAFJ
+GC	Doubutsu no Mori + (Japan) (Rev 1)
+GC	Doubutsu no Mori e+ (Japan)	GAEJ
+GC	Doubutsu no Mori e+ (Japan) (Rev 1)
+GC	Dr. Muto (USA)	GMUE
+GC	Dragon Ball Z (Japan)	GZBJ
+GC	Dragon Ball Z - Budokai (Europe) (En,Fr,De,Es,It)	GD7P
+GC	Dragon Ball Z - Budokai (USA)	GD7E
+GC	Dragon Ball Z - Budokai 2 (Europe) (En,Fr,De,Es,It)	GZ3P
+GC	Dragon Ball Z - Budokai 2 (USA)	GZ3E
+GC	Dragon Ball Z - Sagas (USA)	GZEE
+GC	Dragon Drive - D-Masters Shot (Japan)	GD5J
+GC	Dragon Drive - D-Masters Shot (Japan) (Anime Disc)	PD5J
+GC	Dragon's Lair 3D - Return to the Lair (USA)	GDGE
+GC	Dragon's Lair 3D - Special Edition (Europe) (En,Fr,De,Es,It)	GDGP
+GC	Dream Mix TV - World Fighters (Japan)	GKWJ
+GC	DreamWorks Ab durch die Hecke (Germany)	GH5D
+GC	DreamWorks Gang de Requins (France)	G9TF
+GC	DreamWorks Grosse Haie - Kleine Fische (Germany)	G9TD
+GC	DreamWorks Madagascar (Europe) (Fr,De)	GGZX
+GC	DreamWorks Madagascar (Italy)	GGZI
+GC	DreamWorks Madagascar (Japan)	GGZJ
+GC	DreamWorks Madagascar (Netherlands)	GGZH
+GC	DreamWorks Madagascar (Spain)	GGZS
+GC	DreamWorks Madagascar (UK)	GGZP
+GC	DreamWorks Madagascar (USA) (Rev 1)	GGZE
+GC	DreamWorks Nos Voisins, les Hommes (France)	GH5F
+GC	DreamWorks Over the Hedge (Europe)	GH5P
+GC	DreamWorks Over the Hedge (USA)	GH5E
+GC	DreamWorks Shark Tale (Europe)	G9TP
+GC	DreamWorks Shark Tale (Italy)	G9TI
+GC	DreamWorks Shark Tale (Japan)	G9TJ
+GC	DreamWorks Shark Tale (USA)	G9TE
+GC	DreamWorks Shrek - Smash n' Crash Racing (Europe) (En,Fr,De)	G4IP
+GC	DreamWorks Shrek - Smash n' Crash Racing (USA)	G4IE
+GC	DreamWorks Shrek - SuperSlam (Europe)	G3YP
+GC	DreamWorks Shrek - SuperSlam (Europe) (En,Fr,Es,It)	G3YX
+GC	DreamWorks Shrek - SuperSlam (Germany)
+GC	DreamWorks Shrek - SuperSlam (USA)	G2RE
+GC	DreamWorks & Aardman Flushed Away (Europe) (En,Fr,De,Es,It)	GLHP
+GC	DreamWorks & Aardman Flushed Away (USA)	GLHE
+GC	Driven (Europe) (En,Fr,De,Es,It)	GDVP
+GC	Driven (USA) (En,Fr,De,Es,It)	GDVE
+GC	Drome Racers (Europe) (En,Fr,De,Es,It,Nl,Sv,Da)	GD9P
+GC	Drome Racers (USA)	GD9E
+GC	Duel Masters - Nettou! Battle Arena (Japan)	GDUJ
+GC	ESPN International Winter Sports (Europe) (En,Fr,De,It)	GWSP
+GC	ESPN International Winter Sports 2002 (USA)	GWSE
+GC	ESPN MLS ExtraTime 2002 (USA)	GMLE
+GC	Ed, Edd n Eddy - The Mis-Edventures (USA) (En,Fr)	GE9E
+GC	Egg Mania - Eggstreme Madness (USA) (Rev 1)	GEME
+GC	Eggo Mania (Europe) (En,Fr,De)	GEMP
+GC	Eisei Meijin VI (Japan)	GE6J
+GC	Enter the Matrix (Europe) (En,Fr,De,Es,It) (Disc 1)	GMXP
+GC	Enter the Matrix (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Enter the Matrix (Japan) (Disc 1)	GMXJ
+GC	Enter the Matrix (Japan) (Disc 2)
+GC	Enter the Matrix (Korea) (Disc 1)
+GC	Enter the Matrix (Korea) (Disc 2)
+GC	Enter the Matrix (USA)
+GC	Enter the Matrix (USA) (Disc 1)	GMXE
+GC	Enter the Matrix (USA) (Disc 2)
+GC	Eternal Arcadia Legends (Japan)	GEAJ
+GC	Eternal Darkness - Manekareta 13-nin (Japan)	GEDJ
+GC	Eternal Darkness - Sanity's Requiem (Europe) (En,Fr,De,Es,It)	GEDP
+GC	Eternal Darkness - Sanity's Requiem (Korea)	GEDW
+GC	Eternal Darkness - Sanity's Requiem (USA)	GEDE
+GC	Evolution Skateboarding (Europe) (En,Fr,De)	GESP
+GC	Evolution Skateboarding (Japan)	GESJ
+GC	Evolution Skateboarding (USA)	GESE
+GC	Evolution Snowboarding (Europe) (En,Fr,De)	GEBP
+GC	Evolution Snowboarding (USA)	GEBE
+GC	Evolution Worlds (Europe)	GEWP
+GC	Evolution Worlds (USA)	GEWE
+GC	F-Zero GX (Europe)
+GC	F-Zero GX (Europe) (En,Fr,De,Es,It)	GFZP
+GC	F-Zero GX (Japan)	GFZJ
+GC	F-Zero GX (Korea)
+GC	F-Zero GX (USA)	GFZE
+GC	F1 2002 (Europe) (En,Fr,De,It)	GF2P
+GC	F1 2002 (USA) (En,Fr,De,It)	GF2E
+GC	F1 Career Challenge (Europe) (En,Fr,De,It)	GFCP
+GC	FIFA 06 (Europe)	GF6P
+GC	FIFA 06 (France)	GF6F
+GC	FIFA 06 (Germany)	GF6D
+GC	FIFA 06 (Italy)	GF6I
+GC	FIFA 06 (Netherlands)	GF6H
+GC	FIFA 06 (Spain)	GF6S
+GC	FIFA 07 (Europe)	G4FP
+GC	FIFA 07 (France)	G4FF
+GC	FIFA 07 (Germany)	G4FD
+GC	FIFA 2002 - Road to FIFA World Cup (Japan)
+GC	FIFA 2003 (Japan)
+GC	FIFA Football 2003 (Europe)	GFAP
+GC	FIFA Football 2003 (France)	GFAF
+GC	FIFA Football 2003 (Germany)	GFAD
+GC	FIFA Football 2003 (Italy)	GFAI
+GC	FIFA Football 2003 (Spain)	GFAS
+GC	FIFA Football 2004 (Europe)	GXFP
+GC	FIFA Football 2004 (France)	GXFF
+GC	FIFA Football 2004 (Germany)	GXFD
+GC	FIFA Football 2004 (Italy)	GXFI
+GC	FIFA Football 2004 (Spain)	GXFS
+GC	FIFA Football 2005 (Europe)	GF5P
+GC	FIFA Football 2005 (France)	GF5F
+GC	FIFA Football 2005 (Germany)	GF5D
+GC	FIFA Football 2005 (Italy)	GF5I
+GC	FIFA Football 2005 (Netherlands)	GF5H
+GC	FIFA Football 2005 (Spain)	GF5S
+GC	FIFA Fussball-Weltmeisterschaft Deutschland 2006 (Germany)	G6FD
+GC	FIFA Soccer 06 (USA)	GF6E
+GC	FIFA Soccer 07 (USA) (En,Es)	G4FE
+GC	FIFA Soccer 2002 (USA)	GFSE
+GC	FIFA Soccer 2003 (USA)	GFAE
+GC	FIFA Soccer 2004 (USA)	GXFE
+GC	FIFA Soccer 2005 (USA) (En,Es)	GF5E
+GC	FIFA Street (Europe) (En,Fr,De)	GF8P
+GC	FIFA Street (USA) (En,Es)	GF8E
+GC	FIFA Street 2 (Europe) (En,Fr,De)	GFYP
+GC	FIFA Street 2 (USA) (En,Es)	GFYE
+GC	FIFA World Cup Germany 2006 (Europe)	G6FP
+GC	FIFA World Cup Germany 2006 (France)	G6FF
+GC	FIFA World Cup Germany 2006 (USA)	G6FE
+GC	Fairly OddParents, The - Breakin' da Rules (USA)	GFWE
+GC	Fairly OddParents, The - Shadow Showdown (USA)	GFOE
+GC	Family Stadium 2003 (Japan)	GFMJ
+GC	Fantastic 4 (Europe)	GF4P
+GC	Fantastic 4 (Germany)	GF4D
+GC	Fantastic 4 (Netherlands)	GF4H
+GC	Fantastic 4 (Spain)	GF4S
+GC	Fantastic 4 (USA)	GF4E
+GC	Fantastici 4, I (Italy)	GF4I
+GC	Fight Night Round 2 (Europe) (En,Fr,De)	GEYP
+GC	Fight Night Round 2 (Japan)	GEYJ
+GC	Fight Night Round 2 (USA)	GEYE
+GC	Final Fantasy Crystal Chronicles (Europe)
+GC	Final Fantasy Crystal Chronicles (Europe) (En,Fr,De,Es,It)	GCCP
+GC	Final Fantasy Crystal Chronicles (Japan)	GCCJ
+GC	Final Fantasy Crystal Chronicles (USA)	GCCE
+GC	Fire Emblem - Path of Radiance (Europe) (En,Fr,De,Es,It)	GFEP
+GC	Fire Emblem - Path of Radiance (USA)	GFEE
+GC	Fire Emblem - Souen no Kiseki (Japan)	GFEJ
+GC	Fire Emblem_ Path of Radiance (Europe)
+GC	Fire Emblem_ Path of Radiance (USA)
+GC	Fire Emblem_ Souen no Kiseki (Japan)
+GC	FireBlade (Europe) (En,Fr,De,Es,It)	GFBP
+GC	FireBlade (USA)	GFBE
+GC	Franklin - Un anniversaire surprise (France)	GQFF
+GC	Freaky Flyers (USA)
+GC	Freaky Flyers (USA) (Disc 1)	GFFE
+GC	Freaky Flyers (USA) (Disc 2)
+GC	Freedom Fighters (Europe)	GFDP
+GC	Freedom Fighters (France)	GFDF
+GC	Freedom Fighters (Germany)	GFDD
+GC	Freedom Fighters (USA)	GFDE
+GC	Freekstyle (Europe) (En,Fr,De)	GFKP
+GC	Freekstyle (USA)	GFKE
+GC	Freestyle Metal X (USA)	GFXE
+GC	Freestyle Street Soccer (USA)
+GC	Frogger (Japan)	GFGJ
+GC	Frogger - Ancient Shadow (USA) (En,Es)	GFPE
+GC	Frogger Beyond (Europe) (En,Fr,De,Es,It)	GFGP
+GC	Frogger Beyond (USA)	GFGE
+GC	Frogger's Adventures - The Rescue (USA)	GFQE
+GC	From TV Animation One Piece - Treasure Battle! (Japan)	GOTJ
+GC	Future Tactics - The Uprising (Europe) (En,Fr,De,Es,It)	GFUP
+GC	Future Tactics - The Uprising (USA)	GFUE
+GC	GT Cube (Japan)	GTCJ
+GC	GT Cube (Japan) (Rev 1)
+GC	Gadget Racers (Europe) (En,Fr,De,Es,It)	GROP
+GC	Gakuen Toshi Vara Noir Roses (Japan)
+GC	Game Boy Player Start-Up Disc (Europe) (En,Fr,De,Es,It) (Rev 1)
+GC	Game Boy Player Start-Up Disc (Europe) (En,Fr,De,Es,It,Nl) (Rev 2)	UGPP
+GC	Game Boy Player Start-Up Disc (Japan) (Rev 1)	UGPJ
+GC	Game Boy Player Start-Up Disc (Japan) (Rev 2)
+GC	Game Boy Player Start-Up Disc (Japan) (Rev 3)
+GC	Game Boy Player Start-Up Disc (USA) (Rev 2)	UGPE
+GC	Game Boy Player Start-Up Disc (USA) (Rev 3)
+GC	Gauntlet - Dark Legacy (Europe) (En,Fr,De)	GUNP
+GC	Gauntlet - Dark Legacy (USA)	GUNE
+GC	Gauntlet - Dark Legacy (USA) (Rev 1)
+GC	Geist (Europe) (En,Fr,De,Es,It)	GITP
+GC	Geist (USA)	GITE
+GC	Gekitou Pro Yakyuu - Mizushima Shinji All Stars vs. Pro Yakyuu (Japan)	GMYJ
+GC	Generation of Chaos Exceed - Yami no Koujo Roze (Japan)	GIFJ
+GC	Giant Egg - Billy Hatcher no Daibouken (Japan) (Rev 1)	GEGJ
+GC	Giftpia (Japan)	GGFJ
+GC	Gladius (Europe) (En,Es,It)	GLSP
+GC	Gladius (France)	GLSF
+GC	Gladius (Germany)	GLSD
+GC	Gladius (USA)	GLSE
+GC	Go! Go! Hypergrind (USA)	GHGE
+GC	Goblin Commander - Unleash the Horde (Europe) (En,Fr,De)	GGCP
+GC	Goblin Commander - Unleash the Horde (USA)	GGCE
+GC	Godzilla - Destroy All Monsters Melee (Europe) (En,Fr,De,Es,It)	GZDP
+GC	Godzilla - Destroy All Monsters Melee (USA)	GZDE
+GC	Godzilla - Kaijuu Dairantou (Japan)	GZDJ
+GC	GoldenEye - Agente Corrupto (Spain) (Disc 1)	GOYS
+GC	GoldenEye - Agente Corrupto (Spain) (Disc 2)
+GC	GoldenEye - Dark Agent (Japan) (Disc 1)	GGIJ
+GC	GoldenEye - Dark Agent (Japan) (Disc 2)
+GC	GoldenEye - Rogue Agent (Europe) (En,It,Nl,Sv) (Disc 1)	GOYP
+GC	GoldenEye - Rogue Agent (Europe) (En,It,Nl,Sv) (Disc 2)
+GC	GoldenEye - Rogue Agent (France) (Disc 1)
+GC	GoldenEye - Rogue Agent (France) (Disc 2)
+GC	GoldenEye - Rogue Agent (Germany) (Disc 1)	GOYD
+GC	GoldenEye - Rogue Agent (Germany) (Disc 2)
+GC	GoldenEye - Rogue Agent (USA) (Disc 1)	GOYE
+GC	GoldenEye - Rogue Agent (USA) (Disc 2)
+GC	GoldenEye_ Rogue Agent (USA)
+GC	Gotcha Force (Europe) (En,Fr,De)	GG4P
+GC	Gotcha Force (Japan)	GG4J
+GC	Gotcha Force (USA)	GG4E
+GC	Grim Adventures of Billy & Mandy, The (USA)	GGNE
+GC	Groove Adventure Rave - Fighting Live (Japan)	GRVJ
+GC	Grooverider - Slot Car Thunder (USA)	GVRE
+GC	Gun (Europe) (En,Fr,Es,It)	GUMP
+GC	Gun (Germany) (En,De)	GUMD
+GC	Gun (USA)	GUME
+GC	Happy Feet (USA) (En,Fr)	GH7E
+GC	Harry Potter - Quidditch World Cup (Europe) (En,Nl,Sv)	GQWP
+GC	Harry Potter - Quidditch World Cup (Europe) (Fr,De,Es,It)	GQWX
+GC	Harry Potter - Quidditch World Cup (Japan)	GQWJ
+GC	Harry Potter - Quidditch World Cup (USA) (En,Fr,Es)	GQWE
+GC	Harry Potter World Cup (Japan)
+GC	Harry Potter and the Chamber of Secrets (Europe)	GHSP
+GC	Harry Potter and the Chamber of Secrets (Europe) (En,Fr,De)	GHSY
+GC	Harry Potter and the Chamber of Secrets (Europe) (Es,It,Pt)	GHSX
+GC	Harry Potter and the Chamber of Secrets (USA)	GHSE
+GC	Harry Potter and the Goblet of Fire (Europe)	GH4P
+GC	Harry Potter and the Goblet of Fire (USA)	GH4E
+GC	Harry Potter and the Philosopher's Stone (Europe)
+GC	Harry Potter and the Philosopher's Stone (Europe) (En,Nl) (Rev 1)	GHLP
+GC	Harry Potter and the Philosopher's Stone (Europe) (En,Sv) (Rev 1)	GHLX
+GC	Harry Potter and the Philosopher's Stone (Europe) (Es,It) (Rev 1)	GHLZ
+GC	Harry Potter and the Philosopher's Stone (Europe) (Fr,De) (Rev 1)	GHLY
+GC	Harry Potter and the Prisoner of Azkaban (Europe)	GAZP
+GC	Harry Potter and the Prisoner of Azkaban (USA)	GAZE
+GC	Harry Potter and the Sorcerer's Stone (Europe)
+GC	Harry Potter and the Sorcerer's Stone (USA)
+GC	Harry Potter and the Sorcerer's Stone (USA) (En,Es) (Rev 1)	GHLE
+GC	Harry Potter e il Calice di Fuoco (Italy)	GH4I
+GC	Harry Potter e il Prigioniero di Azkaban (Italy)	GAZI
+GC	Harry Potter en de Vuurbeker (Netherlands)	GH4H
+GC	Harry Potter en de gevangene van Azkaban (Netherlands)	GAZH
+GC	Harry Potter et la Coupe de Feu (France)	GH4F
+GC	Harry Potter et le Prisonnier d'Azkaban (France)	GAZF
+GC	Harry Potter och den flammande baegaren (Sweden)
+GC	Harry Potter och fangen fran Azkaban (Sweden)	GAZM
+GC	Harry Potter to Azkaban no Shuujin (Japan)	GAZJ
+GC	Harry Potter to Himitsu no Heya (Japan)	GHSJ
+GC	Harry Potter to Honoo no Goblet (Japan)	GH4J
+GC	Harry Potter to Kenja no Ishi (Japan)
+GC	Harry Potter to Kenja no Ishi (Japan) (En,Ja)	GHLJ
+GC	Harry Potter und der Feuerkelch (Germany)	GH4D
+GC	Harry Potter und der Gefangene von Askaban (Germany)	GAZD
+GC	Harry Potter y el Caliz de Fuego (Spain)	GH4S
+GC	Harry Potter y el prisionero de Azkaban (Spain)	GAZS
+GC	Harry Potter_ Quidditch World Cup (Europe)
+GC	Harry Potter_ Quidditch World Cup (USA)
+GC	Harvest Moon - A Wonderful Life (Europe)	GYWP
+GC	Harvest Moon - A Wonderful Life (Germany)	GYWD
+GC	Harvest Moon - A Wonderful Life (USA)	GYWE
+GC	Harvest Moon - Another Wonderful Life (USA)	G4GE
+GC	Harvest Moon - Magical Melody (USA)	G4AE
+GC	Hello Kitty - Roller Rescue (Europe) (En,Fr,De,Es,It)	GH6P
+GC	Hello Kitty - Roller Rescue (USA)	GH6E
+GC	Herr der Ringe, Der - Das dritte Zeitalter (Germany) (Disc 1)	G3AD
+GC	Herr der Ringe, Der - Das dritte Zeitalter (Germany) (Disc 2)
+GC	Herr der Ringe, Der - Die Rueckkehr des Koenigs (Germany)
+GC	Herr der Ringe, Der - Die zwei Tuerme (Germany)
+GC	Hikaru no Go 3 (Japan)	GHTJ
+GC	Hitman 2 - Silent Assassin (Europe)	GHMP
+GC	Hitman 2 - Silent Assassin (France)	GHMF
+GC	Hitman 2 - Silent Assassin (Germany)	GHMD
+GC	Hitman 2 - Silent Assassin (USA)	GHME
+GC	Hobbit, The - The Prelude to the Lord of the Rings (Europe) (En,Fr,De,Es,It)	GHBP
+GC	Hobbit, The - The Prelude to the Lord of the Rings (USA)	GHBE
+GC	Home Run King (USA)	GLBE
+GC	Homeland (Japan)	GHEJ
+GC	Homeland (Japan) (Rev 1)
+GC	Homeland (Japan) (Test Disc)	PHEJ
+GC	Homeland (USA)
+GC	Hot Wheels - Velocity X (Europe)	GHWP
+GC	Hot Wheels - Velocity X (USA)	GHWE
+GC	Hot Wheels - World Race (Europe)	GHRP
+GC	Hot Wheels - World Race (USA) (Rev 1)	GHRE
+GC	Hudson Selection Vol. 1 - Cubic Lode Runner (Japan)	GQRJ
+GC	Hudson Selection Vol. 2 - Star Soldier (Japan)	GJSJ
+GC	Hudson Selection Vol. 3 - PC Genjin - Pithecanthropus Computerurus (Japan)	GP4J
+GC	Hudson Selection Vol. 4 - Takahashi-Meijin no Boukenjima (Japan)	GTNJ
+GC	Hulk (Europe)	GHKP
+GC	Hulk (France)	GHKF
+GC	Hulk (Germany)	GHKD
+GC	Hulk (Spain)	GHKS
+GC	Hulk (USA)	GHKE
+GC	Hunter - The Reckoning (Europe) (En,Fr,De)	GHNX
+GC	Hunter - The Reckoning (USA)	GHNE
+GC	Hyper Sports 2002 Winter (Japan)	GWSJ
+GC	I-Ninja (USA)	GNJE
+GC	Ice Age 2 - The Meltdown (Europe) (En,Fr,De)	GIAP
+GC	Ice Age 2 - The Meltdown (USA)	GIAE
+GC	Ikaruga (Europe)	GIKP
+GC	Ikaruga (Japan)	GIKJ
+GC	Ikaruga (USA)	GIKE
+GC	Incredible Hulk, The - Ultimate Destruction (Europe) (En,Es,It)	GHUP
+GC	Incredible Hulk, The - Ultimate Destruction (France)	GHUF
+GC	Incredible Hulk, The - Ultimate Destruction (USA)	GHUE
+GC	Intellivision Lives! (USA)	GIVE
+GC	International Superstar Soccer 2 (Europe) (En,Fr,De,Es,It)	GJ2P
+GC	International Superstar Soccer 3 (Europe) (En,Fr,De,Es,It)	GJ3P
+GC	Italian Job, The (Europe) (En,Fr,De,Es,It)	GIBP
+GC	Italian Job, The (USA)	GIBE
+GC	Jeremy McGrath Supercross World (Europe) (En,Fr,De,Es,It)	GSCP
+GC	Jeremy McGrath Supercross World (USA)	GSCE
+GC	Jikkyou Powerful Major League (Japan)	GYMJ
+GC	Jikkyou Powerful Pro Yakyuu 10 (Japan)	GPJJ
+GC	Jikkyou Powerful Pro Yakyuu 10 Chou Ketteiban - 2003 Memorial (Japan)	GIOJ
+GC	Jikkyou Powerful Pro Yakyuu 11 (Japan)	GJPJ
+GC	Jikkyou Powerful Pro Yakyuu 11 Chou Ketteiban (Japan)	GEJJ
+GC	Jikkyou Powerful Pro Yakyuu 12 (Japan)	GKPJ
+GC	Jikkyou Powerful Pro Yakyuu 12 - Ketteiban (Japan)	GKEJ
+GC	Jikkyou Powerful Pro Yakyuu 9 (Japan)	GPPJ
+GC	Jikkyou Powerful Pro Yakyuu 9 - Ketteiban (Japan)	G9KJ
+GC	Jikkyou World Soccer 2002 (Japan)	GJ2J
+GC	Judge Dredd - Dredd vs. Death (Europe) (En,Fr)	GJDY
+GC	Judge Dredd - Dredd vs. Death (Germany) (En,De)	GJDX
+GC	Judge Dredd - Dredd vs. Death (USA)	GJDE
+GC	Kaijuu no Shima - Amazing Island (Japan)	GKAJ
+GC	Kao the Kangaroo - Round 2 (Europe) (En,Fr,De,Es,It)	GKOP
+GC	Kao the Kangaroo - Round 2 (USA)	GKOE
+GC	Karaoke Revolution Party (USA)	GK9E
+GC	Kelly Slater's Pro Surfer (Europe)
+GC	Kelly Slater's Pro Surfer (Europe) (En,Fr,De)	GKSX
+GC	Kelly Slater's Pro Surfer (USA)	GKSE
+GC	Kero Kero King DX (Japan)	GKRJ
+GC	Kidou Senshi Gundam - Gundam vs. Z Gundam (Japan)	G2GJ
+GC	Kidou Senshi Gundam - Senshi-tachi no Kiseki (Japan)
+GC	Kidou Senshi Gundam - Senshi-tachi no Kiseki (Japan) (Special Disc)
+GC	Killer7 (Europe) (En,Fr,De) (Disc 1)	GK7P
+GC	Killer7 (Europe) (En,Fr,De) (Disc 2)
+GC	Killer7 (Japan) (Disc 1) (Rev 2)	GK7J
+GC	Killer7 (Japan) (Disc 2) (Rev 2)
+GC	Killer7 (USA)
+GC	Killer7 (USA) (Disc 1) (Rev 1)	GK7E
+GC	Killer7 (USA) (Disc 2) (Rev 1)
+GC	King Arthur (Europe) (En,Fr,De,Es,It)	GKHP
+GC	King Arthur (USA)	GKHE
+GC	Kinnikuman Nisei - Shinsedai Choujin vs. Densetsu Choujin (Japan)	GKNJ
+GC	Kirby Air Ride (Europe)
+GC	Kirby Air Ride (Europe) (En,Fr,De,Es,It)	GKYP
+GC	Kirby Air Ride (Korea)
+GC	Kirby Air Ride (USA)	GKYE
+GC	Kirby's Airride (Japan)	GKYJ
+GC	Kiwame Mahjong DX II - The 4th MONDO21Cup Competition (Japan)	GKXJ
+GC	Knights of the Temple - Infernal Crusade (Europe) (En,Fr,De,Es)	GTPP
+GC	Knockout Kings 2003 (Europe) (En,Fr,De)	GKKP
+GC	Knockout Kings 2003 (USA)	GKKE
+GC	Konjiki no Gashbell!! Go! Go! Mamono Fight!! (Japan)	GABJ
+GC	Konjiki no Gashbell!! Yuujou Tag Battle - Full Power (Japan)	GGKJ
+GC	Konjiki no Gashbell!! Yuujou Tag Battle 2 (Japan)	GYKJ
+GC	Kururin Squash! (Japan)	GKQJ
+GC	Kyojin no Doshin (Japan)	GKDJ
+GC	LEGO Star Wars - The Video Game (Europe)	GL5P
+GC	LEGO Star Wars - The Video Game (Europe) (Fr,De)	GL5X
+GC	LEGO Star Wars - The Video Game (USA)	GL5E
+GC	LEGO Star Wars II - The Original Trilogy (Europe) (En,Fr,De,Da)	GL7P
+GC	LEGO Star Wars II - The Original Trilogy (Europe) (En,Fr,De,Da) (Rev 1)
+GC	LEGO Star Wars II - The Original Trilogy (USA)	GL7E
+GC	Lara Croft Tomb Raider - Legend (Europe)	GL8P
+GC	Lara Croft Tomb Raider - Legend (France)	GL8F
+GC	Lara Croft Tomb Raider - Legend (Germany)	GL8D
+GC	Lara Croft Tomb Raider - Legend (USA)	GL8E
+GC	Largo Winch - Empire Under Threat (Europe) (En,Fr,De,Es,It)	GLGP
+GC	Legend of Golfer (Japan)	GLXJ
+GC	Legend of Spyro, The - A New Beginning (Europe) (En,Fr,De,Es,It,Nl)	G6SP
+GC	Legend of Spyro, The - A New Beginning (USA)	G6SE
+GC	Legend of Zelda, The - Collector's Edition (Europe) (En,Fr,De,Es,It)	PZLP
+GC	Legend of Zelda, The - Collector's Edition (USA)
+GC	Legend of Zelda, The - Four Swords Adventures (Europe) (En,Fr,De,Es,It)	G4SP
+GC	Legend of Zelda, The - Four Swords Adventures (USA)	G4SE
+GC	Legend of Zelda, The - Ocarina of Time & Master Quest (Australia) (En,Fr,De)	D43U
+GC	Legend of Zelda, The - Ocarina of Time & Master Quest (Europe) (En,Fr,De)	D43P
+GC	Legend of Zelda, The - Ocarina of Time & Master Quest (Korea)	D43W
+GC	Legend of Zelda, The - Ocarina of Time _ Master Quest (USA)
+GC	Legend of Zelda, The - The Wind Waker (Europe) (En,Fr,De,Es,It)	GZLP
+GC	Legend of Zelda, The - The Wind Waker (Korea)	GZLE
+GC	Legend of Zelda, The - The Wind Waker (USA)
+GC	Legend of Zelda, The - Twilight Princess (Europe) (En,Fr,De,Es,It)	GZ2P
+GC	Legend of Zelda, The - Twilight Princess (USA)	GZ2E
+GC	Legends of Wrestling (Europe)	GLWP
+GC	Legends of Wrestling (USA)	GLWE
+GC	Legends of Wrestling II (Europe)	GL2P
+GC	Legends of Wrestling II (USA)	GL2E
+GC	Lemony Snicket - Raetselhafte Ereignisse (Germany)
+GC	Lemony Snicket's A Series of Unfortunate Events (Europe)	GLCP
+GC	Lemony Snicket's A Series of Unfortunate Events (USA)	GLCE
+GC	Looney Tunes - Back in Action (Europe) (En,Fr,De,Es,It)	GLNP
+GC	Looney Tunes - Back in Action (USA)	GLNE
+GC	Looney Tunes - Back in Action (USA) (Rev 1)
+GC	Lord of the Rings - Futatsu no Tou (Japan)	GLOJ
+GC	Lord of the Rings - Nakatsu Kuni Daisanki (Japan) (Disc 1)	G3AJ
+GC	Lord of the Rings - Nakatsu Kuni Daisanki (Japan) (Disc 2)
+GC	Lord of the Rings - Ou no Kikan (Japan)	GKLJ
+GC	Lord of the Rings, The - The Return of the King (Europe) (En,Nl,Sv)	GKLP
+GC	Lord of the Rings, The - The Return of the King (USA)	GKLE
+GC	Lord of the Rings, The - The Third Age (Europe) (Disc 1)	G3AP
+GC	Lord of the Rings, The - The Third Age (Europe) (Disc 2)
+GC	Lord of the Rings, The - The Third Age (USA) (Disc 1)	G3AE
+GC	Lord of the Rings, The - The Third Age (USA) (Disc 2)
+GC	Lord of the Rings, The - The Two Towers (Europe) (En,Nl)	GLOP
+GC	Lord of the Rings, The - The Two Towers (USA)	GLOE
+GC	Lost Kingdoms (Europe) (En,Fr)	GRNP
+GC	Lost Kingdoms (USA)	GRNE
+GC	Lost Kingdoms II (Europe) (En,Fr,De)	GR2P
+GC	Lost Kingdoms II (USA)	GR2E
+GC	Lotus Challenge (USA)	GLUE
+GC	Luigi Mansion (Japan)	GLMJ
+GC	Luigi's Mansion (Europe)
+GC	Luigi's Mansion (Europe) (En,Fr,De,Es,It)	GLMP
+GC	Luigi's Mansion (Europe) (En,Fr,De,Es,It) (Rev 1)
+GC	Luigi's Mansion (USA)
+GC	Lupin III - Umi ni Kieta Hihou (Japan) (Disc 1)	GL3J
+GC	Lupin III - Umi ni Kieta Hihou (Japan) (Disc 2)
+GC	MC Groovz Dance Craze (Europe) (En,Fr,De,Es,It)	GR4P
+GC	MC Groovz Dance Craze (USA)
+GC	MLB SlugFest 2003 (USA)	GSGE
+GC	MLB SlugFest 2004 (USA)	GS7E
+GC	MVP Baseball 2004 (USA)	GVPE
+GC	MVP Baseball 2005 (USA)	GV4E
+GC	MX SuperFly (Europe)	GSVP
+GC	MX SuperFly (USA)	GSVE
+GC	Madden NFL 06 (Europe)	G6MP
+GC	Madden NFL 06 (USA)	G6ME
+GC	Madden NFL 07 (USA)	G7ME
+GC	Madden NFL 08 (USA)	GQ8E
+GC	Madden NFL 2002 (USA)	GMDE
+GC	Madden NFL 2003 (Europe)	GM3P
+GC	Madden NFL 2003 (USA)	GM3E
+GC	Madden NFL 2004 (Europe)	GQXP
+GC	Madden NFL 2004 (USA)	GQXE
+GC	Madden NFL 2004 (USA) (Rev 1)
+GC	Madden NFL 2005 (Europe)	GNQP
+GC	Madden NFL 2005 (USA)	GNQE
+GC	Mahou no Pumpkin - An to Greg no Daibouken (Japan)	GCWJ
+GC	Major League Baseball 2K6 (USA)	G62E
+GC	Mario Golf - Family Tour (Japan)	GFTJ
+GC	Mario Golf - Toadstool Tour (Europe) (En,Fr,De,Es,It)
+GC	Mario Golf - Toadstool Tour (Korea)
+GC	Mario Golf - Toadstool Tour (USA)	GFTE
+GC	Mario Golf_ Toadstool Tour (Europe)
+GC	Mario Golf_ Toadstool Tour (USA)
+GC	Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It)
+GC	Mario Kart - Double Dash!! (Japan)	GM4J
+GC	Mario Kart - Double Dash!! (Korea)
+GC	Mario Kart - Double Dash!! (USA)	GM4E
+GC	Mario Kart - Double Dash!! (USA) (Bonus Disc)	PM4E
+GC	Mario Kart - Double Dash!! (USA) (Debug)
+GC	Mario Kart_ Double Dash!! (Europe)
+GC	Mario Kart_ Double Dash!! (Japan)
+GC	Mario Kart_ Double Dash!! (USA)
+GC	Mario Kart_ Double Dash!! Bonus Disc (USA)
+GC	Mario Party 4 (Europe)
+GC	Mario Party 4 (Europe) (En,Fr,De,Es,It)	GMPP
+GC	Mario Party 4 (Europe) (En,Fr,De,Es,It) (Rev 2)
+GC	Mario Party 4 (Japan)	GMPJ
+GC	Mario Party 4 (Korea)
+GC	Mario Party 4 (USA)	GMPE
+GC	Mario Party 4 (USA) (Rev 1)
+GC	Mario Party 5 (Europe)
+GC	Mario Party 5 (Europe) (En,Fr,De,Es,It)
+GC	Mario Party 5 (Japan)	GP5J
+GC	Mario Party 5 (Korea)	GP5W
+GC	Mario Party 5 (USA)	GP5E
+GC	Mario Party 6 (Europe)
+GC	Mario Party 6 (Europe) (En,Fr,De,Es,It)	GP6P
+GC	Mario Party 6 (Japan)	GP6J
+GC	Mario Party 6 (USA)	GP6E
+GC	Mario Party 7 (Europe)
+GC	Mario Party 7 (Europe) (En,Fr,De,Es,It)	GP7P
+GC	Mario Party 7 (Japan)	GP7J
+GC	Mario Party 7 (USA)
+GC	Mario Party 7 (USA) (Rev 1)	GP7E
+GC	Mario Power Tennis (Europe)
+GC	Mario Power Tennis (Europe) (En,Fr,De,Es,It)	GOMP
+GC	Mario Power Tennis (USA)	GOME
+GC	Mario Power Tennis (USA) (Rev 1)
+GC	Mario Smash Football (Europe)
+GC	Mario Smash Football (Europe) (En,Fr,De,Es,It)	G4QP
+GC	Mario Superstar Baseball (Europe)	GYQP
+GC	Mario Superstar Baseball (USA)	GYQE
+GC	Mario Tennis GC (Japan)	GOMJ
+GC	Mario Tennis GC (Japan) (Rev 1)
+GC	Mark Davis Pro Bass Challenge (USA)	G9BE
+GC	Marvel Nemesis - L'Avenement des Imparfaits (France)	GVLF
+GC	Marvel Nemesis - Rise of the Imperfects (Europe)	GVLP
+GC	Marvel Nemesis - Rise of the Imperfects (Germany)	GVLD
+GC	Marvel Nemesis - Rise of the Imperfects (USA)	GVLE
+GC	Mary-Kate and Ashley - Sweet 16 - Licensed to Drive (Europe)	GMAP
+GC	Mary-Kate and Ashley - Sweet 16 - Licensed to Drive (USA)	GMAE
+GC	Mat Hoffman's Pro BMX 2 (Europe)	GMHP
+GC	Mat Hoffman's Pro BMX 2 (France)	GMHF
+GC	Mat Hoffman's Pro BMX 2 (USA)	GMHE
+GC	Medabots Infinity (Europe) (En,Fr,De,Nl)	GM6P
+GC	Medabots Infinity (USA)	GM6E
+GC	Medabots Infinity (USA) (Rev 1)
+GC	Medal of Honor - En Premiere Ligne (France)	GMFF
+GC	Medal of Honor - Europa Kyoushuu (Japan)	GONJ
+GC	Medal of Honor - European Assault (Europe)	GONP
+GC	Medal of Honor - European Assault (Germany)	GOND
+GC	Medal of Honor - European Assault (USA)	GONE
+GC	Medal of Honor - Frontline (Europe)	GMFP
+GC	Medal of Honor - Frontline (Germany)	GMFD
+GC	Medal of Honor - Frontline (Italy)	GMFI
+GC	Medal of Honor - Frontline (Spain)	GMFS
+GC	Medal of Honor - Frontline (USA)	GMFE
+GC	Medal of Honor - Les Faucons de Guerre (France)	GONF
+GC	Medal of Honor - Rising Sun (Europe) (En,Es,It,Nl,Sv) (Disc 1)	GR8P
+GC	Medal of Honor - Rising Sun (Europe) (En,Es,It,Nl,Sv) (Disc 2)
+GC	Medal of Honor - Rising Sun (Germany) (Disc 1)	GR8D
+GC	Medal of Honor - Rising Sun (Germany) (Disc 2)
+GC	Medal of Honor - Rising Sun (Japan) (Disc 1)	GRZJ
+GC	Medal of Honor - Rising Sun (Japan) (Disc 2)
+GC	Medal of Honor - Rising Sun (USA) (Disc 1)	GR8E
+GC	Medal of Honor - Rising Sun (USA) (Disc 2)
+GC	Medal of Honor - Soleil Levant (France) (Disc 1)	GR8F
+GC	Medal of Honor - Soleil Levant (France) (Disc 2)
+GC	Medal of Honor_ Rising Sun (USA)
+GC	Medarot Brave (Japan) (Rev 1)	GM6J
+GC	Mega Man Anniversary Collection (USA) (Rev 1)
+GC	Mega Man Network Transmission (Europe)	GREP
+GC	Mega Man Network Transmission (USA)	GREE
+GC	Mega Man X - Command Mission (Europe) (En,Fr,De)	GXRP
+GC	Mega Man X - Command Mission (USA)	GXRE
+GC	Mega Man X Collection (USA)	GXGE
+GC	Men in Black II - Alien Escape (Europe) (En,Fr,De,Es,It)	GMEP
+GC	Men in Black II - Alien Escape (USA)	GMEE
+GC	Metal Arms - Glitch in the System (Europe)	GM5P
+GC	Metal Arms - Glitch in the System (France)	GM5F
+GC	Metal Arms - Glitch in the System (Germany)	GM5D
+GC	Metal Arms - Glitch in the System (USA)	GM5E
+GC	Metal Gear Solid - The Twin Snakes (Europe) (En,Fr,De,Es,It) (Disc 1)	GGSP
+GC	Metal Gear Solid - The Twin Snakes (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Metal Gear Solid - The Twin Snakes (Japan) (En,Ja) (Disc 1)	GGSJ
+GC	Metal Gear Solid - The Twin Snakes (Japan) (En,Ja) (Disc 2)
+GC	Metal Gear Solid - The Twin Snakes (USA)
+GC	Metal Gear Solid - The Twin Snakes (USA) (Disc 1)	GGSE
+GC	Metal Gear Solid - The Twin Snakes (USA) (Disc 2)
+GC	Metal Gear Solid - The Twin Snakes - Special Disc (Japan)	PGSJ
+GC	Metal Gear Solid_ The Twin Snakes (Europe)
+GC	Metal Gear Solid_ The Twin Snakes (Japan)
+GC	Metal Gear Solid_ The Twin Snakes (USA)
+GC	Metroid Prime (Europe)
+GC	Metroid Prime (Europe) (En,Fr,De,Es,It)	GM8P
+GC	Metroid Prime (Japan)	GM8J
+GC	Metroid Prime (Korea)
+GC	Metroid Prime (USA)	GM8E
+GC	Metroid Prime (USA) (Rev 1)
+GC	Metroid Prime (USA) (Rev 2)
+GC	Metroid Prime 2 - Dark Echoes (Japan)	G2MJ
+GC	Metroid Prime 2 - Echoes (Europe) (En,Fr,De,Es,It)	G2MP
+GC	Metroid Prime 2 - Echoes (USA)	G2ME
+GC	Metroid Prime 2 - Echoes (USA) (Bonus Disc)
+GC	Micro Machines (Europe) (En,Fr,De,Es,It)	GMOP
+GC	Midway Arcade Treasures (USA)	GAKE
+GC	Midway Arcade Treasures 2 (USA)	GAYE
+GC	Midway Arcade Treasures 3 (USA)	GE3E
+GC	Minority Report - Everybody Runs (Europe)	GMWP
+GC	Minority Report - Everybody Runs (Germany)	GMWD
+GC	Minority Report - Everybody Runs (USA)	GMWE
+GC	Minority Report - Le Futur vous Rattrape (France)
+GC	Mission - Impossible - Operation Surma (Europe) (En,Fr,De,Es,It)	GMIP
+GC	Mission - Impossible - Operation Surma (Japan)	GMIJ
+GC	Mission - Impossible - Operation Surma (USA)	GMIE
+GC	Momotarou Dentetsu 12 - Nishi Nihon-hen mo Arimasse! (Japan)	GI2J
+GC	Monopoly - Mezase!! Daifugou Jinsei!! (Japan) (Rev 1)	GRMJ
+GC	Monopoly Party (Europe) (En,Fr,De,Es,It)	GMQP
+GC	Monopoly Party (USA)	GMQE
+GC	Monster 4x4 - Masters of Metal (USA)	GMZE
+GC	Monster House (Europe)	GK5P
+GC	Monster House (Europe) (En,Fr,De,Es,It)	GK5X
+GC	Monster House (USA) (En,Fr)	GK5E
+GC	Monster Jam - Maximum Destruction (Europe)	GMJP
+GC	Monster Jam - Maximum Destruction (USA)	GMJE
+GC	Mortal Kombat - Deadly Alliance (Europe) (En,Fr,De,Es,It)	GMKP
+GC	Mortal Kombat - Deadly Alliance (Germany) (En,Fr,De,Es,It)	GMKD
+GC	Mortal Kombat - Deadly Alliance (USA)	GMKE
+GC	Mortal Kombat - Deadly Alliance (USA) (Rev 1)
+GC	Mortal Kombat - Deception (USA)	GQNE
+GC	Mr. Driller - Drill Land (Japan)	GDPJ
+GC	Muppets - Party Cruise (USA)	GM9E
+GC	Mutsu to Nohohon (Japan)	GTMJ
+GC	Mystic Heroes (Europe)	GBHP
+GC	Mystic Heroes (France)	GBHF
+GC	Mystic Heroes (Germany)	GBHD
+GC	Mystic Heroes (USA)	GBHE
+GC	NASCAR - Dirt to Daytona (USA)	GN2E
+GC	NASCAR 2005 - Chase for the Cup (USA)	GN4E
+GC	NASCAR Thunder 2003 (USA)	GNCE
+GC	NBA 2K2 (USA)	GBAE
+GC	NBA 2K3 (Europe)	GK3P
+GC	NBA 2K3 (USA)	GK3E
+GC	NBA Courtside 2002 (Europe)	GNBP
+GC	NBA Courtside 2002 (Japan)	GNBJ
+GC	NBA Courtside 2002 (USA)	GNBE
+GC	NBA Live 06 (Europe) (En,Fr)	G6NP
+GC	NBA Live 06 (USA)	G6NE
+GC	NBA Live 2003 (Europe) (En,Fr,De,Es,It)	GNLP
+GC	NBA Live 2003 (USA)	GNLE
+GC	NBA Live 2004 (Europe) (En,Fr,De,Es,It)	GN8P
+GC	NBA Live 2004 (USA)	GN8E
+GC	NBA Live 2005 (Europe) (En,Fr)	GLYP
+GC	NBA Live 2005 (USA)	GLYE
+GC	NBA Street (Japan)	GNSJ
+GC	NBA Street (USA)	GNSE
+GC	NBA Street V3 (Europe) (En,Fr,De)	G3VP
+GC	NBA Street V3 (USA)	G3VE
+GC	NBA Street V3 - Mario de Dunk (Japan)	G3VJ
+GC	NBA Street Vol. 2 (Europe) (En,Fr)	GNZP
+GC	NBA Street Vol. 2 (USA)	GNZE
+GC	NCAA College Basketball 2K3 (USA)	GNKE
+GC	NCAA College Football 2K3 (USA)	GNAE
+GC	NCAA Football 2003 (USA)	GNGE
+GC	NCAA Football 2004 (USA)	GNXE
+GC	NCAA Football 2005 (USA)	GCUE
+GC	NFL 2K3 (Europe)	GF3P
+GC	NFL 2K3 (USA)	GF3E
+GC	NFL Blitz 2002 (USA)	GNFE
+GC	NFL Blitz 2003 (USA)	GO3E
+GC	NFL Blitz Pro (USA)	GFVE
+GC	NFL QB Club 2002 (USA)	GQBE
+GC	NFL Street (Europe)	GNNP
+GC	NFL Street (USA)	GNNE
+GC	NFL Street 2 (Europe)	GN7P
+GC	NFL Street 2 (USA)	GN7E
+GC	NHL 06 (Europe) (En,Fr)	GN6P
+GC	NHL 06 (USA) (En,Fr)	GN6E
+GC	NHL 2003 (Europe) (En,Fr,De,Sv,Fi,Cs)	GH3P
+GC	NHL 2003 (USA)	GH3E
+GC	NHL 2004 (Europe) (En,Fr,De,Sv,Fi)	GNVP
+GC	NHL 2004 (USA)	GNVE
+GC	NHL 2005 (Europe) (En,Fr,De)	GN5P
+GC	NHL 2005 (USA) (En,Fr)	GN5E
+GC	NHL 2K3 (Europe)	G2KP
+GC	NHL 2K3 (USA)	G2KE
+GC	NHL Hitz 2002 (Europe) (Rev 1)	GNHP
+GC	NHL Hitz 2002 (USA)	GNHE
+GC	NHL Hitz 2003 (Europe)	GN3P
+GC	NHL Hitz 2003 (USA)	GN3E
+GC	NHL Hitz Pro (USA)	GHZE
+GC	Namco Museum (USA)	GNME
+GC	Namco Museum 50th Anniversary (Europe) (En,Fr,De,Es,It)	G5NP
+GC	Namco Museum 50th Anniversary (USA)	G5NE
+GC	Naruto - Clash of Ninja (USA)	GNRE
+GC	Naruto - Clash of Ninja - European Version (Europe) (En,Fr,De,Es,It)	GNUP
+GC	Naruto - Clash of Ninja 2 (USA)	GNUE
+GC	Naruto - Gekitou Ninja Taisen! (Japan)	GNRJ
+GC	Naruto - Gekitou Ninja Taisen! 2 (Japan)	GNUJ
+GC	Naruto - Gekitou Ninja Taisen! 2 (Japan) (Rev 1)
+GC	Naruto - Gekitou Ninja Taisen! 3 (Japan)	G3NJ
+GC	Naruto - Gekitou Ninja Taisen! 3 (Japan) (Rev 1)
+GC	Naruto - Gekitou Ninja Taisen! 4 (Japan)	G4NJ
+GC	Naruto - Gekitou Ninja Taisen! 4 (Japan) (Taikai Sen'you Disc) (Rev 1)
+GC	Need for Speed - Carbon (Europe)	GW5P
+GC	Need for Speed - Carbon (France)	GW5F
+GC	Need for Speed - Carbon (Germany)	GW5D
+GC	Need for Speed - Carbon (USA)	GW5E
+GC	Need for Speed - Hot Pursuit 2 (Europe) (En,Fr,De)	GH2P
+GC	Need for Speed - Hot Pursuit 2 (USA)	GH2E
+GC	Need for Speed - Most Wanted (Europe)	GOWP
+GC	Need for Speed - Most Wanted (France)	GOWF
+GC	Need for Speed - Most Wanted (Germany)	GOWD
+GC	Need for Speed - Most Wanted (Japan)	GOWJ
+GC	Need for Speed - Most Wanted (USA)	GOWE
+GC	Need for Speed - Underground (Europe)	GNDP
+GC	Need for Speed - Underground (France)	GNDF
+GC	Need for Speed - Underground (Germany)	GNDD
+GC	Need for Speed - Underground (Japan)	GNDJ
+GC	Need for Speed - Underground (USA)	GNDE
+GC	Need for Speed - Underground 2 (Europe)
+GC	Need for Speed - Underground 2 (France)	GUGF
+GC	Need for Speed - Underground 2 (Germany)	GUGD
+GC	Need for Speed - Underground 2 (Japan)	G2NJ
+GC	Need for Speed - Underground 2 (USA)	GUGE
+GC	Neighbours from Hell (Europe) (En,Fr,De,Es,It)	GFHP
+GC	Nick Jr. Dora the Explorer - Journey to the Purple Planet (Europe) (En,Fr)	GQLP
+GC	Nick Jr. Dora the Explorer - Journey to the Purple Planet (USA)	GQLE
+GC	Nick SpongeBob Schwammkopf - Die Kreatur aus der Krossen Krabbe (Germany)	GQ4D
+GC	Nickelodeon Avatar - The Last Airbender (USA)	GAVE
+GC	Nickelodeon Avatar - The Legend of Aang (Europe) (En,Fr,Nl)	GAVY
+GC	Nickelodeon Barnyard (Europe)	GYAP
+GC	Nickelodeon Barnyard (Europe) (Fr,Es,It,Nl)	GYAX
+GC	Nickelodeon Barnyard (USA)	GYAE
+GC	Nickelodeon Bob L'eponge - La Creature du Crabe Croustillant (France)	GQ4F
+GC	Nickelodeon Bob L'eponge - Silence on Tourne! (France)
+GC	Nickelodeon Jimmy Neutron - Boy Genius (Europe)	GJNP
+GC	Nickelodeon Jimmy Neutron - Boy Genius (USA)	GJNE
+GC	Nickelodeon Jimmy Neutron - Boy Genius - Attack of the Twonkies (Europe)	GJYP
+GC	Nickelodeon Jimmy Neutron - Boy Genius - Attack of the Twonkies (USA)	GJYE
+GC	Nickelodeon Jimmy Neutron - Der mutige Erfinder (Germany)	GJND
+GC	Nickelodeon Les Razmoket - La Rancon Royale (France)	GRRF
+GC	Nickelodeon Party Blast (Europe) (En,Fr,De,Es,It)	GNPP
+GC	Nickelodeon Party Blast (USA)	GN9E
+GC	Nickelodeon Rocket Power - Beach Bandits (Europe)	GBQP
+GC	Nickelodeon Rocket Power - Beach Bandits (USA)	GBQE
+GC	Nickelodeon Rugrats - Royal Ransom (Europe)	GRRP
+GC	Nickelodeon Rugrats - Royal Ransom (USA)	GRRE
+GC	Nickelodeon SpongeBob Schwammkopf - Der Film (Germany)	GGVD
+GC	Nickelodeon SpongeBob Schwammkopf - Film ab! (Germany)	GQQD
+GC	Nickelodeon SpongeBob SquarePants - Battle for Bikini Bottom (Europe)	GQPP
+GC	Nickelodeon SpongeBob SquarePants - Battle for Bikini Bottom (USA)	GQPE
+GC	Nickelodeon SpongeBob SquarePants - Creature from the Krusty Krab (Europe)	GQ4P
+GC	Nickelodeon SpongeBob SquarePants - Creature from the Krusty Krab (USA)	GQ4E
+GC	Nickelodeon SpongeBob SquarePants - Creatuur van de Krokante Krab (Netherlands)	GQ4H
+GC	Nickelodeon SpongeBob SquarePants - Licht uit, Camera aan! (Netherlands)	GQQH
+GC	Nickelodeon SpongeBob SquarePants - Lights, Camera, Pants! (Europe)	GQQP
+GC	Nickelodeon SpongeBob SquarePants - Lights, Camera, Pants! (USA)	GQQE
+GC	Nickelodeon SpongeBob SquarePants - Revenge of the Flying Dutchman (Europe)	GSQP
+GC	Nickelodeon SpongeBob SquarePants - Revenge of the Flying Dutchman (USA)	GSQE
+GC	Nickelodeon SpongeBob SquarePants - The Movie (Europe)
+GC	Nickelodeon SpongeBob SquarePants - The Movie (Europe) (Fr,Nl)
+GC	Nickelodeon SpongeBob SquarePants - The Movie (USA) (Rev 1)
+GC	Nickelodeon SpongeBob SquarePants and Friends Unite! (Europe) (En,Fr,De,Nl)	GNOX
+GC	Nickelodeon Tak - The Great Juju Challenge (Europe) (En,De)	GJWP
+GC	Nickelodeon Tak - The Great Juju Challenge (USA)	GJWE
+GC	Nickelodeon Tak 2 - Der Stab der Traeume (Germany)
+GC	Nickelodeon Tak 2 - Le Sceptre des Reves (France)	G2FF
+GC	Nickelodeon Tak 2 - The Staff of Dreams (Europe)	G2FP
+GC	Nickelodeon Tak 2 - The Staff of Dreams (USA)	G2FE
+GC	Nickelodeon The Adventures of Jimmy Neutron - Boy Genius - Jet Fusion (Europe)	GJFP
+GC	Nickelodeon The Adventures of Jimmy Neutron - Boy Genius - Jet Fusion (USA)	GJFE
+GC	Nicktoons - Battle for Volcano Island (USA)	GU6E
+GC	Nicktoons Unite! (USA)	GNOE
+GC	Nintendo Puzzle Collection (Japan)	GPZJ
+GC	Odama (Europe) (En,Fr,De,Es,It)	GOOP
+GC	Odama (Japan) (Rev 1)	GOOJ
+GC	Odama (USA) (Rev 1)	GOOE
+GC	Ohenro-San - Hosshin no Dojo (Awa Kuni) Hen (Japan)	GODJ
+GC	One Piece - Grand Battle! 3 (Japan)	GOGJ
+GC	One Piece - Grand Battle! Rush (Japan)	GOPJ
+GC	One Piece - Pirates Carnival (Japan)	GIPJ
+GC	Open Season (Europe) (En,Fr,De,Es,It)	GOSX
+GC	Open Season (Europe) (En,Fr,Es)	GOSP
+GC	Open Season (USA) (En,Fr,Es)	GOSE
+GC	Outlaw Golf (Europe) (En,Fr,De)	GOFP
+GC	Outlaw Golf (USA)	GOFE
+GC	P.N. 03 (Europe) (En,Fr,De,Es,It)	GPNP
+GC	P.N. 03 (Japan)	GPNJ
+GC	P.N. 03 (USA)	GPNE
+GC	P.N.03 (USA)
+GC	Pac-Man Fever (USA)	GPME
+GC	Pac-Man Vs. (Europe) (En,Fr,De,Es,It)	PRJP
+GC	Pac-Man Vs. (Japan)	PRJJ
+GC	Pac-Man Vs. (Japan) (Club Nintendo Genteiban)	PCPJ
+GC	Pac-Man Vs. (USA)	PRJE
+GC	Pac-Man World 2 (Europe) (En,Fr,De,Es,It)	GP2P
+GC	Pac-Man World 2 (USA)	GP2E
+GC	Pac-Man World 3 (Europe) (En,Fr,De,Es,It)	GP8P
+GC	Pac-Man World 3 (USA)	GP8E
+GC	Pac-Man World Rally (USA)	G89E
+GC	Paper Mario - The Thousand-Year Door (Europe) (En,Fr,De,Es,It)	G8MP
+GC	Paper Mario - The Thousand-Year Door (USA)	G8ME
+GC	Paper Mario RPG (Japan)	G8MJ
+GC	Paper Mario_ The Thousand-Year Door (Europe)
+GC	Paper Mario_ The Thousand-Year Door (USA)
+GC	Peter Jackson's King Kong - The Official Game of the Movie (Europe) (En,Fr,De,Es,It,Nl,Sv,No,Da,Fi)	GWKP
+GC	Peter Jackson's King Kong - The Official Game of the Movie (USA) (En,Fr,Es)	GWKE
+GC	Phantasy Star Online Episode I & II (Europe) (En,Ja,Fr,De,Es)	GPOP
+GC	Phantasy Star Online Episode I & II (Japan) (En,Ja,Fr,De,Es) (Rev 2)	GPOJ
+GC	Phantasy Star Online Episode I _ II (Japan) (Rev 3)
+GC	Phantasy Star Online Episode I & II (USA) (En,Ja,Fr,De,Es)	GPOE
+GC	Phantasy Star Online Episode I _ II (USA) (En,Ja,Fr,De,Es) (Rev 1)
+GC	Phantasy Star Online Episode I & II - Trial Edition (Japan) (Taikenban)	DPOJ
+GC	Phantasy Star Online Episode I _ II Plus (Japan) (En,Ja,Fr,De,Es) (Rev 4)
+GC	Phantasy Star Online Episode I _ II Plus (Japan) (En,Ja,Fr,De,Es) (Rev 5)
+GC	Phantasy Star Online Episode I _ II Plus (USA) (En,Ja,Fr,De,Es) (Rev 2)
+GC	Phantasy Star Online Episode III - C.A.R.D. Revolution (Europe) (En,Ja,Fr,De,Es)	GPSP
+GC	Phantasy Star Online Episode III - C.A.R.D. Revolution (Japan)	GPSJ
+GC	Phantasy Star Online Episode III - C.A.R.D. Revolution (USA) (En,Ja)	GPSE
+GC	Pikmin (Europe) (En,Fr,De,Es,It)
+GC	Pikmin (Japan)
+GC	Pikmin (Japan) (Jitsuen-you Sample)	DPIJ
+GC	Pikmin (Japan) (Rev 1)	GPIJ
+GC	Pikmin (Japan) (Rev 2)
+GC	Pikmin (USA)	GPIE
+GC	Pikmin (USA) (Rev 1)
+GC	Pikmin 2 (Europe) (En,Fr,De,Es,It)	GPVP
+GC	Pikmin 2 (Japan)	GPVJ
+GC	Pikmin 2 (USA)	GPVE
+GC	Pikmin 251 (USA)
+GC	Pinball Hall of Fame - The Gottlieb Collection (USA)	GHFE
+GC	Pitfall - The Lost Expedition (Europe)	GPHP
+GC	Pitfall - The Lost Expedition (France)	GPHF
+GC	Pitfall - The Lost Expedition (Germany)	GPHD
+GC	Pitfall - The Lost Expedition (USA)	GPHE
+GC	Pokemon Box - Ruby & Sapphire (Europe) (En,Fr,De,Es,It) (Rev 1)	GPXP
+GC	Pokemon Box - Ruby & Sapphire (Japan)	GPXJ
+GC	Pokemon Box - Ruby & Sapphire (USA) (Rev 1)	GPXE
+GC	Pokemon Box_ Ruby _ Sapphire (Europe)
+GC	Pokemon Box_ Ruby _ Sapphire (Japan)
+GC	Pokemon Box_ Ruby _ Sapphire (USA)
+GC	Pokemon Channel (Australia)	GPAU
+GC	Pokemon Channel (Bonus Disc) (Japan)
+GC	Pokemon Channel (Europe)
+GC	Pokemon Channel (Europe) (En,Fr,De,Es,It)	GPAP
+GC	Pokemon Channel (Japan)
+GC	Pokemon Channel (USA)	GPAE
+GC	Pokemon Channel - Bangumi Kakuchou Pack (Japan)	D56J
+GC	Pokemon Colosseum (Europe)
+GC	Pokemon Colosseum (Europe) (En,Fr,De,Es,It)	GC6P
+GC	Pokemon Colosseum (Japan)	GC6J
+GC	Pokemon Colosseum (USA)	GC6E
+GC	Pokemon Colosseum (USA) (Bonus Disc)	PC6E
+GC	Pokemon Colosseum - Kakuchou Disc (Japan)	PCKJ
+GC	Pokemon Colosseum Bonus Disc (Japan)
+GC	Pokemon XD - Gale of Darkness (Europe) (En,Fr,De,Es,It)	GXXP
+GC	Pokemon XD - Gale of Darkness (Nintendo) (Europe) (M5)
+GC	Pokemon XD - Gale of Darkness (Nintendo) (USA)
+GC	Pokemon XD - Gale of Darkness (USA)	GXXE
+GC	Pokemon XD - Yami no Kaze Dark Lugia (Japan)	GXXJ
+GC	Pokemon XD - Yami no Kaze Dark Lugia (Nintendo) (Japan)
+GC	Pokemon XD_ Gale of Darkness (Europe)
+GC	Pokemon XD_ Gale of Darkness (USA)
+GC	Pokemon XD_ Yami no Kaze Dark Lugia (Japan)
+GC	Polar Express, The (Europe) (En,Fr,De,Es,It)	GP3P
+GC	Polar Express, The (USA)	GP3E
+GC	Pool Edge (Japan)	GPEJ
+GC	Pool Paradise (Europe) (En,Fr,De,Es,It)	GPRP
+GC	Pool Paradise (USA)	GPRE
+GC	Power Rangers - Dino Thunder (Europe)	GRUP
+GC	Power Rangers - Dino Thunder (USA)	GRUE
+GC	Power Rangers - Dino Tonnerre (France)	GRUF
+GC	Powerpuff Girls, The - Relish Rampage - Pickled Edition (Europe) (En,Fr,De,Es)	GPQP
+GC	Powerpuff Girls, The - Relish Rampage - Pickled Edition (USA)	GPQE
+GC	Prince of Persia - The Sands of Time (Europe) (En,Fr,De,Es,It)	GPTP
+GC	Prince of Persia - The Sands of Time (USA) (En,Fr,Es)	GPTE
+GC	Prince of Persia - The Sands of Time (USA) (En,Fr,Es) (Rev 1)
+GC	Prince of Persia - The Two Thrones (Europe) (En,Fr,De,Es,It) (Rev 1)	GKMP
+GC	Prince of Persia - The Two Thrones (USA) (En,Fr,Es)	GKME
+GC	Prince of Persia - Warrior Within (Europe) (En,Fr,De,Es,It,Nl)	G2OP
+GC	Prince of Persia - Warrior Within (USA) (En,Fr,Es)	G2OE
+GC	Pro Rally 2002 (Europe) (En,Fr,De,Es,It)	GRLP
+GC	Pro Rally 2002 (Europe) (En,Fr,De,Es,It) (Rev 1)
+GC	Pro Rally 2002 (USA) (En,Fr,Es)	GRLE
+GC	Pro Tennis WTA Tour (Europe)	GWTP
+GC	Puyo Pop Fever (Europe) (En,Fr,De,Es,It)	GPUP
+GC	Puyo Pop Fever (USA) (En,Ja,Fr,De,Es,It)	GPUE
+GC	Puyo Puyo Fever (Japan) (En,Ja,Fr,De,Es,It)	GPYJ
+GC	R-Racing (Europe) (En,Fr,De,Es,It)	GRJP
+GC	R-Racing Evolution (USA)	GRJE
+GC	R-Racing Evolution - Life in the Fast Lane (Japan)	GRJJ
+GC	R_ Racing (Europe)
+GC	R_ Racing Evolution (USA)
+GC	R_ Racing Evolution_ Life in the Fast Lane (Japan)
+GC	Radirgy Generic (Japan)	GLJJ
+GC	Rally Championship (Europe) (En,Fr,De,Es,It) (Rev 1)	GRAP
+GC	Rally Championship (USA)	GRAE
+GC	Rampage - Total Destruction (USA)	GXNE
+GC	Rave Master (USA)	GRVE
+GC	Rayman 3 - Hoodlum Havoc (Europe) (En,Fr,De,Es,It)	GRHP
+GC	Rayman 3 - Hoodlum Havoc (USA) (En,Fr,De,Es,It)	GRHE
+GC	Rayman 3_ Hoodlum Havoc (Europe)
+GC	Rayman 3_ Hoodlum Havoc (USA)
+GC	Rayman Arena (USA) (En,Fr,Es)	GRYE
+GC	Red Faction II (Europe)	GRFP
+GC	Red Faction II (France)	GRFF
+GC	Red Faction II (Germany)	GRFD
+GC	Red Faction II (USA)	GRFE
+GC	RedCard (Europe) (En,Fr,De,Es,It)	GRDP
+GC	RedCard 20-03 (USA)	GR3E
+GC	Rei Fighter Gekitsui Senki (Japan)	GZFJ
+GC	Reign of Fire (Europe) (En,Fr,De,Es,It)	GR9P
+GC	Reign of Fire (USA)	GR9E
+GC	Resident Evil (Europe)
+GC	Resident Evil (Europe) (En,Fr,De,Es,It) (Disc 1)	GBIP
+GC	Resident Evil (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Resident Evil (USA)
+GC	Resident Evil (USA) (Disc 1)	GBIE
+GC	Resident Evil (USA) (Disc 2)
+GC	Resident Evil - Code - Veronica X (Europe) (En,Fr,De,Es,It) (Disc 1)	GCDP
+GC	Resident Evil - Code - Veronica X (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Resident Evil - Code - Veronica X (USA)
+GC	Resident Evil - Code - Veronica X (USA) (Disc 1)	GCDE
+GC	Resident Evil - Code - Veronica X (USA) (Disc 2)
+GC	Resident Evil 2 (Europe) (En,Fr,De,Es,It)	GHAP
+GC	Resident Evil 2 (USA)	GHAE
+GC	Resident Evil 3 - Nemesis (Europe) (En,Fr,De,Es,It)	GLEP
+GC	Resident Evil 3 - Nemesis (USA)	GLEE
+GC	Resident Evil 4 (Australia) (En,Fr,De,Es,It) (Bonus Disc)	D4BU
+GC	Resident Evil 4 (Europe)
+GC	Resident Evil 4 (Europe) (En,Fr,De,Es,It) (Bonus Disc)	D4BP
+GC	Resident Evil 4 (Europe) (En,Fr,De,Es,It) (Disc 1)	G4BP
+GC	Resident Evil 4 (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Resident Evil 4 (Germany) (En,Fr,De,Es,It) (Bonus Disc)	D4BD
+GC	Resident Evil 4 (Germany) (En,Fr,De,Es,It) (Disc 1)	G4BD
+GC	Resident Evil 4 (Germany) (En,Fr,De,Es,It) (Disc 2)
+GC	Resident Evil 4 (USA)
+GC	Resident Evil 4 (USA) (Disc 1)	G4BE
+GC	Resident Evil 4 (USA) (Disc 2)
+GC	Resident Evil 4 (USA) (Preview Disc)	D4BE
+GC	Resident Evil Code_ Veronica X (USA)
+GC	Resident Evil Zero (Europe) (En,Fr,De,Es,It) (Disc 1)	GBZP
+GC	Resident Evil Zero (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Resident Evil Zero (USA)
+GC	Resident Evil Zero (USA) (Disc 1)	GBZE
+GC	Resident Evil Zero (USA) (Disc 2)
+GC	Ribbit King (Europe) (En,Fr,De,Es,It)	GKRP
+GC	Ribbit King (USA) (En,Es)	GKRE
+GC	Ribbit King Plus! (USA) (Bonus Disc)
+GC	Road Trip - The Arcade Edition (USA)	GROE
+GC	RoadKill (USA)	GOCE
+GC	RoboCop - Aratanaru Kiki (Japan)	GR5J
+GC	Robotech - Battlecry (Europe) (En,Fr,De,Es,It)	GRBP
+GC	Robotech - Battlecry (USA)	GRBE
+GC	Robots (Europe) (En,Fr,De,Es,It)	GZQP
+GC	Robots (Japan)	GZQJ
+GC	Robots (USA)	GZQE
+GC	Rockman EXE Transmission (Japan) (Rev 1)	GREJ
+GC	Rockman X - Command Mission (Japan)	GXRJ
+GC	Rocky (Europe) (En,Fr,De,Es,It)	GRKP
+GC	Rocky (USA)	GRKE
+GC	Rogue Ops (Europe) (En,Fr,De,Es,It,Nl) (Rev 1)	GP9P
+GC	Rogue Ops (Japan)	GP9J
+GC	Rogue Ops (USA)	GP9E
+GC	Rune (Japan)	GRNJ
+GC	Rune II - Koruten no Kagi no Himitsu (Japan)	GR2J
+GC	Rune II - Koruten no Kagi no Himitsu (Japan) (Taikenban)	DR2J
+GC	SD Gundam - Gashapon Wars (Japan)	GGPJ
+GC	SD Gundam - Gashapon Wars (Japan) (Taikenban)	PGPJ
+GC	SRS - Street Racing Syndicate (Europe) (En,Fr,De,Es,It)	GCSP
+GC	SRS - Street Racing Syndicate (Europe) (En,Fr,De,Es,It) (Rev 1)
+GC	SRS - Street Racing Syndicate (USA)	GCSE
+GC	SSX 3 (Europe) (En,Fr,De,Es)	GXBP
+GC	SSX 3 (Japan)	GXBJ
+GC	SSX 3 (USA)	GXBE
+GC	SSX On Tour (Europe)
+GC	SSX On Tour (Europe) (En,Fr,De)
+GC	SSX On Tour (USA)
+GC	SSX On Tour with Mario (Japan)
+GC	SSX Tricky (Europe) (En,Fr,De)	GSTP
+GC	SSX Tricky (Japan)	GSTJ
+GC	SSX Tricky (USA)	GSTE
+GC	SX Superstar (Europe) (En,Fr,De,Es)	GS3P
+GC	SX Superstar (USA)	GS3E
+GC	Samurai Jack - The Shadow of Aku (Europe) (En,Fr,De,Es,It)	GJCP
+GC	Samurai Jack - The Shadow of Aku (USA)	GJCE
+GC	Scaler (USA) (En,Fr)	GKUE
+GC	Scooby-Doo! Fluch der Folianten (Germany)	GC3D
+GC	Scooby-Doo! La Nuit des 100 Frissons (France)	GIHF
+GC	Scooby-Doo! Le Livre des Tenebres (France)	GC3F
+GC	Scooby-Doo! Mystery Mayhem (Europe)	GC3P
+GC	Scooby-Doo! Mystery Mayhem (USA)	GC3E
+GC	Scooby-Doo! Nacht der 100 Schrecken (Germany)	GIHD
+GC	Scooby-Doo! Night of 100 Frights (Europe)	GIHP
+GC	Scooby-Doo! Night of 100 Frights (USA)	GIHE
+GC	Scooby-Doo! Night of 100 Frights (USA) (Rev 1)
+GC	Scooby-Doo! Unmasked (Europe) (En,Fr,Es,It)	G5DP
+GC	Scooby-Doo! Unmasked (USA) (En,Fr)	G5DE
+GC	Scorpion King, The - Rise of the Akkadian (Europe) (En,Fr,De,Es,It)	GSKP
+GC	Scorpion King, The - Rise of the Akkadian (USA)	GSKE
+GC	SeaWorld Adventure Parks - Shamu's Deep Sea Adventures (Europe)	GJZP
+GC	SeaWorld Adventure Parks - Shamu's Deep Sea Adventures (USA)	GJZE
+GC	Second Sight (Europe) (En,Fr,De,Es,It)	GISP
+GC	Second Sight (USA)	GISE
+GC	Sega Soccer Slam (Europe)	GSSP
+GC	Sega Soccer Slam (Japan)	GSSJ
+GC	Sega Soccer Slam (USA)	GSSE
+GC	Seigneur des Anneaux, Le - Le Retour du Roi (France)	GKLF
+GC	Seigneur des Anneaux, Le - Le Tiers Age (France) (Disc 1)	G3AF
+GC	Seigneur des Anneaux, Le - Le Tiers Age (France) (Disc 2)
+GC	Seigneur des Anneaux, Le - Les Deux Tours (France)	GLOF
+GC	Senor de los Anillos, El - El Retorno del Rey (Spain)	GKLS
+GC	Senor de los Anillos, El - La Tercera Edad (Spain) (Disc 1)	G3AS
+GC	Senor de los Anillos, El - La Tercera Edad (Spain) (Disc 2)
+GC	Senor de los Anillos, El - Las Dos Torres (Spain)	GLOS
+GC	Serious Sam - Next Encounter (Europe) (En,Fr,De)	G3BP
+GC	Serious Sam - Next Encounter (USA) (Rev 1)	G3BE
+GC	Shadow the Hedgehog (Europe) (En,Ja,Fr,De,Es,It)	GUPP
+GC	Shadow the Hedgehog (Japan) (En,Ja,Fr,De,Es,It)	GUPJ
+GC	Shadow the Hedgehog (USA) (En,Ja,Fr,De,Es,It)	GUPE
+GC	Shaman King - Soul Fight (Japan) (Rev 1)	GSEJ
+GC	Shikigami no Shiro II (Japan)	G2SJ
+GC	Shinki Sekai Evolutia (Japan)	GEVJ
+GC	Shinseiki GPX Cyber Formula - Road to the Evolution (Japan)
+GC	Shonen Jump's One Piece - Grand Adventure (USA)	GOQE
+GC	Shonen Jump's One Piece - Grand Battle (USA)	GOPE
+GC	Shonen Jump's One Piece - Pirates' Carnival (USA)	GIPE
+GC	Shrek 2 (Europe)	G3RP
+GC	Shrek 2 (Europe) (Rev 1)
+GC	Shrek 2 (France)	G3RF
+GC	Shrek 2 (Germany)	G3RD
+GC	Shrek 2 (Sweden)	G3RM
+GC	Shrek 2 (USA)	G3RE
+GC	Shrek Extra Large (Europe) (En,Fr,De,Es,It)	GS9P
+GC	Shrek Extra Large (USA)	GS9E
+GC	Shrek Super Party (Europe) (En,Fr,De,Es,It)	GSYP
+GC	Shrek Super Party (USA)	GSYE
+GC	Signore degli Anelli, Il - Il ritorno del Re (Italy)
+GC	Signore degli Anelli, Il - Le Due Torri (Italy)	GLOI
+GC	Simpsons, The - Hit & Run (Europe) (En,Fr,De)	GHQP
+GC	Simpsons, The - Hit & Run (USA)	GHQE
+GC	Simpsons, The - Road Rage (Europe) (En,Fr,De)	GSPP
+GC	Simpsons, The - Road Rage (USA)	GSPE
+GC	Sims 2, The (Europe) (En,Fr,De,Nl)	G4ZP
+GC	Sims 2, The (USA)	G4ZE
+GC	Sims 2, The - Pets (Europe) (En,Fr,De)	G4OP
+GC	Sims 2, The - Pets (USA)	G4OE
+GC	Sims, The (Europe) (En,Fr,De,Es,It)	GCIP
+GC	Sims, The (Japan)	G4PJ
+GC	Sims, The (USA)	GCIE
+GC	Sims, The - Bustin' Out (Europe) (En,Fr,De,Es,It,Nl)	G4MP
+GC	Sims, The - Bustin' Out (USA)	G4ME
+GC	Skies of Arcadia Legends (Europe) (En,Fr,De,Es)
+GC	Skies of Arcadia Legends (USA)
+GC	Smashing Drive (USA)	GSDE
+GC	Smuggler's Run - Warzones (Europe) (En,Fr,De,It)	GSRP
+GC	Smuggler's Run - Warzones (USA)	GSRE
+GC	Sonic Adventure 2 - Battle (Europe) (En,Ja,Fr,De,Es)	GSNP
+GC	Sonic Adventure 2 - Battle (Japan) (En,Ja,Fr,De,Es)	GSBJ
+GC	Sonic Adventure 2 - Battle (USA) (En,Ja,Fr,De,Es)	GSNE
+GC	Sonic Adventure 2_ Battle (Europe)
+GC	Sonic Adventure 2_ Battle (USA)
+GC	Sonic Adventure DX (Japan) (En,Ja,Fr,De,Es)	GASJ
+GC	Sonic Adventure DX - Director's Cut (Europe) (En,Ja,Fr,De,Es) (Rev 1)	GXSP
+GC	Sonic Adventure DX - Director's Cut (USA) (En,Ja,Fr,De,Es)	GXSE
+GC	Sonic Gems Collection (Europe) (En,Fr,De,Es,It)	G2XP
+GC	Sonic Gems Collection (Japan)	G2XJ
+GC	Sonic Gems Collection (USA)	G2XE
+GC	Sonic Heroes (Europe)
+GC	Sonic Heroes (Europe) (En,Ja,Fr,De,Es,It)	G9SP
+GC	Sonic Heroes (Japan) (En,Ja,Fr,De,Es,It)	G9SJ
+GC	Sonic Heroes (USA)
+GC	Sonic Heroes (USA) (En,Ja,Fr,De,Es,It)	G9SE
+GC	Sonic Mega Collection (Europe)
+GC	Sonic Mega Collection (Europe) (En,Fr,De,Es,It)	GSOP
+GC	Sonic Mega Collection (Japan)	GSOJ
+GC	Sonic Mega Collection (USA)	GSOE
+GC	Sonic Riders (Europe) (En,Ja,Fr,De,Es,It)	GXEP
+GC	Sonic Riders (Japan) (En,Ja,Fr,De,Es,It)	GXEJ
+GC	Sonic Riders (USA) (En,Ja,Fr,De,Es,It)	GXEE
+GC	SoulCalibur II (Europe)
+GC	SoulCalibur II (USA)
+GC	Soulcalibur II (Europe) (En,Fr,De,Es,It)	GRSP
+GC	Soulcalibur II (Japan)
+GC	Soulcalibur II (Japan) (Rev 1)	GRSJ
+GC	Space Raiders (Japan)	GIJJ
+GC	Space Raiders (Korea)	GIJK
+GC	Space Raiders (USA)	GIJE
+GC	Spartan - Total Warrior (Europe) (En,Es,It)	GWAP
+GC	Spartan - Total Warrior (France)	GWAF
+GC	Spartan - Total Warrior (Germany)	GWAD
+GC	Spartan - Total Warrior (USA)	GWAE
+GC	Spawn - Armageddon (Europe) (En,Fr,De,Es,It)	GPWP
+GC	Spawn - Armageddon (USA)	GPWE
+GC	Special Jinsei Game (Japan)	GLIJ
+GC	Speed Challenge - Jacques Villeneuve's Racing Vision (Europe) (En,Fr)	GSZP
+GC	Speed Kings (Europe) (En,Fr,De,Es,It)	GDCP
+GC	Speed Kings (USA)	GDCE
+GC	Sphinx and the Cursed Mummy (Europe) (En,Fr,De,Es,It)	GXPP
+GC	Sphinx and the Cursed Mummy (USA)	GXPE
+GC	Spider-Man (Europe)	GSMP
+GC	Spider-Man (Europe) (Rev 1)
+GC	Spider-Man (France)	GSMF
+GC	Spider-Man (Germany)	GSMD
+GC	Spider-Man (Japan)	GSMJ
+GC	Spider-Man (USA)	GSME
+GC	Spider-Man (USA) (Rev 1)
+GC	Spider-Man 2 (Europe)	GK2P
+GC	Spider-Man 2 (France)	GK2F
+GC	Spider-Man 2 (Germany)	GK2D
+GC	Spider-Man 2 (Italy)	GK2I
+GC	Spider-Man 2 (USA)	GK2E
+GC	Spirits & Spells (USA)	G2PE
+GC	SpyHunter (Europe) (En,Fr,De,Es,It)	GSHP
+GC	SpyHunter (USA)	GSHE
+GC	Spyro - A Hero's Tail (Europe) (En,Fr,De,Es,It,Nl)	G5SP
+GC	Spyro - A Hero's Tail (USA)	G5SE
+GC	Spyro - Enter the Dragonfly (Europe) (En,Fr,De,Es,It,Nl)	GS8P
+GC	Spyro - Enter the Dragonfly (USA)
+GC	Star Fox - Assault (Europe) (En,Fr,De,Es,It)	GF7P
+GC	Star Fox - Assault (Japan)	GF7J
+GC	Star Fox - Assault (USA)	GF7E
+GC	Star Fox Adventures (Europe) (En,Fr,De,Es,It)	GSAP
+GC	Star Fox Adventures (Europe) (En,Fr,De,Es,It) (Rev 1)
+GC	Star Fox Adventures (Japan)	GSAJ
+GC	Star Fox Adventures (Japan) (Rev 1)
+GC	Star Fox Adventures (USA)	GSAE
+GC	Star Fox Adventures (USA) (Rev 1)
+GC	Star Wars - Bounty Hunter (Europe)	GBWP
+GC	Star Wars - Bounty Hunter (France)	GBWF
+GC	Star Wars - Bounty Hunter (Germany)	GBWD
+GC	Star Wars - Bounty Hunter (Italy)	GBWI
+GC	Star Wars - Bounty Hunter (Spain)	GBWS
+GC	Star Wars - Bounty Hunter (USA)	GBWE
+GC	Star Wars - Jedi Knight II - Jedi Outcast (Europe)	GJKP
+GC	Star Wars - Jedi Knight II - Jedi Outcast (France)	GJKF
+GC	Star Wars - Jedi Knight II - Jedi Outcast (Germany)	GJKD
+GC	Star Wars - Jedi Knight II - Jedi Outcast (USA)	GJKE
+GC	Star Wars - La Guerra dei Cloni (Italy)	GSXI
+GC	Star Wars - Las Guerras Clon (Spain)	GSXS
+GC	Star Wars - Rogue Squadron II (Japan)	GSWJ
+GC	Star Wars - Rogue Squadron II (Japan) (Jitsuen-you Sample)	DSWJ
+GC	Star Wars - Rogue Squadron II - Rogue Leader (Europe)	GSWP
+GC	Star Wars - Rogue Squadron II - Rogue Leader (France)	GSWF
+GC	Star Wars - Rogue Squadron II - Rogue Leader (Germany)	GSWD
+GC	Star Wars - Rogue Squadron II - Rogue Leader (Italy)	GSWI
+GC	Star Wars - Rogue Squadron II - Rogue Leader (Spain)	GSWS
+GC	Star Wars - Rogue Squadron II - Rogue Leader (USA)	GSWE
+GC	Star Wars - Rogue Squadron III (Japan)	GWXJ
+GC	Star Wars - Rogue Squadron III - Rebel Strike (Europe) (En,Fr,De,Es,It)	GLRP
+GC	Star Wars - Rogue Squadron III - Rebel Strike (France)
+GC	Star Wars - Rogue Squadron III - Rebel Strike (Germany)
+GC	Star Wars - Rogue Squadron III - Rebel Strike (USA)
+GC	Star Wars - Rogue Squadron III - Rebel Strike (USA) (Limited Edition Preview Disc)	DLSE
+GC	Star Wars - The Clone Wars (Europe)	GSXP
+GC	Star Wars - The Clone Wars (France)	GSXF
+GC	Star Wars - The Clone Wars (Germany)	GSXD
+GC	Star Wars - The Clone Wars (Japan)	GSXJ
+GC	Star Wars - The Clone Wars (USA)	GSXE
+GC	Star Wars Rogue Squadron III_ Rebel Strike (USA)
+GC	Star Wars Rogue Squadron II_ Rogue Leader (USA)
+GC	Starsky & Hutch (Europe) (En,Fr,De,Es,It)	GT5P
+GC	Starsky & Hutch (USA)	GT5E
+GC	Street Hoops (USA)	GHPE
+GC	Strike Force Bowling (USA)	G5BE
+GC	Sum of All Fears, The (Europe) (En,Fr,De,Es,It)	G3MP
+GC	Sum of All Fears, The (USA)	G3ME
+GC	Summoner - A Goddess Reborn (Europe)	GS2P
+GC	Summoner - A Goddess Reborn (Germany)	GS2D
+GC	Summoner - A Goddess Reborn (USA)	GS2E
+GC	Summoner - La Deesse Reincarnee (France)
+GC	Super Bubble Pop (USA)	GBYE
+GC	Super Bust-A-Move All Stars (Europe) (En,Fr,De,Es,It)	GVMP
+GC	Super Mario Eclipse (USA)
+GC	Super Mario Eclipse (USA) (Rev1)
+GC	Super Mario Stadium - Miracle Baseball (Japan)	GYQJ
+GC	Super Mario Strikers (Japan)	G4QJ
+GC	Super Mario Strikers (USA)	G4QE
+GC	Super Mario Sunshine (Europe)
+GC	Super Mario Sunshine (Europe) (En,Fr,De,Es,It)
+GC	Super Mario Sunshine (Japan)	GMSJ
+GC	Super Mario Sunshine (Japan) (Rev 1)
+GC	Super Mario Sunshine (Korea)	GMSE
+GC	Super Mario Sunshine (USA)
+GC	Super Monkey Ball (Europe) (En,Fr,De,Es,It)	GMBP
+GC	Super Monkey Ball (Japan) (Rev 2)	GMBJ
+GC	Super Monkey Ball (USA)	GMBE
+GC	Super Monkey Ball 2 (Europe) (En,Fr,De,Es,It)	GM2P
+GC	Super Monkey Ball 2 (Japan)	GM2J
+GC	Super Monkey Ball 2 (Japan) (Taikenban)	DM2J
+GC	Super Monkey Ball 2 (USA)	GM2E
+GC	Super Monkey Ball Adventure (Europe) (En,Fr,De,Es,It)	G3LP
+GC	Super Monkey Ball Adventure (USA)	G3LE
+GC	Super Puzzle Bobble All Stars (Japan)	G3SJ
+GC	Super Puzzle Bobble All Stars (Korea)	G3SW
+GC	Super Robot Taisen GC (Japan)	GRWJ
+GC	Super Smash Bros. Melee (Europe)
+GC	Super Smash Bros. Melee (Europe) (En,Fr,De,Es,It)
+GC	Super Smash Bros. Melee (Korea) (En,Ja)
+GC	Super Smash Bros. Melee (USA)
+GC	Super Smash Bros. Melee (USA) (En,Ja)	GALE
+GC	Super Smash Bros. Melee (USA) (En,Ja) (Rev 1)
+GC	Super Smash Bros. Melee (USA) (En,Ja) (Rev 2)
+GC	Superman - Shadow of Apokolips (Europe) (En,Fr,De,Es,It)	GSUP
+GC	Superman - Shadow of Apokolips (USA)	GSUE
+GC	Surf's Up (USA) (En,Fr,Es)	GXUE
+GC	Swingerz Golf (Korea)
+GC	Swingerz Golf (USA)	GWGE
+GC	TMNT (Europe) (En,Fr,De,Es,It)	GYRP
+GC	TMNT (USA) (En,Fr,Es)	GYRE
+GC	TMNT - Mutant Melee (USA)	GE5E
+GC	TY the Tasmanian Tiger (Europe) (En,Fr,De,Es,It)
+GC	TY the Tasmanian Tiger (USA)
+GC	TY the Tasmanian Tiger - Night of the Quinkan (USA)
+GC	TY the Tasmanian Tiger 2 - Bush Rescue (Europe) (En,Fr,De)
+GC	TY the Tasmanian Tiger 2 - Bush Rescue (USA)
+GC	Tak & Le Pouvoir de Juju (France)	GJUF
+GC	Tak and the Power of Juju (Europe)	GJUP
+GC	Tak and the Power of Juju (Korea)
+GC	Tak and the Power of Juju (USA)	GJUE
+GC	Tak und die Macht des Juju (Germany)	GJUD
+GC	Tales of Symphonia (Europe)
+GC	Tales of Symphonia (Europe) (Disc 1)	GQSP
+GC	Tales of Symphonia (Europe) (Disc 2)
+GC	Tales of Symphonia (France) (Disc 1)	GQSF
+GC	Tales of Symphonia (France) (Disc 2)
+GC	Tales of Symphonia (Germany) (Disc 1)	GQSD
+GC	Tales of Symphonia (Germany) (Disc 2)
+GC	Tales of Symphonia (Italy) (Disc 1)	GQSI
+GC	Tales of Symphonia (Italy) (Disc 2)
+GC	Tales of Symphonia (Japan) (Disc 1)	GTOJ
+GC	Tales of Symphonia (Japan) (Disc 2)
+GC	Tales of Symphonia (Spain) (Disc 1)	GQSS
+GC	Tales of Symphonia (Spain) (Disc 2)
+GC	Tales of Symphonia (USA)
+GC	Tales of Symphonia (USA) (Disc 1)	GQSE
+GC	Tales of Symphonia (USA) (Disc 2)
+GC	Taxi 3 - Le Jeu (France)	GXQF
+GC	Taz - Wanted (Europe) (En,Fr,De,Es,It)	GTWP
+GC	Taz - Wanted (USA) (En,Fr,De,Es,It)	GTWE
+GC	Teen Titans (France) (En,Fr)	G6TP
+GC	Teen Titans (USA) (En,Fr)	G6TE
+GC	Teenage Mutant Ninja Turtles (Europe) (En,Fr,De,Es,It)	GTFP
+GC	Teenage Mutant Ninja Turtles (USA)	GTFE
+GC	Teenage Mutant Ninja Turtles 2 - Battle Nexus (Europe) (En,Fr,De,Es,It) (Disc 1)	GNIP
+GC	Teenage Mutant Ninja Turtles 2 - Battle Nexus (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Teenage Mutant Ninja Turtles 2 - Battle Nexus (USA) (Disc 1)	GNIE
+GC	Teenage Mutant Ninja Turtles 2 - Battle Nexus (USA) (Disc 2)
+GC	Teenage Mutant Ninja Turtles 2_ Battle Nexus (USA)
+GC	Teenage Mutant Ninja Turtles 3 - Mutant Nightmare (USA) (Disc 1)	G3QE
+GC	Teenage Mutant Ninja Turtles 3 - Mutant Nightmare (USA) (Disc 2)
+GC	Teenage Mutant Ninja Turtles 3_ Mutant Nightmare (USA)
+GC	Tengai Makyou II - Manji Maru (Japan)	GT2J
+GC	Terminator 3 - The Redemption (Europe) (En,Fr,De,Es,It)	GT6P
+GC	Terminator 3 - The Redemption (Japan)	GT6J
+GC	Terminator 3 - The Redemption (USA)	GT6E
+GC	Tetris Worlds (Europe) (En,Fr,De)	GTRP
+GC	Tetris Worlds (Japan)	GTRJ
+GC	Tetris Worlds (USA)	GTRE
+GC	Tetris Worlds (USA) (Rev 1)
+GC	Tierisch verrueckte Bauernhof, Der (Germany)
+GC	Tiger Woods PGA Tour 06 (Europe) (En,Fr,De)	G6WP
+GC	Tiger Woods PGA Tour 06 (USA)	G6WE
+GC	Tiger Woods PGA Tour 2003 (Europe)	GTIP
+GC	Tiger Woods PGA Tour 2003 (USA)	GTIE
+GC	Tiger Woods PGA Tour 2004 (Europe) (Disc 1)	GW4P
+GC	Tiger Woods PGA Tour 2004 (Europe) (Disc 1) (Rev 1)
+GC	Tiger Woods PGA Tour 2004 (Europe) (Disc 2)
+GC	Tiger Woods PGA Tour 2004 (Europe) (Disc 2) (Rev 1)
+GC	Tiger Woods PGA Tour 2004 (USA)
+GC	Tiger Woods PGA Tour 2004 (USA) (Disc 1)	GW4E
+GC	Tiger Woods PGA Tour 2004 (USA) (Disc 2)
+GC	Tiger Woods PGA Tour 2005 (Europe) (En,Fr,De) (Disc 1)	G5TP
+GC	Tiger Woods PGA Tour 2005 (Europe) (En,Fr,De) (Disc 2)
+GC	Tiger Woods PGA Tour 2005 (USA)
+GC	Tiger Woods PGA Tour 2005 (USA) (Disc 1)	G5TE
+GC	Tiger Woods PGA Tour 2005 (USA) (Disc 2)
+GC	TimeSplitters - Future Perfect (Europe)	G3FP
+GC	TimeSplitters - Future Perfect (France)	G3FF
+GC	TimeSplitters - Future Perfect (Germany)	G3FD
+GC	TimeSplitters - Future Perfect (USA)	G3FE
+GC	TimeSplitters - Futuro Perfecto (Spain)	G3FS
+GC	TimeSplitters 2 (Europe) (En,Fr,De,Es,It)	GTSP
+GC	TimeSplitters 2 (Korea)
+GC	TimeSplitters 2 (USA)	GTSE
+GC	Tom Clancy's Ghost Recon (Europe) (En,Fr,Es,It)	GGRP
+GC	Tom Clancy's Ghost Recon (Germany)	GGRD
+GC	Tom Clancy's Ghost Recon (USA)	GGRE
+GC	Tom Clancy's Ghost Recon 2 (Europe) (En,Fr,De,Es,It)	GGYP
+GC	Tom Clancy's Ghost Recon 2 (USA) (En,Fr,Es)	GGYE
+GC	Tom Clancy's Rainbow Six - Lockdown (Europe) (En,Fr,De,Es,It)	GLQP
+GC	Tom Clancy's Rainbow Six - Lockdown (USA)	GLQE
+GC	Tom Clancy's Rainbow Six 3 (Europe) (En,Fr,De,Es,It)	G63P
+GC	Tom Clancy's Rainbow Six 3 (USA)	G63E
+GC	Tom Clancy's Splinter Cell (Europe) (En,Fr,De,Es,It)	GCEP
+GC	Tom Clancy's Splinter Cell (USA)	GCEE
+GC	Tom Clancy's Splinter Cell (USA) (Rev 1)
+GC	Tom Clancy's Splinter Cell - Chaos Theory (Europe) (En,Fr,De,Es,It) (Disc 1)	GCJP
+GC	Tom Clancy's Splinter Cell - Chaos Theory (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Tom Clancy's Splinter Cell - Chaos Theory (USA) (En,Fr,Es) (Disc 1)	GCJE
+GC	Tom Clancy's Splinter Cell - Chaos Theory (USA) (En,Fr,Es) (Disc 2)
+GC	Tom Clancy's Splinter Cell - Double Agent (Europe) (En,Fr,De,Es,It) (Disc 1)	GWYX
+GC	Tom Clancy's Splinter Cell - Double Agent (Europe) (En,Fr,De,Es,It) (Disc 2)
+GC	Tom Clancy's Splinter Cell - Double Agent (USA) (En,Fr,Es) (Disc 1)	GWYE
+GC	Tom Clancy's Splinter Cell - Double Agent (USA) (En,Fr,Es) (Disc 2)
+GC	Tom Clancy's Splinter Cell - Pandora Tomorrow (Europe)	GT7P
+GC	Tom Clancy's Splinter Cell - Pandora Tomorrow (Europe) (Fr,De,Es,It)	GT7X
+GC	Tom Clancy's Splinter Cell - Pandora Tomorrow (USA) (Rev 1)	GT7E
+GC	Tom Clancy's Splinter Cell_ Chaos Theory (USA)
+GC	Tom Clancy's Splinter Cell_ Double Agent (USA)
+GC	Tom Clancy's Splinter Cell_ Pandora Tomorrow (USA)
+GC	Tom and Jerry in War of the Whiskers (USA)	GTJE
+GC	Tonka - Rescue Patrol (USA)	GTQE
+GC	Tony Hawk's American Wasteland (Europe) (En,Fr,De,Es,It)	GH9P
+GC	Tony Hawk's American Wasteland (USA)	GWJE
+GC	Tony Hawk's Pro Skater 3 (Europe)	GT3P
+GC	Tony Hawk's Pro Skater 3 (France)	GT3F
+GC	Tony Hawk's Pro Skater 3 (Germany)	GT3D
+GC	Tony Hawk's Pro Skater 3 (Japan)	GT3J
+GC	Tony Hawk's Pro Skater 3 (USA)	GT3E
+GC	Tony Hawk's Pro Skater 4 (Europe)	GT4P
+GC	Tony Hawk's Pro Skater 4 (France)	GT4F
+GC	Tony Hawk's Pro Skater 4 (Germany)	GT4D
+GC	Tony Hawk's Pro Skater 4 (USA)	GT4E
+GC	Tony Hawk's Underground (Europe) (En,Fr,De)	GTDP
+GC	Tony Hawk's Underground (USA)	GTDE
+GC	Tony Hawk's Underground 2 (Europe) (En,Fr,De)	G2TP
+GC	Tony Hawk's Underground 2 (USA)	G2TE
+GC	Top Angler - Real Bass Fishing (Europe)	GTAP
+GC	Top Angler - Real Bass Fishing (USA)	GTAE
+GC	Top Gun - Ace of the Sky (Japan)	GTGJ
+GC	Top Gun - Combat Zones (Europe) (En,Fr,De,Es,It,Nl)	GTGP
+GC	Top Gun - Combat Zones (USA)	GTGE
+GC	Totsugeki!! Famicom Wars (Japan)	G8WJ
+GC	Tower of Druaga, The (Japan)	PKBJ
+GC	TransWorld Surf - Next Wave (USA)	GTVE
+GC	Trigger Man (USA)	GG2E
+GC	True Crime - New York City (Europe)	G2CP
+GC	True Crime - New York City (Europe) (Fr,Es,It)	G2CX
+GC	True Crime - New York City (Germany)	G2CD
+GC	True Crime - New York City (USA)	G2CE
+GC	True Crime - Streets of LA (Europe) (En,Fr,De)	GTLX
+GC	True Crime - Streets of LA (UK)	GTLP
+GC	True Crime - Streets of LA (USA)	GTLE
+GC	Tube Slider - The Championship of Future Formula (USA)	GTUE
+GC	Turok - Evolution (Europe) (En,Fr,Es,It)	GTKP
+GC	Turok - Evolution (Germany)	GTKD
+GC	Turok - Evolution (USA)	GTKE
+GC	UEFA Champions League 2004-2005 (Europe)	GUCP
+GC	UEFA Champions League 2004-2005 (France)	GUCF
+GC	UEFA Champions League 2004-2005 (Germany)	GUCD
+GC	UFC - Throwdown (Europe)	GUFP
+GC	UFC - Throwdown (USA)	GUFE
+GC	Ultimate Muscle - Legends vs. New Generation (USA)	GKNE
+GC	Ultimate Spider-Man (Europe)	GUTP
+GC	Ultimate Spider-Man (France)	GUTF
+GC	Ultimate Spider-Man (Germany)	GUTD
+GC	Ultimate Spider-Man (Italy)	GUTI
+GC	Ultimate Spider-Man (Japan)	GUTJ
+GC	Ultimate Spider-Man (Spain)	GUTS
+GC	Ultimate Spider-Man (USA)	GUTE
+GC	Una Serie de Catastroficas Desdichas de Lemony Snicket (Spain)
+GC	Universal Studios Japan Adventure (Japan)	GUSJ
+GC	Universal Studios Theme Park Adventure (Europe) (En,Fr,De,Es)	GUSP
+GC	Universal Studios Theme Park Adventure (USA)	GUSE
+GC	Urban Freestyle Soccer (Europe) (En,Fr,De,Es,It)	GUVP
+GC	Urbz, The - Sims in the City (Europe) (En,Fr,De,Es,Nl)	GUBP
+GC	Urbz, The - Sims in the City (Japan)	GUBJ
+GC	Urbz, The - Sims in the City (USA)	GUBE
+GC	V-Rally 3 (Europe)
+GC	V-Rally 3 (Europe) (En,Fr,De,Es,It)	GV3P
+GC	V-Rally 3 (Japan)
+GC	V-Rally 3 (Japan) (En,Ja,Fr,De,Es,It)	GV3J
+GC	Vexx (Europe) (En,Fr,De,Es,It)	GJXP
+GC	Vexx (USA)	GJXE
+GC	Viewtiful Joe (Europe)
+GC	Viewtiful Joe (Europe) (En,Fr,De,Es,It)	GVJP
+GC	Viewtiful Joe (Europe) (Promo)
+GC	Viewtiful Joe (Japan)	GVJJ
+GC	Viewtiful Joe (USA)	GVJE
+GC	Viewtiful Joe - Battle Carnival (Japan)	GVCJ
+GC	Viewtiful Joe - Red Hot Rumble (Europe) (En,Fr,De,Es,It)	GVCP
+GC	Viewtiful Joe - Red Hot Rumble (USA)	GVCE
+GC	Viewtiful Joe 2 (Europe)
+GC	Viewtiful Joe 2 (Europe) (En,Fr,De,Es,It)	G2VP
+GC	Viewtiful Joe 2 (USA)	G2VE
+GC	Viewtiful Joe 2 - Black Film no Nazo (Japan)	G2VJ
+GC	Viewtiful Joe Revival (Japan)	GVFJ
+GC	Virtua Fighter Cyber Generation - Judgment Six no Yabou (Japan)	G8FJ
+GC	Virtua Quest (USA)	G8FE
+GC	Virtua Striker 2002 (USA)	GVSE
+GC	Virtua Striker 3 Ver. 2002 (Europe) (En,Fr,De,Es,It)	GVSP
+GC	Virtua Striker 3 Ver. 2002 (Japan)	GVSJ
+GC	WTA Tour Tennis (USA)	GWTE
+GC	WTA Tour Tennis Pro Evolution (Japan)	GWTJ
+GC	WWE Crush Hour (Europe)	GCHP
+GC	WWE Crush Hour (USA)	GCHE
+GC	WWE Day of Reckoning (Europe)	GWPP
+GC	WWE Day of Reckoning (Europe) (Rev 1)
+GC	WWE Day of Reckoning (Japan)	GWPJ
+GC	WWE Day of Reckoning (USA)	GWPE
+GC	WWE Day of Reckoning (USA) (Rev 1)
+GC	WWE Day of Reckoning 2 (Europe)
+GC	WWE Day of Reckoning 2 (USA)	GW2E
+GC	WWE WrestleMania X8 (Europe)	GW3P
+GC	WWE WrestleMania X8 (Japan)	GW3J
+GC	WWE WrestleMania X8 (USA)	GW3E
+GC	WWE WrestleMania XIX (Europe, Australia)	GW9P
+GC	WWE WrestleMania XIX (Japan)	GW9J
+GC	WWE WrestleMania XIX (Korea)
+GC	WWE WrestleMania XIX (USA)	GW9E
+GC	Wai Wai Golf (Japan)	GWGJ
+GC	Wallace & Gromit in Project Zoo (Europe) (En,Fr,De,Es,It)	GWLX
+GC	Wallace & Gromit in Project Zoo (UK)	GWLP
+GC	Wallace & Gromit in Project Zoo (USA)	GWLE
+GC	Walt Disney Pictures Presents Meet the Robinsons (USA)	GQTE
+GC	Wario World (Europe)
+GC	Wario World (Europe) (En,Fr,De,Es,It)	GWWP
+GC	Wario World (Japan)	GWWJ
+GC	Wario World (Korea)
+GC	Wario World (USA)	GWWE
+GC	WarioWare, Inc. - Mega Party Game$! (Europe) (En,Fr,De,Es,It)	GZWP
+GC	WarioWare, Inc. - Mega Party Game$! (USA)	GZWE
+GC	Warrior Blade - Rastan vs. Barbarian (Japan)	GBNJ
+GC	Wave Race - Blue Storm (Europe, Australia)	GWRP
+GC	Wave Race - Blue Storm (Japan)	GWRJ
+GC	Wave Race - Blue Storm (USA)	GWRE
+GC	Whirl Tour (Europe) (En,Fr,De,Es,It)	GWUP
+GC	Whirl Tour (USA)	GWUE
+GC	World Racing (Europe) (En,Fr,De,Es,It)	GWDP
+GC	World Series of Poker (USA) (Rev 1)	GW8E
+GC	World Soccer Winning Eleven 6 - Final Evolution (Japan)	GW6J
+GC	Worms 3D (Europe) (En,Fr,De,Es,It)	GWMP
+GC	Worms 3D (USA) (En,Fr)	GWME
+GC	Worms Blast (Europe) (En,Fr,De,Es,It)	GWBP
+GC	Worms Blast (USA) (En,Fr,Es)	GWBE
+GC	Wreckless - The Yakuza Missions (Europe) (En,Fr,De)
+GC	Wreckless - The Yakuza Missions (USA)	GWQE
+GC	X-Men - Next Dimension (Europe)	GXMP
+GC	X-Men - Next Dimension (USA)	GXME
+GC	X-Men - The Official Game (Europe) (En,Fr)	G3XP
+GC	X-Men - The Official Game (USA)	G3XE
+GC	X-Men 2 - Wolverine's Revenge (Europe)	GWVP
+GC	X-Men 2 - Wolverine's Revenge (Europe) (Fr,De,Es)	GWVX
+GC	X-Men Legends (Europe)	GXLP
+GC	X-Men Legends (Europe) (En,Fr,De)	GXLX
+GC	X-Men Legends (USA)	GXLE
+GC	X-Men Legends II - El Ascenso de Apocalipsis (Spain)	GX2S
+GC	X-Men Legends II - Rise of Apocalypse (Europe) (En,Fr,It)	GX2P
+GC	X-Men Legends II - Rise of Apocalypse (Germany)	GX2D
+GC	X-Men Legends II - Rise of Apocalypse (USA)	GX2E
+GC	X2 - Wolverine's Revenge (USA)	GWVE
+GC	XGIII - Extreme G Racing (Europe) (En,Fr,De,Es)	G3EP
+GC	XGIII - Extreme G Racing (Japan)	G3EJ
+GC	XGIII - Extreme G Racing (USA)	G3EE
+GC	XGRA - Extreme G Racing Association (Europe) (En,Fr,De,Es,It)	GXAP
+GC	XGRA - Extreme G Racing Association (USA)	GXAE
+GC	XIII (Europe)	GX3P
+GC	XIII (Europe) (Fr,De,Es,It)	GX3X
+GC	XIII (USA) (En,Fr,Es)	GX3E
+GC	Yu-Gi-Oh! The Falsebound Kingdom (Europe) (En,Fr,De,Es,It)	GYFP
+GC	Yu-Gi-Oh! The Falsebound Kingdom (USA)	GYFE
+GC	Zapper (Europe) (En,Fr,De,Es,It,Nl) (Rev 1)	GZPP
+GC	Zapper (USA)	GZPE
+GC	Zatch Bell! Mamodo Battles (USA)	GYKE
+GC	Zatch Bell! Mamodo Fury (USA)	GABE
+GC	Zelda Collection (Japan)	PZLJ
+GC	Zelda no Densetsu - Kaze no Takuto (Japan)
+GC	Zelda no Densetsu - Toki no Ocarina GC (Japan)	D43J
+GC	Zelda no Densetsu - Twilight Princess (Japan)	GZ2J
+GC	Zelda no Densetsu_ Kaze no Takuto (Japan)
+GC	Zelda no Densetsu_ Twilight Princess (Japan)
+GC	Zoids - Battle Legends (USA)	GZSE
+GC	Zoids - Full Metal Crash (Japan)	GZHJ
+GC	Zoids Vs. (Japan) (Rev 1)	GZOJ
+GC	Zoids Vs. II (Japan)	GZSJ
+GC	Zoids Vs. II (Japan) (Rev 1)
+GC	Zoids Vs. III (Japan)	GZVJ
+GC	Zoids Vs. III (Japan) (Rev 2)
+GC	ZooCube (Europe) (En,Fr,De,Es,It)	GZCP
+GC	ZooCube (Japan)	GZCJ
+GC	ZooCube (USA)	GZCE
+	007 - Bons baisers de Russie (France)	GLZF
+	007 - Espion pour cible (France)	GW7F
+	007 - Liebesgrusse aus Moskau (Germany)	GLZD
+	2 Games in 1 - Bob l'eponge - Le Film + Tak 2 - Le Sceptre des reves (France) (Fr,Nl) (Disc 1) (Bob l'eponge - Le Film)	GU3X
+	2 Games in 1 - Die Unglaublichen + Findet Nemo (Germany) (Disc 1)	GU2D
+	2 Games in 1 - Les Indestructibles + Le Monde de Nemo (France) (Disc 1) (Les Indestructibles)	GU2F
+	2 Games in 1 - Nickelodeon SpongeBob Schwammkopf - Der Film + Nickelodeon Tak 2 - Der Stab der Traume (Germany) (Disc 1)	GU3D
+	2002 FIFA World Cup (Japan) (Jitsuen-you Sample)	DFIJ
+	Animal Crossing (USA, Canada)	GAFE
+	Baten Kaitos Origins (USA, Canada) (Disc 1)	GK4E
+	Battalion Wars (USA, Canada)	G8WE
+	Biohazard (Japan) (Tokubetsuban)	DBJJ
+	Biohazard Zero - Trial Edition (Japan) (Jitsuen-you Sample)	DBZJ
+	Bobobo-bo Bo-bobo - Dasshutsu!! Hajike Royale (Japan)	G8OJ
+	Buffy im Bann der Damonen - Chaos Bleeds (Germany)	GCQD
+	Charlie and the Chocolate Factory (Europe, Australia) (En,Fr,Es,Nl)	G4CP
+	Chibi-Robo! (USA)	GGTE
+	Chroniken von Narnia, Die - Der Konig von Narnia (Germany)	GLVD
+	Club Nintendo Original e-Catalog 2004 (Japan)	D89J
+	Crash Bandicoot - Bakusou! Nitro Kart (Japan)	GC8J
+	Croket! Ban-King no Kiki o Sukue (Japan) (Rev 1)	GK6J
+	Dabitsuku 3 - Derby-ba o Tsukurou! (Japan)	G3TJ
+	Dakar 2 (USA) (En,Fr,De,Es,It)	GPDE
+	Densetsu no Quiz-ou Ketteisen (Japan)	GQZJ
+	Desastreuses Aventures des orphelins Baudelaire, Les - D'apres Lemony Snicket (France)	GLCF
+	Disney's Donald Duck PK (Europe) (En,Fr,De,Es,It)	GDOP
+	Disney's Magical Park (Japan)	GMTJ
+	Disney's Magical Park (Japan) (Jitsuen-you Sample)	DMTJ
+	Disney-Pixar Buscando a Nemo (Spain)	GNES
+	Disney-Pixar Findet Nemo (Germany)	GNED
+	Disney-Pixar Mr. Incredible - Kyouteki Underminer Toujou (Japan)	GIQJ
+	Disney-Pixar Nemo-reul Chajaseo (Korea)	GNEK
+	Donkey Konga 2 - Hit Song Parade (Japan)	GY2J
+	Dream Mix TV - World Fighters (Japan) (Taikenban)	DKWJ
+	DreamWorks Shrek - SuperSlam (Europe) (De,Nl)	G3YY
+	Egg Mania - Tsukande! Mawashite! Dossun Puzzle!! (Japan) (Rev 1)	GEMJ
+	FIFA 2002 - Road to FIFA World Cup (Japan) (En,Ja)	GFSJ
+	FIFA 2002 - Road to FIFA World Cup (Japan) (Jitsuen-you Sample)	DFSJ
+	FIFA 2003 - European Football (Japan)	GFAJ
+	FIFA Soccer 06 (Latin America)	GFJE
+	FIFA Soccer 07 (Latin America)	G7FE
+	FIFA World Cup Germany 2006 (Latin America)	G6GE
+	Freestyle Street Soccer (USA) (En,Es)	GUVE
+	Future GPX Cyber Formula - Road to the Evolution (Japan)	GC4J
+	Gakuen Toshi Varanoir - Roses (Japan)	GVWJ
+	Game Taikai Yuushou Kinen - Tokusei SmaBro DX Movie Disc (Japan)	D23J
+	Gekkan Nintendo Tentou Demo 2002.10.1 (Japan)	D39J
+	Gekkan Nintendo Tentou Demo 2002.11.1 (Japan) (Disc A)	D42J
+	Gekkan Nintendo Tentou Demo 2002.12.1 (Japan)	D44J
+	Gekkan Nintendo Tentou Demo 2002.5.1 (Japan)	D29J
+	Gekkan Nintendo Tentou Demo 2002.6.1 (Japan)	D32J
+	Gekkan Nintendo Tentou Demo 2002.7.1 (Japan)	D33J
+	Gekkan Nintendo Tentou Demo 2002.7.10 Zoukangou (Japan)	D34J
+	Gekkan Nintendo Tentou Demo 2002.8.1 (Japan)	D37J
+	Gekkan Nintendo Tentou Demo 2002.9.1 (Japan)	D38J
+	Gekkan Nintendo Tentou Demo 2003.1.1 (Japan) (Disc A)	D46J
+	Gekkan Nintendo Tentou Demo 2003.10.1 (Japan) (Rev 1)	D64J
+	Gekkan Nintendo Tentou Demo 2003.11.1 (Japan) (Disc A)	D65J
+	Gekkan Nintendo Tentou Demo 2003.12.1 (Japan) (Disc A)	D67J
+	Gekkan Nintendo Tentou Demo 2003.2.1 (Japan)	D47J
+	Gekkan Nintendo Tentou Demo 2003.3.1 (Japan)	D48J
+	Gekkan Nintendo Tentou Demo 2003.4.1 (Japan)	D49J
+	Gekkan Nintendo Tentou Demo 2003.5.1 (Japan)	D52J
+	Gekkan Nintendo Tentou Demo 2003.6.1 (Japan)	D54J
+	Gekkan Nintendo Tentou Demo 2003.7.1 (Japan)	D59J
+	Gekkan Nintendo Tentou Demo 2003.8.1 (Japan) (Disc A)	D62J
+	Gekkan Nintendo Tentou Demo 2003.9.1 (Japan)	D63J
+	Gekkan Nintendo Tentou Demo 2004-2005 Nenmatsunenshigou (Japan)	D92J
+	Gekkan Nintendo Tentou Demo 2004.1.1 (Japan)	D68J
+	Gekkan Nintendo Tentou Demo 2004.10.1 (Japan)	D86J
+	Gekkan Nintendo Tentou Demo 2004.11.1 (Japan)	D87J
+	Gekkan Nintendo Tentou Demo 2004.12.1 (Japan)	D88J
+	Gekkan Nintendo Tentou Demo 2004.2.1 (Japan)	D73J
+	Gekkan Nintendo Tentou Demo 2004.3.1 (Japan)	D75J
+	Gekkan Nintendo Tentou Demo 2004.4.1 (Japan)	D77J
+	Gekkan Nintendo Tentou Demo 2004.5.1 (Japan)	D78J
+	Gekkan Nintendo Tentou Demo 2004.6.1 (Japan)	D79J
+	Gekkan Nintendo Tentou Demo 2004.7.1 (Japan)	D82J
+	Gekkan Nintendo Tentou Demo 2004.8.1 (Japan)	D84J
+	Gekkan Nintendo Tentou Demo 2004.9.1 (Japan)	D85J
+	Gekkan Nintendo Tentou Demo 2005.1.1 (Japan)	D93J
+	Gekkan Nintendo Tentou Demo 2005.10.1 (Japan)	E24J
+	Gekkan Nintendo Tentou Demo 2005.11.1 (Japan)	E25J
+	Gekkan Nintendo Tentou Demo 2005.12.1 (Japan)	E26J
+	Gekkan Nintendo Tentou Demo 2005.2.1 (Japan)	D94J
+	Gekkan Nintendo Tentou Demo 2005.3.1 (Japan)	D95J
+	Gekkan Nintendo Tentou Demo 2005.4.1 (Japan)	D96J
+	Gekkan Nintendo Tentou Demo 2005.5.1 (Japan)	D97J
+	Gekkan Nintendo Tentou Demo 2005.6.1 (Japan)	D98J
+	Gekkan Nintendo Tentou Demo 2005.7.1 (Japan)	D99J
+	Gekkan Nintendo Tentou Demo 2005.8.1 (Japan)	E22J
+	Gekkan Nintendo Tentou Demo 2005.9.1 (Japan)	E23J
+	Gekkan Nintendo Tentou Demo 2006.1.1 (Japan)	E27J
+	Gekkan Nintendo Tentou Demo 2006.2.1 (Japan)	E28J
+	Gekkan Nintendo Tentou Demo 2006.4.1 (Japan)	E32J
+	Gekkan Nintendo Tentou Demo 2006.6.1 (Japan)	E34J
+	Gekkan Nintendo Tentou Demo 2006.7.1 (Japan)	E35J
+	Gekkan Nintendo Tentou Demo 2006.8.1 (Japan)	E36J
+	Gekkan Nintendo Tentou Demo 2006.9.1 (Japan)	E37J
+	GoldenEye - Au Service du Mal (France) (Disc 1)	GOYF
+	Harry Potter och den flammande bagaren (Sweden)	GH4M
+	Herr der Ringe, Der - Die Ruckkehr des Konigs (Germany)	GKLD
+	Herr der Ringe, Der - Die zwei Turme (Germany)	GLOD
+	Interactive Multi-Game Demo Disc - August 2002 (USA)	G94E
+	Interactive Multi-Game Demo Disc - January 2002 (USA)	G98E
+	Interactive Multi-Game Demo Disc - July 2002 (USA)	G95E
+	Interactive Multi-Game Demo Disc - June 2002 (USA)	G96E
+	Interactive Multi-Game Demo Disc - March 2002 (USA)	G97E
+	Interactive Multi-Game Demo Disc - October 2001 (USA)	G99E
+	Interactive Multi-Game Demo Disc Version 10 (USA)	D88E
+	Interactive Multi-Game Demo Disc Version 11 (USA)	D86E
+	Interactive Multi-Game Demo Disc Version 12 (USA)	D85E
+	Interactive Multi-Game Demo Disc Version 13 (USA)	D84E
+	Interactive Multi-Game Demo Disc Version 14 (USA)	D83E
+	Interactive Multi-Game Demo Disc Version 15 (USA)	D82E
+	Interactive Multi-Game Demo Disc Version 16 (USA)	D79E
+	Interactive Multi-Game Demo Disc Version 17 (USA)	D78E
+	Interactive Multi-Game Demo Disc Version 18 (USA)	D77E
+	Interactive Multi-Game Demo Disc Version 19 (USA)	D76E
+	Interactive Multi-Game Demo Disc Version 20 (USA)	D75E
+	Interactive Multi-Game Demo Disc Version 21 (USA)	D74E
+	Interactive Multi-Game Demo Disc Version 22 (USA)	D73E
+	Interactive Multi-Game Demo Disc Version 23 (USA)	D72E
+	Interactive Multi-Game Demo Disc Version 24 (USA)	D69E
+	Interactive Multi-Game Demo Disc Version 25 (USA)	D68E
+	Interactive Multi-Game Demo Disc Version 26 (USA)	D67E
+	Interactive Multi-Game Demo Disc Version 27 (USA)	D66E
+	Interactive Multi-Game Demo Disc Version 28 (USA)	D65E
+	Interactive Multi-Game Demo Disc Version 29 (USA)	D64E
+	Interactive Multi-Game Demo Disc Version 30 (USA)	D63E
+	Interactive Multi-Game Demo Disc Version 31 (USA)	D62E
+	Interactive Multi-Game Demo Disc Version 32 (USA)	D59E
+	Interactive Multi-Game Demo Disc Version 33 (USA)	D58E
+	Interactive Multi-Game Demo Disc Version 34 (USA)	D57E
+	Interactive Multi-Game Demo Disc Version 35 (USA)	D56E
+	Interactive Multi-Game Demo Disc Version 7 (USA)	D93E
+	Interactive Multi-Game Demo Disc Version 8 (USA)	D92E
+	Interactive Multi-Game Demo Disc Version 9 (USA)	D89E
+	Interactive Multi-Game Demo Disk - April 2003 (Australia) (En,Fr,De,Es,It)	D95U
+	Interactive Multi-Game Demo Disk - April 2003 (Europe) (En,Fr,De,Es,It)	D93P
+	Interactive Multi-Game Demo Disk - April 2005 (Europe) (En,Fr,De,Es,It)	D82P
+	Interactive Multi-Game Demo Disk - April 2006 (Europe) (En,Fr,De,Es,It)	D77P
+	Interactive Multi-Game Demo Disk - December 2002 (Europe) (En,Fr,De,Es,It)	D95P
+	Interactive Multi-Game Demo Disk - February 2003 (Europe) (En,Fr,De,Es,It)	D94P
+	Interactive Multi-Game Demo Disk - February 2005 (Australia) (En,Fr,De,Es,It)	D87U
+	Interactive Multi-Game Demo Disk - February 2005 (Europe) (En,Fr,De,Es,It)	D83P
+	Interactive Multi-Game Demo Disk - July 2004 (Europe) (En,Fr,De,Es,It)	D85P
+	Interactive Multi-Game Demo Disk - June 2003 (Europe) (En,Fr,De,Es,It)	D92P
+	Interactive Multi-Game Demo Disk - March 2002 (Europe) (En,Fr,De,Es,It)	G99P
+	Interactive Multi-Game Demo Disk - March 2004 (Australia)	D92U
+	Interactive Multi-Game Demo Disk - March 2004 (Europe) (En,Fr,De,Es,It)	D87P
+	Interactive Multi-Game Demo Disk - May 2002 (Europe) (En,Fr,De,Es,It)	G98P
+	Interactive Multi-Game Demo Disk - May 2004 (Australia)	D89U
+	Interactive Multi-Game Demo Disk - May 2004 (Europe) (En,Fr,De,Es,It)	D86P
+	Interactive Multi-Game Demo Disk - May 2005 (Europe) (En,Fr,De,Es,It)	D79P
+	Interactive Multi-Game Demo Disk - November 2002 (Europe) (En,Fr,De,Es,It)	D96P G96P
+	Interactive Multi-Game Demo Disk - November 2003 (Australia) (En,Fr,De,Es,It)	D93U
+	Interactive Multi-Game Demo Disk - November 2003 (Europe) (En,Fr,De,Es,It)	D88P
+	Interactive Multi-Game Demo Disk - November 2004 (Australia) (En,Fr,De,Es,It)	D88U
+	Interactive Multi-Game Demo Disk - November 2004 (Europe) (En,Fr,De,Es,It)	D84P
+	Interactive Multi-Game Demo Disk - October 2005 (Australia) (En,Fr,De,Es,It)	D86U
+	Interactive Multi-Game Demo Disk - October 2005 (Europe) (En,Fr,De,Es,It)	D78P
+	Interactive Multi-Game Demo Disk - September 2002 (Australia) (En,Fr,De,Es,It)	G97U
+	Interactive Multi-Game Demo Disk - September 2002 (Europe) (En,Fr,De,Es,It)	G97P
+	Interactive Multi-Game Demo Disk - September 2003 (Australia)	D94U
+	Interactive Multi-Game Demo Disk - September 2003 (Europe) (En,Fr,De,Es,It)	D89P
+	Kelly Slater's Pro Surfer (Europe, Australia)	GKSP
+	Kidou Senshi Gundam - Senshitachi no Kiseki (Japan)	GGAJ
+	Kidou Senshi Gundam - Senshitachi no Kiseki (Japan) (Special Disc)	DGAJ
+	Kidou Senshi Gundam - Senshitachi no Kiseki - Kadokawa Shoten Rengou Kikaku Tokubetsu-hen (Japan)	GKCJ
+	Kinnikuman Nisei - Shinsedai Choujin vs. Densetsu Choujin Event-you Disc (Japan)	DKNJ
+	Legend of Zelda, The - Collector's Edition (USA, Canada)	PZLE
+	Legend of Zelda, The - Ocarina of Time & Master Quest (USA, Canada)	D43E
+	Lemony Snicket - Ratselhafte Ereignisse (Germany)	GLCD
+	Luigi's Mansion (USA, Canada)	GLME
+	MC Groovz Dance Craze (USA, Canada)	GR4E
+	Mario Golf - Toadstool Tour (Europe, Australia) (En,Fr,De,Es,It)	GFTP
+	Mario Kart - Double Dash!! (Europe, Australia) (En,Fr,De,Es,It)	GM4P
+	Mario Party 4 Event-you Disc (Japan)	DMPJ
+	Mario Party 5 (Europe, Australia) (En,Fr,De,Es,It)	GP5P
+	Mega Man Anniversary Collection (USA, Canada) (Rev 1)	G6QE
+	Metroid Prime 2 - Echoes (USA, Canada) (Bonus Disc)	P2ME
+	Minority Report - Le futur vous rattrape (France)	GMWF
+	Momotarou Dentetsu 11 - Black Bonby Shutsugen! no Maki (Japan)	GIIJ
+	Monde de Narnia, Le - Chapitre 1 - Le Lion, la Sorciere Blanche et l'Armoire Magique (France)	GLVF
+	Mr. Driller - Drill Land Event-you Disc (Japan)	DDPJ
+	Muscle Champion - Kinniku-jima no Kessen (Japan)	GCMJ
+	NBA Live 2003 (France)	GNLF
+	NHK Tensai Bit-kun - Glamon Battle (Japan)	GTBJ
+	Naruto Collection (Japan)	PNRJ
+	Need for Speed - Underground 2 (Europe, Australia)	GUGP
+	Need for Speed - Underground 2 (Latin America)	GUYE
+	Nickelodeon Bob L'eponge - Silence on Tourne ! (France)	GQQF
+	Nickelodeon Tak 2 - Der Stab der Traume (Germany)	G2FD
+	Nickelodeon The SpongeBob SquarePants Movie (Europe)	GGVP
+	Nickelodeon The SpongeBob SquarePants Movie (Europe) (Fr,Nl)	GGVX
+	Nickelodeon The SpongeBob SquarePants Movie (USA) (Rev 1)	GGVE
+	Nintendo GameCube Preview Disc - May 2003 (USA, Canada)	D87E
+	Nintendo GameCube Service Disc Version 1.0-03 (USA)	301E
+	Nintendo GameCube Soft e-Catalog 2003 Enjoy Plus-ban (Japan)	D55J
+	Nintendo GameCube Soft e-Catalog 2003 Haru (Japan)	D53J
+	P.N. 03 (Japan) (Demo Eizou)	DPNJ
+	Phantasy Star Online Episode III - C.A.R.D. Revolution (Japan) (Trial Edition)	DPSJ
+	Pikmin (Europe, Australia) (En,Fr,De,Es,It)	GPIP
+	Pokemon Channel - Pikachu to Issho! (Japan)	GPAJ
+	Pokemon Colosseum - Nintendo Tokusei Disc (Japan)	PCSJ
+	SSX Tricky (Japan) (Jitsuen-you Sample)	DSTJ
+	SSX on Tour (Europe)	GXOP
+	SSX on Tour (Europe) (En,Fr,De)	GXOX
+	SSX on Tour (USA)	GXOE
+	SSX on Tour with Mario (Japan)	GXOJ
+	Serie de Catastroficas Desdichas de Lemony Snicket, Una (Spain)	GLCS
+	Signore degli Anelli, Il - Il Ritorno del Re (Italy)	GKLI
+	Skies of Arcadia - Legends (Europe) (En,Fr,De,Es)	GEAP
+	Skies of Arcadia - Legends (USA)	GEAE
+	SmaBro DX Event-you Disc (Japan)	D24J
+	Soulcalibur II (USA)	GRSE
+	Spyro - Enter the Dragonfly (USA, Canada)	GS8E
+	Star Wars - Rogue Squadron III - Rebel Strike (Europe) (En,Fr,De,Es,It) (Limited Edition Preview Disc)	DLSP
+	Star Wars - Rogue Squadron III - Rebel Strike (France) (En,Fr)	GLRF
+	Star Wars - Rogue Squadron III - Rebel Strike (Germany) (En,De)	GLRD
+	Star Wars - Rogue Squadron III - Rebel Strike (USA) (En,Fr,De,Es,It)	GLRE
+	Summoner - La Deesse reincarnee (France)	GS2F
+	Super Mario Sunshine (Europe, Australia) (En,Fr,De,Es,It)	GMSP
+	Super Smash Bros. Melee (Europe, Australia) (En,Fr,De,Es,It)	GALP
+	Tierisch verruckte Bauernhof, Der (Germany)	GYAD
+	Ty the Tasmanian Tiger (Europe) (En,Fr,De,Es,It)	GTYP
+	Ty the Tasmanian Tiger (USA)	GTYE
+	Ty the Tasmanian Tiger - Night of the Quinkan (USA)	GIZE
+	Ty the Tasmanian Tiger 2 - Bush Rescue (Europe) (En,Fr,De)	GYTP
+	Ty the Tasmanian Tiger 2 - Bush Rescue (USA)	GYTE
+	UFC - Ultimate Fighting Championship 2 - Tapout - Final Spec (Japan)	GUFJ
+	WWE Day of Reckoning 2 (Europe) (Rev 1)	GW2P
+	WWE WrestleMania X8 (Japan) (Taikenban)	DW3J
+	Wreckless - The Yakuza Missions (Europe, Australia) (En,Fr,De)	GWQP
+	Yu-Gi-Oh! Falsebound Kingdom - Kyokou ni Tozasareta Oukoku (Japan)	GYFJ
+	Yu-Gi-Oh! Falsebound Kingdom - Kyokou ni Tozasareta Oukoku (Japan) (Taikenban)	DYFJ
+	Zelda no Densetsu - 4-tsu no Tsurugi+ (Japan)	G4SJ
+	Zelda no Densetsu - Kaze no Takt (Japan)	GZLJ

@@ -192,11 +192,11 @@ fn same_game_title(title: &str, name: &str) -> bool {
     short.contains(' ') && format!(" {long} ").contains(&format!(" {short} "))
 }
 
-/// The eShop sells Switch games only: for an N64 or SNES game, emulated or a port, it answers with
-/// a Switch remake's box (Paper Mario, Ocarina of Time...), never the game's own.
+/// The eShop sells Switch games only: for an older console's game, emulated or a port, it answers
+/// with a Switch remake's box (Paper Mario, Ocarina of Time...), never the game's own.
 fn eshop_sells(game: &GameEntry) -> bool {
     game.adapter != AdapterKind::Emulated
-        && !["N64", "SNES"].iter().any(|console| game.platform.eq_ignore_ascii_case(console))
+        && !["N64", "SNES", "GameCube", "Wii U"].iter().any(|console| game.platform.eq_ignore_ascii_case(console))
 }
 
 /// Searches Nintendo of Europe's public eShop catalog for official 1:1 Switch & Switch 2 artwork.
@@ -372,7 +372,7 @@ pub async fn auto_fetch_artwork_for_game(
 ) -> Result<(String, String), String> {
     let mut last_err = format!("ARTWORK_NOT_FOUND|{}", game.name);
 
-    // 0. A catalog project comes with a checked cover (eShop for Switch, box art for N64)
+    // 0. A catalog project comes with a checked cover (eShop for Switch, box art for the others)
     if provider == "auto" {
         if let Some(url) = catalog_cover(game) {
             match download_artwork(&game.id, &url).await {
@@ -382,7 +382,7 @@ pub async fn auto_fetch_artwork_for_game(
         }
     }
 
-    // 0b. An emulated N64 or SNES game: its original box, by the ROM's No-Intro name. The eShop has
+    // 0b. An emulated game: its original box, by the name No-Intro or Redump gives it. The eShop has
     // none of them (it would answer with Switch remakes), so only SteamGridDB comes after
     let rom = game
         .rom
@@ -393,8 +393,9 @@ pub async fn auto_fetch_artwork_for_game(
             // Its own name's box first, then the same title's in libretro's list, and the same
             // game's box from the catalog (found by cartridge ID: "1080 TenEighty" in Europe is
             // "1080° Snowboarding" in the catalog)
-            let cartridge = rom.game_code.get(1..3).unwrap_or("");
-            let urls = boxes::box_urls(&rom.path, &game.platform, crate::catalog::cover_by_n64_id(cartridge));
+            let cartridge = rom.game_code.get(1..3).filter(|_| game.platform == "N64");
+            let known = cartridge.and_then(crate::catalog::cover_by_n64_id);
+            let urls = boxes::box_urls(&boxes::name_of(rom, &game.platform), &game.platform, known);
             for url in urls {
                 match download_artwork(&game.id, &url).await {
                     Ok(paths) => return Ok(paths),
@@ -561,6 +562,8 @@ mod tests {
         assert!(!eshop_sells(&game("N64", "manual")));
         assert!(!eshop_sells(&game("N64", "emulated")));
         assert!(!eshop_sells(&game("SNES", "recomp_manifest")));
+        assert!(!eshop_sells(&game("GameCube", "recomp_manifest")));
+        assert!(!eshop_sells(&game("Wii U", "manual")));
         assert!(eshop_sells(&game("Switch", "recomp_manifest")));
         assert!(eshop_sells(&game("Switch 2", "manual")));
     }

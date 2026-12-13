@@ -191,10 +191,11 @@ pub enum AdapterKind {
 }
 
 /// The ROM behind an emulated game.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RomRef {
     pub path: String,
-    /// Media, two-letter cartridge ID and region, from the header: "NSMP".
+    /// What its console calls the game: an N64 cartridge's media, two letters and region ("NSMP"), a
+    /// GameCube disc's code ("GZ2P01"), a Wii U title ("0005000010143600"). Empty for the SNES.
     pub game_code: String,
     /// SHA-256 of the ROM in .z64 order, once computed: the emulator names saves after it.
     #[serde(default)]
@@ -205,6 +206,9 @@ pub struct RomRef {
     pub size: u64,
     #[serde(default)]
     pub modified: u64,
+    /// The further discs of a game in several, in their order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub discs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1,18 +1,26 @@
-//! The original boxes of N64 and SNES games, from libretro's thumbnails: the names it has, listed
-//! in `n64-boxes.txt` and `snes-boxes.txt` by `node tools/catalog.mjs boxes`, and the one an
-//! emulated game's ROM gets.
+//! The original boxes of N64, SNES, GameCube and Wii U games, from libretro's thumbnails: the names
+//! it has, listed in `n64-boxes.txt` and the others by `node tools/catalog.mjs boxes`, and the one
+//! an emulated game gets.
 //! Dumps are not always named as No-Intro names them: "Quake 64 (Europe)" is "Quake (Europe)"
 //! there, "Rakuga Kids" is "Rakugakids", and the 64DD's disks have a list of their own.
 
 use std::path::Path;
 
-const N64_BOXES: &str =
-    "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/";
-const DISK_BOXES: &str =
-    "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64DD/master/Named_Boxarts/";
-const SNES_BOXES: &str = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/";
-/// One box a line: "N64", "64DD" or "SNES", a tab, its name.
-const LISTED: [&str; 2] = [include_str!("n64-boxes.txt"), include_str!("snes-boxes.txt")];
+/// libretro's collections: the word that marks their boxes in the lists, the console they are for and
+/// their repository.
+const COLLECTIONS: [(&str, &str, &str); 5] = [
+    ("N64", "N64", "Nintendo_-_Nintendo_64"),
+    ("64DD", "N64", "Nintendo_-_Nintendo_64DD"),
+    ("SNES", "SNES", "Nintendo_-_Super_Nintendo_Entertainment_System"),
+    ("GC", "GameCube", "Nintendo_-_GameCube"),
+    ("WiiU", "Wii U", "Nintendo_-_Wii_U"),
+];
+/// The GameCube's also gives the codes of each game's discs, after a second tab, and the games that
+/// have no box, whose collection is left empty.
+const GAMECUBE: &str = include_str!("gamecube-boxes.txt");
+/// One box a line: its collection, a tab, its name.
+const LISTED: [&str; 4] =
+    [include_str!("n64-boxes.txt"), include_str!("snes-boxes.txt"), GAMECUBE, include_str!("wiiu-boxes.txt")];
 
 /// libretro's file name for a No-Intro name: `&*/:\`<>?\|"` become `_`, then URL-encoded.
 pub(super) fn file_name(name: &str) -> String {
@@ -31,21 +39,37 @@ pub(super) fn file_name(name: &str) -> String {
 }
 
 fn url(name: &str, kind: &str) -> String {
-    let base = match kind {
-        "64DD" => DISK_BOXES,
-        "SNES" => SNES_BOXES,
-        _ => N64_BOXES,
-    };
-    format!("{base}{}.png", file_name(name))
+    let repo = COLLECTIONS.iter().find(|(k, ..)| *k == kind).map_or(COLLECTIONS[0].2, |(.., repo)| *repo);
+    let name = file_name(name);
+    format!("https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{name}.png")
 }
 
-/// The boxes libretro has for a console: their names, and their list ("N64", "64DD", "SNES").
+/// The boxes libretro has for a console: their names, and their collection ("N64", "64DD", "SNES"...).
 fn listed(platform: &str) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
     LISTED.iter().flat_map(|list| list.lines()).filter_map(move |line| {
-        let (kind, name) = line.split_once('\t')?;
-        let console = if kind == "SNES" { "SNES" } else { "N64" };
-        (console == platform).then_some((name.trim_end(), kind))
+        let mut fields = line.split('\t');
+        let (kind, name) = (fields.next()?, fields.next()?);
+        let (_, console, _) = COLLECTIONS.iter().find(|(k, ..)| *k == kind)?;
+        (*console == platform).then_some((name.trim_end(), kind))
     })
+}
+
+/// The name Redump gives a GameCube game, from its disc's code: "GZ2P01" is "Legend of Zelda, The -
+/// Twilight Princess (Europe) (En,Fr,De,Es,It)". The maker's two letters say nothing more.
+pub fn gamecube_name(code: &str) -> Option<&'static str> {
+    let code = code.get(..4)?;
+    GAMECUBE.lines().find_map(|line| {
+        let mut fields = line.split('\t').skip(1);
+        let (name, codes) = (fields.next()?, fields.next()?);
+        codes.split_whitespace().any(|c| c == code).then_some(name)
+    })
+}
+
+/// What a dump is called, for its box: the name Redump gives a disc it knows, else the file's.
+pub(super) fn name_of(rom: &crate::models::RomRef, platform: &str) -> String {
+    let known = if platform == "GameCube" { gamecube_name(&rom.game_code) } else { None };
+    let file = || Path::new(&rom.path).file_stem().map(|s| s.to_string_lossy().into_owned());
+    known.map(str::to_string).or_else(file).unwrap_or_default()
 }
 
 /// A name's title, before its first tag: "Quake (Europe)" is "Quake".
@@ -159,22 +183,22 @@ fn fit(rom: &[String], boxed: &[String]) -> Option<(u8, usize)> {
     None
 }
 
-/// URLs to try for an emulated game's box, best first: its ROM's own name, the boxes of the same
-/// title, the catalog's box for the same cartridge (`by_cartridge`), then one whose title holds the
-/// ROM's. Among boxes alike, the ROM's region before the USA, Europe and Japan, and the game's own
-/// box before a beta's or a demo's.
-pub(super) fn box_urls(rom_path: &str, platform: &str, by_cartridge: Option<String>) -> Vec<String> {
-    let Some(stem) = Path::new(rom_path).file_stem().map(|s| s.to_string_lossy().into_owned())
-    else {
+/// URLs to try for an emulated game's box, best first: its dump's own name (`name_of`), the boxes of
+/// the same title, the catalog's box for the same cartridge (`by_cartridge`), then one whose title
+/// holds the dump's. Among boxes alike, the dump's region before the USA, Europe and Japan, and the
+/// game's own box before a beta's or a demo's.
+pub(super) fn box_urls(stem: &str, platform: &str, by_cartridge: Option<String>) -> Vec<String> {
+    if stem.is_empty() {
         return Vec::new();
-    };
+    }
     let own = listed(platform).find(|(name, _)| *name == stem);
-    // The list may be older than libretro's: the ROM's own name is asked for anyway
-    let kind = own.map(|(_, kind)| kind).unwrap_or(if platform == "SNES" { "SNES" } else { "N64" });
-    let mut urls = vec![url(&stem, kind)];
+    // The list may be older than libretro's: the dump's own name is asked for anyway
+    let first = COLLECTIONS.iter().find(|(_, console, _)| *console == platform).map_or("N64", |(kind, ..)| *kind);
+    let kind = own.map_or(first, |(_, kind)| kind);
+    let mut urls = vec![url(stem, kind)];
 
-    let rom = words(title_of(&stem));
-    let region = region_of(&stem);
+    let rom = words(title_of(stem));
+    let region = region_of(stem);
     let rank = |name: &str| match region_of(name) {
         r if r.is_some() && r == region => 0,
         Some("USA") => 1,
@@ -186,7 +210,7 @@ pub(super) fn box_urls(rom_path: &str, platform: &str, by_cartridge: Option<Stri
         .filter(|(name, _)| *name != stem)
         .filter_map(|(name, kind)| {
             let (how, apart) = fit(&rom, &words(title_of(name)))?;
-            let unfinished = unfinished(name) && !unfinished(&stem);
+            let unfinished = unfinished(name) && !unfinished(stem);
             Some(((how, rank(name), apart, unfinished, name.len()), url(name, kind)))
         })
         .collect();
@@ -262,6 +286,18 @@ fn regions_of(name: &str) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const N64_BOXES: &str =
+        "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/";
+    const DISK_BOXES: &str =
+        "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64DD/master/Named_Boxarts/";
+    const SNES_BOXES: &str = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/";
+
+    /// The URLs for a ROM at this path.
+    fn box_urls(path: &str, platform: &str, by_cartridge: Option<String>) -> Vec<String> {
+        let rom = crate::models::RomRef { path: path.into(), ..Default::default() };
+        super::box_urls(&name_of(&rom, platform), platform, by_cartridge)
+    }
     use crate::system::test_kit::native;
 
     #[test]

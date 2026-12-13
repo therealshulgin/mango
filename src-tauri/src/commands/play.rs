@@ -34,12 +34,13 @@ pub async fn launch_game(
     // An emulated game: the engine gets the controllers and Mango's settings, then plays the ROM
     if emulation::library::is_emulated(&game) {
         let game = emulation::prepare_launch(&app, game, &config).await?;
-        // ares, on Windows, quits with Home or Escape: Minus and Plus together are Mango's to watch
+        // Minus and Plus together are Mango's to watch: ares quits with Home or Escape only, and
+        // Dolphin by itself would show its window once more
         #[cfg(windows)]
-        if game.platform == emulation::library::SNES.platform {
-            let id = game.id.clone();
+        if game.platform != emulation::library::N64.platform {
+            let (id, engine) = (game.id.clone(), emulation::engine_for(&game.platform).map_or("", |pin| pin.name));
             launcher::launch_game_process(app.clone(), game, minimize).await?;
-            emulation::quit_combo::watch(app, id);
+            emulation::watch::watch(app, id, engine);
             return Ok(());
         }
         return launcher::launch_game_process(app, game, minimize).await;

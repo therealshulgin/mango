@@ -22,7 +22,7 @@ only, and never downloads a release: the list of the files in its archive is eno
 | `node tools/catalog.mjs recommend <id>` | Put this version of its game forward. With `--off`, leave the choice to Mango again. |
 | `node tools/catalog.mjs linux` | Find the projects that publish a Linux build Mango can install, or no longer do. With a few `id`s, only those. |
 | `node tools/catalog.mjs codes <folder>` | Read the cartridge IDs in the headers of N64 ROMs, and give them to the projects of these games. |
-| `node tools/catalog.mjs boxes` | List the boxes libretro has for the N64, the 64DD and the SNES, in `src-tauri/src/artwork/n64-boxes.txt` and `snes-boxes.txt`: Mango finds an emulated game's box there, by its title. Ships with the next version. |
+| `node tools/catalog.mjs boxes` | List the boxes libretro has for the consoles Mango emulates, in `src-tauri/src/artwork/n64-boxes.txt`, `snes-boxes.txt`, `gamecube-boxes.txt` and `wiiu-boxes.txt`: Mango finds an emulated game's box there, by its title. The GameCube's also gives each game's name by the code of its discs, as Redump lists them. Ships with the next version. |
 
 `new` takes `--only id,id` and `--skip id,id`, and puts each project at its rank. The list is an array of projects, or an object that
 holds one, each with `id`, `game`, `name`, `repo` and `platform` (Switch, Switch 2, N64 or SNES). `genre`,

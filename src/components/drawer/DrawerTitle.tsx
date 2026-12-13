@@ -2,6 +2,7 @@ import React from "react";
 import { X } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
 import type { GameEntry } from "../../types/mango";
+import { ExperimentalPill } from "../ConsoleMark";
 
 interface DrawerTitleProps {
   game: GameEntry;
@@ -24,6 +25,7 @@ export const DrawerTitle: React.FC<DrawerTitleProps> = ({
         >
           {game.platform}
         </span>
+        <ExperimentalPill lang={lang} platform={game.platform} />
         {game.installed_version && (
           <span
             className="text-xs font-semibold tabular-nums"

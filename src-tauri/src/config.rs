@@ -313,7 +313,7 @@ pub fn save_config(cfg: &MangoConfig) -> Result<(), String> {
 }
 
 /// Every console Mango knows, as the catalog and the library name them.
-pub const CONSOLES: [&str; 4] = ["Switch", "Switch 2", "N64", "SNES"];
+pub const CONSOLES: [&str; 6] = ["Switch", "Switch 2", "Wii U", "GameCube", "N64", "SNES"];
 /// The consoles a first launch shows. The others are turned on in the settings.
 pub const FIRST_CONSOLES: [&str; 2] = ["Switch", "Switch 2"];
 

@@ -150,6 +150,8 @@ pub fn run() {
             commands::play::get_running_games,
             commands::play::launch_game,
             commands::play::stop_game,
+            #[cfg(windows)]
+            commands::emulation::install_vcredist,
             commands::settings::read_ini,
             commands::settings::write_ini,
             commands::play::open_folder,

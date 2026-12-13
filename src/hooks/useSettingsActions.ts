@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
 import { isConsoleShown } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
+import type { AskForRuntime } from "./useRuntime";
 import type {
   CatalogItemStatus,
   CatalogResponse,
@@ -35,6 +36,7 @@ interface UseSettingsActionsParams {
   activeTab: MainTab;
   catalogStatusRequestedRef: React.RefObject<boolean>;
   lang: Lang;
+  askForRuntime: AskForRuntime;
 }
 
 /**
@@ -57,6 +59,7 @@ export function useSettingsActions({
   activeTab,
   catalogStatusRequestedRef,
   lang,
+  askForRuntime,
 }: UseSettingsActionsParams) {
   /** Flags catalog projects whose repository vanished or that have no release (cached 12 h). */
   const refreshCatalogStatus = useCallback(async (force: boolean) => {
@@ -145,7 +148,7 @@ export function useSettingsActions({
       for (const console of turnedOn) {
         api
           .installEmulationEngine(console)
-          .catch((e) => showToast(formatBackendError(nextLang, e)));
+          .catch((e) => askForRuntime(e) || showToast(formatBackendError(nextLang, e)));
       }
 
       if (scans) scanAgain(next, nextLang);

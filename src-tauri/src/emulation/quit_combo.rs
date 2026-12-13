@@ -1,6 +1,6 @@
 //! Minus and Plus held together quit an emulated game, as gopher64 does by itself for the N64.
 //! ares binds one button per hotkey, never two at once, so Mango watches the controllers while
-//! one of its games runs, then stops it as « Arrêter » does.
+//! one of its games runs (`watch`), then stops it as « Arrêter » does.
 //!
 //! Mango only listens: XInput for Xbox pads, and the input reports of Nintendo and PlayStation
 //! controllers, which every handle open on them receives. It sends them nothing, so the engine
@@ -14,11 +14,6 @@ const BOTH: u8 = MINUS | PLUS;
 
 /// Both held this long: a quick Start then Select in a menu does not quit.
 const HOLD: Duration = Duration::from_millis(100);
-const POLL: Duration = Duration::from_millis(16);
-/// Controllers plugged in during the game are found again this often.
-const RESCAN: Duration = Duration::from_secs(2);
-/// The game's window gets an empty message this often, which keeps the taskbar behind it.
-const KEEP: Duration = Duration::from_secs(1);
 
 const NINTENDO: u16 = 0x057E;
 /// Switch Joy-Con (L), Joy-Con (R), Pro Controller, Charging Grip, and the SNES, N64 and Mega
@@ -90,68 +85,27 @@ impl Combo {
     }
 }
 
-/// While `game_id` runs, stops it when Minus and Plus are held together.
-pub fn watch(app: tauri::AppHandle, game_id: String) {
-    use crate::guards::lock_recover;
-    use crate::launcher::AppState;
-    use tauri::Manager;
-
-    std::thread::spawn(move || {
-        let mut pads = windows::Pads::default();
-        let mut combo = Combo::default();
-        let mut scanned: Option<std::time::Instant> = None;
-        let (mut window, mut kept) = (None, None::<std::time::Instant>);
-        loop {
-            let Some(pid) = lock_recover(&app.state::<AppState>().running).get(&game_id).map(|r| r.pid) else {
-                break;
-            };
-            if pid != 0 && kept.is_none_or(|at| at.elapsed() >= KEEP) {
-                kept = Some(std::time::Instant::now());
-                crate::front::keep_full_screen(&mut window, pid);
-            }
-            if scanned.is_none_or(|at| at.elapsed() >= RESCAN) {
-                pads.rescan();
-                scanned = Some(std::time::Instant::now());
-            }
-            if combo.held(pads.buttons() | windows::xinput(), std::time::Instant::now()) {
-                let (app, id) = (app.clone(), game_id.clone());
-                tauri::async_runtime::spawn(async move {
-                    let _ = crate::launcher::stop_game_process(&app, &id).await;
-                });
-                break;
-            }
-            std::thread::sleep(POLL);
-        }
-        pads.close();
-    });
-}
-
 /// Whether a controller Mango can read is plugged in: an Xbox pad, a Nintendo or a PlayStation one.
 pub fn plugged() -> bool {
     windows::plugged()
 }
+
+pub use self::windows::{xinput, Pads};
 
 mod windows {
     use super::{family, report_buttons, xinput_buttons, Family};
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
     use std::sync::Arc;
-    use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
-        SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW,
-        SetupDiGetDeviceInterfaceDetailW, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA,
-        SP_DEVICE_INTERFACE_DETAIL_DATA_W,
-    };
+    use crate::emulation::hid::{hid_paths, open_handle};
     use windows_sys::Win32::Devices::HumanInterfaceDevice::{
-        HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetHidGuid, HidD_GetPreparsedData, HidP_GetCaps,
-        HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS,
+        HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetPreparsedData, HidP_GetCaps, HIDD_ATTRIBUTES, HIDP_CAPS,
+        HIDP_STATUS_SUCCESS,
     };
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_IO_PENDING, ERROR_SUCCESS, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE,
-        WAIT_OBJECT_0, WAIT_TIMEOUT,
+        CloseHandle, GetLastError, ERROR_IO_PENDING, ERROR_SUCCESS, GENERIC_READ, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
-    use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, ReadFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-    };
+    use windows_sys::Win32::Storage::FileSystem::{ReadFile, FILE_FLAG_OVERLAPPED};
     use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
     use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
@@ -221,64 +175,6 @@ mod windows {
             }
             self.readers.clear();
         }
-    }
-
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    /// The device paths of every HID interface present.
-    fn hid_paths() -> Vec<String> {
-        let mut paths = Vec::new();
-        unsafe {
-            let mut guid = std::mem::zeroed();
-            HidD_GetHidGuid(&mut guid);
-            let set = SetupDiGetClassDevsW(&guid, std::ptr::null(), std::ptr::null_mut(), DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-            if set == -1 {
-                return paths;
-            }
-            for index in 0.. {
-                let mut data: SP_DEVICE_INTERFACE_DATA = std::mem::zeroed();
-                data.cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32;
-                if SetupDiEnumDeviceInterfaces(set, std::ptr::null(), &guid, index, &mut data) == 0 {
-                    break;
-                }
-                let mut needed = 0u32;
-                SetupDiGetDeviceInterfaceDetailW(set, &data, std::ptr::null_mut(), 0, &mut needed, std::ptr::null_mut());
-                if needed < 8 {
-                    continue;
-                }
-                // u32 words: the structure needs their alignment
-                let mut buffer = vec![0u32; needed.div_ceil(4) as usize];
-                let detail = buffer.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
-                (*detail).cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
-                if SetupDiGetDeviceInterfaceDetailW(set, &data, detail, needed, std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
-                    continue;
-                }
-                let start = std::ptr::addr_of!((*detail).DevicePath) as *const u16;
-                let count = (needed as usize - 4) / 2;
-                let units = std::slice::from_raw_parts(start, count);
-                let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
-                paths.push(String::from_utf16_lossy(&units[..end]));
-            }
-            SetupDiDestroyDeviceInfoList(set);
-        }
-        paths
-    }
-
-    fn open_handle(path: &str, access: u32, flags: u32) -> Option<HANDLE> {
-        let handle = unsafe {
-            CreateFileW(
-                wide(path).as_ptr(),
-                access,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                std::ptr::null(),
-                OPEN_EXISTING,
-                flags,
-                std::ptr::null_mut(),
-            )
-        };
-        (handle != INVALID_HANDLE_VALUE).then_some(handle)
     }
 
     /// The controller at `path` if Mango knows it, and the length of its input reports.

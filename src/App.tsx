@@ -12,6 +12,7 @@ import { PlatformEmpty } from "./components/library/PlatformEmpty";
 import { KindFilter, type GameKind } from "./components/KindFilter";
 import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
+import { RuntimeModal } from "./components/RuntimeModal";
 import { SetupGuide } from "./components/setup/SetupGuide";
 import {
   SettingsModal,
@@ -26,6 +27,7 @@ import { useAppBootstrap } from "./hooks/useAppBootstrap";
 import { useAppNavigation } from "./hooks/useAppNavigation";
 import { useLibraryActions } from "./hooks/useLibraryActions";
 import { useMangoUpdate } from "./hooks/useMangoUpdate";
+import { useRuntime } from "./hooks/useRuntime";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
 import { api, baseName, isWebUrl, onPickerAwaited } from "./lib/api";
@@ -140,7 +142,7 @@ export default function App() {
   /** An emulated game's recomp in the catalog, found by its cartridge ID. */
   const detailRecomp = useMemo(() => {
     if (detailGame?.adapter !== "emulated") return undefined;
-    const cart = cartridgeId(detailGame.rom?.game_code);
+    const cart = detailGame.platform === "N64" ? cartridgeId(detailGame.rom?.game_code) : "";
     return cart
       ? catalog.find((item) => (item.n64_ids ?? []).includes(cart))
       : undefined;
@@ -389,6 +391,8 @@ export default function App() {
     if (node) follow(node, config.view_mode === "carousel");
   }, [selectedIdx, activeTab, config.view_mode]);
 
+  const { runtimeEngine, askForRuntime, closeRuntime, installRuntime } = useRuntime(lang, showToast);
+
   const {
     persistConfig,
     handleRefreshCatalog,
@@ -412,6 +416,7 @@ export default function App() {
     activeTab,
     catalogStatusRequestedRef,
     lang,
+    askForRuntime,
   });
 
   const {
@@ -448,6 +453,7 @@ export default function App() {
     setInstallingCatalogId,
     configRef,
     persistConfig,
+    askForRuntime,
   });
 
   const setup = useSetup({
@@ -464,6 +470,7 @@ export default function App() {
   const settingsShown = settingsOpen && configLoaded;
   const anyModalOpen =
     setup.open ||
+    Boolean(runtimeEngine) ||
     Boolean(openGroup) ||
     Boolean(detailGame) ||
     Boolean(artworkGame) ||
@@ -477,6 +484,8 @@ export default function App() {
   const { padName, onPageControls } = useAppNavigation({
     setupOpen: setup.open,
     onSetupBack: setup.back,
+    runtimeOpen: Boolean(runtimeEngine),
+    closeRuntime,
     gridRef,
     openGroup,
     setOpenGameKey,
@@ -1001,6 +1010,10 @@ export default function App() {
             onStartPrepare={handleStartPrepare}
           />
         </WindowBoundary>
+      )}
+
+      {runtimeEngine && (
+        <RuntimeModal lang={lang} engine={runtimeEngine} onInstall={installRuntime} onClose={closeRuntime} />
       )}
 
       {/* Live Update / Install Progress Banner (above modals) */}

@@ -1,0 +1,325 @@
+//! Dolphin, the GameCube engine (GPL-2.0-or-later): its settings, written by Mango before each game in
+//! a folder of its own, and its command line. The player's own Dolphin, if there is one, keeps its
+//! settings and its saves elsewhere.
+//!
+//! The buttons go by their place, as the GameCube's sit around its big A: A at the bottom, B on the
+//! left, X on the right, Y at the top.
+
+#![cfg_attr(not(windows), allow(dead_code))]
+
+use super::controllers::{self, Controller, Named};
+use super::{Display, Screen};
+use std::path::{Path, PathBuf};
+
+/// Dolphin's folder for Mango: settings, caches and logs, next to its exe.
+pub fn user_dir(engine_dir: &Path) -> PathBuf {
+    engine_dir.join("user")
+}
+
+/// One game's own saves folder, a memory card of which each save is a file.
+pub fn saves_dir(engine_dir: &Path, game_id: &str) -> PathBuf {
+    engine_dir.join("saves").join(game_id)
+}
+
+/// The GameCube has four controller ports.
+const PLAYERS: usize = 4;
+const KEYBOARD: &str = "DInput/0/Keyboard Mouse";
+
+/// The GameCube controller's inputs as Dolphin names them, what gives each one on a controller, and
+/// its key on a keyboard for the first player.
+const INPUTS: [(&str, &str, &str); 20] = [
+    ("Buttons/A", "Button A", "X"),
+    ("Buttons/B", "Button X", "Z"),
+    ("Buttons/X", "Button B", "C"),
+    ("Buttons/Y", "Button Y", "S"),
+    ("Buttons/Z", "Shoulder R", "D"),
+    ("Buttons/Start", "Start", "RETURN"),
+    ("Main Stick/Up", "Left Y+", "UP"),
+    ("Main Stick/Down", "Left Y-", "DOWN"),
+    ("Main Stick/Left", "Left X-", "LEFT"),
+    ("Main Stick/Right", "Left X+", "RIGHT"),
+    ("C-Stick/Up", "Right Y+", "I"),
+    ("C-Stick/Down", "Right Y-", "K"),
+    ("C-Stick/Left", "Right X-", "J"),
+    ("C-Stick/Right", "Right X+", "L"),
+    ("Triggers/L", "Trigger L", "Q"),
+    ("Triggers/R", "Trigger R", "W"),
+    ("D-Pad/Up", "Pad N", "T"),
+    ("D-Pad/Down", "Pad S", "G"),
+    ("D-Pad/Left", "Pad W", "F"),
+    ("D-Pad/Right", "Pad E", "H"),
+];
+
+/// The controllers as Dolphin names its devices, one list per player: "SDL/0/Nintendo Switch Pro
+/// Controller". With none plugged in, the first player gets every usual one, to be turned on later.
+fn players(plugged: &[Controller]) -> Vec<Vec<String>> {
+    let device = |controller: &Named, rank: usize| match controller {
+        Named::Xbox(number) => format!("XInput/{number}/Gamepad"),
+        Named::Sdl(name) => format!("SDL/{rank}/{name}"),
+    };
+    let named = controllers::named(plugged);
+    if named.is_empty() {
+        use controllers::{DUALSENSE, DUALSHOCK_4, JOYCON_PAIR, SWITCH_PRO};
+        let usual = [SWITCH_PRO, JOYCON_PAIR, DUALSENSE, DUALSHOCK_4].map(Named::Sdl);
+        return vec![usual.iter().chain(&[Named::Xbox(0)]).map(|c| device(c, 0)).collect()];
+    }
+    // Two controllers alike are told apart by their rank
+    let rank = |i: usize| named[..i].iter().filter(|other| **other == named[i]).count();
+    (0..named.len().min(PLAYERS)).map(|i| vec![device(&named[i], rank(i))]).collect()
+}
+
+/// One input on any of these devices.
+fn any(devices: &[String], input: &str) -> String {
+    devices.iter().map(|device| format!("`{device}:{input}`")).collect::<Vec<_>>().join(" | ")
+}
+
+/// Dolphin's controllers: one port per controller plugged in, the first one also on the keyboard.
+fn pads(players: &[Vec<String>]) -> String {
+    let mut text = String::new();
+    for (i, devices) in players.iter().enumerate() {
+        text.push_str(&format!("[GCPad{}]\nDevice = {}\n", i + 1, devices[0]));
+        // Connected even when it is turned on once the game runs, or under another name
+        text.push_str("Options/Always Connected = True\n");
+        for (input, button, key) in INPUTS {
+            let mut ways = any(devices, button);
+            if i == 0 {
+                ways.push_str(&format!(" | `{KEYBOARD}:{key}`"));
+            }
+            text.push_str(&format!("{input} = {ways}\n"));
+        }
+        text.push_str(&format!("Triggers/L-Analog = {}\n", any(devices, "Trigger L")));
+        // A Switch controller's triggers are all or nothing, and some games ask for R held halfway
+        // (Sunshine waters on the run): L, which the GameCube has no use for, is that
+        let (full, halfway) = (any(devices, "Trigger R"), any(devices, "Shoulder L"));
+        text.push_str(&format!("Triggers/R-Analog = {full} | (({halfway}) * 0.6)\n"));
+        text.push_str(&format!("Rumble/Motor = {} | {}\n", any(devices, "Motor L"), any(devices, "Motor R")));
+        // A worn stick rests a little aside
+        text.push_str("Main Stick/Dead Zone = 10.\nC-Stick/Dead Zone = 10.\n");
+        text.push_str("Main Stick/Calibration = 100.00\nC-Stick/Calibration = 100.00\n");
+    }
+    text
+}
+
+/// What quits the game: Escape, Home, or Minus and Plus held. Mango watches these two and closes the
+/// game first; this is for a game started by its shortcut. No other key does anything.
+fn hotkeys(players: &[Vec<String>]) -> String {
+    let devices: Vec<String> = players.concat();
+    let both: Vec<String> =
+        devices.iter().map(|d| format!("hold(`{d}:Back` & `{d}:Start`, 0.6)")).collect();
+    format!(
+        "[Hotkeys]\nDevice = {KEYBOARD}\nGeneral/Stop = `{KEYBOARD}:ESCAPE` | {} | {}\n",
+        any(&devices, "Guide"),
+        both.join(" | ")
+    )
+}
+
+/// The console's language, which European games follow, from the player's: "fr", "en-GB"...
+fn console_language(language: &str) -> u8 {
+    match language.split('-').next().unwrap_or_default() {
+        "de" => 1,
+        "fr" => 2,
+        "es" => 3,
+        "it" => 4,
+        "nl" => 5,
+        _ => 0,
+    }
+}
+
+/// Dolphin's own settings: no question asked, nothing written over the picture, nothing sent.
+fn main_settings(players: usize, display: &Display, language: &str) -> String {
+    let mut text = String::from("[Analytics]\nPermissionAsked = True\nEnabled = False\n");
+    text.push_str("[General]\nUseDiscordPresence = False\n");
+    text.push_str("[Interface]\nConfirmStop = False\nOnScreenDisplayMessages = False\n");
+    text.push_str("SkipNKitWarning = True\nUsePanicHandlers = False\n");
+    // Nothing to point at on a TV; in a window, the pointer hides once it rests
+    text.push_str(&format!("CursorVisibility = {}\n", if display.fullscreen { 0 } else { 2 }));
+    // Full screen from its window's own geometry: told here, it opens in a small one for two seconds
+    text.push_str("[Display]\nFullscreen = False\n");
+    text.push_str(&format!("[Core]\nSelectedLanguage = {}\nAutoDiscChange = True\n", console_language(language)));
+    for port in 0..PLAYERS {
+        // 6 is a GameCube controller, 0 an empty port
+        text.push_str(&format!("SIDevice{port} = {}\n", if port < players { 6 } else { 0 }));
+    }
+    text
+}
+
+/// How the picture is drawn: at the screen's size unless the player chose one, its shaders made
+/// beside the game, not while it waits.
+fn graphics(display: &Display) -> String {
+    let yes = |on: bool| if on { "True" } else { "False" };
+    // The GameCube draws 528 lines; 0 follows the window
+    let scale = display.height.map_or(0, |lines| lines.div_ceil(528));
+    format!(
+        "[Hardware]\nVSync = {}\n[Settings]\nBorderlessFullscreen = True\nInternalResolution = {scale}\n\
+         ShaderCompilationMode = 2\nwideScreenHack = {}\nAspectRatio = {}\n",
+        yes(display.vsync),
+        yes(display.widescreen),
+        u8::from(display.widescreen),
+    )
+}
+
+/// Where the game's window opens, as Qt saves it (`QWidget::saveGeometry`, version 3): full screen at
+/// once on Mango's screen, or a window in the middle of it.
+fn window_geometry(display: &Display, screen: &Screen) -> String {
+    let lines = (f64::from(screen.height) / screen.scale * 0.7) as i32;
+    let width = if display.widescreen { lines * 16 / 9 } else { lines * 4 / 3 };
+    // A screen's corner is where Windows puts it, its size is counted before it is enlarged
+    let beside = |whole: u32, part: i32| ((f64::from(whole) / screen.scale) as i32 - part) / 2;
+    let (left, top) = (screen.x + beside(screen.width, width), screen.y + beside(screen.height, lines));
+    let place: Vec<u8> = [left, top, left + width - 1, top + lines - 1].iter().flat_map(|n| n.to_be_bytes()).collect();
+
+    let mut data = vec![0x01, 0xD9, 0xD0, 0xCB, 0, 3, 0, 0];
+    data.extend([place.as_slice(), &place].concat()); // with its frame, then as a window
+    data.extend(screen.rank.to_be_bytes());
+    data.extend([0, u8::from(display.fullscreen)]); // maximized, full screen
+    data.extend([0; 4]); // the width of its screen then: any
+    data.extend(&place);
+    let written: String = data.iter().map(|byte| format!("\\x{byte:x}")).collect();
+    format!("[renderwidget]\ngeometry=@ByteArray({written})\n")
+}
+
+/// Dolphin's settings files for one game, by their name in its `Config` folder.
+pub fn settings(
+    plugged: &[Controller],
+    display: &Display,
+    screen: &Screen,
+    language: &str,
+) -> [(&'static str, String); 5] {
+    let players = players(plugged);
+    [
+        ("Qt.ini", window_geometry(display, screen)),
+        ("Dolphin.ini", main_settings(players.len(), display, language)),
+        ("GFX.ini", graphics(display)),
+        ("GCPadNew.ini", pads(&players)),
+        ("Hotkeys.ini", hotkeys(&players)),
+    ]
+}
+
+/// The command line of one game: straight on its disc, without Dolphin's main window. A game in two
+/// discs is given both, and changes them by itself.
+pub fn launch_args(discs: &[String], user: &Path, saves: &Path) -> Vec<String> {
+    let mut args = vec!["-b".to_string(), "-u".to_string(), user.to_string_lossy().into_owned()];
+    // Dolphin cuts a value at its second "=": from its own folder, where it starts, the rest is enough
+    let saves = saves.to_string_lossy().into_owned();
+    let short = match saves.contains('=') {
+        true => saves.rsplit(['\\', '/']).next().map(|id| format!("saves{}{id}", std::path::MAIN_SEPARATOR)),
+        false => None,
+    };
+    args.push("-C".to_string());
+    args.push(format!("Dolphin.Core.GCIFolderAPathOverride={}", short.unwrap_or(saves)));
+    for disc in discs {
+        args.push("-e".to_string());
+        args.push(disc.clone());
+    }
+    args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PRO: Controller = Controller::Hid { vendor: 0x057E, product: 0x2009 };
+    const DISPLAY: Display = Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4, height: None };
+
+    fn file(plugged: &[Controller], name: &str) -> String {
+        settings(plugged, &DISPLAY, &Screen::default(), "fr").into_iter().find(|(file, _)| *file == name).unwrap().1
+    }
+
+    fn line<'a>(text: &'a str, section: &str, key: &str) -> &'a str {
+        let start = text.find(&format!("[{section}]\n")).unwrap();
+        text[start..].lines().find_map(|l| l.strip_prefix(&format!("{key} = "))).unwrap()
+    }
+
+    #[test]
+    fn the_buttons_go_by_their_place() {
+        let text = file(&[PRO], "GCPadNew.ini");
+        let pro = "SDL/0/Nintendo Switch Pro Controller";
+        assert_eq!(line(&text, "GCPad1", "Device"), pro);
+        // Dolphin names them as an Xbox controller does: A at the bottom, X on the left
+        assert_eq!(line(&text, "GCPad1", "Buttons/A"), format!("`{pro}:Button A` | `DInput/0/Keyboard Mouse:X`"));
+        assert_eq!(line(&text, "GCPad1", "Buttons/B"), format!("`{pro}:Button X` | `DInput/0/Keyboard Mouse:Z`"));
+        assert_eq!(
+            line(&text, "GCPad1", "Triggers/R-Analog"),
+            format!("`{pro}:Trigger R` | ((`{pro}:Shoulder L`) * 0.6)")
+        );
+        assert!(!text.contains("[GCPad2]"));
+        let main = file(&[PRO], "Dolphin.ini");
+        assert_eq!((line(&main, "Core", "SIDevice0"), line(&main, "Core", "SIDevice1")), ("6", "0"));
+        assert_eq!(line(&main, "Core", "SelectedLanguage"), "2");
+    }
+
+    #[test]
+    fn each_controller_has_its_port() {
+        let plugged = [Controller::Xbox(1), PRO, PRO];
+        let text = file(&plugged, "GCPadNew.ini");
+        assert_eq!(line(&text, "GCPad1", "Device"), "XInput/1/Gamepad");
+        assert_eq!(line(&text, "GCPad2", "Device"), "SDL/0/Nintendo Switch Pro Controller");
+        assert_eq!(line(&text, "GCPad3", "Device"), "SDL/1/Nintendo Switch Pro Controller");
+        // Only the first player has the keyboard
+        assert_eq!(line(&text, "GCPad3", "Buttons/Start"), "`SDL/1/Nintendo Switch Pro Controller:Start`");
+        assert_eq!(line(&file(&plugged, "Dolphin.ini"), "Core", "SIDevice2"), "6");
+        // Four ports, whatever is plugged in
+        assert!(!file(&[PRO; 6], "GCPadNew.ini").contains("[GCPad5]"));
+    }
+
+    #[test]
+    fn a_controller_turned_on_later_plays_too() {
+        let text = file(&[], "GCPadNew.ini");
+        let start = line(&text, "GCPad1", "Buttons/Start");
+        for device in ["SDL/0/Nintendo Switch Pro Controller", "SDL/0/DualSense Wireless Controller", "XInput/0/Gamepad"] {
+            assert!(start.contains(&format!("`{device}:Start`")), "{start}");
+        }
+        assert!(start.ends_with("`DInput/0/Keyboard Mouse:RETURN`"));
+        assert_eq!(line(&file(&[], "Dolphin.ini"), "Core", "SIDevice1"), "0");
+    }
+
+    #[test]
+    fn the_player_s_graphics_settings_reach_dolphin() {
+        assert_eq!(line(&graphics(&DISPLAY), "Settings", "InternalResolution"), "0");
+        let chosen = Display { fullscreen: false, widescreen: true, vsync: false, upscale: 4, height: Some(1080) };
+        let text = graphics(&chosen);
+        assert_eq!(line(&text, "Settings", "InternalResolution"), "3");
+        assert_eq!((line(&text, "Settings", "wideScreenHack"), line(&text, "Settings", "AspectRatio")), ("True", "1"));
+        assert_eq!(line(&text, "Hardware", "VSync"), "False");
+    }
+
+    #[test]
+    fn the_game_opens_full_screen_on_mango_s_screen() {
+        // The numbers Qt reads back, after the mark and the version
+        let read = |text: &str| -> Vec<u8> {
+            let (_, bytes) = text.split_once("@ByteArray(").unwrap();
+            let bytes = bytes.trim_end().trim_end_matches(')');
+            bytes.split("\\x").skip(1).map(|hex| u8::from_str_radix(hex, 16).unwrap()).collect()
+        };
+        let number = |data: &[u8], at: usize| i32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+        // A second screen, on the left of the first, enlarged to 150 %
+        let screen = Screen { rank: 1, x: -2560, y: 0, width: 2560, height: 1440, scale: 1.5 };
+        let data = read(&window_geometry(&DISPLAY, &screen));
+        assert_eq!(data.len(), 66);
+        assert_eq!(data[..8], [0x01, 0xD9, 0xD0, 0xCB, 0, 3, 0, 0]);
+        let corners: Vec<i32> = (0..4).map(|i| number(&data, 24 + 4 * i)).collect();
+        // 672 lines out of 960, 896 columns out of 1706, in the middle
+        assert_eq!(corners, [-2560 + 405, 144, -2560 + 405 + 895, 144 + 671]);
+        assert_eq!((number(&data, 40), data[44], data[45], number(&data, 46)), (1, 0, 1, 0));
+        let windowed = Display { fullscreen: false, ..DISPLAY };
+        assert_eq!(read(&window_geometry(&windowed, &screen))[45], 0);
+    }
+
+    #[test]
+    fn a_game_starts_on_its_discs_with_its_own_saves() {
+        let discs = [r"F:\GC\mgs 1.iso".to_string(), r"F:\GC\mgs 2.iso".to_string()];
+        let args = launch_args(&discs, Path::new(r"C:\dolphin\user"), Path::new(r"C:\dolphin\saves\gc-ggspa4"));
+        assert_eq!(
+            args,
+            [
+                "-b", "-u", r"C:\dolphin\user", "-C",
+                r"Dolphin.Core.GCIFolderAPathOverride=C:\dolphin\saves\gc-ggspa4",
+                "-e", r"F:\GC\mgs 1.iso", "-e", r"F:\GC\mgs 2.iso"
+            ]
+        );
+        // A folder with an equals sign in its name
+        let args = launch_args(&discs[..1], Path::new("u"), &Path::new("a=b").join("saves").join("gc-gz2p01"));
+        let short = Path::new("saves").join("gc-gz2p01");
+        assert_eq!(args[4], format!("Dolphin.Core.GCIFolderAPathOverride={}", short.display()));
+    }
+}

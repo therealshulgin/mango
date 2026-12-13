@@ -13,6 +13,7 @@ import type {
   UpdateInfo,
 } from "../types/mango";
 import { usePreparation, wasStopped, type Preparation } from "./usePreparation";
+import type { AskForRuntime } from "./useRuntime";
 import type { PersistConfig } from "./useSettingsActions";
 
 interface UseLibraryActionsParams {
@@ -37,6 +38,7 @@ interface UseLibraryActionsParams {
   setInstallingCatalogId: React.Dispatch<React.SetStateAction<string | null>>;
   configRef: React.RefObject<MangoConfig>;
   persistConfig: PersistConfig;
+  askForRuntime: AskForRuntime;
 }
 
 /**
@@ -64,6 +66,7 @@ export function useLibraryActions({
   setInstallingCatalogId,
   configRef,
   persistConfig,
+  askForRuntime,
 }: UseLibraryActionsParams) {
   const handleScan = useCallback(async () => {
     sounds.tick();
@@ -123,7 +126,10 @@ export function useLibraryActions({
       try {
         await api.launchGame(game.id, projectScreen);
       } catch (e) {
-        showToast(formatBackendError(lang, e));
+        // Once what its emulator lacks is installed, the game starts
+        if (!askForRuntime(e, () => void handleLaunch(game, projectScreen))) {
+          showToast(formatBackendError(lang, e));
+        }
       } finally {
         const timerId = window.setTimeout(() => {
           launchingRef.current.delete(game.id);
@@ -134,7 +140,7 @@ export function useLibraryActions({
         launchTimersRef.current.push(timerId);
       }
     },
-    [lang, runningIds, showToast]
+    [lang, runningIds, showToast, askForRuntime]
   );
 
   const { handleStartPrepare, prepareAgain } = usePreparation({

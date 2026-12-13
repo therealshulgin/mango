@@ -3,6 +3,7 @@ import { CloudOff, FolderCog, RefreshCw } from "lucide-react";
 import { api, isWebUrl } from "../lib/api";
 import { formatBackendError, localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import { CatalogTile, formatReleaseDate, isUnavailable } from "./CatalogTile";
+import { ConsoleMark, ExperimentalPill } from "./ConsoleMark";
 import { groupCatalog, installedGame } from "../lib/catalogGroups";
 import { PlatformFilter } from "./PlatformFilter";
 import {
@@ -302,30 +303,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             return (
               <section key={pf} className="space-y-4">
                 <div className="flex items-center gap-2.5">
-                  {pf === "N64" ? (
-                    // The four colors of the Nintendo 64 logo
-                    <span className="flex gap-0.5" aria-hidden="true">
-                      {["#E4000F", "#00953A", "#0050B5", "#FFC20E"].map((c) => (
-                        <span key={c} className="w-2 h-2 rounded-[3px]" style={{ background: c }} />
-                      ))}
-                    </span>
-                  ) : pf === "SNES" ? (
-                    // The four buttons of the Super Famicom controller: A, B, X, Y
-                    <span className="flex gap-0.5" aria-hidden="true">
-                      {["#D7202F", "#F5C200", "#1C5FB0", "#16944A"].map((c) => (
-                        <span key={c} className="w-2 h-2 rounded-full" style={{ background: c }} />
-                      ))}
-                    </span>
-                  ) : (
-                    <span
-                      className="w-1.5 h-5 rounded-full"
-                      style={{ background: "var(--accent-solid)" }}
-                      aria-hidden="true"
-                    />
-                  )}
+                  <ConsoleMark platform={pf} />
                   <h2 className="text-lg font-extrabold tracking-tight">
                     {PLATFORM_TITLES[pf]}
                   </h2>
+                  <ExperimentalPill lang={lang} platform={pf} />
                   <button
                     type="button"
                     // The same filter as in the header: one stop less for the controller

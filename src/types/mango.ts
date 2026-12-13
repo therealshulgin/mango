@@ -13,12 +13,13 @@ export type AdapterKind =
 /** The ROM behind an emulated game. */
 export interface RomRef {
   path: string;
-  /** Media, two-letter cartridge ID and region, from the header: "NSMP". */
+  /** What its console calls the game: "NSMP" on an N64 cartridge, "GZ2P01" on a GameCube disc. */
   game_code: string;
   sha256?: string | null;
+  /** The further discs of a game in several. */
+  discs?: string[];
 }
 
-/** The emulator Mango installs for the N64. */
 export interface GlobalGraphicsConfig {
   display_mode: string;
   resolution: string;
@@ -337,6 +338,12 @@ export interface DumpFolder {
   n64_roms: number;
   /** SNES ROMs, zipped or not. */
   snes_roms?: number;
+  /** GameCube discs, in any format. */
+  gamecube?: number;
+  /** Wii U games: `.wua` archives and extracted games. */
+  wiiu?: number;
+  /** Wii U disc images, which take keys. */
+  wiiu_locked?: number;
   nup: number;
   /** XCI and NSP files, compressed or not. */
   packages: number;

@@ -572,8 +572,7 @@ mod tests {
             path: r"C:\ROMS\Super Mario 64 (Europe).n64".into(),
             game_code: "NSMP".into(),
             sha256: sha256.map(String::from),
-            size: 0,
-            modified: 0,
+            ..Default::default()
         });
         game
     }

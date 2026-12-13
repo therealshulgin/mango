@@ -3,18 +3,27 @@
 //! The rule: a console enters Mango only if a mature emulator can be driven
 //! invisibly. The game starts in one click, straight in full screen; the controllers work
 //! without setup, Switch ones included; quitting the game hands back to Mango. For the N64,
-//! the engine is gopher64 (GPL-3.0), for the SNES ares (ISC), each downloaded from its own
-//! releases, never bundled. ares has no build for Linux: there, Mango emulates the N64 alone.
+//! the engine is gopher64 (GPL-3.0), for the SNES ares (ISC), for the GameCube Dolphin (GPL-2.0),
+//! each downloaded from its own releases, never bundled. On Linux, Mango emulates the N64 alone: ares
+//! has no build for it, and Dolphin's comes as a Flatpak.
 
 pub mod ares;
+pub mod controllers;
+pub mod dolphin;
 pub mod engine;
 pub mod gopher64;
+#[cfg(windows)]
+mod hid;
 pub mod library;
 #[cfg(windows)]
 pub mod quit_combo;
 pub mod rom;
 pub mod sdl;
 pub mod snes;
+#[cfg(windows)]
+pub mod vcredist;
+#[cfg(windows)]
+pub mod watch;
 
 use crate::config::write_atomic;
 use crate::models::{GameEntry, GlobalGraphicsConfig, MangoConfig};
@@ -30,8 +39,17 @@ pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
     match console {
         library::PLATFORM => Some(&engine::GOPHER64),
         "SNES" if cfg!(windows) => Some(&engine::ARES),
+        "GameCube" if cfg!(windows) => Some(&engine::DOLPHIN),
         _ => None,
     }
+}
+
+/// Why an emulated game that ended as soon as it started did: Dolphin leaves with an error when it
+/// cannot read a disc, and shows nothing.
+#[cfg(windows)]
+pub fn failure(game: &GameEntry, code: Option<i32>) -> Option<String> {
+    let pin = engine_for(&game.platform).filter(|_| game.platform == library::GAMECUBE.platform)?;
+    (code != Some(0)).then(|| format!("EMU_GAME_FAILED|{}", pin.name))
 }
 
 /// After Mango updated itself, the engines of the consoles emulated catch up with its pins, in the
@@ -54,6 +72,17 @@ pub async fn install_engine(app: &AppHandle, game_id: &str, title: &str, pin: &e
     engine::ensure_installed(app, game_id, title, pin).await.map(|_| ())
 }
 
+/// The runtime an engine needs and Windows does not have: said before its first game, the player
+/// installs it.
+pub fn check_runtime(pin: &engine::EnginePin) -> Result<(), String> {
+    #[cfg(windows)]
+    if vcredist::is_missing(pin.vc_runtime) {
+        return Err(format!("EMU_VCREDIST|{}", pin.name));
+    }
+    let _ = pin;
+    Ok(())
+}
+
 /// How one emulated game is shown, from Mango's graphics settings (global, unless the game
 /// keeps its own) and the screen it starts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +91,8 @@ pub struct Display {
     pub widescreen: bool,
     pub vsync: bool,
     pub upscale: u8,
+    /// The lines of the picture the player chose; none, and it follows the screen.
+    pub height: Option<u32>,
 }
 
 pub fn display_for(graphics: &GlobalGraphicsConfig, screen_height: u32) -> Display {
@@ -77,14 +108,54 @@ pub fn display_for(graphics: &GlobalGraphicsConfig, screen_height: u32) -> Displ
             "2160p" | "5120x1440" => 8,
             _ => gopher64::upscale_for(screen_height),
         },
+        height: match graphics.resolution.as_str() {
+            "720p" => Some(720),
+            "1080p" => Some(1080),
+            "1440p" | "3440x1440" | "5120x1440" => Some(1440),
+            "2160p" => Some(2160),
+            _ => None,
+        },
     }
 }
 
-fn screen_height(app: &AppHandle) -> u32 {
-    app.get_webview_window("main")
-        .and_then(|w| w.current_monitor().ok().flatten())
-        .map(|m| m.size().height)
-        .unwrap_or(1080)
+/// The screen Mango is on, where its games open.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Screen {
+    /// Its rank as Qt programs count them: the main screen is 0, the others follow.
+    pub rank: i32,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    /// How much Windows enlarges what is drawn there: 2.5 for 250 %.
+    pub scale: f64,
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Screen { rank: 0, x: 0, y: 0, width: 1920, height: 1080, scale: 1.0 }
+    }
+}
+
+fn screen_of(app: &AppHandle) -> Screen {
+    let Some(window) = app.get_webview_window("main") else {
+        return Screen::default();
+    };
+    let Some(here) = window.current_monitor().ok().flatten() else {
+        return Screen::default();
+    };
+    let main = window.primary_monitor().ok().flatten().map(|m| *m.position());
+    let mut others = window.available_monitors().unwrap_or_default();
+    others.retain(|m| Some(*m.position()) != main);
+    let rank = others.iter().position(|m| m.position() == here.position()).map_or(0, |i| i + 1);
+    Screen {
+        rank: rank as i32,
+        x: here.position().x,
+        y: here.position().y,
+        width: here.size().width,
+        height: here.size().height,
+        scale: here.scale_factor(),
+    }
 }
 
 /// Gets an emulated game ready: engine installed, controllers given to the players, settings
@@ -105,9 +176,18 @@ pub async fn prepare_launch(
     } else {
         &defaults
     };
-    let display = display_for(graphics, screen_height(app));
+    let screen = screen_of(app);
+    let display = display_for(graphics, screen.height);
     if game.platform == library::SNES.platform {
         return prepare_snes(app, game, &rom.path, display.fullscreen).await;
+    }
+    #[cfg(windows)]
+    if game.platform == library::GAMECUBE.platform {
+        let language = match graphics.game_language.as_str() {
+            "game" => &config.language,
+            chosen => chosen,
+        };
+        return prepare_gamecube(app, game, &rom, &display, &screen, language).await;
     }
     let pin = &engine::GOPHER64;
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
@@ -152,6 +232,38 @@ async fn prepare_snes(app: &AppHandle, mut game: GameEntry, rom: &str, fullscree
     Ok(game)
 }
 
+/// A GameCube game: Dolphin installed, the controllers plugged in now given a port each by their
+/// place, a memory card for this game alone.
+#[cfg(windows)]
+async fn prepare_gamecube(
+    app: &AppHandle,
+    mut game: GameEntry,
+    rom: &crate::models::RomRef,
+    display: &Display,
+    screen: &Screen,
+    language: &str,
+) -> Result<GameEntry, String> {
+    let pin = &engine::DOLPHIN;
+    check_runtime(pin)?;
+    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    let dir = engine::engine_dir(pin);
+    let (user, saves) = (dolphin::user_dir(&dir), dolphin::saves_dir(&dir, &game.id));
+    let config = user.join("Config");
+    for folder in [&config, &saves] {
+        std::fs::create_dir_all(folder).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", folder.display(), e))?;
+    }
+    let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+    for (name, text) in dolphin::settings(&plugged, display, screen, language) {
+        write_atomic(&config.join(name), text.as_bytes())?;
+    }
+    let discs: Vec<String> = std::iter::once(&rom.path).chain(&rom.discs).cloned().collect();
+    game.exe_path = exe.to_string_lossy().into_owned();
+    game.launch_args = dolphin::launch_args(&discs, &user, &saves);
+    game.launch_env.clear();
+    game.saves_dir = Some(saves.to_string_lossy().into_owned());
+    Ok(game)
+}
+
 /// gopher64 writes its `config.json` on first run (`--list-controllers` is enough); Mango then
 /// changes only its own keys in it.
 fn write_engine_config(path: &Path, settings: &gopher64::Settings) -> Result<(), String> {
@@ -181,15 +293,15 @@ mod tests {
     #[test]
     fn mango_s_defaults_play_in_full_screen_at_the_screen_s_resolution() {
         let d = display_for(&GlobalGraphicsConfig::default(), 2160);
-        assert_eq!(d, Display { fullscreen: true, widescreen: false, vsync: true, upscale: 8 });
+        assert_eq!(d, Display { fullscreen: true, widescreen: false, vsync: true, upscale: 8, height: None });
         assert_eq!(display_for(&GlobalGraphicsConfig::default(), 1080).upscale, 4);
     }
 
     #[test]
     fn the_global_graphics_settings_reach_the_emulator() {
         let d = display_for(&graphics("windowed", "720p", "16:9", "off"), 2160);
-        assert_eq!(d, Display { fullscreen: false, widescreen: true, vsync: false, upscale: 2 });
+        assert_eq!(d, Display { fullscreen: false, widescreen: true, vsync: false, upscale: 2, height: Some(720) });
         let d = display_for(&graphics("borderless", "1440p", "21:9", "fast"), 1080);
-        assert_eq!(d, Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4 });
+        assert_eq!(d, Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4, height: Some(1440) });
     }
 }

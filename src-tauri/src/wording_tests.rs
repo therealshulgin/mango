@@ -62,6 +62,7 @@ fn not_an_error(code: &str) -> bool {
         || matches!(
             code,
             "ALL_PROXY" | "HTTPS_PROXY" | "CARGO_PKG_VERSION" | "GOPHER64_EXE" | "N64_TEST_ROM" | "BUILDER_HOME" | "NOT_TEXT"
+                | "DOLPHIN_7Z"
                 // What Mango sets in a game's environment (recomp_setup)
                 | "SNESRECOMP_NO_LAUNCHER" | "SDL_GAMECONTROLLER_USE_BUTTON_LABELS"
         )

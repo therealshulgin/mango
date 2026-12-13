@@ -42,6 +42,9 @@ interface UseAppNavigationParams {
   /** The first launch's screens, over everything else. */
   setupOpen: boolean;
   onSetupBack: () => void;
+  /** The runtime an emulator needs, offered over whatever asked for it. */
+  runtimeOpen: boolean;
+  closeRuntime: () => void;
   gridRef: React.RefObject<HTMLDivElement | null>;
   openGroup: CatalogGroup | null;
   setOpenGameKey: React.Dispatch<React.SetStateAction<string | null>>;
@@ -79,6 +82,8 @@ interface UseAppNavigationParams {
 export function useAppNavigation({
   setupOpen,
   onSetupBack,
+  runtimeOpen,
+  closeRuntime,
   gridRef,
   openGroup,
   setOpenGameKey,
@@ -165,7 +170,9 @@ export function useAppNavigation({
       if (action === "back") {
         // The prepare wizard first: it opens on its own after a catalog install, over a game
         // sheet the player may have opened meanwhile
-        if (prepareGame) {
+        if (runtimeOpen) {
+          closeRuntime();
+        } else if (prepareGame) {
           sounds.back();
           setPrepareGameId(null);
         } else if (openGroup) {

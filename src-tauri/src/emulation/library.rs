@@ -1,9 +1,9 @@
 //! The emulated games of the library: one entry per ROM found in the dump folders, for each
 //! console whose emulation is on.
 
-use super::engine::{self, ARES, GOPHER64};
+use super::engine::{self, ARES, DOLPHIN, GOPHER64};
 use super::rom::{self, RomHeader};
-use super::{ares, gopher64, snes};
+use super::{ares, dolphin, gopher64, snes};
 use crate::models::{AdapterKind, GameEntry, MangoConfig, RomRef};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ pub struct Console {
     /// The engine's program.
     engine_exe: fn() -> PathBuf,
     /// Where the engine, from its exe's folder, keeps a game's data and saves, and how it starts it.
-    files: fn(Option<&Path>, &str, &str) -> EngineFiles,
+    files: fn(Option<&Path>, &FoundRom) -> EngineFiles,
 }
 
 pub const N64: Console = Console {
@@ -43,23 +43,41 @@ pub const SNES: Console = Console {
     files: snes_files,
 };
 
+pub const GAMECUBE: Console = Console {
+    platform: "GameCube",
+    accent: "#5650A8",
+    candidates: crate::dumps::disc_images,
+    read: read_gamecube,
+    engine_exe: gamecube_exe,
+    files: gamecube_files,
+};
+
 /// The consoles this system has an engine for.
-pub const CONSOLES: &[&Console] = if cfg!(windows) { &[&N64, &SNES] } else { &[&N64] };
+pub const CONSOLES: &[&Console] = if cfg!(windows) { &[&N64, &SNES, &GAMECUBE] } else { &[&N64] };
 
 /// What the library takes from a ROM's header.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RomId {
     /// Stable for a given dump: renamed, moved or zipped, it is the same game.
     pub id: String,
     /// The title the header carries, for a file whose name tells none.
     pub title: String,
-    /// N64 game code ("NSMP"); empty for the SNES.
+    /// What its console calls the game (`RomRef::game_code`).
     pub game_code: String,
+    /// The game's name, when a list knows it by its code: better than the file's.
+    pub name: Option<String>,
+    /// For a game in several discs: 0 for the first, which is the game's.
+    pub disc: u8,
 }
 
 impl RomId {
     fn n64(header: &RomHeader) -> Self {
-        RomId { id: header.game_id(), title: header.internal_name.clone(), game_code: header.game_code.clone() }
+        RomId {
+            id: header.game_id(),
+            title: header.internal_name.clone(),
+            game_code: header.game_code.clone(),
+            ..RomId::default()
+        }
     }
 }
 
@@ -68,7 +86,19 @@ fn read_n64(path: &Path) -> Option<RomId> {
 }
 
 fn read_snes(path: &Path) -> Option<RomId> {
-    snes::read_header(path).map(|header| RomId { id: header.game_id(), title: header.title.clone(), game_code: String::new() })
+    snes::read_header(path).map(|header| RomId { id: header.game_id(), title: header.title.clone(), ..RomId::default() })
+}
+
+/// A GameCube disc, whatever its format: both discs of a game in two are the same game.
+fn read_gamecube(path: &Path) -> Option<RomId> {
+    let disc = crate::dumps::discs::read_disc(path)?;
+    Some(RomId {
+        id: format!("gc-{}", disc.id.to_lowercase()),
+        name: crate::artwork::gamecube_name(&disc.id).map(|name| rom::display_name(&format!("{name}.iso"))),
+        title: disc.title,
+        game_code: disc.id,
+        disc: disc.number,
+    })
 }
 
 fn n64_exe() -> PathBuf {
@@ -79,6 +109,10 @@ fn snes_exe() -> PathBuf {
     engine::exe_path(&ARES)
 }
 
+fn gamecube_exe() -> PathBuf {
+    engine::exe_path(&DOLPHIN)
+}
+
 /// An engine's folders for one game, and the arguments that start it.
 pub struct EngineFiles {
     data_dir: Option<PathBuf>,
@@ -87,22 +121,35 @@ pub struct EngineFiles {
 }
 
 /// gopher64 keeps every ROM's saves in one folder of its own, next to its exe.
-fn n64_files(dir: Option<&Path>, _id: &str, rom: &str) -> EngineFiles {
+fn n64_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     let data = dir.map(|d| d.join("portable_data"));
     EngineFiles {
         saves_dir: data.as_ref().map(|d| d.join("data").join("saves")),
         data_dir: data,
-        launch_args: gopher64::launch_args(rom, true),
+        launch_args: gopher64::launch_args(&found.path.to_string_lossy(), true),
     }
 }
 
 /// ares gets each game's own saves folder: its backups take it whole.
-fn snes_files(dir: Option<&Path>, id: &str, rom: &str) -> EngineFiles {
+fn snes_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     let settings = dir.map(ares::settings_path).unwrap_or_default();
-    let saves = dir.map(|d| ares::saves_dir(d, id));
+    let saves = dir.map(|d| ares::saves_dir(d, &found.rom.id));
+    let rom = found.path.to_string_lossy();
     EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
-        launch_args: ares::launch_args(rom, &settings, &saves.clone().unwrap_or_default(), true),
+        launch_args: ares::launch_args(&rom, &settings, &saves.clone().unwrap_or_default(), true),
+        saves_dir: saves,
+    }
+}
+
+/// Dolphin gets each game's own memory card, and its discs in their order.
+fn gamecube_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    let user = dir.map(dolphin::user_dir).unwrap_or_default();
+    let saves = dir.map(|d| dolphin::saves_dir(d, &found.rom.id));
+    let discs: Vec<String> = [&found.path].into_iter().chain(&found.discs).map(|p| p.to_string_lossy().into_owned()).collect();
+    EngineFiles {
+        data_dir: dir.map(Path::to_path_buf),
+        launch_args: dolphin::launch_args(&discs, &user, &saves.clone().unwrap_or_default()),
         saves_dir: saves,
     }
 }
@@ -114,6 +161,8 @@ pub struct FoundRom {
     pub rom: RomId,
     /// Size and modification time (seconds) of the file as read.
     pub stamp: (u64, u64),
+    /// The further discs of a game in several, in their order.
+    pub discs: Vec<PathBuf>,
 }
 
 fn stamp_of(path: &Path) -> (u64, u64) {
@@ -161,21 +210,39 @@ pub fn find_roms(console: &Console, dump_dirs: &[String], library: &[GameEntry])
         .collect();
     let mut paths = (console.candidates)(dump_dirs);
     paths.sort();
-    let mut seen = HashSet::new();
-    paths
+    let found = paths
         .into_iter()
         .filter_map(|path| {
             let stamp = stamp_of(&path);
             let key = path.to_string_lossy();
             let unchanged = read_before.get(key.as_ref()).filter(|(_, r)| (r.size, r.modified) == stamp);
             let rom = match unchanged {
-                Some((game, r)) => RomId { id: game.id.clone(), title: game.name.clone(), game_code: r.game_code.clone() },
+                Some((game, r)) => RomId {
+                    id: game.id.clone(),
+                    title: game.name.clone(),
+                    game_code: r.game_code.clone(),
+                    ..RomId::default()
+                },
                 None => (console.read)(&path)?,
             };
-            Some(FoundRom { path, rom, stamp })
+            Some(FoundRom { path, rom, stamp, discs: Vec::new() })
         })
-        .filter(|found| seen.insert(found.rom.id.clone()))
-        .collect()
+        .collect();
+    with_their_discs(found)
+}
+
+/// One game per dump: its first disc, given the others. A second disc alone is no game.
+fn with_their_discs(found: Vec<FoundRom>) -> Vec<FoundRom> {
+    let (mut games, mut others): (Vec<_>, Vec<_>) = found.into_iter().partition(|f| f.rom.disc == 0);
+    let mut seen = HashSet::new();
+    games.retain(|game| seen.insert(game.rom.id.clone()));
+    others.sort_by_key(|other| other.rom.disc);
+    others.dedup_by_key(|other| (other.rom.disc, other.rom.id.clone()));
+    for game in &mut games {
+        let its_own = others.iter().filter(|other| other.rom.id == game.rom.id);
+        game.discs = its_own.map(|other| other.path.clone()).collect();
+    }
+    games
 }
 
 /// A new library entry for one ROM of `console`.
@@ -186,9 +253,9 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let title = rom::display_name(&file_name);
+    let title = found.rom.name.clone().unwrap_or_else(|| rom::display_name(&file_name));
     let engine_dir = Path::new(engine_exe).parent().filter(|p| !p.as_os_str().is_empty());
-    let files = (console.files)(engine_dir, &found.rom.id, &path_text);
+    let files = (console.files)(engine_dir, found);
     let text = |p: PathBuf| p.to_string_lossy().into_owned();
     GameEntry {
         id: found.rom.id.clone(),
@@ -238,6 +305,7 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
             sha256: None,
             size: found.stamp.0,
             modified: found.stamp.1,
+            discs: found.discs.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
         }),
     }
 }
@@ -245,7 +313,7 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
 /// A new library entry for one N64 ROM.
 #[cfg(test)]
 pub fn entry_for(path: &Path, header: &RomHeader, engine_exe: &str) -> GameEntry {
-    let found = FoundRom { path: path.to_path_buf(), rom: RomId::n64(header), stamp: stamp_of(path) };
+    let found = FoundRom { path: path.to_path_buf(), rom: RomId::n64(header), stamp: stamp_of(path), discs: Vec::new() };
     entry(&N64, &found, engine_exe)
 }
 
@@ -254,7 +322,7 @@ pub fn entry_for(path: &Path, header: &RomHeader, engine_exe: &str) -> GameEntry
 pub fn refresh(library: &mut Vec<GameEntry>, found: Vec<(PathBuf, RomHeader)>, engine_exe: &str) {
     let found = found
         .into_iter()
-        .map(|(path, header)| FoundRom { stamp: stamp_of(&path), rom: RomId::n64(&header), path })
+        .map(|(path, header)| FoundRom { stamp: stamp_of(&path), rom: RomId::n64(&header), path, discs: Vec::new() })
         .collect();
     refresh_console(library, &N64, found, engine_exe);
 }
@@ -275,7 +343,7 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
             .map(|r| PathBuf::from(&r.path))
             .filter(|p| *p != rom.path && (console.read)(p).is_some_and(|other| other.id == rom.rom.id));
         let source = match &played {
-            Some(path) => FoundRom { path: path.clone(), rom: rom.rom.clone(), stamp: stamp_of(path) },
+            Some(path) => FoundRom { path: path.clone(), stamp: stamp_of(path), ..rom.clone() },
             None => rom.clone(),
         };
         let fresh = entry(console, &source, engine_exe);
@@ -364,6 +432,51 @@ mod tests {
         assert_eq!(entry.install_dir, native(r"F:\ROMS N64"));
         assert_eq!(entry.launch_args.last(), Some(&path));
         assert_eq!(entry.rom.unwrap().game_code, "NZLP");
+    }
+
+    #[test]
+    fn a_gamecube_game_is_named_by_its_disc() {
+        use crate::dumps::discs::tests::header;
+        let dir = std::env::temp_dir().join(format!("mango-discs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let disc = |file: &str, id: &str, number: u8| {
+            std::fs::write(dir.join(file), header(id, number, 0, "METAL GEAR SOLID")).unwrap();
+        };
+        disc("b.iso", "GGSPA4", 0);
+        disc("a.iso", "GGSPA4", 1);
+        disc("game.rvz", "GMSP01", 0);
+        disc("unknown (Europe).gcm", "GZZP99", 0);
+        disc("second disc alone.iso", "GKBE01", 1);
+        let found = find_roms(&GAMECUBE, &[dir.to_string_lossy().into_owned()], &[]);
+        let mut library = Vec::new();
+        refresh_console(&mut library, &GAMECUBE, found, &native(r"C:\engines\dolphin\Dolphin.exe"));
+        library.sort_by(|a, b| a.name.cmp(&b.name));
+        let names: Vec<(&str, &str)> = library.iter().map(|g| (g.id.as_str(), g.name.as_str())).collect();
+        assert_eq!(
+            names,
+            [
+                ("gc-ggspa4", "Metal Gear Solid: The Twin Snakes"),
+                ("gc-gmsp01", "Super Mario Sunshine"),
+                ("gc-gzzp99", "unknown"),
+            ]
+        );
+        // Both discs, the first one first, and a memory card of its own
+        let both: Vec<String> = ["b.iso", "a.iso"].iter().map(|f| dir.join(f).to_string_lossy().into_owned()).collect();
+        let snakes = &library[0];
+        assert_eq!(snakes.rom.as_ref().unwrap().discs, both[1..]);
+        assert_eq!(snakes.launch_args.iter().rev().step_by(2).take(2).collect::<Vec<_>>(), [&both[1], &both[0]]);
+        assert!(snakes.saves_dir.as_deref().unwrap().ends_with("gc-ggspa4"));
+        assert_eq!(snakes.platform, "GameCube");
+
+        // Scanned again, unchanged, then without its second disc
+        let found = find_roms(&GAMECUBE, &[dir.to_string_lossy().into_owned()], &library);
+        assert_eq!(found.iter().find(|f| f.rom.id == "gc-ggspa4").unwrap().discs, [dir.join("a.iso")]);
+        std::fs::remove_file(dir.join("a.iso")).unwrap();
+        let found = find_roms(&GAMECUBE, &[dir.to_string_lossy().into_owned()], &library);
+        refresh_console(&mut library, &GAMECUBE, found, "");
+        assert!(library[0].rom.as_ref().unwrap().discs.is_empty());
+        assert_eq!(library.len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

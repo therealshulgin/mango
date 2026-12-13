@@ -106,6 +106,8 @@ export const api = {
 
   installEmulationEngine: (console: string) =>
     invoke<void>("install_emulation_engine", { console }),
+  /** Installs the Visual C++ runtime an emulator needs: Windows asks the player first. */
+  installVcredist: (engine: string) => invoke<void>("install_vcredist", { engine }),
   stopGame: (gameId: string) => invoke<void>("stop_game", { gameId }),
 
   readIni: (path: string) => invoke<Record<string, string>>("read_ini", { path }),

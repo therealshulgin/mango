@@ -8,12 +8,13 @@
 //                                         [--off]    ... or no longer
 //   node tools/catalog.mjs linux [id...] [--write]   projects that have a Linux build, or no longer
 //   node tools/catalog.mjs codes <folder> [--write]  N64 cartridge IDs, read in ROM headers
-//   node tools/catalog.mjs boxes [--write]           libretro's N64 and 64DD boxes, for emulated games
+//   node tools/catalog.mjs boxes [--write]           libretro's boxes, for emulated games
 //
 // Node 18 or later, nothing to install. Without --write, nothing is changed.
 
 import fs from "node:fs";
 import path from "node:path";
+import { boxes } from "./catalog/boxes.mjs";
 import { coverFor } from "./catalog/covers.mjs";
 import { downloadsIn, entryFor, load, normalized, ordered, place, platformOf, sameRepo, save, versionsOf } from "./catalog/entries.mjs";
 import { probe } from "./catalog/projects.mjs";
@@ -189,43 +190,13 @@ function codes(folder) {
   if (added > 0 && write) save(catalog);
 }
 
-/** The box names libretro has for the consoles Mango emulates, which it matches with the player's ROMs. */
-async function boxes() {
-  const lists = [
-    ["n64-boxes.txt", [["N64", "Nintendo_-_Nintendo_64"], ["64DD", "Nintendo_-_Nintendo_64DD"]]],
-    ["snes-boxes.txt", [["SNES", "Nintendo_-_Super_Nintendo_Entertainment_System"]]],
-  ];
-  for (const [name, collections] of lists) await boxList(new URL(`../src-tauri/src/artwork/${name}`, import.meta.url), collections);
-}
-
-async function boxList(file, collections) {
-  const lines = [];
-  for (const [kind, repo] of collections) {
-    const answer = await fetch(`https://api.github.com/repos/libretro-thumbnails/${repo}/git/trees/master?recursive=1`);
-    if (!answer.ok) throw new Error(`${repo}: ${answer.status} ${answer.statusText}`);
-    const tree = await answer.json();
-    if (tree.truncated) throw new Error(`${repo}: the list was cut short`);
-    const names = tree.tree
-      .map((entry) => /^Named_Boxarts\/(.+)\.png$/.exec(entry.path)?.[1])
-      .filter(Boolean)
-      .sort();
-    console.log(`${kind}: ${names.length} boxes`);
-    lines.push(...names.map((name) => `${kind}\t${name}`));
-  }
-  const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
-  const added = lines.filter((l) => !before.includes(l)).length;
-  const gone = before.filter((l) => !lines.includes(l)).length;
-  console.log(`${added} new, ${gone} gone`);
-  if (write && (added || gone)) fs.writeFileSync(file, lines.join("\n") + "\n");
-}
-
 if (command === "check") await check(args);
 else if (command === "new" && args[0]) await fromList(args[0]);
 else if (command === "order" && args[0]) await order(args[0]);
 else if (command === "recommend" && args[0]) recommend(args[0]);
 else if (command === "linux") await linux(args);
 else if (command === "codes" && args[0]) codes(args[0]);
-else if (command === "boxes") await boxes();
+else if (command === "boxes") await boxes(write);
 else {
   // The comment at the top of this file, whatever its line endings
   console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split(/\r?\n\r?\n/)[0].replace(/^\/\/ ?/gm, ""));

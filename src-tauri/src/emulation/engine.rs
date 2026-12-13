@@ -30,11 +30,13 @@ pub struct EnginePin {
     /// Common name of the Authenticode certificate the file must be signed with, for an engine
     /// whose builds are signed.
     pub signer: Option<&'static str>,
-    /// For an engine published as a zip: what Mango takes of it.
+    /// For an engine published as an archive: what Mango takes of it.
     pub archive: Option<Archive>,
+    /// The version of Microsoft's Visual C++ runtime it needs, for an engine that comes without it.
+    pub vc_runtime: Option<(u32, u32)>,
 }
 
-/// An engine's zip: its own name, the folder its files are in, and the folders Mango leaves out.
+/// An engine's .zip or .7z: its own name, the folder its files are in, and what Mango leaves out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Archive {
     pub file: &'static str,
@@ -54,6 +56,7 @@ pub const GOPHER64: EnginePin = EnginePin {
     sha256: "FB73DB8E3F532B68C6FCE0A0171F3683CB1899659664C683E50E59729D9ECB8F",
     signer: Some("SignPath Foundation"),
     archive: None,
+    vc_runtime: None,
 };
 
 /// The same gopher64 for Linux x64. Linux programs carry no signature: its SHA-256 is the one its
@@ -69,6 +72,7 @@ pub const GOPHER64: EnginePin = EnginePin {
     sha256: "D8D342936D5178EC9ECCF7E9D793AE11B8FAE57C9B98481D65CC3542901D9AB3",
     signer: None,
     archive: None,
+    vc_runtime: None,
 };
 
 /// ares v148 for Windows x64, tested with Mango on 2026-12-12: the SNES engine. Its builds are not
@@ -84,9 +88,26 @@ pub const ARES: EnginePin = EnginePin {
     sha256: "FA97958E1D359E3FE254353F87B6508F2762A959D7EB264C69965AD002037298",
     signer: None,
     archive: Some(Archive { file: "ares-windows-x64.zip", root: "ares-v148", skip: &["Shaders"] }),
+    vc_runtime: None,
 };
 
-/// Written once an engine's zip is unpacked: the SHA-256 of the zip it came from.
+/// Dolphin 2609b for Windows x64, tested with Mango on 2026-12-13: the GameCube engine. Its builds are
+/// not signed either. Its updater stays out: Mango brings its versions.
+pub const DOLPHIN: EnginePin = EnginePin {
+    id: "dolphin",
+    name: "Dolphin",
+    version: "2609b",
+    file_name: "Dolphin.exe",
+    url: "https://dl.dolphin-emu.org/releases/2609b/dolphin-2609b-x64.7z",
+    size: 20_028_240,
+    sha256: "926EB7594D885B4FBA8FD9807058D90618EFAB4B3D75D1EF297022BA14925133",
+    signer: None,
+    archive: Some(Archive { file: "dolphin-2609b-x64.7z", root: "Dolphin-x64", skip: &["Updater.exe"] }),
+    // As its build_info.txt says
+    vc_runtime: Some((14, 51)),
+};
+
+/// Written once an engine's archive is unpacked: the SHA-256 of the archive it came from.
 const UNPACKED: &str = "mango-engine.txt";
 
 pub fn engine_dir(pin: &EnginePin) -> PathBuf {
@@ -106,7 +127,7 @@ pub fn config_path(pin: &EnginePin) -> PathBuf {
     data_dir(pin).join("config").join("config.json")
 }
 
-/// The exe is in place at its pinned size, or unpacked from the pinned zip; its hash and
+/// The exe is in place at its pinned size, or unpacked from the pinned archive; its hash and
 /// signature were checked on install.
 pub fn is_installed(pin: &EnginePin) -> bool {
     if pin.archive.is_some() {
@@ -117,40 +138,65 @@ pub fn is_installed(pin: &EnginePin) -> bool {
 }
 
 /// An earlier version of the engine is in place: Mango updated itself, and its pin with it. One
-/// from a zip is whole when it says which.
+/// from an archive is whole when it says which.
 pub fn has_earlier(pin: &EnginePin) -> bool {
     let whole = pin.archive.is_none() || engine_dir(pin).join(UNPACKED).is_file();
     exe_path(pin).is_file() && whole && !is_installed(pin)
 }
 
-/// The files of an engine's zip, without its own folder and those Mango leaves out, into `dir`.
-fn unpack(zip_path: &Path, dir: &Path, archive: &Archive) -> Result<(), String> {
+/// Where a file of an engine's archive goes under `dir`, the engine's folder: `None` for what is not
+/// in the archive's own folder, what Mango leaves out, and a name that leads elsewhere
+/// ("ares-v148/../x").
+fn place_in(dir: &Path, name: &str, archive: &Archive) -> Option<PathBuf> {
+    let inside = Path::new(name).strip_prefix(archive.root).ok()?;
+    let plain = inside.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    let left_out = archive.skip.iter().any(|skip| inside.starts_with(skip));
+    (plain && !left_out && !inside.as_os_str().is_empty()).then(|| dir.join(inside))
+}
+
+fn write_out(content: &mut dyn Read, to: &Path) -> io::Result<()> {
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    io::copy(content, &mut File::create(to)?).map(|_| ())
+}
+
+/// The files of an engine's archive, without its own folder and those Mango leaves out, into `dir`.
+fn unpack(path: &Path, dir: &Path, archive: &Archive) -> Result<(), String> {
     let failed = |e: &dyn std::fmt::Display| format!("EMU_ENGINE_FAILED|{e}");
-    let file = File::open(zip_path).map_err(|e| failed(&e))?;
-    let mut zip = zip::ZipArchive::new(io::BufReader::new(file)).map_err(|e| failed(&e))?;
+    let file = io::BufReader::new(File::open(path).map_err(|e| failed(&e))?);
+    if archive.file.ends_with(".7z") {
+        return unpack_7z(file, dir, archive).map_err(|e| failed(&e));
+    }
+    let mut zip = zip::ZipArchive::new(file).map_err(|e| failed(&e))?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| failed(&e))?;
-        // Never outside the engine's folder
-        let Some(name) = entry.enclosed_name() else {
-            continue;
-        };
-        let Ok(inside) = name.strip_prefix(archive.root) else {
-            continue;
-        };
-        let left_out = archive.skip.iter().any(|skip| inside.starts_with(skip));
-        // "ares-v148/../x" stays in the zip's folder, never in the engine's
-        let plain = inside.components().all(|c| matches!(c, std::path::Component::Normal(_)));
-        if entry.is_dir() || inside.as_os_str().is_empty() || left_out || !plain {
-            continue;
+        let to = place_in(dir, entry.name(), archive).filter(|_| !entry.is_dir());
+        if let Some(to) = to {
+            write_out(&mut entry, &to).map_err(|e| failed(&e))?;
         }
-        let to = dir.join(inside);
-        if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent).map_err(|e| failed(&e))?;
-        }
-        let mut out = File::create(&to).map_err(|e| failed(&e))?;
-        io::copy(&mut entry, &mut out).map_err(|e| failed(&e))?;
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn unpack_7z(file: io::BufReader<File>, dir: &Path, archive: &Archive) -> Result<(), String> {
+    use sevenz_rust2::{ArchiveReader, Password};
+    let mut reader = ArchiveReader::new(file, Password::empty()).map_err(|e| e.to_string())?;
+    reader
+        .for_each_entries(|entry, content| {
+            if let Some(to) = place_in(dir, entry.name(), archive).filter(|_| !entry.is_directory()) {
+                write_out(content, &to)?;
+            }
+            Ok(true)
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// No engine comes as a .7z on Linux.
+#[cfg(not(windows))]
+fn unpack_7z(_: io::BufReader<File>, _: &Path, archive: &Archive) -> Result<(), String> {
+    Err(archive.file.to_string())
 }
 
 /// Puts the files unpacked in `new` in `dir`, the engine's folder, over those of an earlier version;
@@ -412,6 +458,8 @@ mod tests {
         assert!(GOPHER64.url.contains(GOPHER64.version));
         assert!(ARES.url.contains(&format!("/v{}/", ARES.version)) && ARES.sha256.len() == 64);
         assert!(ARES.archive.unwrap().root.ends_with(ARES.version));
+        assert!(DOLPHIN.url.contains(&format!("/{}/", DOLPHIN.version)) && DOLPHIN.sha256.len() == 64);
+        assert!(DOLPHIN.url.ends_with(DOLPHIN.archive.unwrap().file));
     }
 
     #[test]
@@ -478,6 +526,47 @@ mod tests {
         assert!(dir.join("Database").join("Super Famicom.bml").is_file());
         assert_eq!(fs::read(dir.join("saves").join("game.ram")).unwrap(), b"save");
         assert_eq!(fs::read_to_string(dir.join(UNPACKED)).unwrap(), ARES.sha256);
+    }
+
+    /// With Dolphin's own .7z in `DOLPHIN_7Z`: it matches its pin, and every file of it but the updater
+    /// is unpacked. Skipped without the variable.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn live_the_downloaded_dolphin_matches_its_pin() {
+        let Ok(path) = std::env::var("DOLPHIN_7Z") else {
+            eprintln!("DOLPHIN_7Z not set: skipped");
+            return;
+        };
+        let path = PathBuf::from(path);
+        assert_eq!(check_download(&path, &DOLPHIN), Ok(()));
+        let dir = temp_dir("dolphin");
+        let started = std::time::Instant::now();
+        unpack(&path, &dir, &DOLPHIN.archive.unwrap()).unwrap();
+        let files: Vec<u64> = walkdir::WalkDir::new(&dir)
+            .into_iter()
+            .flatten()
+            .filter(|e| e.file_type().is_file())
+            .map(|e| e.metadata().unwrap().len())
+            .collect();
+        eprintln!("{} files, {} bytes, {:?}", files.len(), files.iter().sum::<u64>(), started.elapsed());
+        assert!(dir.join("Dolphin.exe").is_file() && dir.join("Sys").join("GameSettings").is_dir());
+        assert!(!dir.join("Updater.exe").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_of_an_archive_never_goes_elsewhere() {
+        let (dir, archive) = (Path::new("engine"), DOLPHIN.archive.unwrap());
+        let place = |name: &str| place_in(dir, name, &archive);
+        assert_eq!(place("Dolphin-x64/Sys/GC/font.bin"), Some(dir.join("Sys").join("GC").join("font.bin")));
+        for name in ["Dolphin-x64/Updater.exe", "Dolphin-x64", "Dolphin-x64/../x", "Dolphin-x64/Sys/../../x", "/x", "x"] {
+            assert_eq!(place(name), None, "{name}");
+        }
+        #[cfg(windows)]
+        for name in [r"Dolphin-x64\..\x", r"C:\x", r"Dolphin-x64/C:\x"] {
+            assert_eq!(place(name), None, "{name}");
+        }
     }
 
     /// A game is played with the earlier version as the new one comes.

@@ -26,7 +26,13 @@ pub struct RunningProcess {
     pub elevated: bool,
     /// When the game was asked to close: asked again later, it is forced to.
     pub asked_to_close: Option<Instant>,
+    /// Why Mango ended it: its emulator could not start it.
+    pub failed: Option<String>,
 }
+
+/// A game over this soon never started.
+#[cfg(windows)]
+const AT_ONCE: std::time::Duration = std::time::Duration::from_secs(20);
 
 pub struct AppState {
     pub config: Mutex<crate::models::MangoConfig>,
@@ -160,6 +166,7 @@ pub async fn launch_game_process(
                 started_at: Instant::now(),
                 elevated: false,
                 asked_to_close: None,
+                failed: None,
             },
         );
         LaunchReservation {
@@ -199,6 +206,7 @@ pub async fn launch_game_process(
                 started_at: Instant::now(),
                 elevated,
                 asked_to_close: None,
+                failed: None,
             },
         );
         reservation.committed = true;
@@ -224,14 +232,17 @@ pub async fn launch_game_process(
     let app_clone = app.clone();
     let gid = game_id.clone();
     tokio::spawn(async move {
-        #[cfg_attr(windows, allow(unused_variables))]
         let status = child.wait().await;
         let state = app_clone.state::<AppState>();
         let ended = lock_recover(&state.running).remove(&gid);
         let played = ended.as_ref().map(|r| r.started_at.elapsed()).unwrap_or_default();
         let elapsed = played.as_secs();
         #[cfg(windows)]
-        let error = None;
+        let error = ended.and_then(|r| {
+            let alone = r.asked_to_close.is_none() && played < AT_ONCE;
+            let code = status.as_ref().ok().and_then(|s| s.code());
+            r.failed.or_else(|| crate::emulation::failure(&game, code).filter(|_| alone))
+        });
         #[cfg(not(windows))]
         let error = ended
             .filter(|r| r.asked_to_close.is_none())
