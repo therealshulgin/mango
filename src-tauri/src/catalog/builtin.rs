@@ -11,7 +11,10 @@ pub(super) fn builtin() -> &'static (Vec<CatalogItem>, Option<String>) {
     BUILTIN.get_or_init(|| {
         // Whole or not at all, as the tests check: `read_items` falls back on this very list
         match serde_json::from_str::<RemoteCatalogEnvelope>(BUILTIN_CATALOG_JSON) {
-            Ok(list) => (sanitize_remote_items(list.items), list.updated_at),
+            Ok(list) => {
+                let updated_at = list.updated_at.clone();
+                (sanitize_remote_items(list.all()), updated_at)
+            }
             Err(e) => {
                 eprintln!("[mango] built-in catalog.json is invalid: {}", e);
                 (Vec::new(), None)

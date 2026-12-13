@@ -300,18 +300,27 @@ fn builtin_catalog_is_valid() {
     // Nothing may be dropped by the sanitizer that remote catalogs also go through.
     let raw: RemoteCatalogEnvelope =
         serde_json::from_str(BUILTIN_CATALOG_JSON).expect("catalog.json parses");
-    let items = builtin_catalog();
-    assert_eq!(items.len(), raw.items.len(), "invalid items in catalog.json");
-    let covers = |list: &[CatalogItem]| list.iter().filter(|i| i.cover_url.is_some()).count();
-    assert_eq!(covers(&items), covers(&raw.items), "invalid cover_url in catalog.json");
-    let roms = |list: &[CatalogItem]| list.iter().filter(|i| i.rom.is_some()).count();
-    assert_eq!(roms(&items), roms(&raw.items), "invalid rom in catalog.json");
-    let setups = |list: &[CatalogItem]| list.iter().filter(|i| i.setup.is_some()).count();
-    assert_eq!(setups(&items), setups(&raw.items), "unknown setup in catalog.json");
-    let programs = |list: &[CatalogItem]| list.iter().filter(|i| i.exe.is_some()).count();
-    assert_eq!(programs(&items), programs(&raw.items), "invalid exe in catalog.json");
+    // Mango 0.7.0 reads `items` alone, and knows four consoles
+    let first = |item: &CatalogItem| ["Switch", "Switch 2", "N64", "SNES"].contains(&item.platform.as_str());
+    assert!(raw.items.iter().all(first), "a later console in items");
+    assert!(!raw.more_items.iter().any(first), "a first console in more_items");
     // To the second, and not ahead of time: the most recent list wins over the others
-    let updated_at = raw.updated_at.expect("updated_at in catalog.json");
+    let updated_at = raw.updated_at.clone().expect("updated_at in catalog.json");
+    let items = builtin_catalog();
+    let listed = raw.all();
+    assert_eq!(items.len(), listed.len(), "invalid items in catalog.json");
+    let covers = |list: &[CatalogItem]| list.iter().filter(|i| i.cover_url.is_some()).count();
+    assert_eq!(covers(&items), covers(&listed), "invalid cover_url in catalog.json");
+    let roms = |list: &[CatalogItem]| list.iter().filter(|i| i.rom.is_some()).count();
+    assert_eq!(roms(&items), roms(&listed), "invalid rom in catalog.json");
+    let discs = |list: &[CatalogItem]| list.iter().filter(|i| i.disc.is_some()).count();
+    assert_eq!(discs(&items), discs(&listed), "invalid disc in catalog.json");
+    let saves = |list: &[CatalogItem]| list.iter().map(|i| i.saves.len()).sum::<usize>();
+    assert_eq!(saves(&items), saves(&listed), "invalid saves in catalog.json");
+    let setups = |list: &[CatalogItem]| list.iter().filter(|i| i.setup.is_some()).count();
+    assert_eq!(setups(&items), setups(&listed), "unknown setup in catalog.json");
+    let programs = |list: &[CatalogItem]| list.iter().filter(|i| i.exe.is_some()).count();
+    assert_eq!(programs(&items), programs(&listed), "invalid exe in catalog.json");
     let updated_at = chrono::DateTime::parse_from_rfc3339(&updated_at).expect("a full date");
     assert!(updated_at < Utc::now() + chrono::Duration::hours(1), "dated in the future");
     let mut ids = HashSet::new();
@@ -559,7 +568,8 @@ fn a_remote_catalog_cannot_take_another_project_s_folder() {
 fn one_unreadable_remote_item_is_skipped_not_the_whole_catalog() {
     // NET-06: an adapter added by a later Mango, or a missing field, emptied the catalog
     let mut served: serde_json::Value = serde_json::from_str(BUILTIN_CATALOG_JSON).unwrap();
-    let count = served["items"].as_array().unwrap().len();
+    let count = builtin().0.len();
+    let more = served["more_items"].as_array().map_or(0, Vec::len);
     let list = served["items"].as_array_mut().unwrap();
     list.push(serde_json::json!({ "id": "future-project", "name": "Future",
         "project_name": "Future", "platform": "N64", "repo": "someone/future",
@@ -572,7 +582,7 @@ fn one_unreadable_remote_item_is_skipped_not_the_whole_catalog() {
     assert_eq!(items.len(), count);
     assert!(updated_at.is_some());
     let (items, _) = parse_catalog_json(&served["items"].to_string()).expect("a bare list");
-    assert_eq!(items.len(), count);
+    assert_eq!(items.len(), count - more);
     // Nothing readable at all: refused, so that the last good copy stays in use
     assert!(parse_catalog_json(r#"{"items": [1, {"id": "x"}]}"#).is_err());
     assert!(parse_catalog_json(r#"{"items": []}"#).unwrap().0.is_empty());
@@ -617,6 +627,7 @@ fn a_cached_catalog_is_only_served_for_its_own_address() {
             updated_at: Some("2026-12-01T00:00:00Z".into()),
             source_url: source_url.map(String::from),
             items: vec![item.clone()],
+            more_items: Vec::new(),
         };
         fs::write(&cache, serde_json::to_string(&cached).unwrap()).unwrap();
     };
@@ -653,6 +664,36 @@ fn only_plain_words_reach_a_game_s_command_line() {
 }
 
 #[test]
+fn only_mangos_own_list_names_a_disc_and_the_folder_of_the_saves() {
+    let disc = |arg: &str| crate::models::DiscWanted {
+        name: "A New Game (USA)".into(),
+        ids: vec!["GZZE01".into()],
+        formats: Vec::new(),
+        args: vec![arg.into(), "{disc}".into()],
+        env: Default::default(),
+    };
+    let known = CatalogItem {
+        disc: Some(disc("--dvd")),
+        saves: vec!["{install}/save".into()],
+        ..project("new-game", "someone/new", "A New Game")
+    };
+    // Published later by Mango, the same project is started another way
+    let published = CatalogItem { disc: Some(disc("--disc")), saves: Vec::new(), ..known.clone() };
+    let mine = over_builtin(&[known.clone()], vec![published]).remove(0);
+    assert_eq!((mine.disc, mine.saves.len()), (Some(disc("--disc")), 0));
+    // In a list the player added, neither for that project nor for one it brings
+    let other = CatalogItem { disc: Some(disc("--other")), saves: vec!["{config}/Other".into()], ..known.clone() };
+    let brought = CatalogItem { disc: other.disc.clone(), saves: other.saves.clone(), ..project("more", "someone/more", "More") };
+    let merged = merge_catalog(vec![known.clone()], vec![other, brought]);
+    assert_eq!((&merged[0].disc, &merged[0].saves), (&known.disc, &known.saves));
+    assert_eq!((&merged[1].disc, merged[1].saves.len()), (&None, 0));
+    // Nor does a list whose disc makes no sense
+    let broken = CatalogItem { disc: Some(disc("C:\\x")), saves: vec!["{config}/Discord".into()], ..known };
+    let kept = sanitize_remote_items(vec![broken]).remove(0);
+    assert_eq!((kept.disc, kept.saves.len()), (None, 0));
+}
+
+#[test]
 fn every_text_of_a_remote_item_is_bounded() {
     // NET-16, UI-10: half a million one-letter tags froze the catalog sheet for 20 seconds
     let item = serde_json::json!({
@@ -679,7 +720,7 @@ fn every_text_of_a_remote_item_is_bounded() {
 
     // The built-in catalog, which goes through the same sanitizer, keeps all of its texts
     let strict: RemoteCatalogEnvelope = serde_json::from_str(BUILTIN_CATALOG_JSON).unwrap();
-    for (kept, listed) in builtin_catalog().iter().zip(&strict.items) {
+    for (kept, listed) in builtin_catalog().iter().zip(&strict.all()) {
         assert_eq!(kept.website, listed.website, "{}", listed.id);
         assert_eq!(kept.description_en, listed.description_en, "{}", listed.id);
         assert_eq!(kept.tags_en, listed.tags_en, "{}", listed.id);

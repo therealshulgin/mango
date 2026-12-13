@@ -358,6 +358,11 @@ export const en: Record<keyof typeof fr, string> = {
   "progress.romSearch": "Looking for the ROM...",
   "progress.romFound": "ROM found: {rom}",
   "progress.romMissing": "ROM not found in the dump folders: {rom}",
+  "progress.discSearch": "Looking for the disc...",
+  "progress.discFound": "Disc found: {disc}",
+  "progress.discMissing": "Disc not found in the dump folders: {disc}",
+  "progress.discOther": "{file} does not fit. Disc needed: {disc}",
+  "progress.discUnreadable": "{file}: not a format this project reads. Formats it takes: {formats}",
 
   // Toasts & Errors
   "toast.initError": "Initialization error: {err}",

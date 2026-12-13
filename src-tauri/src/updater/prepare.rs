@@ -328,6 +328,24 @@ pub(super) fn substitute_prepare_args(
     final_args
 }
 
+/// What `game` starts with: its manifest may name the player's files there, `--disc1={input:disc1}`.
+/// They are those of its last preparation, and an argument that wants another one is left out.
+pub fn start_args(game: &GameEntry) -> Vec<String> {
+    let given = game.prepare_choice.iter().flat_map(|choice| choice.inputs.clone()).collect();
+    substitute_prepare_args(&game.launch_args, &given, Path::new(&game.install_dir), Path::new(&game.data_dir))
+}
+
+/// True for a game whose start names a file the player has not given yet: the prepare wizard asks
+/// for it, though nothing has to be built.
+pub(crate) fn waits_for_files(game: &GameEntry) -> bool {
+    let given = |id: &str| game.prepare_choice.as_ref().is_some_and(|choice| choice.inputs.contains_key(id));
+    let mut wanted = game.prepare_inputs.iter().filter(|spec| !spec.optional && !given(&spec.id));
+    wanted.any(|spec| {
+        let token = format!("{{input:{}}}", spec.id);
+        game.launch_args.iter().any(|arg| arg.contains(&token))
+    })
+}
+
 /// Runs a game's `prepare` pipeline interactively with user-selected dump paths and build options.
 pub async fn run_prepare_wizard(
     app: AppHandle,

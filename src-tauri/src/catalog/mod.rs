@@ -71,6 +71,16 @@ struct RemoteCatalogEnvelope<T = CatalogItem> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_url: Option<String>,
     items: Vec<T>,
+    /// The projects of consoles Mango 0.7.0 does not know: it reads `items` alone, and never shows
+    /// a project it could not handle.
+    #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
+    more_items: Vec<T>,
+}
+
+impl<T> RemoteCatalogEnvelope<T> {
+    fn all(self) -> Vec<T> {
+        self.items.into_iter().chain(self.more_items).collect()
+    }
 }
 
 const INVALID_CATALOG: &str = "CATALOG_INVALID";

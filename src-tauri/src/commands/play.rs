@@ -2,6 +2,7 @@
 
 use crate::guards::*;
 use crate::launcher::AppState;
+use crate::models::GameEntry;
 use crate::{artwork, emulation, graphics, launcher};
 use tauri::{AppHandle, State};
 
@@ -46,6 +47,9 @@ pub async fn launch_game(
         return launcher::launch_game_process(app, game, minimize).await;
     }
 
+    // The player's files its manifest names there, those of the last preparation
+    game.launch_args = crate::updater::start_args(&game);
+
     // Apply Mango global graphics overrides automatically right before launching
     let game_for_gfx = game.clone();
     let gfx_res =
@@ -65,17 +69,17 @@ pub async fn launch_game(
     if let Some(program) = item.as_ref().and_then(|item| crate::recomp_setup::program(&game, item)) {
         game.exe_path = program.to_string_lossy().into_owned();
     }
+    let past_screen = config.direct_play && !project_screen.unwrap_or(false);
     let prepared = match &item {
-        Some(item) => crate::recomp_setup::prepare(&app, &game, item, &config).await,
+        Some(item) => crate::recomp_setup::prepare(&app, &game, item, &config, past_screen).await,
         None => crate::recomp_setup::Prepared::nothing(),
     };
     game.launch_env.extend(prepared.env);
 
     // Past the project's own screen, unless the player asks for it from the game's sheet
-    let direct_now = prepared.ready && config.direct_play && !project_screen.unwrap_or(false);
-    if direct_now {
+    if prepared.ready && past_screen {
         game.launch_env.extend(prepared.direct_env);
-        let direct = launcher::direct_args(&game);
+        let direct = launcher::direct_args(&game).into_iter().chain(prepared.disc_args).collect();
         game.launch_args = launcher::past_its_screen(game.launch_args, prepared.rom_arg, direct);
     }
 
@@ -129,7 +133,7 @@ pub async fn create_shortcut(
         let config = lock_recover(&state.config).clone();
         emulation::prepare_launch(&app, game, &config).await?
     } else {
-        game
+        GameEntry { launch_args: crate::updater::start_args(&game), ..game }
     };
     tokio::task::spawn_blocking(move || artwork::create_desktop_shortcut(&game, rounded_icon))
         .await

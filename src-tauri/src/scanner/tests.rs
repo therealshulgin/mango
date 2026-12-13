@@ -158,6 +158,37 @@ fn the_saves_of_a_port_are_found_under_the_name_of_its_program() {
 }
 
 #[test]
+fn a_game_that_starts_on_the_players_discs_asks_for_them_once() {
+    // Twin Snakes Recomp has nothing to build: its start names the two discs, the wizard finds them
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("someone/game-recomp", serde_json::json!({
+        "prepare": { "program": [exe("game")], "args": ["--prepare", "--disc1={input:disc1}"] },
+        "start": { "program": [exe("game")], "args": ["--play", "--disc1={input:disc1}", "--disc2={input:disc2}"] },
+        "inputs": [
+            { "id": "disc1", "label": "Disc 1", "role": "disc" },
+            { "id": "disc2", "label": "Disc 2", "role": "disc", "optional": true },
+        ],
+    }));
+    let installed = completed(scan_single_folder(&game).unwrap());
+    assert!(installed.needs_prepare);
+    // Started all the same, it is not told of a file called "{input:disc1}"
+    assert_eq!(crate::updater::start_args(&installed), ["--play"]);
+
+    let disc = r"F:\Discs\The {Twin} Snakes (Disc 1).iso".to_string();
+    let choice = crate::models::PrepareChoice { inputs: BTreeMap::from([("disc1".into(), disc.clone())]), ..Default::default() };
+    let given = GameEntry { needs_prepare: false, prepare_choice: Some(choice), ..installed };
+    assert_eq!(crate::updater::start_args(&given), ["--play".to_string(), format!("--disc1={disc}")]);
+    let scanned_again = merge_one(scan_single_folder(&game).unwrap(), Some(given));
+    assert!(!scanned_again.needs_prepare);
+    // One whose preparation alone wants files is as it was: built, it plays
+    let built = tmp.manifest_game("someone/other-recomp", serde_json::json!({
+        "prepare": { "program": [exe("game")], "args": ["{input:game}"] },
+        "inputs": [{ "id": "game", "label": "Dump" }],
+    }));
+    assert!(!completed(scan_single_folder(&built).unwrap()).needs_prepare);
+}
+
+#[test]
 fn a_dump_the_builder_kept_is_not_asked_for_again() {
     // Deleted once the game was built, it blocked the next update (R2-EXEC-03)
     let tmp = TempDir::new();

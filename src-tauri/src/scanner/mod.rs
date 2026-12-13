@@ -36,7 +36,7 @@ pub use self::discovery::{before_scan, reconcile_scan, scan_and_merge, sort_libr
 pub(crate) use self::manifest::{read_text_capped, MAX_MANIFEST_BYTES};
 pub use self::naming::infer_accent_and_platform_from_names;
 pub use self::paths::is_allowed_game_path;
-pub(crate) use self::paths::{fill_templates, game_folder, is_own_folder, path_key};
+pub(crate) use self::paths::{fill_templates, game_folder, is_own_folder, path_key, SHARED_LOCAL_DIRS};
 pub use self::paths::path_within;
 pub use self::presence::{files_missing, refresh_presence};
 
@@ -61,6 +61,17 @@ fn project_icon(game: &GameEntry, cover: &str) -> bool {
             .iter()
             .any(|dir| !dir.is_empty() && file.starts_with(dir.as_str()))
         && crate::artwork::catalog_cover(game).is_some()
+}
+
+/// What a game's folder alone does not tell: where its project keeps its saves, when the catalog
+/// knows, and that it starts on files the player has not given yet.
+pub(crate) fn completed(mut game: GameEntry) -> GameEntry {
+    if game.saves_dir.is_none() {
+        let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
+        game.saves_dir = item.and_then(|item| crate::recomp_setup::known_saves(&game, &item));
+    }
+    game.needs_prepare |= game.prepare_program.is_some() && crate::updater::waits_for_files(&game);
+    game
 }
 
 /// Carries user-owned fields (playtime, artwork, visibility, manual edits) from `prev` onto a fresh scan.
@@ -142,7 +153,7 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
             }
         }
     }
-    fresh
+    completed(fresh)
 }
 
 pub fn scan_single_folder(dir: &Path) -> Option<GameEntry> {

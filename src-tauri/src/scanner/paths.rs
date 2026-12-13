@@ -89,7 +89,7 @@ pub fn path_within(child: &Path, root: &Path) -> bool {
 /// First-level folders of `%LOCALAPPDATA%` that belong to Windows or to other programs. A recomp
 /// keeps its files in a folder of its own there (`{local}\heylisten\...`), never in one of these.
 #[cfg(windows)]
-pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
+pub(crate) const SHARED_LOCAL_DIRS: &[&str] = &[
     "microsoft", "packages", "programs", "temp", "google", "mozilla", "discord", "nvidia",
     "nvidia corporation", "amd", "intel", "steam", "comms", "connecteddevicesplatform",
     "crashdumps", "d3dscache", "virtualstore", "package cache", "pip", "npm-cache",
@@ -102,7 +102,7 @@ pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
 /// First-level folders of `~/.local/share` and `~/.config` that belong to the desktop or to other
 /// programs (lowercase): what some hold is started with the session, or by a terminal.
 #[cfg(not(windows))]
-pub(super) const SHARED_LOCAL_DIRS: &[&str] = &[
+pub(crate) const SHARED_LOCAL_DIRS: &[&str] = &[
     "applications", "autostart", "autostart-scripts", "bash-completion", "chromium", "containers", "dbus-1",
     "dconf", "discord", "environment.d", "evolution", "fish", "flatpak", "fontconfig", "fonts", "gnome-shell",
     "google-chrome", "gtk-2.0", "gtk-3.0", "gtk-4.0", "gvfs-metadata", "heroic", "hypr", "i3", "icons", "ibus",

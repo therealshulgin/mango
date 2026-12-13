@@ -31,7 +31,7 @@ import { useRuntime } from "./hooks/useRuntime";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
 import { api, baseName, isWebUrl, onPickerAwaited } from "./lib/api";
-import { gameKey, groupCatalog, installedGame, projectOf } from "./lib/catalogGroups";
+import { gameKey, groupCatalog, installedGame, projectOf, recompOf } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { follow } from "./lib/follow";
 import { skipsProjectScreen } from "./lib/direct";
@@ -40,7 +40,6 @@ import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import {
   PLATFORMS,
-  cartridgeId,
   countByPlatform,
   isConsoleShown,
   recompConsoles,
@@ -139,14 +138,14 @@ export default function App() {
     () => (detailGameId ? library.find((g) => g.id === detailGameId) ?? null : null),
     [library, detailGameId]
   );
-  /** An emulated game's recomp in the catalog, found by its cartridge ID. */
-  const detailRecomp = useMemo(() => {
-    if (detailGame?.adapter !== "emulated") return undefined;
-    const cart = detailGame.platform === "N64" ? cartridgeId(detailGame.rom?.game_code) : "";
-    return cart
-      ? catalog.find((item) => (item.n64_ids ?? []).includes(cart))
-      : undefined;
-  }, [detailGame, catalog]);
+  /** An emulated game's recomp, when the recomps of its console are on: installed, it shows. */
+  const detailRecomp = useMemo(
+    () =>
+      detailGame && recompConsoles(config).includes(detailGame.platform)
+        ? recompOf(detailGame, catalog)
+        : undefined,
+    [detailGame, catalog, config]
+  );
   const artworkGame = useMemo(
     () => (artworkGameId ? library.find((g) => g.id === artworkGameId) ?? null : null),
     [library, artworkGameId]

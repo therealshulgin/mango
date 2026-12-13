@@ -79,7 +79,7 @@ pub(super) fn upsert_installed(library: &mut Vec<GameEntry>, entry: GameEntry) -
             merged.id = id;
             merged
         }
-        None => entry,
+        None => crate::scanner::completed(entry),
     };
     kept.hidden = false;
     refresh_presence(&mut kept);

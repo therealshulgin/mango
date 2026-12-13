@@ -266,6 +266,10 @@ export interface CatalogItem {
   play_args?: string[];
   /** The player's own ROM the project looks for beside its exe: Mango finds it and puts it there. */
   rom?: { name: string; file: string; crc32: string; sha256?: string };
+  /** The player's own disc the project starts on, found in the dump folders and left there. */
+  disc?: { name: string; ids: string[]; formats?: string[]; args?: string[]; env?: Record<string, string> };
+  /** Where the project keeps its saves, when its folder says nothing of it. */
+  saves?: string[];
   /** How Mango sets the project up beyond its ROM: "snesrecomp", "dkc", "sdl2"... */
   setup?: string;
   /** The program that plays the game, when the one Mango would pick is not it. */

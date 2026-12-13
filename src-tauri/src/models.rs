@@ -432,6 +432,14 @@ pub struct CatalogItem {
     /// folders and puts it there. SNES recomps take one dump of their game and no other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rom: Option<RomWanted>,
+    /// The player's own disc the project starts on: Mango finds it in the dump folders, where it
+    /// stays, and tells the project where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disc: Option<DiscWanted>,
+    /// Where the project keeps its saves, when its own folder says nothing of it: the first of these
+    /// that is there. Written as in a manifest, `{install}`, `{config}` or `{local}` first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saves: Vec<String>,
     /// What Mango knows of how the project is set up beyond its ROM, a profile of `recomp_setup`:
     /// "snesrecomp" for the launcher RetroPortingToolKit's SNES recomps share, "dkc", "sdl2"...
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -464,6 +472,26 @@ pub struct RomWanted {
     /// Its SHA-256, when the project checks that too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+}
+
+/// The disc a GameCube recomp starts on, one per region most of the time, and how it is told of it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiscWanted {
+    /// What the player is asked for: "The Legend of Zelda: Twilight Princess (GameCube)".
+    pub name: String,
+    /// The six characters each disc it takes starts with, "GZ2P01", and the revision when only one
+    /// will do: "GALE01@2".
+    pub ids: Vec<String>,
+    /// The formats the project reads, when it does not read them all: "iso", "gcm"...
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub formats: Vec<String>,
+    /// What its program takes to start on the disc. `{disc}` is the disc's path, `{fullscreen}` is
+    /// `true` or `false`, `{fullscreen01}` is `1` or `0`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// The same in its environment, for a project that reads it there.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 
 /// The catalog in use (`catalog::current`).

@@ -1,6 +1,5 @@
 // The cover of a game: the one its other projects already have, else the square one of the
-// Nintendo eShop, or for the Nintendo 64 and the Super Nintendo the original box from the libretro
-// collection.
+// Nintendo eShop, or for the older consoles the original box from the libretro collection.
 
 import { normalized } from "./entries.mjs";
 
@@ -8,6 +7,8 @@ const HEADERS = { "User-Agent": "mango-catalog" };
 const BOXES = {
   N64: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts",
   SNES: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts",
+  GameCube: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts",
+  "Wii U": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Wii_U/master/Named_Boxarts",
 };
 
 async function eshopCover(name, platform) {

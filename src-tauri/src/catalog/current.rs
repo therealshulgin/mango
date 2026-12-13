@@ -129,7 +129,8 @@ pub fn offered() -> CatalogResponse {
 /// A catalog the player added, on top of Mango's: it may present a project anew and bring others,
 /// never withdraw or redirect one. What Mango recommends stays Mango's word, and what it starts a
 /// game with. A project Mango knows under another name is no other project: its games would be
-/// prepared and started as the added list says, those of a project withdrawn included.
+/// prepared and started as the added list says, those of a project withdrawn included. A project it
+/// brings never learns where the player's discs are, nor names a folder outside its own.
 pub(super) fn merge_catalog(mango: Vec<CatalogItem>, added: Vec<CatalogItem>) -> Vec<CatalogItem> {
     let mut merged = mango;
     for item in added {
@@ -137,11 +138,15 @@ pub(super) fn merge_catalog(mango: Vec<CatalogItem>, added: Vec<CatalogItem>) ->
             Some(at) => {
                 let known = &merged[at];
                 let (recommended, play_args) = (known.recommended, known.play_args.clone());
-                let item = CatalogItem { recommended, play_args, added: false, ..item };
+                let (disc, saves) = (known.disc.clone(), known.saves.clone());
+                let item = CatalogItem { recommended, play_args, disc, saves, added: false, ..item };
                 merged[at] = presented_anew(known, item);
             }
             None if folder_taken(&merged, &item) || listed_or_withdrawn(&merged, &item.repo).is_some() => {}
-            None => merged.push(CatalogItem { recommended: false, added: true, ..item }),
+            None => {
+                let item = CatalogItem { recommended: false, disc: None, saves: Vec::new(), added: true, ..item };
+                merged.push(item);
+            }
         }
     }
     merged

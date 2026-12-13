@@ -1,3 +1,4 @@
+import { cartridgeId } from "./platforms";
 import type { CatalogItem, CatalogItemStatus, GameEntry } from "../types/mango";
 
 /** Every catalog project of one game on one console. */
@@ -54,6 +55,20 @@ export function projectOf(game: GameEntry, catalog: CatalogItem[]): string | nul
     game.repo?.split("/").pop() ||
     null;
   return project && normalizedTitle(project) !== normalizedTitle(game.name) ? project : null;
+}
+
+/**
+ * The recomp of an emulated game, as the player has it: the same cartridge on the N64, whatever its
+ * region, or a project that starts on this very disc of theirs on the GameCube.
+ */
+export function recompOf(game: GameEntry, catalog: CatalogItem[]): CatalogItem | undefined {
+  const code = game.rom?.game_code?.toUpperCase();
+  if (game.adapter !== "emulated" || !code) return undefined;
+  if (game.platform === "GameCube") {
+    return catalog.find((item) => item.disc?.ids.some((id) => id.split("@")[0] === code));
+  }
+  const cart = game.platform === "N64" ? cartridgeId(code) : "";
+  return cart ? catalog.find((item) => item.n64_ids?.includes(cart)) : undefined;
 }
 
 /** The project's author: owner of its repository. */

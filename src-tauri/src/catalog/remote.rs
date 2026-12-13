@@ -45,7 +45,8 @@ fn read_items(values: Vec<serde_json::Value>) -> Result<Vec<CatalogItem>, String
 pub(super) fn parse_catalog_json(raw: &str) -> Result<(Vec<CatalogItem>, Option<String>), String> {
     let raw = raw.trim_start_matches('\u{feff}');
     if let Ok(env) = serde_json::from_str::<RemoteCatalogEnvelope<serde_json::Value>>(raw) {
-        return Ok((read_items(env.items)?, env.updated_at));
+        let updated_at = env.updated_at.clone();
+        return Ok((read_items(env.all())?, updated_at));
     }
     if let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(raw) {
         return Ok((read_items(list)?, None));
@@ -62,11 +63,8 @@ pub(super) fn read_copy(path: &Path, url: &str) -> Option<Published> {
     if kept.source_url.as_deref() != Some(url) {
         return None;
     }
-    Some(Published {
-        items: read_items(kept.items).ok()?,
-        updated_at: kept.updated_at,
-        live: false,
-    })
+    let updated_at = kept.updated_at.clone();
+    Some(Published { items: read_items(kept.all()).ok()?, updated_at, live: false })
 }
 
 pub(super) fn keep_copy(path: &Path, url: &str, catalog: &Published) {
@@ -74,6 +72,7 @@ pub(super) fn keep_copy(path: &Path, url: &str, catalog: &Published) {
         updated_at: catalog.updated_at.clone(),
         source_url: Some(url.to_string()),
         items: catalog.items.clone(),
+        more_items: Vec::new(),
     };
     let written = serde_json::to_string_pretty(&copy)
         .map_err(|e| e.to_string())

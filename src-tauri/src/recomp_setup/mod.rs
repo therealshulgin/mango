@@ -1,5 +1,5 @@
-//! What Mango sets up in a recomp's folder before starting it, for the player: the one dump of
-//! its game it was built from, the controller, and the program that plays it.
+//! What Mango sets up before starting a recomp, for the player: the one dump of its game it was built
+//! from, the disc it starts on, the controller, and the program that plays it.
 //!
 //! SNES recomps take one dump of their game and refuse any other. Mango finds it in the dump
 //! folders by the CRC-32 its catalog entry gives, checks it as the project will, and puts it
@@ -7,9 +7,12 @@
 //! one: started past its launcher, the game plays at once. Many of their launchers also give
 //! player 1 the keyboard; with a controller plugged in, Mango gives it the controller, in the file
 //! each project reads (`Setup`).
+//!
+//! GameCube recomps read their game from its disc, left where it is: Mango finds it by its code and
+//! tells the project where it is (`disc`).
 
 use crate::ini_editor::{read_ini_map, write_ini_updates};
-use crate::models::{CatalogItem, GameEntry, MangoConfig, RomWanted};
+use crate::models::{CatalogItem, DiscWanted, GameEntry, MangoConfig, RomWanted};
 use crate::updater::{emit_progress, emit_warning, ProgressText};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -19,12 +22,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::AppHandle;
 
+mod disc;
 mod pads;
 mod rom;
+mod saves;
 
+pub use self::disc::is_sound as is_sound_disc;
 use self::pads::give_player_one;
 pub use self::rom::is_sound;
 use self::rom::{name_rom_in_cfg, place_rom};
+pub use self::saves::{is_place as is_saves_place, known as known_saves};
 
 /// What Mango knows of how a project is set up beyond its ROM, named by its catalog entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,7 +125,7 @@ async fn import_rom(exe: &Path, rom: &Path) -> bool {
 /// What a launch takes from the setup.
 #[derive(Debug)]
 pub struct Prepared {
-    /// False when its ROM is wanted and missing: the project's own screen then asks for it.
+    /// False when its ROM or its disc is wanted and missing: the project's own screen then asks for it.
     pub ready: bool,
     /// The game's environment, every time.
     pub env: Vec<(String, String)>,
@@ -126,16 +133,19 @@ pub struct Prepared {
     pub direct_env: Vec<(String, String)>,
     /// Its ROM, for a program that is told of it then.
     pub rom_arg: Option<String>,
+    /// What starts it on its disc.
+    pub disc_args: Vec<String>,
 }
 
 impl Prepared {
     pub fn nothing() -> Self {
-        Prepared { ready: true, env: Vec::new(), direct_env: Vec::new(), rom_arg: None }
+        Prepared { ready: true, env: Vec::new(), direct_env: Vec::new(), rom_arg: None, disc_args: Vec::new() }
     }
 }
 
-/// Sets up `game`, a project of `item`, before it starts: its controller, then its ROM.
-pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, config: &MangoConfig) -> Prepared {
+/// Sets up `game`, a project of `item`, before it starts: its controller, then its ROM or its disc,
+/// which only a game started `direct`, past the project's own screen, is told of.
+pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, config: &MangoConfig, direct: bool) -> Prepared {
     let mut prepared = Prepared::nothing();
     let Some(dir) = Path::new(&game.exe_path).parent().filter(|d| d.is_dir()).map(Path::to_path_buf) else {
         return prepared;
@@ -148,6 +158,17 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         }
         if setup.skipped_by_variable() {
             prepared.direct_env.push(("SNESRECOMP_NO_LAUNCHER".into(), "1".into()));
+        }
+    }
+    if let Some(wanted) = item.disc.as_ref().filter(|_| direct) {
+        match disc::look_for(app, game, wanted, &config.dump_dirs).await {
+            Some(found) => {
+                let full_screen = config.global_graphics.display_mode != "windowed";
+                let (args, env) = disc::told(wanted, &found, full_screen);
+                prepared.disc_args = args;
+                prepared.direct_env.extend(env);
+            }
+            None => prepared.ready = false,
         }
     }
     let Some(wanted) = item.rom.clone().filter(is_sound) else {

@@ -358,6 +358,11 @@ export const fr = {
   "progress.romSearch": "Recherche de la ROM...",
   "progress.romFound": "ROM trouvée : {rom}",
   "progress.romMissing": "ROM introuvable dans les dossiers de dumps : {rom}",
+  "progress.discSearch": "Recherche du disque...",
+  "progress.discFound": "Disque trouvé : {disc}",
+  "progress.discMissing": "Disque introuvable dans les dossiers de dumps : {disc}",
+  "progress.discOther": "{file} ne convient pas. Disque attendu : {disc}",
+  "progress.discUnreadable": "{file} : format non lu par ce projet. Formats acceptés : {formats}",
 
   // Toasts & Errors
   "toast.initError": "Erreur d'initialisation : {err}",

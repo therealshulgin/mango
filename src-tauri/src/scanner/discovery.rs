@@ -216,7 +216,7 @@ fn merge_found(found: GameEntry, prev: Option<GameEntry>) -> GameEntry {
         merged.needs_prepare = false;
         merged.prepared_version = merged.installed_version.clone();
     }
-    merged
+    completed(merged)
 }
 
 fn same_program(a: &GameEntry, b: &GameEntry) -> bool {
