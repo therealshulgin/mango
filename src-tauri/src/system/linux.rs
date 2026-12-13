@@ -154,6 +154,13 @@ pub(crate) fn prepare_window() {
     let _ = SET_FOR_THE_WINDOW.set(set.collect());
 }
 
+/// Whether WebKit draws the window without the graphics card, by Mango's choice or the player's.
+pub(crate) fn plain_window() -> bool {
+    ["WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty() && value != "0"))
+}
+
 /// What Mango's AppImage sets for Mango alone, besides the lists of folders it adds its own to.
 const MANGO_ONLY: [&str; 17] = [
     "APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_PIXBUF_MODULE_FILE", "GIO_EXTRA_MODULES", "GSETTINGS_SCHEMA_DIR",

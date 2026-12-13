@@ -2,10 +2,10 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { readPadsThroughMango } from "./lib/linuxPads";
-import { LINUX } from "./lib/system";
+import { prepareWebKit } from "./lib/webkit";
 import "./index.css";
 
-if (LINUX) document.documentElement.dataset.system = "linux";
+prepareWebKit();
 readPadsThroughMango();
 
 // The published app is no web page: reloaded, it lost sight of the install or the preparation

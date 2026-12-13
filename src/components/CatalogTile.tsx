@@ -150,45 +150,47 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
       {/* Square cover, like the library tiles */}
       <div
         data-nav-cover=""
-        className="relative w-full aspect-square rounded-[22px] overflow-hidden select-none tile-idle"
+        className="relative w-full aspect-square rounded-[22px] select-none tile-idle"
         style={{
           background: `linear-gradient(145deg, ${item.accent_color}33 0%, var(--bg-surface) 100%)`,
         }}
         title={details || undefined}
       >
-        {showCover ? (
-          // Loaded right away, not lazily: one visit keeps every cover for offline use
-          <CoverArt
-            sources={[api.thumbUrl(item.cover_url!), item.cover_url!]}
-            alt={item.name}
-            remote
-            onError={() => setCoverFailed(true)}
-          />
-        ) : (
-          <div
-            className="w-full h-full flex flex-col justify-end p-4 relative overflow-hidden"
-            style={{
-              background: `linear-gradient(145deg, ${item.accent_color} 0%, #141821 100%)`,
-            }}
-          >
-            <div
-              className="absolute -right-8 -top-8 w-32 h-32 rounded-full opacity-25 blur-xl"
-              style={{ background: "#ffffff" }}
+        <div className="absolute inset-0 rounded-[inherit] overflow-hidden">
+          {showCover ? (
+            // Loaded right away, not lazily: one visit keeps every cover for offline use
+            <CoverArt
+              sources={[api.thumbUrl(item.cover_url!), item.cover_url!]}
+              alt={item.name}
+              remote
+              onError={() => setCoverFailed(true)}
             />
-            <div className="text-4xl font-black tracking-tighter text-white/25">
-              {initials}
+          ) : (
+            <div
+              className="w-full h-full flex flex-col justify-end p-4 relative overflow-hidden"
+              style={{
+                background: `linear-gradient(145deg, ${item.accent_color} 0%, #141821 100%)`,
+              }}
+            >
+              <div
+                className="absolute -right-8 -top-8 w-32 h-32 rounded-full opacity-25 blur-xl"
+                style={{ background: "#ffffff" }}
+              />
+              <div className="text-4xl font-black tracking-tighter text-white/25">
+                {initials}
+              </div>
+              <div className="text-sm font-extrabold leading-snug text-white drop-shadow-sm line-clamp-2">
+                {item.name}
+              </div>
             </div>
-            <div className="text-sm font-extrabold leading-snug text-white drop-shadow-sm line-clamp-2">
-              {item.name}
-            </div>
-          </div>
-        )}
+          )}
 
-        <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/55 to-transparent pointer-events-none" />
-        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/55 text-white backdrop-blur-md">
-          {item.platform}
-        </span>
-        {badge && <div className="absolute top-2.5 right-2.5">{badge}</div>}
+          <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/55 to-transparent pointer-events-none" />
+          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/55 text-white backdrop-blur-md">
+            {item.platform}
+          </span>
+          {badge && <div className="absolute top-2.5 right-2.5">{badge}</div>}
+        </div>
       </div>
 
       {/* Title, project, version */}

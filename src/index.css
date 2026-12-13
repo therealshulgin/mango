@@ -73,6 +73,9 @@
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+[data-system="linux"] img:not([data-there]) {
+  visibility: hidden;
+}
 [data-system="linux"] {
   --bg-glass: rgba(24, 28, 36, 0.96);
 }
@@ -134,6 +137,50 @@ body,
 [data-nav-tile]:has([data-nav-main]:focus-visible) [data-nav-cover] {
   animation: switch2RingPulse 2.4s ease-in-out infinite;
   transform: translateY(-6px) scale(1.045);
+}
+/* WebKit, on Linux, paints the whole tile again for each image of a shadow that changes: at 6 to 50
+   images a second, all the time a controller is in hand. There, the ring's two colours are painted
+   once, and fade one into the other */
+@keyframes ringFade {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+[data-system="linux"]
+  :is(
+    .tile-focused,
+    [data-nav-tile][data-nav-on] [data-nav-cover],
+    [data-nav-tile]:has([data-nav-main]:focus-visible) [data-nav-cover]
+  ) {
+  animation: none;
+  box-shadow: var(--shadow-tile);
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    will-change: opacity;
+    animation: ringFade 2.4s ease-in-out infinite;
+  }
+  &::before {
+    box-shadow:
+      0 0 0 3.5px var(--focus-glow-a),
+      0 0 22px 2px rgba(56, 232, 255, 0.45);
+  }
+  &::after {
+    box-shadow:
+      0 0 0 4.5px var(--focus-glow-b),
+      0 0 28px 4px rgba(255, 107, 74, 0.42);
+    animation-delay: -1.2s;
+  }
+  [data-plain] &::before {
+    animation: none;
+  }
+  [data-plain] &::after {
+    content: none;
+  }
 }
 /* The ring already shows what A presses */
 [data-nav-tile]:focus,

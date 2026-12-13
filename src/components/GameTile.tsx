@@ -144,127 +144,129 @@ export const GameTile: React.FC<GameTileProps> = ({
           onFocus();
           onOpenDetails();
         }}
-        className={`relative ${dimClass} rounded-[26px] overflow-hidden cursor-pointer select-none transition-all duration-200 ${
+        className={`relative ${dimClass} rounded-[26px] cursor-pointer select-none transition-all duration-200 ${
           focused ? "tile-focused z-10" : "tile-idle"
         } ${game.offline ? "opacity-60 grayscale-[35%]" : ""}`}
         style={{
           background: `linear-gradient(145deg, ${game.accent_color}33 0%, var(--bg-surface) 100%)`,
         }}
       >
-        {imgSources.length > 0 ? (
-          <CoverArt sources={imgSources} alt={game.name} onError={handleImageError} />
-        ) : (
-          <div
-            className="w-full h-full flex flex-col justify-between p-5 relative overflow-hidden"
-            style={{
-              background: `linear-gradient(145deg, ${game.accent_color} 0%, #141821 100%)`,
-            }}
-          >
+        <div className="absolute inset-0 rounded-[inherit] overflow-hidden">
+          {imgSources.length > 0 ? (
+            <CoverArt sources={imgSources} alt={game.name} onError={handleImageError} />
+          ) : (
             <div
-              className="absolute -right-8 -top-8 w-36 h-36 rounded-full opacity-25 blur-xl"
-              style={{ background: "#ffffff" }}
-            />
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/30 text-white/95 backdrop-blur-sm">
-                  {game.platform}
+              className="w-full h-full flex flex-col justify-between p-5 relative overflow-hidden"
+              style={{
+                background: `linear-gradient(145deg, ${game.accent_color} 0%, #141821 100%)`,
+              }}
+            >
+              <div
+                className="absolute -right-8 -top-8 w-36 h-36 rounded-full opacity-25 blur-xl"
+                style={{ background: "#ffffff" }}
+              />
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/30 text-white/95 backdrop-blur-sm">
+                    {game.platform}
+                  </span>
+                  {emulated && (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/30 text-white/95 backdrop-blur-sm">
+                      {t(lang, "tile.emulation")}
+                    </span>
+                  )}
                 </span>
-                {emulated && (
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/30 text-white/95 backdrop-blur-sm">
-                    {t(lang, "tile.emulation")}
+                {game.installed_version && !updateInfo?.has_update && (
+                  <span className="text-[11px] font-semibold text-white/80 tabular-nums">
+                    v{game.installed_version.split("+")[0].replace(/^v/i, "")}
                   </span>
                 )}
+              </div>
+              <div className="text-5xl font-black tracking-tighter text-white/25 select-none">
+                {initials}
+              </div>
+              <div className="text-base font-extrabold leading-snug text-white drop-shadow-sm line-clamp-2">
+                {game.name}
+              </div>
+            </div>
+          )}
+
+          {/* Top badges overlay when cover image is shown */}
+          {imgSources.length > 0 && (
+            <>
+              <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent pointer-events-none" />
+              <div className="absolute top-3 left-3 flex flex-col items-start gap-1.5">
+                <span className="flex items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/55 text-white backdrop-blur-md">
+                    {game.platform}
+                  </span>
+                  {emulated && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/55 text-white backdrop-blur-md">
+                      {t(lang, "tile.emulation")}
+                    </span>
+                  )}
+                </span>
+                {projectLabel && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/55 text-white backdrop-blur-md max-w-[160px] truncate">
+                    {projectLabel}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* Update available pill */}
+          {updateInfo?.has_update && (
+            <div
+              title={t(lang, "tile.updateTooltip", {
+                ver: updateInfo.latest_version,
+              })}
+              className="absolute top-3 right-3 px-2 py-0.5 rounded-full text-[10px] font-bold text-white flex items-center gap-1 shadow-lg"
+              style={{ background: "var(--danger-solid)" }}
+            >
+              <ArrowUpCircle className="w-3 h-3" />
+              <span>{t(lang, "tile.updatePill")}</span>
+            </div>
+          )}
+
+          {/* Running / Offline / Needs Prepare indicator */}
+          {running ? (
+            <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-emerald-700/95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
+              <Play className="w-3.5 h-3.5 fill-current animate-pulse" />
+              <span>{t(lang, "tile.running")}</span>
+            </div>
+          ) : game.offline ? (
+            <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-black/80 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
+              {game.missing_files ? (
+                <FileWarning className="w-3.5 h-3.5" />
+              ) : (
+                <HardDrive className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {t(lang, game.missing_files ? "tile.missingFiles" : "tile.offline")}
               </span>
-              {game.installed_version && !updateInfo?.has_update && (
-                <span className="text-[11px] font-semibold text-white/80 tabular-nums">
-                  v{game.installed_version.split("+")[0].replace(/^v/i, "")}
+            </div>
+          ) : game.needs_prepare ? (
+            <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-amber-400/95 text-slate-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
+              <Hammer className="w-3.5 h-3.5" />
+              <span>{t(lang, "tile.needsPrepare")}</span>
+            </div>
+          ) : null}
+
+          {/* Bottom subtle metadata bar when focused and not running */}
+          {focused && !running && !game.offline && !game.needs_prepare && (
+            <div className="absolute inset-x-0 bottom-0 pt-8 pb-2.5 px-3.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent flex items-end justify-between">
+              <span className="text-[11px] font-semibold text-white/90 tabular-nums">
+                {formatPlaytime(game.playtime_seconds, lang)}
+              </span>
+              {game.installed_version && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/55 text-white backdrop-blur-md tabular-nums">
+                  {game.installed_version.split("+")[0]}
                 </span>
               )}
             </div>
-            <div className="text-5xl font-black tracking-tighter text-white/25 select-none">
-              {initials}
-            </div>
-            <div className="text-base font-extrabold leading-snug text-white drop-shadow-sm line-clamp-2">
-              {game.name}
-            </div>
-          </div>
-        )}
-
-        {/* Top badges overlay when cover image is shown */}
-        {imgSources.length > 0 && (
-          <>
-            <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent pointer-events-none" />
-            <div className="absolute top-3 left-3 flex flex-col items-start gap-1.5">
-              <span className="flex items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-black/55 text-white backdrop-blur-md">
-                  {game.platform}
-                </span>
-                {emulated && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/55 text-white backdrop-blur-md">
-                    {t(lang, "tile.emulation")}
-                  </span>
-                )}
-              </span>
-              {projectLabel && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/55 text-white backdrop-blur-md max-w-[160px] truncate">
-                  {projectLabel}
-                </span>
-              )}
-            </div>
-          </>
-        )}
-
-        {/* Update available pill */}
-        {updateInfo?.has_update && (
-          <div
-            title={t(lang, "tile.updateTooltip", {
-              ver: updateInfo.latest_version,
-            })}
-            className="absolute top-3 right-3 px-2 py-0.5 rounded-full text-[10px] font-bold text-white flex items-center gap-1 shadow-lg"
-            style={{ background: "var(--danger-solid)" }}
-          >
-            <ArrowUpCircle className="w-3 h-3" />
-            <span>{t(lang, "tile.updatePill")}</span>
-          </div>
-        )}
-
-        {/* Running / Offline / Needs Prepare indicator */}
-        {running ? (
-          <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-emerald-700/95 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
-            <Play className="w-3.5 h-3.5 fill-current animate-pulse" />
-            <span>{t(lang, "tile.running")}</span>
-          </div>
-        ) : game.offline ? (
-          <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-black/80 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
-            {game.missing_files ? (
-              <FileWarning className="w-3.5 h-3.5" />
-            ) : (
-              <HardDrive className="w-3.5 h-3.5" />
-            )}
-            <span>
-              {t(lang, game.missing_files ? "tile.missingFiles" : "tile.offline")}
-            </span>
-          </div>
-        ) : game.needs_prepare ? (
-          <div className="absolute inset-x-3 bottom-3 px-3 py-1.5 rounded-2xl bg-amber-400/95 text-slate-950 text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-lg backdrop-blur-md">
-            <Hammer className="w-3.5 h-3.5" />
-            <span>{t(lang, "tile.needsPrepare")}</span>
-          </div>
-        ) : null}
-
-        {/* Bottom subtle metadata bar when focused and not running */}
-        {focused && !running && !game.offline && !game.needs_prepare && (
-          <div className="absolute inset-x-0 bottom-0 pt-8 pb-2.5 px-3.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent flex items-end justify-between">
-            <span className="text-[11px] font-semibold text-white/90 tabular-nums">
-              {formatPlaytime(game.playtime_seconds, lang)}
-            </span>
-            {game.installed_version && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/55 text-white backdrop-blur-md tabular-nums">
-                {game.installed_version.split("+")[0]}
-              </span>
-            )}
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Grid mode always shows compact title below */}

@@ -86,7 +86,14 @@ pub fn run() {
         running: Arc::new(Mutex::new(HashMap::new())),
     };
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Known to the page before its first image: src/lib/webkit.ts
+    #[cfg(not(windows))]
+    let builder = match system::plain_window() {
+        true => builder.plugin(tauri::plugin::Builder::<_>::new("plain").js_init_script("window.mangoPlain = true").build()),
+        false => builder,
+    };
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(app_state)
