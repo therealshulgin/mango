@@ -103,7 +103,7 @@ pub fn open_folder(state: State<AppState>, path: String) -> Result<(), String> {
 #[cfg(not(windows))]
 #[tauri::command]
 pub fn open_link(url: String) -> Result<(), String> {
-    let page = reqwest::Url::parse(&url).ok().filter(|url| matches!(url.scheme(), "https" | "http"));
+    let page = reqwest::Url::parse(&url).ok().filter(|url| url.scheme() == "https");
     let page = page.ok_or("PATH_NOT_ALLOWED")?;
     crate::system::open(page.as_str().as_ref()).map_err(|e| e.to_string())
 }

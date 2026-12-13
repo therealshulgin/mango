@@ -6,7 +6,7 @@ interface CoverArtProps {
   alt: string;
   /** Every source failed to load. */
   onError?: () => void;
-  /** Remote catalog covers: decoded off the main thread and fetched without a referrer. */
+  /** Catalog covers, many at once: decoded off the main thread. */
   remote?: boolean;
 }
 
@@ -33,7 +33,7 @@ export const CoverArt: React.FC<CoverArtProps> = ({ sources, alt, onError, remot
   const common = {
     src,
     draggable: false,
-    ...(remote ? { decoding: "async" as const, referrerPolicy: "no-referrer" as const } : {}),
+    ...(remote ? { decoding: "async" as const } : {}),
   };
 
   if (!wide) {

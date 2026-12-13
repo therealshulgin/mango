@@ -160,7 +160,7 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
           {showCover ? (
             // Loaded right away, not lazily: one visit keeps every cover for offline use
             <CoverArt
-              sources={[api.thumbUrl(item.cover_url!), item.cover_url!]}
+              sources={[api.thumbUrl(item.cover_url!)]}
               alt={item.name}
               remote
               onError={() => setCoverFailed(true)}

@@ -6,7 +6,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
 use image::ImageDecoder;
 use std::sync::OnceLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
 
 /// Raised whenever thumbnails are made differently, so that older copies are no longer served.
@@ -19,8 +19,11 @@ const SIDE_STEP: u32 = 64;
 const DEFAULT_SIDE: u32 = 512;
 /// Indistinguishable from the original at tile size, for a fraction of its weight.
 const JPEG_QUALITY: u8 = 82;
-/// Past this many files, the oldest thumbnails are removed when Mango starts.
-const MAX_CACHED: usize = 1500;
+/// Past this weight, the thumbnails shown the longest ago are removed when Mango starts. It was 1,500
+/// files: a library of 2,000 games lost its first ones at every start, and made them again.
+const MAX_CACHED_BYTES: u64 = 512 * 1024 * 1024;
+/// How often a thumbnail shown again is marked so on the disk.
+const MARK_EVERY: Duration = Duration::from_secs(24 * 3600);
 /// Catalog cover URLs are capped at 600 characters, local paths are shorter still.
 const MAX_SOURCE_LEN: usize = 2048;
 
@@ -160,13 +163,26 @@ fn make_thumbnail(bytes: &[u8], side: u32) -> Result<Thumbnail, String> {
 
 async fn read_cached(dir: &Path, key: &str) -> Option<Thumbnail> {
     for (mime, ext) in FORMATS {
-        if let Ok(bytes) = tokio::fs::read(dir.join(format!("{}.{}", key, ext))).await {
+        let path = dir.join(format!("{}.{}", key, ext));
+        if let Ok(bytes) = tokio::fs::read(&path).await {
             if !bytes.is_empty() {
+                mark_shown(path);
                 return Some(Thumbnail { bytes, mime });
             }
         }
     }
     None
+}
+
+/// Dates a thumbnail shown again, at most once a day: the cache loses those shown the longest ago.
+fn mark_shown(path: PathBuf) {
+    tokio::task::spawn_blocking(move || {
+        let now = SystemTime::now();
+        let shown = fs::metadata(&path).and_then(|meta| meta.modified());
+        if shown.is_ok_and(|at| now.duration_since(at).is_ok_and(|ago| ago > MARK_EVERY)) {
+            let _ = fs::File::options().write(true).open(&path).and_then(|file| file.set_modified(now));
+        }
+    });
 }
 
 /// Keeps a thumbnail. One that cannot be written is still served.
@@ -260,31 +276,31 @@ async fn local_thumbnail_in(dir: PathBuf, path: PathBuf, side: u32) -> Result<Th
     .map_err(|e| e.to_string())?
 }
 
-/// Keeps the cache bounded: past its size, the oldest thumbnails go. Returns how many went.
+/// Keeps the cache bounded: past its size, the thumbnails shown the longest ago go. Returns how many
+/// went.
 pub fn prune_thumbnails() -> usize {
-    prune_in(&crate::config::thumbs_dir(), MAX_CACHED)
+    prune_in(&crate::config::thumbs_dir(), MAX_CACHED_BYTES)
 }
 
-fn prune_in(dir: &Path, keep: usize) -> usize {
+fn prune_in(dir: &Path, keep: u64) -> usize {
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
     };
-    let mut files: Vec<(SystemTime, PathBuf)> = entries
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
         .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .map(|e| {
-            let modified = e.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH);
-            (modified, e.path())
-        })
+        .filter_map(|e| Some((e.metadata().ok().filter(|m| m.is_file())?, e.path())))
+        .map(|(meta, path)| (meta.modified().unwrap_or(UNIX_EPOCH), meta.len(), path))
         .collect();
-    if files.len() <= keep {
-        return 0;
-    }
-    // Newest first: past `keep` are the oldest
+    // The last shown first: those past `keep` go
     files.sort_by(|a, b| b.0.cmp(&a.0));
-    files[keep..]
+    let mut kept = 0u64;
+    files
         .iter()
-        .filter(|(_, path)| fs::remove_file(path).is_ok())
+        .filter(|(_, size, _)| {
+            kept = kept.saturating_add(*size);
+            kept > keep
+        })
+        .filter(|(_, _, path)| fs::remove_file(path).is_ok())
         .count()
 }
 
@@ -482,25 +498,34 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn the_cache_keeps_its_newest_thumbnails() {
+    #[tokio::test]
+    async fn the_cache_keeps_the_thumbnails_last_shown() {
         let dir = temp_dir("prune");
         let now = SystemTime::now();
         for i in 0..5u64 {
             let path = dir.join(format!("{}.jpg", i));
-            fs::write(&path, b"x").unwrap();
+            fs::write(&path, b"0123456789").unwrap();
             let file = fs::File::options().write(true).open(&path).unwrap();
-            file.set_modified(now - Duration::from_secs(1000 * (5 - i))).unwrap();
+            file.set_modified(now - MARK_EVERY * (6 - i as u32)).unwrap();
         }
-        assert_eq!(prune_in(&dir, 3), 2);
+        // The oldest is shown again
+        assert!(read_cached(&dir, "0").await.is_some());
+        for _ in 0..100 {
+            let shown = fs::metadata(dir.join("0.jpg")).unwrap().modified().unwrap();
+            if now.duration_since(shown).map_or(true, |ago| ago < MARK_EVERY) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(prune_in(&dir, 35), 2);
         let mut left: Vec<String> = fs::read_dir(&dir)
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
             .collect();
         left.sort();
-        assert_eq!(left, ["2.jpg", "3.jpg", "4.jpg"]);
-        assert_eq!(prune_in(&dir, 3), 0);
+        assert_eq!(left, ["0.jpg", "3.jpg", "4.jpg"]);
+        assert_eq!(prune_in(&dir, 35), 0);
         let _ = fs::remove_dir_all(&dir);
     }
 

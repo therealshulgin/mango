@@ -61,16 +61,21 @@ export const GameTile: React.FC<GameTileProps> = ({
     };
   }, [game.cover_path, game.icon_path]);
 
+  const candidateRef = useRef<string | null | undefined>(null);
+  candidateRef.current = game.cover_path || game.icon_path;
+
   const handleImageError = () => {
-    const candidate = game.cover_path || game.icon_path;
+    const candidate = candidateRef.current;
     if (!candidate || imgSources.some((s) => s.startsWith("data:"))) {
       setImgSources([]);
       return;
     }
+    // Unless the game was given another cover meanwhile
+    const show = (sources: string[]) => candidateRef.current === candidate && setImgSources(sources);
     api
       .readImageDataUrl(candidate)
-      .then((d) => setImgSources([d]))
-      .catch(() => setImgSources([]));
+      .then((d) => show([d]))
+      .catch(() => show([]));
   };
 
   const emulated = game.adapter === "emulated";

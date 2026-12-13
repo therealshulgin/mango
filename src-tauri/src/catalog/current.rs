@@ -2,6 +2,7 @@
 //! whichever is the most recent; the one the player added, if any, completes it.
 
 use super::*;
+use super::lookup::listed_or_withdrawn;
 
 static CURRENT: RwLock<Option<Arc<CatalogResponse>>> = RwLock::new(None);
 /// One refresh at a time: the one asked for last is the one that stays.
@@ -126,17 +127,21 @@ pub fn offered() -> CatalogResponse {
 }
 
 /// A catalog the player added, on top of Mango's: it may present a project anew and bring others,
-/// never withdraw or redirect one. What Mango recommends stays Mango's word.
+/// never withdraw or redirect one. What Mango recommends stays Mango's word, and what it starts a
+/// game with. A project Mango knows under another name is no other project: its games would be
+/// prepared and started as the added list says, those of a project withdrawn included.
 pub(super) fn merge_catalog(mango: Vec<CatalogItem>, added: Vec<CatalogItem>) -> Vec<CatalogItem> {
     let mut merged = mango;
     for item in added {
-        let at = merged.iter().position(|x| x.id.eq_ignore_ascii_case(&item.id));
-        let recommended = at.is_some_and(|at| merged[at].recommended);
-        let item = CatalogItem { recommended, added: at.is_none(), ..item };
-        match at {
-            Some(at) => merged[at] = presented_anew(&merged[at], item),
-            None if folder_taken(&merged, &item) => {}
-            None => merged.push(item),
+        match merged.iter().position(|x| x.id.eq_ignore_ascii_case(&item.id)) {
+            Some(at) => {
+                let known = &merged[at];
+                let (recommended, play_args) = (known.recommended, known.play_args.clone());
+                let item = CatalogItem { recommended, play_args, added: false, ..item };
+                merged[at] = presented_anew(known, item);
+            }
+            None if folder_taken(&merged, &item) || listed_or_withdrawn(&merged, &item.repo).is_some() => {}
+            None => merged.push(CatalogItem { recommended: false, added: true, ..item }),
         }
     }
     merged

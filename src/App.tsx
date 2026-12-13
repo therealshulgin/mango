@@ -959,7 +959,7 @@ export default function App() {
             handleInstallCatalog(item, dir);
           }}
           onOpenWebsite={(url) => {
-            if (!isWebUrl(url, true)) {
+            if (!isWebUrl(url)) {
               showToast(t(lang, "cat.invalidUrl"));
               return;
             }

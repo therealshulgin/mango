@@ -98,6 +98,13 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
       runSearch(query, "nintendo");
     } else if (source === "steamgriddb" && hasApiKey && query.trim()) {
       runSearch(query, "steamgriddb");
+    } else {
+      // Nothing to search with: the other source's covers do not stay
+      searchSeqRef.current++;
+      setGames([]);
+      setAssets([]);
+      setError(null);
+      setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, game.id]);
@@ -423,7 +430,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
                     }}
                   >
                     <img
-                      src={asset.thumb}
+                      src={api.thumbUrl(asset.thumb)}
                       alt=""
                       className="w-full h-full object-cover"
                     />

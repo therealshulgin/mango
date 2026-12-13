@@ -2,7 +2,8 @@ import React from "react";
 import { Hammer } from "lucide-react";
 import { formatPlaytime } from "../../lib/api";
 import { t, type Lang } from "../../lib/i18n";
-import type { AdapterKind, GameEntry, UpdateInfo } from "../../types/mango";
+import { EMULATION_ENGINES, type Platform } from "../../lib/platforms";
+import type { GameEntry, UpdateInfo } from "../../types/mango";
 import { type DrawerTab } from "./DrawerTabs";
 import { MissingFilesCard } from "./MissingFilesCard";
 import { QuickActions } from "./QuickActions";
@@ -27,7 +28,7 @@ interface OverviewTabProps {
   setTab: React.Dispatch<React.SetStateAction<DrawerTab>>;
 }
 
-function formatAdapterLabel(adapter: AdapterKind, lang: Lang): string {
+function formatAdapterLabel({ adapter, platform }: GameEntry, lang: Lang): string {
   switch (adapter) {
     case "totk_recomp":
       return "TotK Recomp";
@@ -46,7 +47,7 @@ function formatAdapterLabel(adapter: AdapterKind, lang: Lang): string {
     case "manual":
       return t(lang, "drawer.adapterManual");
     case "emulated":
-      return `${t(lang, "tile.emulation")} · gopher64`;
+      return `${t(lang, "tile.emulation")} · ${EMULATION_ENGINES[platform as Platform] ?? platform}`;
     default:
       return String(adapter).replace(/_/g, " ");
   }
@@ -178,7 +179,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           {t(lang, "drawer.adapter")}
         </div>
         <div className="text-sm font-bold mt-1 truncate">
-          {formatAdapterLabel(game.adapter, lang)}
+          {formatAdapterLabel(game, lang)}
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 use futures_util::StreamExt;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,22 +17,42 @@ pub fn is_disallowed_ip(ip: IpAddr) -> bool {
                 || v4.is_documentation()
                 // CGNAT 100.64.0.0/10
                 || (o[0] == 100 && (o[1] & 0xC0) == 64)
-                // Benchmarking 198.18.0.0/15 & reserved 240.0.0.0/4
+                // Benchmarking 198.18.0.0/15, special uses 192.0.0.0/24 & reserved 240.0.0.0/4
                 || (o[0] == 198 && (o[1] & 0xFE) == 18)
+                || o[..3] == [192, 0, 0]
                 || o[0] >= 240
         }
         IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_disallowed_ip(IpAddr::V4(mapped));
+            if v6.is_loopback() || v6.is_unspecified() {
+                return true;
             }
-            let seg0 = v6.segments()[0];
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                // Unique local fc00::/7 & link-local fe80::/10
-                || (seg0 & 0xfe00) == 0xfc00
-                || (seg0 & 0xffc0) == 0xfe80
+            if let Some(v4) = ipv4_in(v6) {
+                return is_disallowed_ip(IpAddr::V4(v4));
+            }
+            let s = v6.segments();
+            v6.is_multicast()
+                // Unique local fc00::/7, link-local fe80::/10 & the site-local fec0::/10 of old
+                || (s[0] & 0xfe00) == 0xfc00
+                || matches!(s[0] & 0xffc0, 0xfe80 | 0xfec0)
+                // Teredo, documentation & addresses that lead nowhere
+                || s[..2] == [0x2001, 0]
+                || s[..2] == [0x2001, 0xdb8]
+                || s[..4] == [0x100, 0, 0, 0]
         }
+    }
+}
+
+/// The IPv4 address an IPv6 one stands for, which tells where it leads: written in it (`::ffff:a.b.c.d`,
+/// `::a.b.c.d`), behind a 6to4 relay (2002::/16), or on a network without IPv4, whose names all
+/// answer with 64:ff9b::/96 (NAT64).
+fn ipv4_in(v6: Ipv6Addr) -> Option<Ipv4Addr> {
+    let s = v6.segments();
+    let from = |high: u16, low: u16| Ipv4Addr::from((u32::from(high) << 16) | u32::from(low));
+    match s {
+        [0, 0, 0, 0, 0, 0 | 0xffff, high, low] | [0, 0, 0, 0, 0xffff, 0, high, low] => Some(from(high, low)),
+        [0x64, 0xff9b, 0, 0, 0, 0, high, low] => Some(from(high, low)),
+        [0x2002, high, low, ..] => Some(from(high, low)),
+        _ => None,
     }
 }
 
@@ -41,12 +61,11 @@ pub fn is_disallowed_ip(ip: IpAddr) -> bool {
 /// and forward the connection to the real host by name: refusing it cut every request of the
 /// players who use one. A literal 198.18.x.x in a URL is still refused.
 pub fn is_disallowed_resolved_ip(ip: IpAddr) -> bool {
-    let fake_ip = match ip {
-        IpAddr::V4(v4) => v4.octets()[0] == 198 && (v4.octets()[1] & 0xFE) == 18,
-        IpAddr::V6(v6) => v6
-            .to_ipv4_mapped()
-            .is_some_and(|v4| v4.octets()[0] == 198 && (v4.octets()[1] & 0xFE) == 18),
+    let v4 = match ip {
+        IpAddr::V4(v4) => Some(v4),
+        IpAddr::V6(v6) => ipv4_in(v6),
     };
+    let fake_ip = v4.is_some_and(|v4| v4.octets()[0] == 198 && (v4.octets()[1] & 0xFE) == 18);
     !fake_ip && is_disallowed_ip(ip)
 }
 
@@ -149,7 +168,7 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
 fn proxy_in_environment() -> bool {
     ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
         .iter()
-        .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()))
+        .any(|key| std::env::var_os(key).is_some_and(|v| !v.to_string_lossy().trim().is_empty()))
 }
 
 fn client_builder() -> reqwest::ClientBuilder {
@@ -293,6 +312,22 @@ mod tests {
         ] {
             let err = client.get("https://localhost:9/").send().await.unwrap_err();
             assert!(with_causes(&err).contains("URL_NOT_PUBLIC"), "{}", with_causes(&err));
+        }
+    }
+
+    #[test]
+    fn an_ipv6_address_leads_where_the_ipv4_one_it_holds_does() {
+        let refused = |ip: &str| is_disallowed_ip(ip.parse().unwrap());
+        for ip in [
+            "::1", "::", "fe80::1", "fec0::1", "fd00::1", "ff02::1", "2001:db8::1", "2001:0:4136:e378::1", "100::1",
+            "::ffff:127.0.0.1", "::192.168.1.1", "::ffff:0:10.0.0.1", "64:ff9b::192.168.1.1", "64:ff9b::7f00:1",
+            "2002:c0a8:101::1", "192.0.0.8",
+        ] {
+            assert!(refused(ip), "{ip}");
+        }
+        // GitHub's, as a network without IPv4 gives it: Mango works there
+        for ip in ["64:ff9b::140.82.121.4", "2606:50c0:8000::153", "::ffff:140.82.121.4", "2002:8c52:7904::1"] {
+            assert!(!refused(ip) && !is_disallowed_resolved_ip(ip.parse().unwrap()), "{ip}");
         }
     }
 

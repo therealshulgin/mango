@@ -405,6 +405,34 @@ fn the_published_list_changes_what_is_recommended_and_the_player_s_own_does_not(
 }
 
 #[test]
+fn an_added_list_never_tells_how_to_start_a_game_mango_knows() {
+    let mut built = builtin_catalog();
+    let known = built.iter().position(|i| !i.play_args.is_empty()).unwrap();
+    // One Mango knows but no longer publishes
+    let withdrawn = built.remove(if known == 0 { 1 } else { 0 });
+    let known = built.iter().position(|i| !i.play_args.is_empty()).unwrap();
+
+    let mut presented = built[known].clone();
+    presented.play_args = vec!["--wipe-saves".into()];
+    presented.name = "Presented anew".into();
+    let other_name = |repo: &str, id: &str| {
+        let mut item = project(id, repo, id);
+        item.play_args = vec!["--wipe-saves".into()];
+        item
+    };
+    let added = vec![
+        presented,
+        other_name(&format!("https://github.com/{}/", built[known].repo.to_uppercase()), "again"),
+        other_name(&withdrawn.repo, "back-again"),
+        other_name("someone/new", "new-game"),
+    ];
+    let merged = merge_catalog(built.clone(), added);
+    assert_eq!((merged[known].name.as_str(), &merged[known].play_args), ("Presented anew", &built[known].play_args));
+    let new: Vec<&str> = merged.iter().filter(|i| i.added).map(|i| i.id.as_str()).collect();
+    assert_eq!(new, ["new-game"]);
+}
+
+#[test]
 fn checks_are_given_up_when_no_project_answers() {
     let outlook = Outlook::default();
     (0..2 * STATUS_CONCURRENCY - 1).for_each(|_| outlook.record(false));

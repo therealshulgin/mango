@@ -64,9 +64,10 @@ pub fn is_valid_repo(repo: &str) -> bool {
     }
 }
 
+/// `#RRGGBB`: the interface adds an opacity to it.
 pub fn is_valid_accent(color: &str) -> bool {
     let hex = color.strip_prefix('#').unwrap_or("");
-    matches!(hex.len(), 3 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit())
+    hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 fn truncate_chars(s: &str, max: usize) -> String {

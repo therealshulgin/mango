@@ -318,6 +318,8 @@ export const samePath = (a: string, b: string): boolean => pathKey(a) === pathKe
 export function isWithin(path: string, folder: string): boolean {
   const key = pathKey(path);
   const root = pathKey(folder);
+  // No folder; "/" holds everything, and is written with nothing left either
+  if (!root) return folder.trim() !== "" && key !== "";
   return key === root || key.startsWith(`${root}\\`) || key.startsWith(`${root}/`);
 }
 
@@ -326,10 +328,10 @@ export function baseName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() || path;
 }
 
-export function isWebUrl(url: string, httpsOnly = false): boolean {
+/** A page Mango opens in the player's browser: https alone. */
+export function isWebUrl(url: string): boolean {
   try {
-    const u = new URL(url);
-    return u.protocol === "https:" || (!httpsOnly && u.protocol === "http:");
+    return new URL(url).protocol === "https:";
   } catch {
     return false;
   }

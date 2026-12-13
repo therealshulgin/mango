@@ -84,7 +84,7 @@ export const CatalogGameSheet: React.FC<CatalogGameSheetProps> = ({
               style={{ background: `linear-gradient(145deg, ${accent} 0%, #141821 100%)` }}
             >
               {cover && (
-                <CoverArt sources={[api.thumbUrl(cover), cover]} alt={group.name} remote />
+                <CoverArt sources={[api.thumbUrl(cover)]} alt={group.name} remote />
               )}
             </div>
             <div className="min-w-0">

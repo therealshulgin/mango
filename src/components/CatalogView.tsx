@@ -128,7 +128,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   };
 
   const handleOpenWebsite = (url: string) => {
-    if (!isWebUrl(url, true)) {
+    if (!isWebUrl(url)) {
       onToast(t(lang, "cat.invalidUrl"));
       return;
     }
