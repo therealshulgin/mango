@@ -328,13 +328,16 @@ impl OverlayJournal {
         fs::copy(src, target).map(|_| ()).map_err(failed)
     }
 
-    /// Copies the link `src` to `target`, what is there moved aside first.
+    /// Copies the link `src` to `target`, what is there moved aside first. On a disk without links,
+    /// exFAT for one, the file it leads to is copied in its place.
     #[cfg(not(windows))]
     fn copy_link(&mut self, src: &Path, target: &Path) -> Result<(), String> {
         let failed = |e: std::io::Error| format!("COPY_FAILED|{}|{}", target.display(), e);
         let to = fs::read_link(src).map_err(failed)?;
         self.set_aside(target)?;
-        std::os::unix::fs::symlink(to, target).map_err(failed)
+        std::os::unix::fs::symlink(to, target)
+            .or_else(|e| if src.is_file() { fs::copy(src, target).map(|_| ()) } else { Err(e) })
+            .map_err(failed)
     }
 
     /// Moves the file at `target` aside, if there is one: it goes once the release is kept, and

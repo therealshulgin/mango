@@ -232,7 +232,7 @@ impl Links {
 
     /// Makes those that lead to a file or a folder of `root`. The others are left out.
     pub(super) fn make(self, root: &Path) {
-        let mut made = Vec::new();
+        let (mut made, mut to_copy) = (Vec::new(), Vec::new());
         for link in self.0 {
             let at = root.join(&link.at);
             if let Some(parent) = at.parent() {
@@ -242,8 +242,11 @@ impl Links {
                 if let Some(source) = plain(&link.target) {
                     let _ = fs::copy(root.join(source), &at);
                 }
-            } else if link.target.is_relative() && std::os::unix::fs::symlink(&link.target, &at).is_ok() {
-                made.push(at);
+            } else if link.target.is_relative() && at.symlink_metadata().is_err() {
+                match std::os::unix::fs::symlink(&link.target, &at) {
+                    Ok(()) => made.push(at),
+                    Err(_) => to_copy.push((at, link.target)),
+                }
             }
         }
         // One may go through another: where each leads is known once they are all there
@@ -255,7 +258,18 @@ impl Links {
                 let _ = fs::remove_file(&at);
             }
         }
+        // A disk without links, exFAT for one, gets copies. One may lead to another: as long as one
+        // more can be made
+        while let Some(i) = to_copy.iter().position(|(at, target)| copy_for_link(at, target, &real_root)) {
+            to_copy.remove(i);
+        }
     }
+}
+
+/// Puts at `at` a copy of the file of `root` a link there would lead to. False when there is none.
+fn copy_for_link(at: &Path, target: &Path, root: &Path) -> bool {
+    let file = at.parent().and_then(|dir| fs::canonicalize(dir.join(target)).ok());
+    file.is_some_and(|file| file.starts_with(root) && file.is_file() && fs::copy(file, at).is_ok())
 }
 
 #[cfg(test)]
@@ -299,6 +313,21 @@ mod tests {
             tar.append_link(&mut header, name, target).unwrap();
         }
         tar.into_inner().unwrap().finish().unwrap();
+    }
+
+    #[test]
+    fn a_disk_without_links_gets_copies_of_what_they_lead_to() {
+        let dir = Dir::new();
+        let root = fs::canonicalize(&dir.0).unwrap().join("game");
+        fs::create_dir_all(root.join("lib")).unwrap();
+        fs::write(root.join("lib/libSDL3.so.0.4.0"), b"the library").unwrap();
+        fs::write(dir.0.join("secret"), b"the player's").unwrap();
+        let copied = |at: &str, target: &str| copy_for_link(&root.join(at), Path::new(target), &root);
+        // Not before what it leads to
+        assert!(!copied("lib/libSDL3.so", "libSDL3.so.0"));
+        assert!(copied("lib/libSDL3.so.0", "libSDL3.so.0.4.0") && copied("lib/libSDL3.so", "libSDL3.so.0"));
+        assert_eq!(fs::read(root.join("lib/libSDL3.so")).unwrap(), b"the library");
+        assert!(!copied("out", "../secret") && !copied("folder", "lib") && !root.join("out").exists());
     }
 
     #[test]

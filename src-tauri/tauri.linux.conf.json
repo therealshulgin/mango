@@ -4,6 +4,7 @@
   "bundle": {
     "targets": ["appimage"],
     "category": "Game",
+    "shortDescription": "Recompiled and emulated Nintendo games, in one library",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"],
     "linux": {
       "appimage": { "bundleMediaFramework": true }
