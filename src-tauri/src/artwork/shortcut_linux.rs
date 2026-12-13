@@ -48,9 +48,12 @@ fn exec_of(entry: &str) -> Option<&str> {
     entry.lines().find(|line| line.starts_with("Exec="))
 }
 
-/// Writes `entry` at `place`, or at `other` when the entry there starts something else.
-fn write_entry(entry: &str, place: &Path, other: &Path) -> Result<PathBuf, String> {
-    let taken = fs::read_to_string(place).is_ok_and(|there| exec_of(&there) != exec_of(entry));
+/// Writes the `entry` of `game` at `place`, or at `other` when the entry there starts something else.
+fn write_entry(game: &GameEntry, entry: &str, place: &Path, other: &Path) -> Result<PathBuf, String> {
+    let program = format!("Exec={}", quoted(&game.exe_path));
+    let plays_it = |exec: &str| rom_of(game).is_some_and(|rom| exec.starts_with(&program) && exec.ends_with(&quoted(rom)));
+    let taken = fs::read_to_string(place)
+        .is_ok_and(|there| exec_of(&there) != exec_of(entry) && !exec_of(&there).is_some_and(plays_it));
     let path = if taken { other } else { place };
     crate::config::write_atomic(path, entry.as_bytes())?;
     // The desktop starts an entry its owner made a program of
@@ -67,7 +70,7 @@ pub fn create_desktop_shortcut(game: &GameEntry, rounded_icon: bool) -> Result<S
     let cover = game.cover_path.as_deref().map(Path::new).filter(|cover| cover.is_file());
     let icon = cover.and_then(|cover| generate_icon(cover, &game.id, rounded_icon).ok());
     let (place, other) = shortcut_places(game, &folder, "desktop");
-    write_entry(&entry_of(game, icon.as_deref()), &place, &other).map(|path| path.to_string_lossy().into_owned())
+    write_entry(game, &entry_of(game, icon.as_deref()), &place, &other).map(|path| path.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -101,16 +104,19 @@ mod tests {
     fn two_games_of_one_name_keep_two_entries() {
         let dir = std::env::temp_dir().join(format!("mango-entry-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
-        let place = |rom: &str| {
-            let game = game("Magical Tetris Challenge", "/engine/gopher64", &[rom]);
+        let place = |args: &[&str]| {
+            let mut game = game("Magical Tetris Challenge", "/engine/gopher64", args);
+            game.rom = Some(serde_json::from_value(serde_json::json!({ "path": args.last(), "game_code": "" })).unwrap());
             let (place, other) = shortcut_places(&game, &dir, "desktop");
-            write_entry(&entry_of(&game, None), &place, &other).unwrap()
+            write_entry(&game, &entry_of(&game, None), &place, &other).unwrap()
         };
-        let (first, second) = (place("/roms/a.z64"), place("/roms/b.z64"));
+        let (first, second) = (place(&["/roms/a.z64"]), place(&["/roms/b.z64"]));
         assert_ne!(first, second);
         assert!(crate::system::may_run(&first), "the desktop starts it");
-        // The same game again: its own entry
-        assert_eq!(place("/roms/a.z64"), first);
+        // The same game again, in full screen since: its own entry
+        for args in [&["/roms/a.z64"][..], &["--fullscreen", "/roms/a.z64"]] {
+            assert_eq!(place(args), first);
+        }
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
         let _ = fs::remove_dir_all(&dir);
     }

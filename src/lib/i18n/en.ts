@@ -689,7 +689,7 @@ export const en: Record<keyof typeof fr, string> = {
   "err.iniNotFound": ".ini file not found.",
   "err.modNameInvalid": "Invalid mod name.",
   "err.modNameTaken": "An enabled mod already has this name.",
-  "err.modCommaClash": "The mod “{name}” needs a new name: dkb.ini does not accept commas, and “{safe}” already exists.",
+  "err.modCommaClash": "The mod “{name}” needs a new name: the game's list of mods does not accept this one, and “{safe}” already exists.",
   "err.modRenameFailed": "Could not rename the mod: {detail}",
   "err.modEnableFailed": "Could not enable the mod: {detail}",
   "err.modDisableFailed": "Could not disable the mod: {detail}",

@@ -165,7 +165,9 @@ async fn download(source: &Source, found: &Manifest, dest: &Path) -> Result<(), 
         return Err("SELF_UPDATE_FILE".into());
     }
     let failed = |e: std::io::Error| format!("FILE_WRITE_FAILED|{}|{}", dest.display(), e);
-    let mut file = tokio::fs::File::create(dest).await.map_err(failed)?;
+    // What an earlier try left there goes, and no link there is followed
+    let _ = std::fs::remove_file(dest);
+    let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(dest).await.map_err(failed)?;
     let mut stream = resp.bytes_stream();
     let mut hasher = Sha256::new();
     let mut size: u64 = 0;

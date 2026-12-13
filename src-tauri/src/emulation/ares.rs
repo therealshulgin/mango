@@ -117,10 +117,15 @@ fn pad_bindings(pad: &Pad) -> Vec<(&'static str, Vec<String>)> {
         .collect()
 }
 
+/// A saves folder as ares writes one.
+fn saves_path(saves: &Path) -> String {
+    format!("{}/", saves.to_string_lossy().replace('\\', "/").trim_end_matches('/'))
+}
+
 /// ares's settings for one game: the controllers by their place (the first one also on the
 /// keyboard), the Home or Guide button and Escape to quit, and the game's own saves folder.
 pub fn settings(pads: &[Pad], saves: &Path) -> String {
-    let saves = format!("{}/", saves.to_string_lossy().replace('\\', "/").trim_end_matches('/'));
+    let saves = saves_path(saves);
     let mut text = String::new();
     text.push_str("Input\n  Driver: SDL\n  Defocus: Allow\n");
     text.push_str("General\n  AutoSaveMemory: true\n");
@@ -161,7 +166,9 @@ fn pad_field(pad: &Pad, name: &str) -> Option<String> {
 /// The command line of one game: straight in full screen without ares's menus, or in a window.
 /// Full screen is a borderless window: in exclusive full screen, ares ignores the request to close
 /// that Mango's Stop sends, and the game was killed after 15 s, with what it had not saved.
-pub fn launch_args(rom: &str, settings: &Path, fullscreen: bool) -> Vec<String> {
+/// The settings file is every game's: started by a shortcut, a game saved in the folder of the
+/// last one Mango had started. It brings its own saves folder.
+pub fn launch_args(rom: &str, settings: &Path, saves: &Path, fullscreen: bool) -> Vec<String> {
     let mut args = if fullscreen {
         vec!["--kiosk".to_string(), "--pseudofullscreen".to_string()]
     } else {
@@ -172,6 +179,8 @@ pub fn launch_args(rom: &str, settings: &Path, fullscreen: bool) -> Vec<String> 
         SYSTEM.to_string(),
         "--settings-file".to_string(),
         settings.to_string_lossy().into_owned(),
+        "--setting".to_string(),
+        format!("Paths/Saves={}", saves_path(saves)),
         rom.to_string(),
     ]);
     args
@@ -240,11 +249,15 @@ mod tests {
 
     #[test]
     fn a_game_starts_in_full_screen_without_ares_menus() {
-        let args = launch_args(r"F:\SNES\Super Metroid.zip", Path::new(r"C:\ares\settings.bml"), true);
+        let (settings, saves) = (Path::new(r"C:\ares\settings.bml"), Path::new(r"C:\ares\saves\snes-1"));
+        let args = launch_args(r"F:\SNES\Super Metroid.zip", settings, saves, true);
         assert_eq!(
             args,
-            ["--kiosk", "--pseudofullscreen", "--system", "Super Famicom", "--settings-file", r"C:\ares\settings.bml", r"F:\SNES\Super Metroid.zip"]
+            [
+                "--kiosk", "--pseudofullscreen", "--system", "Super Famicom", "--settings-file", r"C:\ares\settings.bml",
+                "--setting", "Paths/Saves=C:/ares/saves/snes-1/", r"F:\SNES\Super Metroid.zip"
+            ]
         );
-        assert_eq!(launch_args("rom.sfc", Path::new("s.bml"), false)[0], "--no-file-prompt");
+        assert_eq!(launch_args("rom.sfc", settings, saves, false)[0], "--no-file-prompt");
     }
 }

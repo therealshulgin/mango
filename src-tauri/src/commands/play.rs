@@ -110,6 +110,7 @@ pub fn open_link(url: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn create_shortcut(
+    app: AppHandle,
     state: State<'_, AppState>,
     game_id: String,
     rounded_icon: bool,
@@ -120,6 +121,14 @@ pub async fn create_shortcut(
             .find(|g| g.id == game_id)
             .cloned()
             .ok_or("GAME_NOT_FOUND")?
+    };
+    // Its engine, which the first game played installs, and what Mango sets in it: without them
+    // the shortcut led to nothing
+    let game = if emulation::library::is_emulated(&game) {
+        let config = lock_recover(&state.config).clone();
+        emulation::prepare_launch(&app, game, &config).await?
+    } else {
+        game
     };
     tokio::task::spawn_blocking(move || artwork::create_desktop_shortcut(&game, rounded_icon))
         .await

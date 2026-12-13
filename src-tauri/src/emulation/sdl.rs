@@ -184,8 +184,9 @@ fn probe(dll: &Path) -> Option<Vec<(String, String)>> {
         }
         let mut count: c_int = 0;
         let ids = joysticks(&mut count);
+        let listed = if ids.is_null() { 0 } else { usize::try_from(count).unwrap_or(0) };
         let mut found = Vec::new();
-        for i in 0..usize::try_from(count).unwrap_or(0) {
+        for i in 0..listed {
             let id = *ids.add(i);
             let guid = guid_for(id);
             let mut text = [0 as c_char; 64];

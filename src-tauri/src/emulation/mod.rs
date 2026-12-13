@@ -146,7 +146,7 @@ async fn prepare_snes(app: &AppHandle, mut game: GameEntry, rom: &str, fullscree
     let settings = ares::settings_path(&dir);
     write_atomic(&settings, ares::settings(&pads, &saves).as_bytes())?;
     game.exe_path = exe.to_string_lossy().into_owned();
-    game.launch_args = ares::launch_args(rom, &settings, fullscreen);
+    game.launch_args = ares::launch_args(rom, &settings, &saves, fullscreen);
     game.launch_env.clear();
     game.saves_dir = Some(saves.to_string_lossy().into_owned());
     Ok(game)

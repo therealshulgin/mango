@@ -2,6 +2,7 @@
 //! they become paths or URLs.
 
 use super::*;
+use crate::guards::is_device_name;
 
 pub(super) fn validate_safe_id(raw: &str, field: &str) -> Result<String, String> {
     let trimmed = raw.trim();
@@ -14,42 +15,6 @@ pub(super) fn validate_safe_id(raw: &str, field: &str) -> Result<String, String>
         return Err(format!("NAME_REFUSED|{}", field));
     }
     Ok(trimmed.to_string())
-}
-
-pub(super) fn is_windows_reserved_device(name: &str) -> bool {
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or(name)
-        .trim()
-        .to_ascii_uppercase();
-    matches!(
-        stem.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "CONIN$"
-            | "CONOUT$"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    )
 }
 
 pub(super) fn validate_single_filename(raw: &str, field: &str) -> Result<String, String> {
@@ -66,7 +31,7 @@ pub(super) fn validate_single_filename(raw: &str, field: &str) -> Result<String,
                     '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
                 )
         })
-        || is_windows_reserved_device(trimmed)
+        || is_device_name(trimmed)
     {
         return Err(format!("NAME_REFUSED|{}", field));
     }

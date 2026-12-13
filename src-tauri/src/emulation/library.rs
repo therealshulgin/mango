@@ -99,10 +99,11 @@ fn n64_files(dir: Option<&Path>, _id: &str, rom: &str) -> EngineFiles {
 /// ares gets each game's own saves folder: its backups take it whole.
 fn snes_files(dir: Option<&Path>, id: &str, rom: &str) -> EngineFiles {
     let settings = dir.map(ares::settings_path).unwrap_or_default();
+    let saves = dir.map(|d| ares::saves_dir(d, id));
     EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
-        saves_dir: dir.map(|d| ares::saves_dir(d, id)),
-        launch_args: ares::launch_args(rom, &settings, true),
+        launch_args: ares::launch_args(rom, &settings, &saves.clone().unwrap_or_default(), true),
+        saves_dir: saves,
     }
 }
 

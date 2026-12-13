@@ -44,6 +44,12 @@ fn shortcut_places(game: &GameEntry, folder: &Path, extension: &str) -> (PathBuf
     (place(name.clone()), place(format!("{name} ({short_id})")))
 }
 
+/// What tells an emulated game from the others its engine plays: its ROM, the last argument. The
+/// rest changes with the settings, and between two versions of Mango.
+fn rom_of(game: &GameEntry) -> Option<&str> {
+    game.rom.as_ref().map(|rom| rom.path.as_str())
+}
+
 /// The folder a game starts from.
 fn starting_folder(game: &GameEntry) -> String {
     let exe = Path::new(&game.exe_path);

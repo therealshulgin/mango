@@ -32,6 +32,14 @@ pub(crate) fn retrying(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::
     }
 }
 
+/// True for a name Windows keeps for a device of its own (`NUL`, `com1.txt`): no file can have it.
+pub(crate) fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim().to_ascii_uppercase();
+    let numbered = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"));
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || numbered.is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+}
+
 pub(crate) static BUSY_GAMES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 pub(crate) fn busy_set() -> &'static Mutex<HashSet<String>> {
@@ -269,6 +277,16 @@ pub(crate) fn is_allowed_game_executable(exe: &Path, install_dir: &str, data_dir
 mod tests {
     use super::*;
     use crate::system::test_kit::{exe, PROGRAM};
+
+    #[test]
+    fn the_names_windows_keeps_are_told_from_the_others() {
+        for name in ["CON", "nul.txt", "Com1", "lpt9.tar.gz", "CONOUT$", "aux .zip"] {
+            assert!(is_device_name(name), "{name}");
+        }
+        for name in ["Conker", "com10", "COM", "lpt", "Nul Games", "game.con", "COMÉ"] {
+            assert!(!is_device_name(name), "{name}");
+        }
+    }
 
     #[test]
     fn only_the_images_of_the_library_s_games_are_shown() {

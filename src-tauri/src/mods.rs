@@ -1,4 +1,4 @@
-use crate::guards::{held_open, retrying};
+use crate::guards::{held_open, is_device_name, retrying};
 use crate::ini_editor;
 use crate::models::{AdapterKind, GameEntry, ModItem, ModListResponse};
 use crate::scanner::path_within;
@@ -31,44 +31,30 @@ pub fn resolve_mods_dir(game: &GameEntry) -> Option<PathBuf> {
 }
 
 /// Returns `(order_key, disabled_key, separator)` for recomps that natively track mod order & disable list in INI.
-fn ini_mod_spec(game: &GameEntry) -> Option<(&'static str, &'static str, &'static str)> {
-    game.ini_path.as_ref()?;
-    match game.adapter {
+fn ini_mod_keys(adapter: &AdapterKind) -> Option<(&'static str, &'static str, &'static str)> {
+    match adapter {
         AdapterKind::TotkRecomp => Some(("mods/mods_order", "mods/mods_disabled", "|")),
         AdapterKind::DkbRecomp => Some(("files/mods_order", "files/mods_disabled", ",")),
         _ => None,
     }
 }
 
-fn is_windows_reserved_device(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name).trim().to_ascii_uppercase();
-    matches!(
-        stem.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "CONIN$"
-            | "CONOUT$"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    )
+fn ini_mod_spec(game: &GameEntry) -> Option<(&'static str, &'static str, &'static str)> {
+    game.ini_path.as_ref()?;
+    ini_mod_keys(&game.adapter)
+}
+
+/// A mod's name as those lists can hold it. Their separator would cut it in two, and a `#` or a
+/// `;` after a space starts a comment: the rest of the list was lost.
+fn listable_name(name: &str, adapter: &AdapterKind) -> String {
+    let comment = |(i, c): (usize, char)| matches!(c, '#' | ';') && name[..i].ends_with(char::is_whitespace);
+    match ini_mod_keys(adapter) {
+        Some((_, _, separator)) if name.contains(separator) || name.char_indices().any(comment) => {
+            let said = name.replace('#', "").replace(separator, " - ").replace(';', " - ");
+            said.split_whitespace().collect::<Vec<_>>().join(" ")
+        }
+        _ => name.to_string(),
+    }
 }
 
 fn validate_mod_name(name: &str) -> Result<(), String> {
@@ -85,7 +71,7 @@ fn validate_mod_name(name: &str) -> Result<(), String> {
                     '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
                 )
         })
-        || is_windows_reserved_device(trimmed)
+        || is_device_name(trimmed)
     {
         return Err("MOD_NAME_INVALID".into());
     }
@@ -96,17 +82,9 @@ fn validate_mod_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// Normalizes a candidate mod folder name during installation (e.g. replacing `,` for `DkbRecomp`
-/// where `dkb.ini` splits mod lists on commas) and validates the resulting name.
+/// The name a mod is installed under, checked: the one it has, as its game's list can hold it.
 fn normalize_install_mod_name(raw: &str, adapter: &AdapterKind) -> Result<String, String> {
-    let mut cleaned = raw.trim().trim_end_matches(['.', ' ']).to_string();
-    if *adapter == AdapterKind::DkbRecomp && cleaned.contains(',') {
-        cleaned = cleaned
-            .replace(',', " - ")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-    }
+    let cleaned = listable_name(raw.trim().trim_end_matches(['.', ' ']), adapter);
     validate_mod_name(&cleaned)?;
     Ok(cleaned)
 }
@@ -219,13 +197,13 @@ fn list_subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// Ensures pre-existing comma-named mod folders in `DkbRecomp` are renamed safely before writing `dkb.ini`.
+/// Renames a mod's folder that its game's list could not hold, before that list is written.
 fn ensure_ini_safe_mod_folder(
     mods_dir: &Path,
     adapter: &AdapterKind,
     mod_name: &str,
 ) -> Result<String, String> {
-    if *adapter != AdapterKind::DkbRecomp || !mod_name.contains(',') {
+    if listable_name(mod_name, adapter) == mod_name {
         return Ok(mod_name.to_string());
     }
     let safe = normalize_install_mod_name(mod_name, adapter)?;
@@ -767,6 +745,33 @@ mod tests {
         }
         delete_game_mod(&game, "CoolMod").unwrap();
         assert_eq!(fs::read_dir(&mods_dir).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_mod_whose_name_would_cut_the_list_is_renamed() {
+        // "Skin #2" off: the game's list lost it, and every mod after it
+        let root = temp_root();
+        for (adapter, names, kept) in [
+            ("totk_recomp", ["60 FPS", "Skin #2", "Zelda; better", "A, B"], ["60 FPS", "Skin 2", "Zelda; better", "A, B"]),
+            ("dkb_recomp", ["60 FPS", "Skin ;2", "C#", "A, B"], ["60 FPS", "Skin - 2", "C#", "A - B"]),
+        ] {
+            let (mut game, mods_dir) = game_in(&root.join(adapter));
+            game.adapter = serde_json::from_value(adapter.into()).unwrap();
+            let ini = root.join(adapter).join("game.ini");
+            fs::write(&ini, "").unwrap();
+            game.ini_path = Some(ini.to_string_lossy().into_owned());
+            for name in names {
+                fs::create_dir_all(mods_dir.join(name)).unwrap();
+            }
+            let listed = |mods: ModListResponse| mods.mods.into_iter().map(|m| (m.name, m.enabled)).collect::<Vec<_>>();
+            let last_first: Vec<String> = names.iter().rev().map(|n| n.to_string()).collect();
+            let shown = listed(reorder_game_mods(&game, last_first).unwrap());
+            let wanted: Vec<_> = kept.iter().rev().map(|n| (n.to_string(), true)).collect();
+            assert_eq!(shown, wanted, "{adapter}");
+            let shown = listed(set_mod_enabled(&game, kept[1], false).unwrap());
+            assert!(shown.iter().all(|(name, on)| *on == (name != kept[1])), "{adapter}: {shown:?}");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 

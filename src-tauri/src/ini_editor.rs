@@ -86,53 +86,12 @@ pub fn read_ini_map(path: &Path) -> Result<HashMap<String, String>, String> {
     Ok(values)
 }
 
-fn write_atomic(path: &Path, output: &[u8]) -> Result<(), String> {
-    if let Ok(meta) = fs::metadata(path) {
-        if meta.permissions().readonly() {
-            return Err(format!("FILE_READ_ONLY|{}", path.display()));
-        }
+/// Replaces a game's settings file. One the player made read-only stays as it is.
+fn replace(path: &Path, output: &[u8]) -> Result<(), String> {
+    if fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly()) {
+        return Err(format!("FILE_READ_ONLY|{}", path.display()));
     }
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "config.ini".into());
-    let tmp = parent.join(format!(
-        ".{}.{}.mango.tmp",
-        file_name,
-        uuid::Uuid::new_v4().simple()
-    ));
-    if let Err(e) = fs::write(&tmp, output) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("FILE_WRITE_FAILED|{}|{}", path.display(), e));
-    }
-
-    // Antivirus scanners or the game itself may briefly hold the target open on Windows.
-    let mut last_err = None;
-    for attempt in 0..4 {
-        match fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
-            Err(e) => {
-                let retryable = matches!(e.raw_os_error(), Some(5) | Some(32) | Some(33));
-                last_err = Some(e);
-                if !retryable || attempt == 3 {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(120));
-            }
-        }
-    }
-    let _ = fs::remove_file(&tmp);
-    Err(match last_err {
-        Some(e) if matches!(e.raw_os_error(), Some(32) | Some(33)) => {
-            format!("FILE_IN_USE|{}|{}", path.display(), e)
-        }
-        Some(e) => format!("FILE_WRITE_FAILED|{}|{}", path.display(), e),
-        None => format!("PATH_INVALID|{}", path.display()),
-    })
+    crate::config::write_atomic(path, output)
 }
 
 /// True for the settings files Mango may write into (`.ini`, `.cfg`, `.conf`): never a script
@@ -279,10 +238,10 @@ pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Resu
     }
     let output = lines.join(newline) + newline;
     if !code_page {
-        return write_atomic(path, output.as_bytes());
+        return replace(path, output.as_bytes());
     }
     let bytes: Result<Vec<u8>, _> = output.chars().map(u8::try_from).collect();
-    write_atomic(path, &bytes.map_err(|_| format!("INI_REFUSED|{}", path.display()))?)
+    replace(path, &bytes.map_err(|_| format!("INI_REFUSED|{}", path.display()))?)
 }
 
 #[cfg(test)]

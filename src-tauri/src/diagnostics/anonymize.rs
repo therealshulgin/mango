@@ -153,12 +153,11 @@ fn redact_profile_folders(input: &str) -> String {
         .min()
     {
         let segment = at + len;
-        // A name may hold spaces and apostrophes, up to what no file name can hold
-        let end = lower[segment..]
-            .find(['\\', '/', '"', '<', '>', '|', ':'])
-            .filter(|&i| i <= 64)
-            .or_else(|| lower[segment..].find(char::is_whitespace))
-            .map_or(lower.len(), |i| segment + i);
+        // A name may hold spaces and apostrophes, up to what no file name can hold. Nothing of the
+        // sort on its line, and the words that follow may be the rest of it
+        let line = lower[segment..].split(['\r', '\n']).next().unwrap_or_default();
+        let name = line.split(['\\', '/', '"', '<', '>', '|', ':', '(']).next().unwrap_or_default();
+        let end = segment + name.trim_end().len();
         if end > segment && !matches!(&lower[segment..end], "public" | "default" | "all users") {
             // With its drive letter
             let drive = at >= 2 && bytes[at - 1] == b':' && bytes[at - 2].is_ascii_alphabetic();
@@ -226,6 +225,8 @@ mod tests {
             // An account renamed since keeps its folder, here as JSON writes it
             (r#"open "C:\\Users\\kevin.dupont\\x.sav""#, r#"open "<USER_HOME>\\x.sav""#),
             (r"home: C:\Users\kevin.dupont", "home: <USER_HOME>"),
+            (r"home: C:\Users\Sophie Dupont", "home: <USER_HOME>"),
+            ("C:\\Users\\kevin (os error 5)\r\n12:30 ready", "<USER_HOME> (os error 5)\r\n12:30 ready"),
             (r"C:\Users\Public\Documents\x.ini", r"C:\Users\Public\Documents\x.ini"),
             ("open /home/sophie/.local/share/x.sav", "open <USER_HOME>/.local/share/x.sav"),
         ] {

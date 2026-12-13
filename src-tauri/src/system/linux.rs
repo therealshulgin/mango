@@ -123,7 +123,7 @@ pub(crate) fn let_run(path: &Path) {
 /// The file Mango's own updates replace: its AppImage. Installed another way, it is updated that way.
 pub(crate) fn own_update_file() -> Option<PathBuf> {
     let variable = |name| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
-    let (file, dir) = (variable("APPIMAGE")?, variable("APPDIR")?);
+    let (file, dir) = (variable("APPIMAGE")?, variable("APPDIR").filter(|dir| dir.parent().is_some())?);
     // Started from a terminal or a file manager that is an AppImage itself, Mango has its variables
     let exe = std::env::current_exe().ok()?;
     exe.starts_with(fs::canonicalize(&dir).unwrap_or(dir)).then_some(file)

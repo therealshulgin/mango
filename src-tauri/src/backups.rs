@@ -454,17 +454,17 @@ pub fn restore_save_backup(
     // 3. Atomic directory swap with automatic rollback if anything fails
     if saves_dir.exists() {
         let old_dir = saves_parent.join(format!(".{}.restore-old-{}", saves_name, nonce));
-        if let Err(e) = fs::rename(saves_dir, &old_dir) {
+        if let Err(e) = retrying(|| fs::rename(saves_dir, &old_dir)) {
             remove_dir_clean(&staging_dir);
             return Err(format!("SAVES_IN_USE|{}", e));
         }
-        if let Err(e) = fs::rename(&staging_dir, saves_dir) {
-            let _ = fs::rename(&old_dir, saves_dir);
+        if let Err(e) = retrying(|| fs::rename(&staging_dir, saves_dir)) {
+            let _ = retrying(|| fs::rename(&old_dir, saves_dir));
             remove_dir_clean(&staging_dir);
             return Err(format!("SAVES_RESTORE_FAILED|{}", e));
         }
         remove_dir_clean(&old_dir);
-    } else if let Err(e) = fs::rename(&staging_dir, saves_dir) {
+    } else if let Err(e) = retrying(|| fs::rename(&staging_dir, saves_dir)) {
         remove_dir_clean(&staging_dir);
         return Err(format!("SAVES_RESTORE_FAILED|{}", e));
     }

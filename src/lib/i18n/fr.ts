@@ -689,7 +689,7 @@ export const fr = {
   "err.iniNotFound": "Fichier .ini introuvable.",
   "err.modNameInvalid": "Nom de mod invalide.",
   "err.modNameTaken": "Un mod actif porte déjà ce nom.",
-  "err.modCommaClash": "Le mod « {name} » est à renommer : dkb.ini refuse les virgules, et « {safe} » existe déjà.",
+  "err.modCommaClash": "Le mod « {name} » est à renommer : la liste de mods du jeu refuse ce nom, et « {safe} » existe déjà.",
   "err.modRenameFailed": "Impossible de renommer le mod : {detail}",
   "err.modEnableFailed": "Impossible d'activer le mod : {detail}",
   "err.modDisableFailed": "Impossible de désactiver le mod : {detail}",

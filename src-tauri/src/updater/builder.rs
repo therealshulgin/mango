@@ -2,7 +2,6 @@
 //! itself after an update is not always welcome: the player can stop it. It ends with Mango too,
 //! rather than go on with nothing to show for it, once the player is asked.
 
-use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -98,7 +97,8 @@ pub fn stop_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
+    use tokio::process::Command;
 
     #[tokio::test]
     async fn a_preparation_stops_with_the_programs_it_started() {

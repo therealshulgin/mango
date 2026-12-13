@@ -11,6 +11,8 @@ use std::process::Stdio;
 const MANIFEST: &str = "recomplauncher.json";
 /// Where an AppImage's runtime puts what it is asked for.
 const TAKEN_OUT: &str = "squashfs-root";
+/// The memory a `.tar.xz` may ask for, in KiB: `xz -9` takes 65 MiB, and a file may ask for 4 GiB.
+const MAX_XZ_MEMORY: u32 = 256 * 1024;
 
 pub(super) fn is_appimage(file: &Path) -> bool {
     file.extension().is_some_and(|e| e.eq_ignore_ascii_case("appimage"))
@@ -143,7 +145,7 @@ fn extract_tar_clean(tarball: &Path, extract_dir: &Path) -> Result<PathBuf, Stri
 
     let file = BufReader::with_capacity(1 << 20, File::open(tarball).map_err(unreadable)?);
     let data: Box<dyn Read> = if tarball.extension().is_some_and(|e| e.eq_ignore_ascii_case("xz")) {
-        Box::new(lzma_rust2::XzReader::new(file, true))
+        Box::new(lzma_rust2::XzReader::new_mem_limit(file, true, MAX_XZ_MEMORY))
     } else {
         Box::new(flate2::read::MultiGzDecoder::new(file))
     };

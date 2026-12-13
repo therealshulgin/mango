@@ -236,9 +236,14 @@ fn release_without_windows_build_gives_nothing() {
     let release = [
         ("Game-1.0-linux-x86_64.AppImage", 100),
         ("Game-1.0-macOS.dmg", 90),
+        ("Game-1.0-mac-x64.zip", 90),
+        ("Game-1.0-osx.zip", 90),
         ("Game-1.0-src.zip", 3),
     ];
     assert_eq!(pick(&release, true), None);
+    // A zip is preferred to a program alone, but not the Mac's
+    let program = [("Game-1.0-mac-x64.zip", 90), ("Game-1.0-win64.exe", 80)];
+    assert_eq!(pick(&program, true).as_deref(), Some("Game-1.0-win64.exe"));
 }
 
 /// Creates `files` in a fresh temp folder and returns the program Mango would start. The programs

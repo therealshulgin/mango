@@ -193,7 +193,8 @@ async fn a_newer_release_is_downloaded_checked_and_put_in_place() {
     assert_eq!(fs::read(&exe).unwrap(), new_exe);
     #[cfg(not(windows))]
     assert!(crate::system::may_run(&exe), "it can be started as the old one could");
-    assert_eq!(fs::read(swap::old_path(&exe)).unwrap(), b"the old Mango");
+    // Windows cannot delete the one that runs
+    assert_eq!(fs::read(swap::old_path(&exe)).ok(), cfg!(windows).then(|| b"the old Mango".to_vec()));
     assert!(!part.exists());
 
     // At the next start
@@ -209,6 +210,7 @@ async fn a_file_other_than_the_signed_one_is_refused() {
     let signed_exe = b"the signed Mango".to_vec();
     let found = verify(&signer.manifest("99.0.0", &signed_exe), &signer.public()).unwrap();
     let dir = temp_dir();
+    // The second one finds what the first one left
     for served in [b"the other Mango!".to_vec(), b"shorter".to_vec(), [signed_exe.clone(), b"++".to_vec()].concat()] {
         let source = serve(vec![(FILE_PATH, served)]).await;
         let part = dir.join("Mango.exe.new");
@@ -242,7 +244,24 @@ fn the_exe_stays_as_it_was_when_the_new_one_cannot_take_its_place() {
     fs::write(&missing, b"the new Mango").unwrap();
     swap::replace(&exe, &missing).unwrap();
     assert_eq!(fs::read(&exe).unwrap(), b"the new Mango");
-    assert_eq!(fs::read(swap::old_path(&exe)).unwrap(), b"the old Mango");
+    let old: &[u8] = if cfg!(windows) { b"the old Mango" } else { b"an older Mango" };
+    assert_eq!(fs::read(swap::old_path(&exe)).unwrap(), old);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+#[cfg(not(windows))]
+async fn a_link_in_the_download_s_place_leads_nowhere() {
+    let signer = Signer::new();
+    let new_exe = b"the new Mango".to_vec();
+    let found = verify(&signer.manifest("99.0.0", &new_exe), &signer.public()).unwrap();
+    let source = serve(vec![(FILE_PATH, new_exe.clone())]).await;
+    let dir = temp_dir();
+    let (theirs, part) = (dir.join("save.dat"), dir.join("Mango.AppImage.new"));
+    fs::write(&theirs, b"a save").unwrap();
+    std::os::unix::fs::symlink(&theirs, &part).unwrap();
+    download(&source, &found, &part).await.unwrap();
+    assert_eq!((fs::read(&theirs).unwrap(), fs::read(&part).unwrap()), (b"a save".to_vec(), new_exe));
     let _ = fs::remove_dir_all(&dir);
 }
 

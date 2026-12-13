@@ -188,7 +188,11 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .ok_or_else(|| format!("PATH_INVALID|{}", path.display()))?;
-    let failed = |e: std::io::Error| format!("FILE_WRITE_FAILED|{}|{}", path.display(), e);
+    // Read by the game or an antivirus at that moment, or not to be written there
+    let failed = |e: std::io::Error| {
+        let code = if matches!(e.raw_os_error(), Some(32 | 33)) && cfg!(windows) { "FILE_IN_USE" } else { "FILE_WRITE_FAILED" };
+        format!("{code}|{}|{}", path.display(), e)
+    };
     fs::create_dir_all(parent).map_err(failed)?;
     let fname = path
         .file_name()
@@ -196,8 +200,15 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .unwrap_or_else(|| "file".into());
     let tmp = parent.join(format!(".{}.tmp-{}", fname, uuid::Uuid::new_v4()));
 
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // The settings hold the player's key for the covers: theirs alone to read
+    #[cfg(not(windows))]
+    if path == config_path() {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
     let write_result = (|| -> std::io::Result<()> {
-        let mut f = fs::File::create(&tmp)?;
+        let mut f = options.open(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()
     })();

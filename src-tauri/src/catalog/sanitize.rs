@@ -26,11 +26,7 @@ pub fn is_safe_folder_name(name: &str) -> bool {
     {
         return false;
     }
-    let stem = name.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
-    let reserved_numbered = stem.len() == 4
-        && (stem.starts_with("COM") || stem.starts_with("LPT"))
-        && stem.as_bytes()[3].is_ascii_digit();
-    !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") && !reserved_numbered
+    !crate::guards::is_device_name(name)
 }
 
 fn is_repo_segment(s: &str) -> bool {

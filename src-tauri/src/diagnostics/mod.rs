@@ -251,7 +251,8 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
     };
 
     let mut out = String::new();
-    out.push_str(&format!("## Mango Diagnostic Report - {}\n\n", game.name));
+    let name = anonymize_user(&game.name);
+    out.push_str(&format!("## Mango Diagnostic Report - {}\n\n", name));
     out.push_str(&format!(
         "- **Mango**: v{} ({})\n",
         sys.mango_version,
@@ -259,7 +260,7 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
     ));
     out.push_str(&format!(
         "- **Game**: {} ({}) | Adapter: `{:?}` | Version: `{}`\n",
-        game.name,
+        name,
         game.platform,
         game.adapter,
         game.installed_version.as_deref().unwrap_or("unknown")

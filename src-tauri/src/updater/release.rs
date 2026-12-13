@@ -236,7 +236,7 @@ pub(super) fn score_windows_asset(name: &str, cpu_has_avx2: bool) -> Option<i32>
     }
     let tokens = words_of(&lc);
     let has = |words: &[&str]| tokens.iter().any(|t| words.contains(t));
-    if has(&["src", "source", "sources", "symbols", "pdb", "dbgsym", "decky"]) {
+    if has(&["src", "source", "sources", "symbols", "pdb", "dbgsym", "decky", "mac", "osx", "ios"]) {
         return None;
     }
     if cfg!(target_arch = "x86_64") && has(&["arm64", "aarch64"]) {

@@ -1,6 +1,8 @@
 //! Mango's exe, or its AppImage, and the new one, side by side. Windows lets a running exe be
 //! renamed, not deleted: the old one moves aside as `<exe>.old`, and goes at the next start.
+//! Linux replaces it in one step, Mango running on from the file it started from.
 
+#[cfg(windows)]
 use crate::guards::retrying;
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
@@ -18,7 +20,7 @@ pub(super) fn download_path(exe: &Path) -> PathBuf {
     beside(exe, ".new")
 }
 
-/// Where the replaced exe waits for the next start.
+/// Where the replaced exe waits for the next start, on Windows.
 pub(super) fn old_path(exe: &Path) -> PathBuf {
     beside(exe, ".old")
 }
@@ -36,9 +38,20 @@ pub(super) fn can_write_beside(exe: &Path) -> bool {
     made
 }
 
+/// Puts the downloaded AppImage in place of `exe`, with the rights it had: a download has no right
+/// to be started. In one step: cut short, there is always a Mango to start.
+#[cfg(not(windows))]
+pub(super) fn replace(exe: &Path, downloaded: &Path) -> Result<(), String> {
+    if let Ok(meta) = fs::metadata(exe) {
+        let _ = fs::set_permissions(downloaded, meta.permissions());
+    }
+    fs::rename(downloaded, exe).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", exe.display(), e))
+}
+
 /// Puts the downloaded exe in place of `exe`, the old one kept as `<exe>.old` until the next
 /// start. On failure, `exe` is left as it was. An antivirus reads a new program as soon as it is
 /// written: each step waits for it to let go, the way back above all.
+#[cfg(windows)]
 pub(super) fn replace(exe: &Path, downloaded: &Path) -> Result<(), String> {
     let old = old_path(exe);
     match retrying(|| fs::remove_file(&old)) {
@@ -46,11 +59,6 @@ pub(super) fn replace(exe: &Path, downloaded: &Path) -> Result<(), String> {
             return Err(format!("DELETE_FAILED|{}|{}", old.display(), e));
         }
         _ => {}
-    }
-    // A download has no right to be started, where that is one
-    #[cfg(not(windows))]
-    if let Ok(meta) = fs::metadata(exe) {
-        let _ = fs::set_permissions(downloaded, meta.permissions());
     }
     retrying(|| fs::rename(exe, &old)).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", exe.display(), e))?;
     if let Err(e) = retrying(|| fs::rename(downloaded, exe)) {

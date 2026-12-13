@@ -46,8 +46,11 @@ const REPEAT: Duration = Duration::from_secs(1);
 /// A controller left alone this long gives its place to another one.
 const IDLE: Duration = Duration::from_millis(700);
 
+const EV_SYN: u16 = 0;
 const EV_KEY: u16 = 1;
 const EV_ABS: u16 = 3;
+/// The kernel kept no more events for Mango: some are lost.
+const SYN_DROPPED: u16 = 3;
 const BTN_SOUTH: u16 = 0x130;
 const ABS_X: u16 = 0;
 const ABS_Y: u16 = 1;
@@ -140,13 +143,20 @@ impl State {
     }
 }
 
-/// A request to a device of the kernel's (`ioctl`), which fills in `buffer`.
-fn ask<T: ?Sized>(file: &File, number: u32, size: usize, buffer: &mut T) -> bool {
+/// What a device of the kernel's answers to a request (`ioctl`), in `LEN` bytes at most.
+fn ask<const LEN: usize>(file: &File, number: u32) -> Option<[u8; LEN]> {
     const READ: u32 = 2 << 30;
     const INPUT: u32 = (b'E' as u32) << 8;
-    let request = READ | (size as u32) << 16 | INPUT | number;
-    // SAFETY: the kernel writes at most `size` bytes, the size of `buffer`, which outlives the call
-    unsafe { libc::ioctl(file.as_raw_fd(), request as libc::Ioctl, (buffer as *mut T).cast::<libc::c_void>()) >= 0 }
+    let mut answer = [0u8; LEN];
+    let request = READ | (LEN as u32) << 16 | INPUT | number;
+    // SAFETY: the kernel writes at most `LEN` bytes, in `answer`, which outlives the call
+    let told = unsafe { libc::ioctl(file.as_raw_fd(), request as libc::Ioctl, answer.as_mut_ptr().cast::<libc::c_void>()) };
+    (told >= 0).then_some(answer)
+}
+
+/// Whether the kernel's `bits` hold the one of `code`.
+fn has(bits: &[u8], code: u16) -> bool {
+    bits.get(usize::from(code / 8)).is_some_and(|b| b & (1 << (code % 8)) != 0)
 }
 
 struct Device {
@@ -161,42 +171,46 @@ impl Device {
     /// Opens `path` when it is a controller, with the buttons held down now.
     fn open(path: &Path) -> Option<Self> {
         let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
-        let mut keys = [0u8; 96];
-        let has = |bits: &[u8], code: u16| bits.get(usize::from(code / 8)).is_some_and(|b| b & (1 << (code % 8)) != 0);
-        if !ask(&file, 0x20 + u32::from(EV_KEY), keys.len(), &mut keys) || !has(&keys, BTN_SOUTH) {
-            return None;
-        }
-        let mut id = [0u16; 4]; // bus, vendor, product, version
-        ask(&file, 0x02, size_of_val(&id), &mut id);
-        let mut name = [0u8; 128];
-        ask(&file, 0x06, name.len(), &mut name);
+        ask::<96>(&file, 0x20 + u32::from(EV_KEY)).filter(|keys| has(keys, BTN_SOUTH))?;
+        let id = ask::<8>(&file, 0x02).unwrap_or_default(); // bus, vendor, product, version
+        let (vendor, product) = (u16::from_ne_bytes([id[2], id[3]]), u16::from_ne_bytes([id[4], id[5]]));
+        let name = ask::<128>(&file, 0x06).unwrap_or([0; 128]);
         let name = String::from_utf8_lossy(name.split(|&b| b == 0).next().unwrap_or_default()).into_owned();
 
-        let mut state = State { vendor: id[1], ..Default::default() };
+        let mut state = State { vendor, ..Default::default() };
         // As a browser writes it: the interface tells a Nintendo controller by its maker's number
-        state.pad.id = format!("{name} (Vendor: {:04x} Product: {:04x})", id[1], id[2]);
+        state.pad.id = format!("{name} (Vendor: {vendor:04x} Product: {product:04x})");
+        let mut device = Device { path: path.to_path_buf(), file, state, used: None };
+        device.look();
+        Some(device)
+    }
+
+    /// Takes the stick and the buttons as they are now, whatever was told of them. True when it
+    /// changes something for the page.
+    fn look(&mut self) -> bool {
+        let before = self.state.pad.clone();
         for code in [ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y] {
-            let mut axis = [0i32; 6]; // value, least, greatest, fuzz, flat, resolution
-            if ask(&file, 0x40 + u32::from(code), size_of_val(&axis), &mut axis) {
-                if let Some(stick) = state.sticks.get_mut(usize::from(code)) {
-                    *stick = Range(axis[1], axis[2]);
+            // Its value, the least and the greatest, then three more Mango has no use for
+            if let Some(axis) = ask::<24>(&self.file, 0x40 + u32::from(code)) {
+                let number = |at: usize| i32::from_ne_bytes([axis[at], axis[at + 1], axis[at + 2], axis[at + 3]]);
+                if let Some(stick) = self.state.sticks.get_mut(usize::from(code)) {
+                    *stick = Range(number(4), number(8));
                 }
-                state.take(EV_ABS, code, axis[0]);
+                self.state.take(EV_ABS, code, number(0));
             }
         }
-        let mut down = [0u8; 96];
-        if ask(&file, 0x18, down.len(), &mut down) {
+        if let Some(down) = ask::<96>(&self.file, 0x18) {
             for code in (BTN_SOUTH..0x140).chain(0x220..0x224) {
-                state.take(EV_KEY, code, i32::from(has(&down, code)));
+                self.state.take(EV_KEY, code, i32::from(has(&down, code)));
             }
         }
-        Some(Device { path: path.to_path_buf(), file, state, used: None })
+        self.state.pad != before
     }
 
     /// Reads what the controller did since. `None` once it is gone.
     fn read(&mut self) -> Option<bool> {
         const EVENT: usize = size_of::<libc::input_event>();
-        let mut changed = false;
+        let (mut changed, mut lost) = (false, false);
         let mut events = [0u8; EVENT * 32];
         loop {
             match self.file.read(&mut events) {
@@ -209,12 +223,17 @@ impl Device {
                             (u16::from_ne_bytes([field[0], field[1]]), u16::from_ne_bytes([field[2], field[3]]));
                         let value = i32::from_ne_bytes([field[4], field[5], field[6], field[7]]);
                         changed |= self.state.take(kind, code, value);
+                        lost |= (kind, code) == (EV_SYN, SYN_DROPPED);
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(_) => return None,
             }
+        }
+        // A PC kept busy by a game: a direction let go among what was lost stayed held down
+        if lost {
+            changed |= self.look();
         }
         if changed {
             self.used = Some(Instant::now());
