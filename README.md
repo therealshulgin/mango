@@ -93,7 +93,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ### Linux (Beta)
 
-Mango also comes as an AppImage, apart from the Windows version: the **[Linux beta](https://github.com/therealshulgin/mango/releases/tag/linux-beta)**. Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from then on. It offers the 223 projects of the catalog that publish a Linux build, and emulated N64 games. The other emulated games and the DLSS / FSR vault are for Windows only.
+Mango also comes as an AppImage, apart from the Windows version: the **[Linux beta](https://github.com/therealshulgin/mango/releases/tag/linux-beta)**. Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from then on. It offers the 224 projects of the catalog that publish a Linux build, and emulated N64 games. The other emulated games and the DLSS / FSR vault are for Windows only.
 
 ---
 

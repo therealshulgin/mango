@@ -93,7 +93,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ### Linux (bêta)
 
-Mango existe aussi en AppImage, à part de la version Windows : la **[bêta Linux](https://github.com/therealshulgin/mango/releases/tag/linux-beta)**. Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule. Elle propose les 223 projets du catalogue qui publient une version Linux, et les jeux N64 émulés. Les autres jeux émulés et le coffre DLSS / FSR sont réservés à Windows.
+Mango existe aussi en AppImage, à part de la version Windows : la **[bêta Linux](https://github.com/therealshulgin/mango/releases/tag/linux-beta)**. Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule. Elle propose les 224 projets du catalogue qui publient une version Linux, et les jeux N64 émulés. Les autres jeux émulés et le coffre DLSS / FSR sont réservés à Windows.
 
 ---
 

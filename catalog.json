@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-14T03:36:49Z",
+  "updated_at": "2026-12-14T15:00:32Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -1682,7 +1682,8 @@
         "High FPS",
         "Online",
         "Mods"
-      ]
+      ],
+      "linux": true
     },
     {
       "id": "mua3-native",
