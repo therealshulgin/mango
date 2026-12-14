@@ -2,8 +2,7 @@
 
 use crate::guards::*;
 use crate::launcher::AppState;
-use crate::models::GameEntry;
-use crate::{artwork, emulation, graphics, launcher};
+use crate::{artwork, backstage, emulation, graphics, launcher};
 use tauri::{AppHandle, State};
 
 #[tauri::command]
@@ -14,6 +13,20 @@ pub fn get_running_games(state: State<AppState>) -> Result<Vec<String>, String> 
 
 #[tauri::command]
 pub async fn launch_game(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    game_id: String,
+    project_screen: Option<bool>,
+) -> Result<(), String> {
+    let starting = backstage::Starting::begin();
+    let started = start_game(app.clone(), state, game_id, project_screen).await;
+    drop(starting);
+    // Closed meanwhile, Mango was there for this game
+    backstage::leave_with_the_last(&app);
+    started
+}
+
+pub(crate) async fn start_game(
     app: AppHandle,
     state: State<'_, AppState>,
     game_id: String,
@@ -156,7 +169,6 @@ pub fn open_link(url: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn create_shortcut(
-    app: AppHandle,
     state: State<'_, AppState>,
     game_id: String,
     rounded_icon: bool,
@@ -167,20 +179,6 @@ pub async fn create_shortcut(
             .find(|g| g.id == game_id)
             .cloned()
             .ok_or("GAME_NOT_FOUND")?
-    };
-    // Its engine, which the first game played installs, and what Mango sets in it: without them
-    // the shortcut led to nothing
-    let game = if emulation::library::is_emulated(&game) {
-        let config = lock_recover(&state.config).clone();
-        emulation::prepare_launch(&app, game, &config).await?
-    } else {
-        let on_disc = game.repo.as_deref().and_then(crate::catalog::find_by_repo).is_some_and(|item| item.disc.is_some());
-        // Its manifest's command names no disc: the project's own screen asks for it, or knows it
-        let launch_args = match on_disc && !crate::scanner::has_typed_arguments(&game) {
-            true => Vec::new(),
-            false => crate::updater::start_args(&game),
-        };
-        GameEntry { launch_args, ..game }
     };
     tokio::task::spawn_blocking(move || artwork::create_desktop_shortcut(&game, rounded_icon))
         .await

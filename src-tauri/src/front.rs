@@ -5,6 +5,9 @@
 //! without the keyboard, which Mango keeps. A notification that passes in front as the game opens has
 //! the same effect. Mango, still in front, hands it over. A player who went to another program
 //! meanwhile, or came back to Mango, is left there.
+//!
+//! Started by a game's shortcut, Mango has no window (`backstage`): the game takes the place of whoever was
+//! in front then, the desktop or another launcher.
 
 use crate::close::with_children;
 use std::collections::HashSet;
@@ -16,7 +19,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetForegroundWindow, GetShellWindow, GetWindowRect, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, WM_NULL,
+    IsIconic, IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindowAsync, SW_RESTORE, WM_NULL,
 };
 
 /// A game may take this long to show its window: an emulator reads its game first.
@@ -36,16 +39,18 @@ const TIMES: u32 = 15;
 enum Front {
     /// Nobody, for the moment between two windows.
     Nobody,
-    Mango,
+    /// The one the game was started from, whose place it takes.
+    Starter,
     Game,
     Other,
 }
 
-fn front_of(foreground: Option<u32>, mango: u32, game: &HashSet<u32>) -> Front {
+/// `starter` is Mango, or who was in front when a shortcut was used: nobody, for the desktop.
+fn front_of(foreground: Option<u32>, starter: Option<u32>, game: &HashSet<u32>) -> Front {
     match foreground {
-        None => Front::Nobody,
-        Some(pid) if pid == mango => Front::Mango,
         Some(pid) if game.contains(&pid) => Front::Game,
+        front if front == starter => Front::Starter,
+        None => Front::Nobody,
         Some(_) => Front::Other,
     }
 }
@@ -117,6 +122,28 @@ pub fn keep_full_screen(window: &mut Option<HWND>, pid: u32) {
     }
 }
 
+/// A window of `game` the player put away in the taskbar.
+fn put_away_by(game: &HashSet<u32>) -> Option<HWND> {
+    struct Search<'a> {
+        game: &'a HashSet<u32>,
+        found: Option<HWND>,
+    }
+    unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
+        // SAFETY: the `Search` below, alive while `EnumWindows` runs
+        let search = unsafe { &mut *(search as *mut Search) };
+        // SAFETY: questions about a window Windows just named
+        let away = unsafe { IsWindowVisible(window) != 0 && IsIconic(window) != 0 };
+        if away && owner(window).is_some_and(|pid| search.game.contains(&pid)) && !crate::close::is_console(window) {
+            search.found = Some(window);
+        }
+        BOOL::from(search.found.is_none())
+    }
+    let mut search = Search { game, found: None };
+    // SAFETY: `look` gets back the pointer given here, and nothing keeps it
+    unsafe { EnumWindows(Some(look), &mut search as *mut Search as LPARAM) };
+    search.found
+}
+
 /// How many windows the game `pid` shows, its console and the smallest left out.
 pub fn windows_shown(pid: u32) -> usize {
     shown_by(&with_children(pid)).len()
@@ -161,11 +188,37 @@ fn take_the_last_input() {
     }
 }
 
+/// Puts `window` in front of the others. Mango may do so while it has the front, or the last input.
+fn give_the_front(window: HWND) -> bool {
+    take_the_last_input();
+    // SAFETY: a window's number; one closed meanwhile only makes the calls fail
+    unsafe {
+        BringWindowToTop(window);
+        SetForegroundWindow(window) != 0
+    }
+}
+
+/// Brings the game `pid`, already on, back to the front: its shortcut was used again.
+pub fn bring(pid: u32) {
+    let game = with_children(pid);
+    let Some(window) = window_of(&game).or_else(|| put_away_by(&game)) else {
+        return;
+    };
+    // SAFETY: as above
+    if unsafe { IsIconic(window) } != 0 {
+        unsafe { ShowWindowAsync(window, SW_RESTORE) };
+    }
+    give_the_front(window);
+}
+
 /// Lets the game `pid` just started come to the front, gives it the front once its window shows if Mango
 /// still has it, and again if Mango gets it back while the game loads, unless the player went there.
 pub fn hand_over(pid: u32) {
-    let mango = std::process::id();
-    if in_front() == Some(mango) {
+    let starter = match crate::backstage::is_unseen() {
+        true => in_front(),
+        false => Some(std::process::id()),
+    };
+    if in_front() == starter {
         take_the_last_input();
         // SAFETY: a program's number; one that is gone only makes the call fail
         unsafe { AllowSetForegroundWindow(pid) };
@@ -188,18 +241,10 @@ pub fn hand_over(pid: u32) {
             } else if moved {
                 return;
             }
-            match front_of(in_front(), mango, &game) {
+            match front_of(in_front(), starter, &game) {
                 Front::Nobody | Front::Game | Front::Other => continue,
-                Front::Mango if times >= TIMES => return,
-                Front::Mango => {
-                    take_the_last_input();
-                    // SAFETY: the game's own window; Mango, in front, may give its place
-                    let given = unsafe {
-                        BringWindowToTop(window);
-                        SetForegroundWindow(window)
-                    };
-                    times += u32::from(given != 0);
-                }
+                Front::Starter if times >= TIMES => return,
+                Front::Starter => times += u32::from(give_the_front(window)),
             }
         }
     });
@@ -212,10 +257,23 @@ mod tests {
     #[test]
     fn only_mango_gives_its_place() {
         let game = HashSet::from([40, 41]);
-        assert_eq!(front_of(Some(7), 7, &game), Front::Mango);
-        assert_eq!(front_of(Some(41), 7, &game), Front::Game); // the game a launcher started
-        assert_eq!(front_of(Some(99), 7, &game), Front::Other); // the player went elsewhere
-        assert_eq!(front_of(None, 7, &game), Front::Nobody);
+        let front = |foreground| front_of(foreground, Some(7), &game);
+        assert_eq!(front(Some(7)), Front::Starter);
+        assert_eq!(front(Some(41)), Front::Game); // the game a launcher started
+        assert_eq!(front(Some(99)), Front::Other); // the player went elsewhere
+        assert_eq!(front(None), Front::Nobody);
+    }
+
+    #[test]
+    fn a_shortcut_s_game_takes_the_place_of_who_was_in_front() {
+        let game = HashSet::from([40, 41]);
+        // The desktop, where Windows' own shell is nobody
+        assert_eq!(front_of(None, None, &game), Front::Starter);
+        assert_eq!(front_of(Some(40), None, &game), Front::Game);
+        assert_eq!(front_of(Some(99), None, &game), Front::Other); // the player went elsewhere
+        // Another launcher
+        assert_eq!(front_of(Some(99), Some(99), &game), Front::Starter);
+        assert_eq!(front_of(None, Some(99), &game), Front::Nobody);
     }
 
     #[test]

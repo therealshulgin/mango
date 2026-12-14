@@ -31,6 +31,7 @@ import { useRuntime } from "./hooks/useRuntime";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
 import { useShownGames } from "./hooks/useShownGames";
+import { useWaiting } from "./hooks/useWaiting";
 import { api, isWebUrl, onPickerAwaited } from "./lib/api";
 import { gameKey, groupCatalog, installedGame, recompOf } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
@@ -410,6 +411,8 @@ export default function App() {
     persistConfig,
     askForRuntime,
   });
+
+  useWaiting({ configLoaded, library, handleLaunch, showToast, lang });
 
   const setup = useSetup({
     config,

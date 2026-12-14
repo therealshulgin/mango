@@ -7,6 +7,7 @@ mod heir;
 #[cfg(not(windows))]
 #[path = "output_linux.rs"]
 pub mod output;
+pub mod played;
 mod stop;
 
 pub use self::stop::stop_game_process;
@@ -246,6 +247,7 @@ pub async fn launch_game_process(
 
     let app_clone = app.clone();
     let gid = game_id.clone();
+    let noting = tokio::spawn(played::keep_noting(game_id.clone(), Instant::now()));
     tokio::spawn(async move {
         // Before it ends: its number would go to another program
         #[cfg(windows)]
@@ -298,6 +300,8 @@ pub async fn launch_game_process(
             let _ = save_library(&lib);
             (pt, lp)
         };
+        noting.abort();
+        played::forget(&gid);
 
         let _ = app_clone.emit(
             "game-status",
@@ -306,9 +310,14 @@ pub async fn launch_game_process(
                 running: false,
                 playtime_seconds: total_playtime,
                 last_played,
-                error,
+                error: error.clone(),
             },
         );
+
+        match error {
+            Some(error) if crate::backstage::is_unseen() => crate::backstage::tell(&app_clone, error),
+            _ => crate::backstage::leave_with_the_last(&app_clone),
+        }
 
         // Avoid stealing focus back from a real game window if `exe_path` was a fast-exiting bootstrapper
         if minimize && elapsed >= 5 {

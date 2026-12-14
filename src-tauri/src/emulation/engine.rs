@@ -330,6 +330,8 @@ pub async fn ensure_installed(
         }
         return Ok(exe);
     }
+    // Its download is to be seen, by the player a shortcut left without a window
+    crate::backstage::speak(app);
     let staging = app_data_dir().join("staging").join(format!("engine-{}", pin.id));
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging).map_err(|e| e.to_string())?;

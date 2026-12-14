@@ -3,7 +3,7 @@
 
 use crate::updater;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, WebviewWindow};
+use tauri::WebviewWindow;
 
 /// The settings are open, with changes that may not be kept yet.
 static TO_KEEP: AtomicBool = AtomicBool::new(false);
@@ -31,7 +31,8 @@ pub fn stay_open() {
     updater::keep_preparing();
 }
 
+/// The player closes Mango all the same.
 #[tauri::command]
-pub fn close_mango(app: AppHandle) {
-    app.exit(0);
+pub fn close_mango(window: WebviewWindow) {
+    let _ = window.destroy();
 }

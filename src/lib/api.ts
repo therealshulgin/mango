@@ -278,6 +278,10 @@ export const api = {
   settingsToKeep: (some: boolean) => invoke<void>("settings_to_keep", { some }),
   closeAgain: () => invoke<void>("close_again"),
 
+  /** What came while Mango had no page, there for a game alone: told once. */
+  takeWaiting: () => invoke<{ game: string | null; error: string | null }>("take_waiting"),
+  onWaiting: (cb: () => void): Promise<UnlistenFn> => listen("waiting", () => cb()),
+
   pickFolder: (title: string): Promise<string | null> =>
     pickOne({ directory: true, multiple: false, title }),
 

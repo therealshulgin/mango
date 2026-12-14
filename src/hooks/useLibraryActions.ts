@@ -396,11 +396,10 @@ export function useLibraryActions({
           })
         );
       } catch (e) {
-        // Its emulator may lack what it needs: the shortcut is made once it is there
-        if (!askForRuntime(e, () => void handleCreateShortcut(game))) showToast(formatBackendError(lang, e));
+        showToast(formatBackendError(lang, e));
       }
     },
-    [lang, showToast, askForRuntime]
+    [lang, showToast]
   );
 
   const handleAddManual = useCallback(

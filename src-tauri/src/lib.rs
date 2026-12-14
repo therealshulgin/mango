@@ -1,4 +1,5 @@
 mod artwork;
+mod backstage;
 mod backups;
 mod catalog;
 #[cfg_attr(not(windows), path = "close_linux.rs")]
@@ -36,7 +37,7 @@ use crate::guards::sync_asset_scope;
 use crate::launcher::AppState;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 
 static VERSION: OnceLock<String> = OnceLock::new();
 
@@ -52,7 +53,7 @@ pub fn run() {
         emulation::sdl::print_pads(&dll);
         return;
     }
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
     let _ = VERSION.set(context.package_info().version.to_string());
     #[cfg(not(windows))]
     {
@@ -63,14 +64,27 @@ pub fn run() {
         system::prepare_window();
     }
     self_update::wait_for_previous();
+    // For a game, by its shortcut: the Mango already open starts it, or this one, without its window
+    let game = backstage::asked_for(std::env::args());
+    if let Some(game) = &game {
+        backstage::leave_word(game);
+    }
     let Some(instance) = instance::Instance::claim(&config::app_data_dir()) else {
         return;
     };
+    let _ = backstage::word_left();
+    if game.is_some() {
+        context.config_mut().app.windows.iter_mut().for_each(|window| window.create = false);
+        backstage::begin();
+    }
     self_update::clean_up();
     let mut cfg = config::load_config();
     // The library as it was left: the window opens at once, and the interface asks for a scan
     // behind it. Disks asleep used to hold the window back for seconds
     let mut library = config::load_library();
+    if launcher::played::count_what_was_noted(&mut library) {
+        let _ = config::save_library(&library);
+    }
     // Settled now from the library, or by the first scan when the library has yet to be found
     if (!library.is_empty() || cfg.scan_dirs.is_empty()) && config::settle_consoles(&mut cfg, &library) {
         let _ = config::save_config(&cfg);
@@ -105,18 +119,17 @@ pub fn run() {
             sync_asset_scope(app.handle(), &scope_seed);
             tauri::async_runtime::spawn_blocking(artwork::prune_thumbnails);
             let handle = app.handle().clone();
-            instance.on_call(move || {
-                if let Some(window) = handle.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
-            });
+            instance.on_call(move || backstage::called(&handle));
+            if let Some(game) = game {
+                tauri::async_runtime::spawn(backstage::play(app.handle().clone(), game));
+            }
             #[cfg(not(windows))]
             pads::watch(app.handle().clone());
             // The engines catch up with a Mango that updated itself, once the window is up
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                backstage::on_stage().await;
                 emulation::update_engines(&handle, &emulated).await;
             });
             Ok(())
@@ -206,6 +219,7 @@ pub fn run() {
             commands::closing::close_mango,
             commands::closing::settings_to_keep,
             commands::closing::close_again,
+            commands::backstage::take_waiting,
             commands::emulation::install_emulation_engine,
             commands::emulation::get_emulator_statuses,
             commands::emulation::save_emulator_settings,
@@ -217,9 +231,10 @@ pub fn run() {
         ])
         .build(context)
         .expect("error while running Mango")
-        .run(|_app, event| {
-            if let tauri::RunEvent::Exit = event {
-                updater::stop_all();
-            }
+        .run(|app, event| match event {
+            // Its window closed, Mango stays for a game
+            tauri::RunEvent::ExitRequested { code: None, api, .. } if backstage::stays_for_a_game(app) => api.prevent_exit(),
+            tauri::RunEvent::Exit => updater::stop_all(),
+            _ => {}
         });
 }

@@ -324,14 +324,14 @@ impl Default for Screen {
 }
 
 fn screen_of(app: &AppHandle) -> Screen {
-    let Some(window) = app.get_webview_window("main") else {
+    let main = app.primary_monitor().ok().flatten();
+    let its_own = app.get_webview_window("main").and_then(|window| window.current_monitor().ok().flatten());
+    // Without a window, there for a game alone: the main one
+    let Some(here) = its_own.or_else(|| main.clone()) else {
         return Screen::default();
     };
-    let Some(here) = window.current_monitor().ok().flatten() else {
-        return Screen::default();
-    };
-    let main = window.primary_monitor().ok().flatten().map(|m| *m.position());
-    let mut others = window.available_monitors().unwrap_or_default();
+    let main = main.map(|m| *m.position());
+    let mut others = app.available_monitors().unwrap_or_default();
     others.retain(|m| Some(*m.position()) != main);
     let rank = others.iter().position(|m| m.position() == here.position()).map_or(0, |i| i + 1);
     Screen {
