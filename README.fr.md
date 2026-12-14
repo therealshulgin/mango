@@ -6,7 +6,7 @@
 
 ### Votre Recomp OS tout-en-un, inspiré de Nintendo.
 
-Tout au même endroit : une bibliothèque rapide et légère, avec réglages, mods et mises à jour, pour vos recompilations PC statiques de jeux Nintendo Switch, Switch 2, Nintendo 64 et Super Nintendo, et pour vos jeux Nintendo 64 et Super Nintendo émulés. La GameCube et la Wii U les rejoignent, en expérimental.
+Tout au même endroit : une bibliothèque rapide et légère, avec réglages, mods et mises à jour, pour vos recompilations PC statiques de jeux Nintendo Switch, Switch 2, Nintendo 64 et Super Nintendo, et pour l'émulation.
 
 [![Version](https://img.shields.io/badge/version-0.7.5-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Plateforme](https://img.shields.io/badge/plateforme-Windows%20%7C%20Linux%20b%C3%AAta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
