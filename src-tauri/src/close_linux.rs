@@ -166,6 +166,12 @@ mod tests {
         None
     }
 
+    /// The system's shell, under another name. Copied by another program: while a file is written here, a
+    /// program another test starts holds it open for a moment, and Linux runs no file held open to write.
+    fn shell_named(name: &std::path::Path) {
+        assert!(Command::new("cp").arg("/bin/bash").arg(name).status().unwrap().success());
+    }
+
     fn started(script: &str) -> Child {
         let child = Command::new("sh").args(["-c", script]).process_group(0).spawn().unwrap();
         std::thread::sleep(Duration::from_millis(400));
@@ -179,7 +185,7 @@ mod tests {
         // A start script that waits for its game, which saves when it is asked to close: a shell
         // under a game's name
         let (game, save) = (dir.join("game"), dir.join("save"));
-        fs::copy("/bin/bash", &game).unwrap();
+        shell_named(&game);
         fs::write(
             dir.join("play"),
             format!("trap 'sleep 0.5; echo saved > \"{}\"; exit 0' TERM\nwhile :; do sleep 0.1; done\n", save.display()),
@@ -188,6 +194,8 @@ mod tests {
         let run = dir.join("Run.sh");
         fs::write(&run, format!("#!/bin/sh\n'{}' '{}'\nexit 7\n", game.display(), dir.join("play").display())).unwrap();
         crate::system::let_run(&run);
+        // Written here: the time it is let go
+        std::thread::sleep(Duration::from_millis(200));
         let mut script = Command::new(&run).process_group(0).spawn().unwrap();
         std::thread::sleep(Duration::from_millis(400));
         assert!(ask_to_close(script.id()));
@@ -216,8 +224,7 @@ mod tests {
         // A shell that waits by itself, for a line nobody writes: Ubuntu's own `sleep` no longer runs under
         // another name
         let file = dir.join("Game-1.0-x86_64.AppImage");
-        fs::copy("/bin/bash", &file).unwrap();
-        crate::system::let_run(&file);
+        shell_named(&file);
         let mut runtime = Command::new(&file).args(["-c", "read line"]).stdin(Stdio::piped()).process_group(0).spawn().unwrap();
         std::thread::sleep(Duration::from_millis(200));
         assert!(runtime.try_wait().unwrap().is_none(), "it runs");
