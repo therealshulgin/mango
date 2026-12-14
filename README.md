@@ -16,8 +16,8 @@ Everything in one place: a fast, lightweight library, settings manager & updater
 
 **English** · [Français](README.fr.md)
 
-<img src="docs/screenshots/home-en.jpg" alt="Mango home screen: a Switch 2-style carousel of installed recompilations" width="49%" />
-<img src="docs/screenshots/catalog-en.jpg" alt="Mango catalog: Switch and Switch 2 recompilations with their official covers" width="49%" />
+<img src="docs/screenshots/home-en.jpg" alt="Mango home screen: a Switch 2-style carousel, with games of six consoles" width="49%" />
+<img src="docs/screenshots/catalog-en.jpg" alt="Mango catalog: recompilations for six consoles, with their official covers" width="49%" />
 
 </div>
 

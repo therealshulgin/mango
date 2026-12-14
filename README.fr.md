@@ -16,8 +16,8 @@ Tout au même endroit : une bibliothèque rapide et légère, avec réglages, mo
 
 [English](README.md) · **Français**
 
-<img src="docs/screenshots/home-fr.jpg" alt="Accueil de Mango : carrousel façon Switch 2 des recompilations installées" width="49%" />
-<img src="docs/screenshots/catalog-fr.jpg" alt="Catalogue de Mango : recompilations Switch et Switch 2 avec leurs jaquettes officielles" width="49%" />
+<img src="docs/screenshots/home-fr.jpg" alt="Accueil de Mango : carrousel façon Switch 2, avec des jeux de six consoles" width="49%" />
+<img src="docs/screenshots/catalog-fr.jpg" alt="Catalogue de Mango : recompilations pour six consoles, avec leurs jaquettes officielles" width="49%" />
 
 </div>
 
