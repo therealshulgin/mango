@@ -2,6 +2,8 @@
 
 #[cfg(windows)]
 mod elevated;
+#[cfg(windows)]
+mod heir;
 #[cfg(not(windows))]
 #[path = "output_linux.rs"]
 pub mod output;
@@ -245,8 +247,27 @@ pub async fn launch_game_process(
     let app_clone = app.clone();
     let gid = game_id.clone();
     tokio::spawn(async move {
+        // Before it ends: its number would go to another program
+        #[cfg(windows)]
+        let held = heir::Held::new(pid);
         let status = child.wait().await;
         let state = app_clone.state::<AppState>();
+        // A launcher may be over while its game starts
+        #[cfg(windows)]
+        if let Some(ended) = held.filter(|_| !crate::emulation::library::is_emulated(&game)) {
+            let lived = lock_recover(&state.running).get(&gid).map(|r| r.started_at.elapsed()).unwrap_or_default();
+            heir::follow(ended, lived, Path::new(&game.install_dir), |heir| {
+                let stopped = lock_recover(&state.running).get_mut(&gid).is_some_and(|running| {
+                    running.pid = heir;
+                    running.asked_to_close.is_some()
+                });
+                // Stopped while it was starting again: nobody was there to hear it
+                if !stopped || !crate::close::ask_to_close(heir) {
+                    crate::front::hand_over(heir);
+                }
+            })
+            .await;
+        }
         let ended = lock_recover(&state.running).remove(&gid);
         let played = ended.as_ref().map(|r| r.started_at.elapsed()).unwrap_or_default();
         let elapsed = played.as_secs();
