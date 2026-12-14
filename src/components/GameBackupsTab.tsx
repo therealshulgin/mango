@@ -226,7 +226,7 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
           value={label}
           onChange={(e) => setLabel(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !busy) handleCreate();
+            if (e.key === "Enter" && !e.repeat && !busy) handleCreate();
           }}
           placeholder={t(lang, "saves.labelPlaceholder")}
           className="w-full px-3 py-2 rounded-xl text-xs outline-none"
