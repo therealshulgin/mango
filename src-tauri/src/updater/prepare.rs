@@ -2,6 +2,7 @@
 //! prepare wizard.
 
 use super::*;
+use crate::models::PrepareInputSpec;
 
 /// Decodes a line from a Windows child process without aborting on non-UTF-8 CP850/CP1252 bytes.
 pub(super) fn decode_console_line(bytes: &[u8]) -> String {
@@ -388,6 +389,13 @@ pub(crate) fn waits_for_files(game: &GameEntry) -> bool {
     })
 }
 
+/// True for an input that cannot be left empty: its manifest says so, or a file given for another one
+/// needs it.
+pub(super) fn is_needed(spec: &PrepareInputSpec, inputs: &HashMap<String, String>) -> bool {
+    let kind_of = |id: &String| Path::new(inputs.get(id)?.trim()).extension().map(|kind| kind.to_string_lossy().to_lowercase());
+    !spec.optional || spec.needed_for.iter().any(|(id, kinds)| kind_of(id).is_some_and(|kind| kinds.contains(&kind)))
+}
+
 /// Runs a game's `prepare` pipeline interactively with user-selected dump paths and build options.
 pub async fn run_prepare_wizard(
     app: AppHandle,
@@ -432,7 +440,7 @@ pub(super) async fn run_prepare_wizard_inner(
     for spec in &game.prepare_inputs {
         let val = inputs.get(&spec.id).map(|s| s.trim()).unwrap_or("");
         if val.is_empty() {
-            if !spec.optional {
+            if is_needed(spec, &inputs) {
                 return Err(format!("PREPARE_INPUT_MISSING|{}", spec.label));
             }
             continue;
@@ -511,6 +519,8 @@ pub(super) async fn run_prepare_wizard_inner(
         if let Some(slot) = lib.iter_mut().find(|g| g.id == updated.id) {
             slot.prepared_version = slot.installed_version.clone();
             slot.prepare_choice = Some(choice);
+            // The discs given now come first
+            slot.last_disc = None;
             slot.needs_prepare = false;
             refresh_presence(slot);
             updated = slot.clone();

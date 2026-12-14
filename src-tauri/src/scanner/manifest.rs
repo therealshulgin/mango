@@ -193,6 +193,29 @@ fn manifest_program(raw: &str, dir: &Path, data: &Path, repo: Option<&str>) -> O
     }
 }
 
+/// An input that some formats of another one require, and others do without (`requires`), is optional
+/// until such a file is chosen: the keys of an encrypted Wii U image, which an archive needs none of.
+fn ask_when_needed(manifest: &Value, inputs: &mut [PrepareInputSpec]) {
+    let list = |value: &Value, key: &str| value.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    for input in list(manifest, "inputs") {
+        let (Some(id), formats) = (input.get("id").and_then(Value::as_str), list(&input, "formats")) else {
+            continue;
+        };
+        for spec in inputs.iter_mut().filter(|spec| spec.id != id) {
+            let needs = |format: &&Value| list(format, "requires").iter().any(|wanted| wanted.as_str() == Some(&spec.id));
+            let (with, without): (Vec<&Value>, Vec<&Value>) = formats.iter().partition(needs);
+            if with.is_empty() || without.is_empty() {
+                continue;
+            }
+            let extensions = with.iter().flat_map(|format| list(format, "extensions"));
+            let extensions = extensions.filter_map(|e| e.as_str().map(|e| e.trim_start_matches('.').to_lowercase()));
+            let extensions = extensions.collect();
+            spec.optional = true;
+            spec.needed_for.insert(id.to_string(), extensions);
+        }
+    }
+}
+
 pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     let manifest_path = dir.join("recomplauncher.json");
     let text = read_text_capped(&manifest_path, MAX_MANIFEST_BYTES)?;
@@ -551,6 +574,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                 accepts_file,
                 accepts_folder,
                 extensions,
+                needed_for: BTreeMap::new(),
             });
         }
     } else if let Some(game_obj) = manifest.get("game").and_then(|v| v.as_object()) {
@@ -571,25 +595,11 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             accepts_file: kind != "folder",
             accepts_folder: kind == "folder" || kind == "any",
             extensions: Vec::new(),
+            needed_for: BTreeMap::new(),
         });
     }
 
-    // Wanted by some formats of another input alone (`requires`): the keys of an encrypted Wii U image,
-    // which an archive does without. The builder says when they miss
-    let by_format: Vec<&str> = manifest
-        .get("inputs")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|input| input.get("formats")?.as_array())
-        .flatten()
-        .filter_map(|format| format.get("requires")?.as_array())
-        .flatten()
-        .filter_map(|id| id.as_str())
-        .collect();
-    for input in prepare_inputs.iter_mut().filter(|input| by_format.contains(&input.id.as_str())) {
-        input.optional = true;
-    }
+    ask_when_needed(&manifest, &mut prepare_inputs);
 
     // Parse optional prepare flags (DLSS, FSR 4, telemetry, etc.), those of this system only
     let mut prepare_options: Vec<PrepareOptionSpec> = Vec::new();
@@ -721,6 +731,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         needs_prepare,
         prepared_version: None,
         prepare_choice: None,
+        last_disc: None,
         manual: false,
         hidden: false,
         use_global_graphics: true,

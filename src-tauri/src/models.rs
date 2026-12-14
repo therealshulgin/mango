@@ -268,6 +268,10 @@ pub struct PrepareInputSpec {
     pub accepts_file: bool,
     pub accepts_folder: bool,
     pub extensions: Vec<String>,
+    /// The kinds of file that make it needed although it is `optional`, by the id of the input they are
+    /// given for: the keys of an encrypted image, which an archive does without.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub needed_for: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -337,6 +341,10 @@ pub struct GameEntry {
     /// What that preparation was made with, to make the next release's the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prepare_choice: Option<PrepareChoice>,
+    /// The disc a recomp was last started on: it keeps its saves by region, and another disc found since
+    /// does not take its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_disc: Option<String>,
     pub manual: bool,
     pub hidden: bool,
     #[serde(default = "default_true")]

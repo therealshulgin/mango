@@ -21,7 +21,8 @@ pub fn is_place(raw: &str) -> bool {
         }
 }
 
-/// The saves folder of `game`, a project of `item`: the first that is there, else the first named.
+/// The saves folder of `game`, a project of `item`, which may name one for each region: the first that
+/// holds something, else the first that is there, else the first named.
 pub fn known(game: &GameEntry, item: &CatalogItem) -> Option<String> {
     let (install, data) = (Path::new(&game.install_dir), Path::new(&game.data_dir));
     let places: Vec<PathBuf> = item
@@ -31,8 +32,10 @@ pub fn known(game: &GameEntry, item: &CatalogItem) -> Option<String> {
         .map(|raw| PathBuf::from(fill_templates(raw, install, data).replace('/', std::path::MAIN_SEPARATOR_STR)))
         .filter(|place| place.is_absolute() && !path_within(install, place))
         .collect();
-    let there = places.iter().find(|place| place.is_dir());
-    there.or(places.first()).map(|place| place.to_string_lossy().into_owned())
+    // Opened from the game's sheet, the folder of another region is made, and stays empty
+    let used = places.iter().find(|place| std::fs::read_dir(place).is_ok_and(|mut files| files.next().is_some()));
+    let there = || places.iter().find(|place| place.is_dir());
+    used.or_else(there).or(places.first()).map(|place| place.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -70,6 +73,11 @@ mod tests {
         assert_eq!(known(&game, &item).map(PathBuf::from), Some(install.join("JAP")));
         item.saves = vec!["{install}/EUR".into(), "{install}/USA".into()];
         assert_eq!(known(&game, &item).map(PathBuf::from), Some(install.join("EUR")), "nothing saved yet");
+        // Both are there, the first one empty: the player plays the other region
+        std::fs::create_dir_all(install.join("EUR")).unwrap();
+        std::fs::write(install.join("JAP").join("card"), "1").unwrap();
+        item.saves = vec!["{install}/EUR".into(), "{install}/JAP".into()];
+        assert_eq!(known(&game, &item).map(PathBuf::from), Some(install.join("JAP")));
         let _ = std::fs::remove_dir_all(&install);
     }
 }

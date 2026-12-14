@@ -62,10 +62,10 @@ impl Drop for Held {
     }
 }
 
-/// True for a file somewhere in `folder`, whatever its capitals.
+/// True for a file somewhere in `folder`, whatever its capitals. Nothing is in no folder.
 fn inside(file: &Path, folder: &Path) -> bool {
     let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
-    lower(file).starts_with(lower(folder))
+    folder.is_absolute() && lower(file).starts_with(lower(folder))
 }
 
 /// The programs of `folder` that `ended` started, or that those did, and that are still there.
@@ -157,5 +157,6 @@ mod tests {
         assert!(inside(Path::new("f:\\games\\wind waker hd\\data\\bin\\wwhd.exe"), folder));
         assert!(!inside(Path::new("F:\\Games\\Wind Waker HD 2\\wwhd.exe"), folder));
         assert!(!inside(Path::new("C:\\Program Files\\Mozilla Firefox\\firefox.exe"), folder));
+        assert!(!inside(Path::new("C:\\Program Files\\Mozilla Firefox\\firefox.exe"), Path::new("")));
     }
 }

@@ -1,4 +1,6 @@
+use super::prepare::is_needed;
 use super::*;
+use crate::models::PrepareInputSpec;
 use crate::scanner::scan_single_folder;
 use crate::system::test_kit::{exe, PROGRAM};
 use crate::system::Os;
@@ -1082,6 +1084,20 @@ fn an_update_undone_gives_every_file_back() {
     assert_eq!(fs::read_to_string(game.join("a.dat")).unwrap(), "old");
     assert_eq!(fs::read_dir(&game).unwrap().count(), 2, "nothing else is left");
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_key_is_needed_with_the_files_that_want_it() {
+    let keys: PrepareInputSpec = serde_json::from_value(serde_json::json!({
+        "id": "common", "label": "Common key", "role": "key", "optional": true, "accepts_file": true,
+        "accepts_folder": false, "extensions": ["keys"], "needed_for": { "game": ["wud", "wux"] },
+    }))
+    .unwrap();
+    let needed = |game: &str| is_needed(&keys, &HashMap::from([("game".to_string(), game.to_string())]));
+    assert!(needed("/dumps/Mario.WUX") && needed(" /dumps/Mario.wud "));
+    assert!(!needed("/dumps/Mario.wua") && !needed("/dumps/Mario") && !needed(""));
+    assert!(!is_needed(&keys, &HashMap::new()));
+    assert!(is_needed(&PrepareInputSpec { optional: false, ..keys }, &HashMap::new()));
 }
 
 #[test]

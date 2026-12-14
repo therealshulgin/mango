@@ -302,8 +302,6 @@ async fn prepare_wiiu(
     game.exe_path = exe.to_string_lossy().into_owned();
     game.launch_args = cemu::launch_args(&rom.path, display.fullscreen);
     game.launch_env.clear();
-    // Cemu reads controllers through SDL 2, which takes a Nintendo one by its letters unless told
-    game.launch_env.insert("SDL_GAMECONTROLLER_USE_BUTTON_LABELS".into(), "0".into());
     game.saves_dir = Some(cemu::saves_dir(&dir, &rom.game_code).to_string_lossy().into_owned());
     Ok(game)
 }

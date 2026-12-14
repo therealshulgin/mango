@@ -180,7 +180,8 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
         if is_playable(&prev) {
             prev.offline = false;
             prev.missing_files = false;
-            results.push(prev);
+            // Without a manifest, nothing found it: where it saves may have become known since
+            results.push(if prev.manual { prev } else { completed(prev) });
         } else if prev.manual
             || !drive_root_exists(&prev.exe_path)
             // Its folder is still there (exe quarantined by an antivirus, being rebuilt...), or
@@ -263,7 +264,7 @@ fn in_new_folder(mut entry: GameEntry, found: &GameEntry) -> GameEntry {
     let ini_path = entry.ini_path.as_deref().map(moved);
     let launch_args = entry.launch_args.iter().map(|a| moved(a)).collect();
     // A dump the player keeps in the game's folder went with it
-    for path in entry.prepare_choice.iter_mut().flat_map(|choice| choice.inputs.values_mut()) {
+    for path in entry.prepare_choice.iter_mut().flat_map(|choice| choice.inputs.values_mut()).chain(&mut entry.last_disc) {
         *path = path.replace(&entry.install_dir, &found.install_dir);
     }
     GameEntry { exe_path, ini_path, launch_args, install_dir: found.install_dir.clone(), ..entry }
@@ -321,6 +322,9 @@ pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
         }
         if kept.prepare_choice.is_none() {
             kept.prepare_choice = copy.prepare_choice;
+        }
+        if kept.last_disc.is_none() {
+            kept.last_disc = copy.last_disc;
         }
         out[slot] = kept;
     }

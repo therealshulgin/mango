@@ -146,6 +146,8 @@ export interface PrepareInputSpec {
   accepts_file: boolean;
   accepts_folder: boolean;
   extensions: string[];
+  /** The kinds of file that make it needed although it is optional, by the id of the input they are for. */
+  needed_for?: Record<string, string[]>;
 }
 
 export interface PrepareOptionSpec {

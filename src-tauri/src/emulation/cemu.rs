@@ -34,8 +34,8 @@ const RIGHT_X: [u8; 2] = [46, 40];
 const RIGHT_Y: [u8; 2] = [47, 41];
 const TRIGGERS: [u8; 2] = [42, 43];
 
-/// What each input of the console is on a controller, as Cemu numbers them: with SDL, by XInput, and
-/// on a keyboard. In the order of the GamePad's inputs, from 1.
+/// What each input of the console is on a controller, as Cemu numbers them: with SDL by their places, by
+/// XInput, and on a keyboard. In the order of the GamePad's inputs, from 1.
 const INPUTS: [(u8, u8, u8); 24] = [
     (1, 13, b'X'),                          // A, on the right
     (0, 12, b'Z'),                          // B, at the bottom
@@ -88,6 +88,9 @@ fn device_xml(device: &Device, gamepad: bool) -> String {
         .enumerate()
         .map(|(i, &(sdl, xinput, key))| {
             let button = match device {
+                // SDL 2 tells the buttons of a Nintendo controller by their letters: those of the Wii U, at
+                // the same places
+                Device::Pad(Identified::Sdl { name, .. }) if i < 4 && name.starts_with("Nintendo") => sdl ^ 1,
                 Device::Pad(Identified::Sdl { .. }) => sdl,
                 Device::Pad(Identified::Xbox(_)) => xinput,
                 Device::Keyboard => key,
@@ -212,13 +215,11 @@ pub fn settings(display: &Display, screen: &Screen, language: &str) -> String {
     text
 }
 
-/// The command line of one game: a `.wua`, or the program of an extracted one.
+/// The command line of one game: a `.wua`, or the program of an extracted one. It comes last, which a
+/// desktop shortcut is known by.
 pub fn launch_args(game: &str, fullscreen: bool) -> Vec<String> {
-    let mut args = vec!["-g".to_string(), game.to_string()];
-    if fullscreen {
-        args.push("-f".to_string());
-    }
-    args
+    let full = fullscreen.then(|| "-f".to_string());
+    full.into_iter().chain(["-g".to_string(), game.to_string()]).collect()
 }
 
 #[cfg(test)]
@@ -244,8 +245,12 @@ mod tests {
         let first = files[0].1.as_ref().unwrap();
         assert!(first.contains("<type>Wii U GamePad</type>"));
         assert!(first.contains("<uuid>0_0300bb977e0500000920000000026803</uuid>"), "{first}");
-        // By their place: A on the right, B at the bottom, X at the top, Y on the left
-        assert_eq!([1, 2, 3, 4].map(|input| button(first, input)), [Some("1"), Some("0"), Some("3"), Some("2")]);
+        // By their letters, which are at the same places: A on the right, B at the bottom
+        assert_eq!([1, 2, 3, 4].map(|input| button(first, input)), [Some("0"), Some("1"), Some("2"), Some("3")]);
+        // A PlayStation controller tells its buttons by their places: the right one, then the bottom one
+        let sony = Controller::Hid(Hid { vendor: controllers::DUALSENSE_ID.0, product: controllers::DUALSENSE_ID.1, ..Hid::default() });
+        let other = profiles(&[sony])[0].1.clone().unwrap();
+        assert_eq!([1, 2, 3, 4].map(|input| button(&other, input)), [Some("1"), Some("0"), Some("3"), Some("2")]);
         assert_eq!((button(first, 11), button(first, 26)), (Some("11"), Some("15")));
         assert!(first.contains("<api>Keyboard</api>"));
         let second = files[1].1.as_ref().unwrap();
@@ -289,7 +294,7 @@ mod tests {
     fn a_game_has_its_saves_and_its_command() {
         let saves = saves_dir(Path::new("cemu"), "000500001019E600");
         assert!(saves.ends_with(Path::new("portable/mlc01/usr/save/00050000/1019e600")), "{}", saves.display());
-        assert_eq!(launch_args("WWHD.wua", true), ["-g", "WWHD.wua", "-f"]);
+        assert_eq!(launch_args("WWHD.wua", true), ["-f", "-g", "WWHD.wua"]);
         assert_eq!(launch_args("WWHD.wua", false), ["-g", "WWHD.wua"]);
     }
 }

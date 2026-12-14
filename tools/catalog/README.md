@@ -83,7 +83,7 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `name` | What the player is asked for: `Animal Crossing (USA)`. |
 | `ids` | The six characters each disc it takes starts with, `GZ2P01`, and the revision when only one will do: `GALE01@2`. |
 | `formats` | Those it reads, when it does not read them all: `iso`, `gcm`, `ciso`, `gcz`, `rvz`, `wia`, and `nkit` for an ISO that NKit made smaller. |
-| `args` | Its whole command line. `{disc}` is the path of the disc, `{fullscreen}` is `true` or `false`, `{fullscreen01}` is `1` or `0`. `GLMP01?--pal-disc` is for that disc alone, `fullscreen?--fullscreen` for a game that fills the screen. |
+| `args` | Its whole command line, what names the disc first. `{disc}` is the path of the disc, `--disc2={disc2}` tells of a second one when it is there, `{fullscreen}` is `true` or `false`, `{fullscreen01}` is `1` or `0`. `GLMP01?--pal-disc` is for that disc alone, `fullscreen?--fullscreen` for a game that fills the screen. |
 | `env` | Its variables, with the same words in them. |
 | `programs` | The program of each disc, for a project that has one per region: `{ "G8MP01": "ttyd-eu.exe" }`. |
 

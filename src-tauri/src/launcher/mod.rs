@@ -256,7 +256,9 @@ pub async fn launch_game_process(
         #[cfg(windows)]
         if let Some(ended) = held.filter(|_| !crate::emulation::library::is_emulated(&game)) {
             let lived = lock_recover(&state.running).get(&gid).map(|r| r.started_at.elapsed()).unwrap_or_default();
-            heir::follow(ended, lived, Path::new(&game.install_dir), |heir| {
+            // Added by its program alone, long ago, a game may have no folder noted
+            let folder = crate::scanner::game_folder(&game.install_dir, &game.exe_path);
+            heir::follow(ended, lived, &folder, |heir| {
                 let stopped = lock_recover(&state.running).get_mut(&gid).is_some_and(|running| {
                     running.pid = heir;
                     running.asked_to_close.is_some()
@@ -359,5 +361,7 @@ mod tests {
         // Windows, and the N64 recomps
         assert_eq!(told(&[], None, &["--game", "bt"]), ["--game", "bt"]);
         assert_eq!(told(&["--game", "bk"], None, &["--game", "bt"]), ["--game", "bk"]);
+        // A disc, named first by the catalog, is told to a player who typed the rest
+        assert_eq!(told(&["--play"], None, &["--disc=1.iso", "--play"]), ["--play", "--disc=1.iso", "--play"]);
     }
 }

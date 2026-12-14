@@ -7,6 +7,8 @@ use crate::dumps::discs::{read_disc, Disc, DISC_EXTENSIONS};
 /// Where the disc's path goes in what a project is told, and whether the game fills the screen, as
 /// one project or the other writes it.
 const DISC: &str = "{disc}";
+/// The second disc of a game on two, in one word with what announces it: left out when it is not there.
+const SECOND_DISC: &str = "{disc2}";
 const FULL_SCREEN: &str = "{fullscreen}";
 const FULL_SCREEN_AS_NUMBER: &str = "{fullscreen01}";
 
@@ -36,7 +38,7 @@ fn with_condition(arg: &str) -> (Option<&str>, &str) {
 
 /// Plain words, or what Mango puts in their place: never a path nor a quote of the list's own.
 fn is_plain(value: &str) -> bool {
-    let bare = [DISC, FULL_SCREEN_AS_NUMBER, FULL_SCREEN].iter().fold(value.to_string(), |v, token| v.replace(token, "x"));
+    let bare = [DISC, SECOND_DISC, FULL_SCREEN_AS_NUMBER, FULL_SCREEN].iter().fold(value.to_string(), |v, token| v.replace(token, "x"));
     (1..=80).contains(&bare.len())
         && bare.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:=;".contains(&b))
         && !bare.starts_with(['.', ':', '=', ';'])
@@ -69,11 +71,18 @@ pub fn is_sound(disc: &DiscWanted) -> bool {
         && disc.programs.iter().all(|(id, name)| disc.ids.iter().any(|known| known.starts_with(id.as_str())) && is_plain_exe_name(name))
 }
 
+/// The discs a project starts on, and the code of the first one.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Discs {
+    pub first: PathBuf,
+    pub second: Option<PathBuf>,
+    pub code: String,
+}
+
 /// What the dump folders hold for a project.
 #[derive(Debug, PartialEq, Eq)]
 enum Search {
-    /// Where the disc is, and its code.
-    Found(PathBuf, String),
+    Found(Discs),
     /// The right disc, in a format the project does not read.
     Unreadable(PathBuf),
     /// The same game, from another region or in another revision.
@@ -81,22 +90,46 @@ enum Search {
     Missing,
 }
 
-fn find(wanted: &DiscWanted, dump_dirs: &[String]) -> Search {
-    let mut images = crate::dumps::disc_images(dump_dirs);
-    images.sort();
-    let discs = images.into_iter().filter_map(|path| read_disc(&path).map(|disc| (path, disc)));
-    among(wanted, discs)
+/// The disc of `wanted` among `known`, those the game has already been told of, else in the dump folders.
+fn find(wanted: &DiscWanted, known: Vec<PathBuf>, dump_dirs: &[String]) -> Search {
+    let read = |path: PathBuf| read_disc(&path).map(|disc| (path, disc));
+    let shelf = || {
+        let mut images = crate::dumps::disc_images(dump_dirs);
+        images.sort();
+        images.into_iter().filter_map(read)
+    };
+    let mut found = match among(wanted, known.iter().cloned().filter_map(read)) {
+        Search::Found(discs) => Search::Found(discs),
+        _ => among(wanted, shelf()),
+    };
+    if let Search::Found(discs) = &mut found {
+        if wanted.args.iter().any(|arg| arg.contains(SECOND_DISC)) {
+            discs.second = second_of(wanted, discs, known.into_iter().filter_map(read).chain(shelf()));
+        }
+    }
+    found
+}
+
+fn reads(wanted: &DiscWanted, path: &Path) -> bool {
+    wanted.formats.is_empty() || wanted.formats.contains(&format_of(path))
+}
+
+/// The second disc of the game whose first one was found: the one beside it, if there are several.
+fn second_of(wanted: &DiscWanted, discs: &Discs, all: impl Iterator<Item = (PathBuf, Disc)>) -> Option<PathBuf> {
+    let its_second = |(path, disc): &(PathBuf, Disc)| disc.number == 1 && disc.id == discs.code && reads(wanted, path);
+    let mut seconds: Vec<PathBuf> = all.filter(its_second).map(|(path, _)| path).collect();
+    seconds.sort_by_key(|path| path.parent() != discs.first.parent());
+    seconds.into_iter().next()
 }
 
 fn among(wanted: &DiscWanted, discs: impl Iterator<Item = (PathBuf, Disc)>) -> Search {
     let ids: Vec<(&str, Option<u8>)> = wanted.ids.iter().filter_map(|id| code_and_revision(id)).collect();
-    let reads = |path: &Path| wanted.formats.is_empty() || wanted.formats.contains(&format_of(path));
     let mut second_best = Search::Missing;
     for (path, disc) in discs.filter(|(_, disc)| disc.number == 0) {
         let taken = |&(code, revision): &(&str, Option<u8>)| code == disc.id && revision.is_none_or(|r| r == disc.revision);
         if ids.iter().any(taken) {
-            if reads(&path) {
-                return Search::Found(path, disc.id);
+            if reads(wanted, &path) {
+                return Search::Found(Discs { first: path, second: None, code: disc.id });
             }
             second_best = Search::Unreadable(path);
         } else if second_best == Search::Missing && ids.iter().any(|(code, _)| code[..3] == disc.id[..3]) {
@@ -106,34 +139,41 @@ fn among(wanted: &DiscWanted, discs: impl Iterator<Item = (PathBuf, Disc)>) -> S
     second_best
 }
 
-/// What starts the project straight on `disc`, of this `code`: its arguments, then its environment.
-pub(super) fn told(wanted: &DiscWanted, disc: &Path, code: &str, full_screen: bool) -> (Vec<String>, Vec<(String, String)>) {
-    let disc = disc.to_string_lossy();
+/// What starts the project straight on `discs`: its arguments, then its environment.
+pub(super) fn told(wanted: &DiscWanted, discs: &Discs, full_screen: bool) -> (Vec<String>, Vec<(String, String)>) {
+    let first = discs.first.to_string_lossy();
+    let second = discs.second.as_deref().map(Path::to_string_lossy);
     let fill = |value: &String| {
-        value
+        let value = value
             .replace(FULL_SCREEN_AS_NUMBER, if full_screen { "1" } else { "0" })
-            .replace(FULL_SCREEN, if full_screen { "true" } else { "false" })
-            .replace(DISC, &disc)
+            .replace(FULL_SCREEN, if full_screen { "true" } else { "false" });
+        // Never looked for in a path put there: a folder may be called so
+        let parts: Vec<String> = value.split(DISC).map(|part| part.replace(SECOND_DISC, second.as_deref().unwrap_or_default())).collect();
+        parts.join(&first)
     };
     let env = wanted.env.iter().map(|(name, value)| (name.clone(), fill(value))).collect();
     let args = wanted.args.iter().map(|arg| with_condition(arg)).filter(|(when, _)| match when {
         Some("fullscreen") => full_screen,
-        Some(other) => *other == code,
+        Some(other) => *other == discs.code,
         None => true,
     });
+    let args = args.filter(|(_, arg)| second.is_some() || !arg.contains(SECOND_DISC));
     (args.map(|(_, arg)| fill(&arg.to_string())).collect(), env)
 }
 
-/// The disc `game` starts on and its code, with a word for the player while it is looked for, and when
-/// it is not there: the project's own screen then asks for it.
+/// The disc `game` starts on: the one it was last played on, else one the player gave in the prepare
+/// wizard, else one of the dump folders. With a word for the player while it is looked for, and when it is
+/// not there: the project's own screen then asks for it.
 pub(super) async fn look_for(
     app: &AppHandle,
     game: &GameEntry,
     wanted: &DiscWanted,
     dump_dirs: &[String],
-) -> Option<(PathBuf, String)> {
+) -> Option<Discs> {
     let (dirs, searched) = (dump_dirs.to_vec(), wanted.clone());
-    let mut search = tokio::task::spawn_blocking(move || find(&searched, &dirs));
+    let given = game.prepare_choice.iter().flat_map(|choice| choice.inputs.values());
+    let known = game.last_disc.iter().chain(given).map(PathBuf::from).collect();
+    let mut search = tokio::task::spawn_blocking(move || find(&searched, known, &dirs));
     // At once most of the time; a disk asleep takes a few seconds
     let found = match tokio::time::timeout(std::time::Duration::from_millis(600), &mut search).await {
         Ok(found) => found,
@@ -150,10 +190,10 @@ pub(super) async fn look_for(
     }
     .unwrap_or(Search::Missing);
     let name_of = |path: &Path| path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let (key, file) = match &found {
-        Search::Found(path, code) => return Some((path.clone(), code.clone())),
-        Search::Unreadable(path) => ("progress.discUnreadable", name_of(path)),
-        Search::Other(path) => ("progress.discOther", name_of(path)),
+    let (key, file) = match found {
+        Search::Found(discs) => return Some(discs),
+        Search::Unreadable(path) => ("progress.discUnreadable", name_of(&path)),
+        Search::Other(path) => ("progress.discOther", name_of(&path)),
         Search::Missing => ("progress.discMissing", String::new()),
     };
     let formats = wanted.formats.iter().map(|f| f.to_ascii_uppercase()).collect::<Vec<_>>().join(", ");
@@ -189,7 +229,7 @@ mod tests {
         };
         let look = |wanted: &DiscWanted, discs: &[(&str, &str, u8, u8)]| among(wanted, shelf(discs).into_iter());
         let melee = wanted(&["GALE01@2"]);
-        let found = |file: &str, code: &str| Search::Found(file.into(), code.into());
+        let found = |file: &str, code: &str| Search::Found(Discs { first: file.into(), second: None, code: code.into() });
         let first = ("a.iso", "GALE01", 0, 0);
         let right = ("b.iso", "GALE01", 0, 2);
         assert_eq!(look(&melee, &[("z.iso", "GZ2P01", 0, 0), first, right]), found("b.iso", "GALE01"));
@@ -210,18 +250,61 @@ mod tests {
 
     #[test]
     fn a_project_is_told_of_the_disc_and_the_screen() {
-        let (args, env) = told(&wanted(&["GZ2P01"]), Path::new(r"F:\GC\Twilight Princess.iso"), "GZ2P01", true);
+        let on = |file: &str, code: &str| Discs { first: file.into(), second: None, code: code.into() };
+        let (args, env) = told(&wanted(&["GZ2P01"]), &on(r"F:\GC\Twilight Princess.iso", "GZ2P01"), true);
         assert_eq!(args, ["--dvd", r"F:\GC\Twilight Princess.iso", "--cvar", "video.enableFullscreen=true"]);
         assert_eq!(env[0], ("MANGO_DATA".to_string(), r"F:\GC\Twilight Princess.iso".to_string()));
         assert_eq!(env[1].1, "1");
-        let (args, env) = told(&wanted(&["GZ2P01"]), Path::new("a.iso"), "GZ2P01", false);
+        let (args, env) = told(&wanted(&["GZ2P01"]), &on("a.iso", "GZ2P01"), false);
         assert_eq!((args[3].as_str(), env[1].1.as_str()), ("video.enableFullscreen=false", "0"));
         // One that has an argument for each region's disc, and another for full screen
         let args = ["GLME01?--us-disc", "GLMP01?--pal-disc", "{disc}", "fullscreen?--fullscreen"].map(String::from);
         let mansion = DiscWanted { args: args.into(), ..wanted(&["GLME01", "GLMP01"]) };
         assert!(is_sound(&mansion));
-        assert_eq!(told(&mansion, Path::new("a.iso"), "GLMP01", true).0, ["--pal-disc", "a.iso", "--fullscreen"]);
-        assert_eq!(told(&mansion, Path::new("a.iso"), "GLME01", false).0, ["--us-disc", "a.iso"]);
+        assert_eq!(told(&mansion, &on("a.iso", "GLMP01"), true).0, ["--pal-disc", "a.iso", "--fullscreen"]);
+        assert_eq!(told(&mansion, &on("a.iso", "GLME01"), false).0, ["--us-disc", "a.iso"]);
+        // A game on two discs: told of the second one when it is there, whatever the folders are called
+        let args = ["--disc1={disc}", "--disc2={disc2}", "--play"].map(String::from);
+        let snakes = DiscWanted { args: args.into(), ..wanted(&["GGSPA4"]) };
+        assert!(is_sound(&snakes));
+        assert_eq!(told(&snakes, &on("1.iso", "GGSPA4"), true).0, ["--disc1=1.iso", "--play"]);
+        let both = Discs { second: Some("{disc}/2.iso".into()), ..on("{disc2}/1.iso", "GGSPA4") };
+        assert_eq!(told(&snakes, &both, true).0, ["--disc1={disc2}/1.iso", "--disc2={disc}/2.iso", "--play"]);
+    }
+
+    #[test]
+    fn a_second_disc_is_the_one_beside_the_first() {
+        let first = Discs { first: "GC/Snakes/1.iso".into(), second: None, code: "GGSPA4".into() };
+        let shelf = |discs: &[(&str, &str, u8)]| {
+            let read: Vec<_> = discs.iter().map(|(file, id, number)| (PathBuf::from(file), disc(id, *number, 0))).collect();
+            second_of(&DiscWanted { formats: vec!["iso".into()], ..wanted(&["GGSPA4"]) }, &first, read.into_iter())
+        };
+        let (other_region, again) = (("GC/Snakes/2 (USA).iso", "GGSEA4", 1), ("GC/Snakes/1.iso", "GGSPA4", 0));
+        assert_eq!(shelf(&[again, other_region]), None);
+        assert_eq!(shelf(&[("GC/2.rvz", "GGSPA4", 1), ("GC/2.iso", "GGSPA4", 1)]), Some("GC/2.iso".into()), "a format it reads");
+        assert_eq!(shelf(&[("GC/2.iso", "GGSPA4", 1), other_region, ("GC/Snakes/b.iso", "GGSPA4", 1)]), Some("GC/Snakes/b.iso".into()));
+    }
+
+    #[test]
+    fn a_game_keeps_the_disc_it_was_played_on() {
+        let dir = std::env::temp_dir().join(format!("mango-recomp-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let image = |file: &str, id: &str| {
+            std::fs::write(dir.join(file), crate::dumps::discs::tests::header(id, 0, 0, "")).unwrap();
+            dir.join(file)
+        };
+        let (europe, usa) = (image("a (Europe).iso", "GZ2P01"), image("b (USA).iso", "GZ2E01"));
+        let both = wanted(&["GZ2E01", "GZ2P01"]);
+        let dirs = [dir.to_string_lossy().into_owned()];
+        let start = |known: &[&PathBuf]| match find(&both, known.iter().map(|p| (*p).clone()).collect(), &dirs) {
+            Search::Found(discs) => discs.first,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(start(&[]), europe);
+        assert_eq!(start(&[&usa]), usa, "played on it, although the other one comes first");
+        // Gone since, or a file that is no disc
+        assert_eq!(start(&[&dir.join("gone.iso"), &dir]), europe);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

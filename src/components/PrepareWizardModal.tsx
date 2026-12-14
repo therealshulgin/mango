@@ -132,14 +132,16 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
     setInputs((prev) => ({ ...prev, [spec.id]: c.path }));
   };
 
-  const allRequiredFilled = useMemo(() => {
-    for (const spec of game.prepare_inputs || []) {
-      if (!spec.optional && !(own(inputs, spec.id) ?? "").trim()) {
-        return false;
-      }
-    }
-    return true;
-  }, [game.prepare_inputs, inputs]);
+  /** Asked for by its project, or by a file chosen on another row: the keys of an encrypted image. */
+  const isNeeded = (spec: PrepareInputSpec) =>
+    !spec.optional ||
+    Object.entries(spec.needed_for ?? {}).some(([id, kinds]) =>
+      kinds.some((kind) => (own(inputs, id) ?? "").trim().toLowerCase().endsWith(`.${kind}`))
+    );
+
+  const allRequiredFilled = (game.prepare_inputs || []).every(
+    (spec) => !isNeeded(spec) || (own(inputs, spec.id) ?? "").trim()
+  );
 
   const pickInputFile = async (spec: PrepareInputSpec) => {
     const exts = spec.extensions.length > 0 ? spec.extensions : ["*"];
@@ -322,7 +324,7 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                       <span
                         className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0"
                         style={
-                          spec.optional
+                          !isNeeded(spec)
                             ? {
                                 background: "var(--bg-surface)",
                                 color: "var(--text-muted)",
@@ -333,9 +335,9 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                               }
                         }
                       >
-                        {spec.optional
-                          ? t(lang, "prep.optional")
-                          : t(lang, "prep.required")}
+                        {isNeeded(spec)
+                          ? t(lang, "prep.required")
+                          : t(lang, "prep.optional")}
                       </span>
                     </div>
 

@@ -132,6 +132,7 @@ mod tests {
             accepts_file: true,
             accepts_folder: false,
             extensions: Vec::new(),
+            needed_for: Default::default(),
         }
     }
 

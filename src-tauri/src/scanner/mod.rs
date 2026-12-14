@@ -65,13 +65,16 @@ fn project_icon(game: &GameEntry, cover: &str) -> bool {
 
 /// What a game's folder alone does not tell: where its project keeps its saves, when the catalog
 /// knows (better than a manifest written for another launcher), and that it starts on files the player
-/// has not given yet, unless the catalog tells Mango which disc to find.
+/// has not given yet. One that starts on a disc the catalog names has nothing to prepare: its own
+/// preparation would only note where the disc is, which Mango tells it at each start.
 pub(crate) fn completed(mut game: GameEntry) -> GameEntry {
     let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
     if let Some(saves) = item.as_ref().and_then(|item| crate::recomp_setup::known_saves(&game, item)) {
         game.saves_dir = Some(saves);
     }
-    if game.prepare_program.is_some() && item.is_none_or(|item| item.disc.is_none()) {
+    if item.is_some_and(|item| item.disc.is_some()) {
+        game.needs_prepare &= !crate::system::is_program(Path::new(&game.exe_path));
+    } else if game.prepare_program.is_some() {
         game.needs_prepare |= crate::updater::waits_for_files(&game);
     }
     game
@@ -105,6 +108,7 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
         // What an update knows when the library does not (entry_after_update)
         fresh.prepared_version = prepared.or(fresh.prepared_version);
         fresh.prepare_choice = old.prepare_choice;
+        fresh.last_disc = old.last_disc;
 
         fresh.playtime_seconds = old.playtime_seconds;
         fresh.last_played = old.last_played;
@@ -157,6 +161,13 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
         }
     }
     completed(fresh)
+}
+
+/// True when the player typed the arguments of `game`: saved with the rest of its sheet, those its
+/// manifest gives are not.
+pub fn has_typed_arguments(game: &GameEntry) -> bool {
+    game.manual
+        && scan_described_folder(Path::new(&game.install_dir)).is_none_or(|told| told.launch_args != game.launch_args)
 }
 
 pub fn scan_single_folder(dir: &Path) -> Option<GameEntry> {

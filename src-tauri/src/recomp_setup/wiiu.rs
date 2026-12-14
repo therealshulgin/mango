@@ -1,6 +1,7 @@
 //! Wind Waker HD and New Super Mario Bros. U, which build the game on the player's PC from their own
-//! dump, in `data` beside their launcher. That launcher starts the game and leaves at once: Mango
-//! starts the game itself, as the launcher does, to know when it ends and to stop it.
+//! dump, in `data` beside their launcher. On Windows, that launcher starts the game and leaves at once:
+//! Mango starts the game itself, as the launcher does, to know when it ends and to stop it. On Linux, the
+//! launcher becomes the game, which takes its libraries from it: it is started as it is.
 
 use super::*;
 use crate::scanner::{path_within, read_text_capped, MAX_MANIFEST_BYTES};
@@ -25,8 +26,11 @@ pub(super) struct BuiltGame {
     pub folder: PathBuf,
 }
 
-/// The game that the project in `install` built, when it is there.
+/// The game that the project in `install` built, when it is there and Mango starts it.
 pub(super) fn built_game(setup: Setup, install: &Path) -> Option<BuiltGame> {
+    if cfg!(not(windows)) {
+        return None;
+    }
     let saves = match setup {
         Setup::WindWakerHd => "save",
         Setup::Nsmbu => "nsmbu/save",
@@ -92,6 +96,17 @@ fn with_first_choices(text: &str, choices: &[(&str, &str)]) -> Option<String> {
 /// The manifest of Wind Waker HD, whose releases have none.
 const WIND_WAKER_HD: &str = include_str!("wwhd.json");
 
+/// The same, as it is on this system. Only its Windows setup runs without a window: on Linux, its program
+/// asks for the dump and builds the game in a window of its own the first time, then plays.
+fn wind_waker_hd() -> String {
+    if cfg!(windows) {
+        return WIND_WAKER_HD.to_string();
+    }
+    let mut manifest: serde_json::Map<String, serde_json::Value> = serde_json::from_str(WIND_WAKER_HD).unwrap_or_default();
+    manifest.retain(|key, _| !["inputs", "prepare"].contains(&key.as_str()));
+    serde_json::to_string_pretty(&manifest).unwrap_or_default()
+}
+
 /// Writes the manifest Mango has for the project of `repo`, whose release was just laid in `dir`, when
 /// the release brings none. One that Mango wrote is written again: it may know better.
 pub fn lay_manifest(repo: &str, dir: &Path) {
@@ -102,7 +117,7 @@ pub fn lay_manifest(repo: &str, dir: &Path) {
     let path = dir.join("recomplauncher.json");
     let its_own = read_text_capped(&path, MAX_MANIFEST_BYTES).is_some_and(|text| !text.contains("\"written_by\": \"Mango\""));
     if !its_own {
-        if let Err(e) = crate::config::write_atomic(&path, WIND_WAKER_HD.as_bytes()) {
+        if let Err(e) = crate::config::write_atomic(&path, wind_waker_hd().as_bytes()) {
             eprintln!("[mango] manifest not written: {e}");
         }
     }
@@ -118,6 +133,7 @@ mod tests {
         dir
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_built_game_is_started_itself() {
         let dir = folder();
@@ -159,7 +175,14 @@ mod tests {
         lay_manifest("someone/else", &dir);
         assert!(!path.exists());
         lay_manifest(repo, &dir);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), WIND_WAKER_HD);
+        let laid: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(laid["written_by"] == "Mango" && laid["start"] == manifest["start"] && laid["saves"] == manifest["saves"]);
+        // Built by Mango on Windows, in its own window on Linux
+        assert_eq!((laid.get("prepare").is_some(), laid.get("inputs").is_some()), (cfg!(windows), cfg!(windows)));
+        // Mango's own is written again, as it knows better
+        std::fs::write(&path, "{ \"written_by\": \"Mango\" }").unwrap();
+        lay_manifest(repo, &dir);
+        assert!(std::fs::read_to_string(&path).unwrap().contains("\"start\""));
         // The project's own, once it has one
         std::fs::write(&path, "{\"name\": \"theirs\"}").unwrap();
         lay_manifest(repo, &dir);

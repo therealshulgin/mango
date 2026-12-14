@@ -48,6 +48,8 @@ pub async fn launch_game(
         return launcher::launch_game_process(app, game, how).await;
     }
 
+    let sheet = game.clone();
+    let typed = tokio::task::spawn_blocking(move || crate::scanner::has_typed_arguments(&sheet)).await.unwrap_or(game.manual);
     // The player's files its manifest names there, those of the last preparation
     game.launch_args = crate::updater::start_args(&game);
 
@@ -73,7 +75,7 @@ pub async fn launch_game(
     let past_screen = config.direct_play && !project_screen.unwrap_or(false);
     // Started on a disc by the catalog's command, or on its own screen: its manifest's own command
     // would do neither
-    if item.as_ref().is_some_and(|item| item.disc.is_some()) && !game.manual {
+    if item.as_ref().is_some_and(|item| item.disc.is_some()) && !typed {
         game.launch_args.clear();
     }
     let prepared = match &item {
@@ -81,12 +83,15 @@ pub async fn launch_game(
         None => crate::recomp_setup::Prepared::nothing(),
     };
     game.launch_env.extend(prepared.env);
+    if let Some(disc) = prepared.disc.map(|disc| disc.to_string_lossy().into_owned()) {
+        remember_disc(&state, &game.id, disc);
+    }
 
     // Past the project's own screen, unless the player asks for it from the game's sheet
     if prepared.ready && past_screen {
         game.launch_env.extend(prepared.direct_env);
         // Another program than its launcher, which its manifest's command is for
-        if prepared.direct_program.is_some() && !game.manual {
+        if prepared.direct_program.is_some() && !typed {
             game.launch_args.clear();
         }
         let direct = launcher::direct_args(&game).into_iter().chain(prepared.direct_args).collect();
@@ -100,6 +105,18 @@ pub async fn launch_game(
     }
 
     launcher::launch_game_process(app, game, how).await
+}
+
+/// The disc `game_id` starts on is the one it starts on from now on, whatever the dump folders get.
+fn remember_disc(state: &AppState, game_id: &str, disc: String) {
+    let mut lib = lock_recover(&state.library);
+    let Some(slot) = lib.iter_mut().find(|g| g.id == game_id).filter(|g| g.last_disc.as_ref() != Some(&disc)) else {
+        return;
+    };
+    slot.last_disc = Some(disc);
+    if let Err(e) = crate::config::save_library(&lib) {
+        eprintln!("[mango] disc not noted: {e}");
+    }
 }
 
 #[tauri::command]
@@ -149,7 +166,13 @@ pub async fn create_shortcut(
         let config = lock_recover(&state.config).clone();
         emulation::prepare_launch(&app, game, &config).await?
     } else {
-        GameEntry { launch_args: crate::updater::start_args(&game), ..game }
+        let on_disc = game.repo.as_deref().and_then(crate::catalog::find_by_repo).is_some_and(|item| item.disc.is_some());
+        // Its manifest's command names no disc: the project's own screen asks for it, or knows it
+        let launch_args = match on_disc && !crate::scanner::has_typed_arguments(&game) {
+            true => Vec::new(),
+            false => crate::updater::start_args(&game),
+        };
+        GameEntry { launch_args, ..game }
     };
     tokio::task::spawn_blocking(move || artwork::create_desktop_shortcut(&game, rounded_icon))
         .await

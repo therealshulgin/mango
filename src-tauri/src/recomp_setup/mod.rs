@@ -163,6 +163,8 @@ pub struct Prepared {
     pub direct_args: Vec<String>,
     pub direct_program: Option<PathBuf>,
     pub direct_folder: Option<PathBuf>,
+    /// The disc it starts on, which the library remembers.
+    pub disc: Option<PathBuf>,
 }
 
 impl Prepared {
@@ -175,6 +177,7 @@ impl Prepared {
             direct_args: Vec::new(),
             direct_program: None,
             direct_folder: None,
+            disc: None,
         }
     }
 }
@@ -197,6 +200,7 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         if setup.skipped_by_variable() {
             prepared.direct_env.push(("SNESRECOMP_NO_LAUNCHER".into(), "1".into()));
         }
+        prepared.direct_env.extend(wiiu::environment(setup));
     }
     if let Some((setup, built)) = setup.and_then(|setup| Some((setup, wiiu::built_game(setup, Path::new(&game.install_dir))?))) {
         let language = match config.global_graphics.game_language.as_str() {
@@ -204,19 +208,19 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
             chosen => chosen,
         };
         wiiu::write_first_choices(setup, Path::new(&game.install_dir), full_screen, language);
-        prepared.direct_env.extend(wiiu::environment(setup));
         prepared.direct_args = built.args;
         prepared.direct_program = Some(built.program);
         prepared.direct_folder = Some(built.folder);
     }
     if let Some(wanted) = item.disc.as_ref().filter(|_| direct) {
         match disc::look_for(app, game, wanted, &config.dump_dirs).await {
-            Some((found, code)) => {
-                let (args, env) = disc::told(wanted, &found, &code, full_screen);
+            Some(discs) => {
+                let (args, env) = disc::told(wanted, &discs, full_screen);
                 prepared.direct_args = args;
-                let program = wanted.programs.get(&code).map(|name| dir.join(crate::system::program_name(name)));
+                let program = wanted.programs.get(&discs.code).map(|name| dir.join(crate::system::program_name(name)));
                 prepared.direct_program = program.filter(|path| crate::system::is_program(path));
                 prepared.direct_env.extend(env);
+                prepared.disc = Some(discs.first);
             }
             None => prepared.ready = false,
         }

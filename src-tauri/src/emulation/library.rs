@@ -334,6 +334,7 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
         needs_prepare: false,
         prepared_version: None,
         prepare_choice: None,
+        last_disc: None,
         manual: false,
         hidden: false,
         use_global_graphics: true,

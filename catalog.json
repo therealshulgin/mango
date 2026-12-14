@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-13T23:51:26Z",
+  "updated_at": "2026-12-14T03:36:49Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -7740,8 +7740,8 @@
           "wia"
         ],
         "args": [
-          "--play",
-          "--disc={disc}"
+          "--disc={disc}",
+          "--play"
         ],
         "env": {
           "R2_SET": "fullscreen={fullscreen01};check_updates=0"
@@ -7878,8 +7878,9 @@
           "wia"
         ],
         "args": [
-          "--play",
-          "--disc1={disc}"
+          "--disc1={disc}",
+          "--disc2={disc2}",
+          "--play"
         ],
         "env": {
           "R2_SET": "fullscreen={fullscreen01};check_updates=0"

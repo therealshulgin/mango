@@ -189,6 +189,61 @@ fn a_game_that_starts_on_the_players_discs_asks_for_them_once() {
 }
 
 #[test]
+fn a_game_whose_disc_the_catalog_names_has_nothing_to_prepare() {
+    // The Twin Snakes as its release is: its own preparation only notes where the disc is
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("gminustwo/mgs-snakes", serde_json::json!({
+        "prepare": { "program": [exe("game")], "args": ["--prepare", "--disc1={input:disc1}"], "done": ["{install}/user/settings.json"] },
+        "start": { "program": [exe("game")], "args": ["--play", "--disc1={input:disc1}"] },
+        "inputs": [{ "id": "disc1", "label": "Disc 1", "role": "disc" }],
+    }));
+    let installed = completed(scan_single_folder(&game).unwrap());
+    assert!(!installed.needs_prepare);
+    // Nor after an update, which prepares the other projects again
+    let played = GameEntry {
+        installed_version: Some("v1".into()), prepared_version: Some("v1".into()), last_disc: Some("1.iso".into()), ..installed
+    };
+    let mut release = scan_single_folder(&game).unwrap();
+    (release.installed_version, release.needs_prepare) = (Some("v2".into()), true);
+    let updated = merge_one(release, Some(played));
+    assert!(!updated.needs_prepare);
+    assert_eq!(updated.last_disc.as_deref(), Some("1.iso"));
+    // Its program gone, the wizard is not what is missing either, but it does not play
+    fs::remove_file(game.join(exe("game"))).unwrap();
+    assert!(completed(GameEntry { needs_prepare: true, ..updated }).needs_prepare);
+}
+
+#[test]
+fn renaming_a_game_types_no_argument() {
+    let tmp = TempDir::new();
+    let dir = tmp.manifest_game("someone/game-recomp", serde_json::json!({ "start": { "program": [exe("game")], "args": ["--play", "--data", "{install}"] } }));
+    let found = scan_single_folder(&dir).unwrap();
+    assert!(!has_typed_arguments(&found));
+    let renamed = GameEntry { name: "My Game".into(), manual: true, ..found };
+    assert!(!has_typed_arguments(&renamed));
+    assert!(has_typed_arguments(&GameEntry { launch_args: vec!["--windowed".into()], ..renamed.clone() }));
+    assert!(has_typed_arguments(&GameEntry { launch_args: Vec::new(), ..renamed }), "taken away is typed too");
+    // Added by its program alone: nothing else tells its arguments
+    let other = tmp.0.join("Other");
+    fs::create_dir_all(&other).unwrap();
+    assert!(has_typed_arguments(&entry_at(&other, &other.join(exe("other")), true)));
+}
+
+#[test]
+fn a_project_without_a_manifest_has_its_saves_known_at_a_scan() {
+    // Nookery keeps them in its folder, which nothing but the catalog says
+    let tmp = TempDir::new();
+    let dir = tmp.0.join("Animal Crossing");
+    fs::create_dir_all(&dir).unwrap();
+    let program = dir.join(exe("Nookery"));
+    fs::write(&program, PROGRAM).unwrap();
+    let repo = Some("flyngmt/Nookery".to_string());
+    let entry = GameEntry { id: "cat-nookery".into(), repo, ..entry_at(&dir, &program, false) };
+    let lib = scan_and_merge(&[tmp.0.to_string_lossy().to_string()], &[entry]);
+    assert_eq!(lib[0].saves_dir.as_deref().map(PathBuf::from), Some(dir.join("save")));
+}
+
+#[test]
 fn a_version_is_read_among_other_words() {
     let tmp = TempDir::new();
     let version = |text: &str| {
@@ -225,6 +280,9 @@ fn what_only_some_formats_require_is_not_asked_of_the_others() {
     let wanted: Vec<_> = inputs.iter().filter(|i| !i.optional).map(|i| i.id.as_str()).collect();
     assert_eq!(wanted, ["game", "other"]);
     assert!(inputs[0].accepts_file && inputs[0].accepts_folder && inputs[0].extensions.contains(&"wua".to_string()));
+    // Asked for once such an image is chosen
+    assert_eq!(inputs[1].needed_for, BTreeMap::from([("game".to_string(), vec!["wud".to_string(), "wux".to_string()])]));
+    assert!(inputs[0].needed_for.is_empty() && inputs[2].needed_for.is_empty());
 }
 
 #[test]
@@ -357,6 +415,7 @@ fn entry_at(install: &Path, exe: &Path, manual: bool) -> GameEntry {
         needs_prepare: false,
         prepared_version: None,
         prepare_choice: None,
+        last_disc: None,
         manual,
         hidden: false,
         use_global_graphics: true,
