@@ -11,7 +11,7 @@ Everything in one place: a fast, lightweight library, settings manager & updater
 [![Version](https://img.shields.io/badge/version-0.7.5-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20beta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
-[![License](https://img.shields.io/badge/license-GPL--3.0-22C58B?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-22C58B?style=for-the-badge)](LICENSE)
 [![Languages](https://img.shields.io/badge/UI-EN%20%7C%20FR-6366F1?style=for-the-badge)](#)
 
 **English** · [Français](README.fr.md)
@@ -144,7 +144,7 @@ On Linux, `libwebkit2gtk-4.1-dev` and `librsvg2-dev` take the place of the Visua
 
 ## License
 
-Mango is licensed under the **GNU General Public License v3.0 (GPL-3.0)** - see the [LICENSE](LICENSE) file for details.
+Mango is released under the **MIT License** - see the [LICENSE](LICENSE) file for details. The lists of boxes in `src-tauri/src/artwork` come from [libretro](https://github.com/libretro/libretro-database), whose database is under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 N64 emulation uses [gopher64](https://github.com/gopher64/gopher64) (GPL-3.0), SNES emulation [ares](https://github.com/ares-emulator/ares) (ISC), GameCube emulation [Dolphin](https://dolphin-emu.org) (GPL-2.0-or-later) and Wii U emulation [Cemu](https://cemu.info) (MPL-2.0), each downloaded from its official releases when its emulation is turned on, never bundled with Mango.
 
