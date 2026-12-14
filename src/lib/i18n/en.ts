@@ -758,6 +758,8 @@ export const en: Record<keyof typeof fr, string> = {
   "drawer.recompAvailable": "Recomp available",
   "drawer.seeInCatalog": "See in the catalog",
   "drawer.quitNintendo": "Quit the game: − and + together, or Esc",
+  "drawer.gamepadScreenNintendo": "GamePad screen: Capture button",
+  "drawer.gamepadScreenOther": "GamePad screen: Tab key",
   "drawer.quitOther": "Quit the game: Select and Start together, or Esc",
   "saves.deleteConfirm": "Delete?",
   "saves.runningBlocked": "Close the game before restoring a backup.",

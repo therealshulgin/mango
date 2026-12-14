@@ -68,7 +68,12 @@ pub fn gamecube_name(code: &str) -> Option<&'static str> {
 /// What a dump is called, for its box: the name Redump gives a disc it knows, else the file's.
 pub(super) fn name_of(rom: &crate::models::RomRef, platform: &str) -> String {
     let known = if platform == "GameCube" { gamecube_name(&rom.game_code) } else { None };
-    let file = || Path::new(&rom.path).file_stem().map(|s| s.to_string_lossy().into_owned());
+    let path = Path::new(&rom.path);
+    let file = || {
+        // An extracted Wii U game is called as its folder, not as its program
+        let name = crate::dumps::wiiu::game_folder(path).map_or_else(|| path.file_stem(), Path::file_name);
+        name.map(|s| s.to_string_lossy().into_owned())
+    };
     known.map(str::to_string).or_else(file).unwrap_or_default()
 }
 

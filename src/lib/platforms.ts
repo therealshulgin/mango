@@ -1,8 +1,9 @@
-import type { MangoConfig } from "../types/mango";
+import type { GameEntry, MangoConfig } from "../types/mango";
+import type { TranslationKey } from "./i18n";
 import { LINUX } from "./system";
 
 /** Consoles Mango knows, newest first: catalog sections and filters follow this order. */
-export const PLATFORMS = ["Switch 2", "Switch", "GameCube", "N64", "SNES"] as const;
+export const PLATFORMS = ["Switch 2", "Switch", "Wii U", "GameCube", "N64", "SNES"] as const;
 
 export type Platform = (typeof PLATFORMS)[number];
 export type PlatformFilterValue = "all" | Platform;
@@ -11,6 +12,7 @@ export type PlatformFilterValue = "all" | Platform;
 export const PLATFORM_TITLES: Record<Platform, string> = {
   "Switch 2": "Nintendo Switch 2",
   Switch: "Nintendo Switch",
+  "Wii U": "Nintendo Wii U",
   GameCube: "Nintendo GameCube",
   N64: "Nintendo 64",
   SNES: "Super Nintendo",
@@ -20,19 +22,31 @@ export const PLATFORM_TITLES: Record<Platform, string> = {
 export const FIRST_CONSOLES: Platform[] = ["Switch", "Switch 2"];
 
 /** Consoles Mango is still learning: only the player turns them on, never the first launch. */
-const EXPERIMENTAL: string[] = ["GameCube", "Wii U"];
+const EXPERIMENTAL: string[] = ["Wii U", "GameCube"];
 export const isExperimental = (platform: string) => EXPERIMENTAL.includes(platform);
 
-/** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, the N64 alone: ares
- * has no build for it, and Dolphin's is a Flatpak. */
-export const EMULATED_PLATFORMS: Platform[] = LINUX ? ["N64"] : ["GameCube", "N64", "SNES"];
+/** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, the N64 alone
+ * (`emulation` in the backend says why). */
+export const EMULATED_PLATFORMS: Platform[] = LINUX ? ["N64"] : ["Wii U", "GameCube", "N64", "SNES"];
 
 /** The engine Mango installs for each console it emulates, credited in the settings. */
 export const EMULATION_ENGINES: Partial<Record<Platform, string>> = {
+  "Wii U": "Cemu",
   GameCube: "Dolphin",
   N64: "gopher64",
   SNES: "ares",
 };
+
+/** What a controller does in an emulated game beyond the game's own buttons: the texts to show. */
+export function playHints(game: GameEntry, nintendoPad: boolean): TranslationKey[] {
+  if (game.adapter !== "emulated") return [];
+  const hints: TranslationKey[] = [nintendoPad ? "drawer.quitNintendo" : "drawer.quitOther"];
+  // Some games keep a map or a bag on the GamePad's screen: Cemu shows it in the place of the TV's
+  if (game.platform === "Wii U") {
+    hints.push(nintendoPad ? "drawer.gamepadScreenNintendo" : "drawer.gamepadScreenOther");
+  }
+  return hints;
+}
 
 type ConsoleChoice = Pick<MangoConfig, "recomp_consoles" | "emulated_consoles">;
 
@@ -80,6 +94,7 @@ export function countByPlatform(
     all: items.length,
     "Switch 2": 0,
     Switch: 0,
+    "Wii U": 0,
     GameCube: 0,
     N64: 0,
     SNES: 0,

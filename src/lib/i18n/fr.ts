@@ -759,6 +759,8 @@ export const fr = {
   "drawer.seeInCatalog": "Voir au catalogue",
   "drawer.quitNintendo": "Quitter le jeu : − et + ensemble, ou Échap",
   "drawer.quitOther": "Quitter le jeu : Select et Start ensemble, ou Échap",
+  "drawer.gamepadScreenNintendo": "Écran du GamePad : bouton Capture",
+  "drawer.gamepadScreenOther": "Écran du GamePad : touche Tab",
   "saves.deleteConfirm": "Supprimer ?",
   "saves.runningBlocked": "Fermer le jeu avant de restaurer une sauvegarde.",
   "prep.busy": "Une autre opération est en cours.",

@@ -1,9 +1,10 @@
 //! The emulated games of the library: one entry per ROM found in the dump folders, for each
 //! console whose emulation is on.
 
-use super::engine::{self, ARES, DOLPHIN, GOPHER64};
+use super::engine::{self, ARES, CEMU, DOLPHIN, GOPHER64};
 use super::rom::{self, RomHeader};
-use super::{ares, dolphin, gopher64, snes};
+use super::{ares, cemu, dolphin, gopher64, snes};
+use crate::dumps::wiiu;
 use crate::models::{AdapterKind, GameEntry, MangoConfig, RomRef};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -52,8 +53,17 @@ pub const GAMECUBE: Console = Console {
     files: gamecube_files,
 };
 
+pub const WIIU: Console = Console {
+    platform: "Wii U",
+    accent: "#0099C6",
+    candidates: crate::dumps::wiiu_games,
+    read: read_wiiu,
+    engine_exe: wiiu_exe,
+    files: wiiu_files,
+};
+
 /// The consoles this system has an engine for.
-pub const CONSOLES: &[&Console] = if cfg!(windows) { &[&N64, &SNES, &GAMECUBE] } else { &[&N64] };
+pub const CONSOLES: &[&Console] = if cfg!(windows) { &[&N64, &SNES, &GAMECUBE, &WIIU] } else { &[&N64] };
 
 /// What the library takes from a ROM's header.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -101,6 +111,23 @@ fn read_gamecube(path: &Path) -> Option<RomId> {
     })
 }
 
+/// A Wii U game: a `.wua` archive, which may hold its update and its add-ons too, or the program of an
+/// extracted one, named after its folder. An update or an add-on alone is no game.
+fn read_wiiu(path: &Path) -> Option<RomId> {
+    let extracted = wiiu::game_folder(path);
+    let titles = match extracted {
+        Some(folder) => vec![wiiu::folder_title(folder)?],
+        None => wiiu::archive_titles(path)?,
+    };
+    let game = titles.into_iter().find(|title| title.kind() == Some(wiiu::TitleKind::Game))?;
+    Some(RomId {
+        id: format!("wiiu-{:08x}", wiiu::game_of(game.id)),
+        game_code: format!("{:016X}", game.id),
+        name: extracted.and_then(Path::file_name).map(|name| rom::display_name(&format!("{}.wua", name.to_string_lossy()))),
+        ..RomId::default()
+    })
+}
+
 fn n64_exe() -> PathBuf {
     engine::exe_path(&GOPHER64)
 }
@@ -111,6 +138,10 @@ fn snes_exe() -> PathBuf {
 
 fn gamecube_exe() -> PathBuf {
     engine::exe_path(&DOLPHIN)
+}
+
+fn wiiu_exe() -> PathBuf {
+    engine::exe_path(&CEMU)
 }
 
 /// An engine's folders for one game, and the arguments that start it.
@@ -151,6 +182,15 @@ fn gamecube_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
         launch_args: dolphin::launch_args(&discs, &user, &saves.clone().unwrap_or_default()),
         saves_dir: saves,
+    }
+}
+
+/// Cemu keeps the saves of every game in the console's storage, a folder each.
+fn wiiu_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    EngineFiles {
+        data_dir: dir.map(Path::to_path_buf),
+        saves_dir: dir.map(|d| cemu::saves_dir(d, &found.rom.game_code)),
+        launch_args: cemu::launch_args(&found.path.to_string_lossy(), true),
     }
 }
 

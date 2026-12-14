@@ -17,8 +17,8 @@ interface OverviewTabProps {
   /** For an emulated game: its recomp in the catalog, when there is one. */
   recompName?: string;
   onOpenRecomp?: () => void;
-  /** For an emulated game: how to quit it with the player's controller. */
-  quitHint?: string;
+  /** For an emulated game: what the player's controller does in it, a line each. */
+  playHints: string[];
   onReinstall: () => void;
   onOpenPrepare: () => void;
   onRunUpdate: () => void;
@@ -64,7 +64,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   updating,
   recompName,
   onOpenRecomp,
-  quitHint,
+  playHints,
   onReinstall,
   onOpenPrepare,
   onRunUpdate,
@@ -99,10 +99,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       </button>
     )}
 
-    {quitHint && (
-      <p className="text-xs font-semibold px-1" style={{ color: "var(--text-muted)" }}>
-        {quitHint}
-      </p>
+    {playHints.length > 0 && (
+      <div className="text-xs font-semibold px-1 space-y-0.5" style={{ color: "var(--text-muted)" }}>
+        {playHints.map((hint) => (
+          <p key={hint}>{hint}</p>
+        ))}
+      </div>
     )}
 
     {game.missing_files && (

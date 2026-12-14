@@ -3,11 +3,13 @@
 //! The rule: a console enters Mango only if a mature emulator can be driven
 //! invisibly. The game starts in one click, straight in full screen; the controllers work
 //! without setup, Switch ones included; quitting the game hands back to Mango. For the N64,
-//! the engine is gopher64 (GPL-3.0), for the SNES ares (ISC), for the GameCube Dolphin (GPL-2.0),
-//! each downloaded from its own releases, never bundled. On Linux, Mango emulates the N64 alone: ares
-//! has no build for it, and Dolphin's comes as a Flatpak.
+//! the engine is gopher64 (GPL-3.0), for the SNES ares (ISC), for the GameCube Dolphin (GPL-2.0), for
+//! the Wii U Cemu (MPL-2.0), each downloaded from its own releases, never bundled. On Linux, Mango
+//! emulates the N64 alone: ares has no build for it, Dolphin's comes as a Flatpak, and Cemu's Linux
+//! files were tampered with in May 2026.
 
 pub mod ares;
+pub mod cemu;
 pub mod controllers;
 pub mod dolphin;
 pub mod engine;
@@ -40,15 +42,17 @@ pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
         library::PLATFORM => Some(&engine::GOPHER64),
         "SNES" if cfg!(windows) => Some(&engine::ARES),
         "GameCube" if cfg!(windows) => Some(&engine::DOLPHIN),
+        "Wii U" if cfg!(windows) => Some(&engine::CEMU),
         _ => None,
     }
 }
 
 /// Why an emulated game that ended as soon as it started did: Dolphin leaves with an error when it
-/// cannot read a disc, and shows nothing.
+/// cannot read a disc, and shows nothing. Cemu asks, which `watch` sees, or crashes.
 #[cfg(windows)]
 pub fn failure(game: &GameEntry, code: Option<i32>) -> Option<String> {
-    let pin = engine_for(&game.platform).filter(|_| game.platform == library::GAMECUBE.platform)?;
+    let telling = [library::GAMECUBE.platform, library::WIIU.platform];
+    let pin = engine_for(&game.platform).filter(|_| telling.contains(&game.platform.as_str()))?;
     (code != Some(0)).then(|| format!("EMU_GAME_FAILED|{}", pin.name))
 }
 
@@ -182,12 +186,17 @@ pub async fn prepare_launch(
         return prepare_snes(app, game, &rom.path, display.fullscreen).await;
     }
     #[cfg(windows)]
-    if game.platform == library::GAMECUBE.platform {
+    {
         let language = match graphics.game_language.as_str() {
             "game" => &config.language,
             chosen => chosen,
         };
-        return prepare_gamecube(app, game, &rom, &display, &screen, language).await;
+        if game.platform == library::GAMECUBE.platform {
+            return prepare_gamecube(app, game, &rom, &display, &screen, language).await;
+        }
+        if game.platform == library::WIIU.platform {
+            return prepare_wiiu(app, game, &rom, &display, &screen, language).await;
+        }
     }
     let pin = &engine::GOPHER64;
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
@@ -261,6 +270,41 @@ async fn prepare_gamecube(
     game.launch_args = dolphin::launch_args(&discs, &user, &saves);
     game.launch_env.clear();
     game.saves_dir = Some(saves.to_string_lossy().into_owned());
+    Ok(game)
+}
+
+/// A Wii U game: Cemu installed, the GamePad and the other controllers given to those plugged in now, by
+/// their place.
+#[cfg(windows)]
+async fn prepare_wiiu(
+    app: &AppHandle,
+    mut game: GameEntry,
+    rom: &crate::models::RomRef,
+    display: &Display,
+    screen: &Screen,
+    language: &str,
+) -> Result<GameEntry, String> {
+    let pin = &engine::CEMU;
+    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    let dir = engine::engine_dir(pin);
+    let data = cemu::data_dir(&dir);
+    let profiles = data.join("controllerProfiles");
+    std::fs::create_dir_all(&profiles).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", profiles.display(), e))?;
+    let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+    for (name, text) in cemu::profiles(&plugged) {
+        match text {
+            Some(text) => write_atomic(&profiles.join(name), text.as_bytes())?,
+            // Left by a game with more controllers, it would keep a player there
+            None => drop(std::fs::remove_file(profiles.join(name))),
+        }
+    }
+    write_atomic(&data.join("settings.xml"), cemu::settings(display, screen, language).as_bytes())?;
+    game.exe_path = exe.to_string_lossy().into_owned();
+    game.launch_args = cemu::launch_args(&rom.path, display.fullscreen);
+    game.launch_env.clear();
+    // Cemu reads controllers through SDL 2, which takes a Nintendo one by its letters unless told
+    game.launch_env.insert("SDL_GAMECONTROLLER_USE_BUTTON_LABELS".into(), "0".into());
+    game.saves_dir = Some(cemu::saves_dir(&dir, &rom.game_code).to_string_lossy().into_owned());
     Ok(game)
 }
 

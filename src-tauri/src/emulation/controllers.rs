@@ -1,15 +1,25 @@
 //! The controllers plugged in now, as Windows lists them, for the emulators that want each one by its
-//! name: Dolphin for the GameCube. Nothing is asked of the player, nor sent to the controllers.
+//! name or its identifier: Dolphin for the GameCube, Cemu for the Wii U. Nothing is asked of the player,
+//! nor sent to the controllers.
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
 /// A controller plugged in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Controller {
     /// An Xbox controller, or one that passes for one, by its XInput number.
     Xbox(u32),
-    /// Any other, by its vendor and product.
-    Hid { vendor: u16, product: u16 },
+    Hid(Hid),
+}
+
+/// Any other, by its vendor and product.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Hid {
+    pub vendor: u16,
+    pub product: u16,
+    pub version: u16,
+    /// Its maker then its name, as it says them itself: "Nintendo Co., Ltd. Pro Controller".
+    pub label: String,
 }
 
 /// A player's controller, as an emulator built with SDL 3 knows it.
@@ -22,6 +32,9 @@ pub enum Named {
 const NINTENDO: u16 = 0x057E;
 const SONY: u16 = 0x054C;
 
+pub const PRO_CONTROLLER_ID: (u16, u16) = (NINTENDO, 0x2009);
+pub const DUALSHOCK_4_ID: (u16, u16) = (SONY, 0x09CC);
+pub const DUALSENSE_ID: (u16, u16) = (SONY, 0x0CE6);
 pub const SWITCH_PRO: &str = "Nintendo Switch Pro Controller";
 /// A left and a right Joy-Con are one controller.
 pub const JOYCON_PAIR: &str = "Nintendo Switch Joy-Con (L/R)";
@@ -46,27 +59,35 @@ const JOYCON_RIGHT: u16 = 0x2007;
 /// Shows each of the two Joy-Con it holds as a device.
 const CHARGING_GRIP: u16 = 0x200E;
 
-/// One controller per player, in this order: those Mango cannot name are left out.
-pub fn named(plugged: &[Controller]) -> Vec<Named> {
+fn sdl_name(hid: &Hid) -> Option<&'static str> {
+    SDL_NAMES.iter().find(|(v, p, _)| (*v, *p) == (hid.vendor, hid.product)).map(|(.., name)| *name)
+}
+
+/// How many Joy-Con make pairs, then how many left and right ones are alone.
+fn joycon(plugged: &[Controller]) -> (usize, usize, usize) {
     let count = |wanted: u16| {
-        let same = |c: &&Controller| **c == Controller::Hid { vendor: NINTENDO, product: wanted };
+        let same = |c: &&Controller| matches!(c, Controller::Hid(hid) if (hid.vendor, hid.product) == (NINTENDO, wanted));
         plugged.iter().filter(same).count()
     };
     let (left, right) = (count(JOYCON_LEFT), count(JOYCON_RIGHT));
     let pairs = left.min(right);
+    (pairs + count(CHARGING_GRIP) / 2, left - pairs, right - pairs)
+}
+
+/// One controller per player, in this order: those Mango cannot name are left out.
+pub fn named(plugged: &[Controller]) -> Vec<Named> {
+    let (pairs, left, right) = joycon(plugged);
     let mut players: Vec<Named> = plugged
         .iter()
-        .filter_map(|controller| match *controller {
-            Controller::Xbox(number) => Some(Named::Xbox(number)),
-            Controller::Hid { vendor, product } => {
-                SDL_NAMES.iter().find(|(v, p, _)| (*v, *p) == (vendor, product)).map(|(.., name)| Named::Sdl(name))
-            }
+        .filter_map(|controller| match controller {
+            Controller::Xbox(number) => Some(Named::Xbox(*number)),
+            Controller::Hid(hid) => sdl_name(hid).map(Named::Sdl),
         })
         .collect();
     let more = [
-        (JOYCON_PAIR, pairs + count(CHARGING_GRIP) / 2),
-        ("Nintendo Switch Joy-Con (L)", left - pairs),
-        ("Nintendo Switch Joy-Con (R)", right - pairs),
+        (JOYCON_PAIR, pairs),
+        ("Nintendo Switch Joy-Con (L)", left),
+        ("Nintendo Switch Joy-Con (R)", right),
     ];
     for (name, how_many) in more {
         players.extend(std::iter::repeat_n(Named::Sdl(name), how_many));
@@ -74,11 +95,76 @@ pub fn named(plugged: &[Controller]) -> Vec<Named> {
     players
 }
 
+/// A player's controller, as an emulator built with SDL 2 knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Identified {
+    Xbox(u32),
+    /// Its identifier, made of what the controller says of itself, and its rank among those that have
+    /// the same one.
+    Sdl { guid: String, rank: usize, name: &'static str },
+}
+
+/// CRC-16, as SDL reckons it.
+fn crc16(text: &str) -> u16 {
+    text.bytes().fold(0, |crc, byte| {
+        (0..8).fold(crc ^ u16::from(byte), |crc, _| if crc & 1 != 0 { (crc >> 1) ^ 0xA001 } else { crc >> 1 })
+    })
+}
+
+/// The identifier SDL 2.30 gives a controller it drives itself, the same by USB and by Bluetooth but
+/// for what the controller says of itself. It ends with the kind of a Nintendo one.
+fn sdl2_guid(hid: &Hid, said: &str, kind: u8) -> String {
+    let words = [3, crc16(said), hid.vendor, 0, hid.product, 0, hid.version];
+    let bytes = words.iter().flat_map(|word: &u16| word.to_le_bytes()).chain([b'h', kind]);
+    bytes.map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// One controller per player for an emulator built with SDL 2, in this order.
+pub fn identified(plugged: &[Controller]) -> Vec<Identified> {
+    let (pairs, ..) = joycon(plugged);
+    // Both Joy-Con as one, which SDL makes up
+    let pair = Hid { vendor: NINTENDO, product: 0x2008, version: 0, label: JOYCON_PAIR.into() };
+    let sdl = |hid: &Hid| {
+        let name = sdl_name(hid)?;
+        // What a Nintendo controller answers when SDL asks it what it is
+        let kind = match (hid.vendor, hid.product) {
+            PRO_CONTROLLER_ID => 0x03,
+            (NINTENDO, 0x2017) => 0x0B,
+            (NINTENDO, 0x2019) => 0x0C,
+            (NINTENDO, 0x201E) => 0x0D,
+            // Newer than that SDL: it does not know them
+            (NINTENDO, _) => return None,
+            _ => 0,
+        };
+        // Sony's are renamed, and known by the new name
+        let said = if hid.vendor == SONY { name } else { &hid.label };
+        Some((sdl2_guid(hid, said, kind), name))
+    };
+    let alone = plugged.iter().filter_map(|controller| match controller {
+        Controller::Xbox(number) => Some(Err(*number)),
+        Controller::Hid(hid) => sdl(hid).map(Ok),
+    });
+    let mut seen: Vec<String> = Vec::new();
+    alone
+        .chain(std::iter::repeat_n(Ok((sdl2_guid(&pair, JOYCON_PAIR, 0), JOYCON_PAIR)), pairs))
+        .map(|known| match known {
+            Err(number) => Identified::Xbox(number),
+            Ok((guid, name)) => {
+                let rank = seen.iter().filter(|other| **other == guid).count();
+                seen.push(guid.clone());
+                Identified::Sdl { guid, rank, name }
+            }
+        })
+        .collect()
+}
+
 /// The controllers plugged in now.
 #[cfg(windows)]
 pub fn plugged() -> Vec<Controller> {
     use super::hid::{hid_paths, open_handle};
-    use windows_sys::Win32::Devices::HumanInterfaceDevice::{HidD_GetAttributes, HIDD_ATTRIBUTES};
+    use windows_sys::Win32::Devices::HumanInterfaceDevice::{
+        HidD_GetAttributes, HidD_GetManufacturerString, HidD_GetProductString, HIDD_ATTRIBUTES,
+    };
     use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS};
     use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
 
@@ -92,13 +178,22 @@ pub fn plugged() -> Vec<Controller> {
     let hid = hid_paths().into_iter().filter_map(|path| {
         // Asking who it is needs no access: keyboards and mice refuse to be opened for reading
         let handle = open_handle(&path, 0, 0)?;
-        // SAFETY: an open handle, closed right after, and a structure of numbers
+        // SAFETY: an open handle, closed right after, a structure of numbers, and texts whose size is said
         unsafe {
             let mut ids: HIDD_ATTRIBUTES = std::mem::zeroed();
             ids.Size = std::mem::size_of::<HIDD_ATTRIBUTES>() as u32;
             let known = HidD_GetAttributes(handle, &mut ids);
+            let mut said = [[0u16; 127]; 2];
+            // Asked of controllers alone: some devices take a second to answer
+            if known && matches!(ids.VendorID, NINTENDO | SONY) {
+                let size = std::mem::size_of_val(&said[0]) as u32;
+                HidD_GetManufacturerString(handle, said[0].as_mut_ptr().cast(), size);
+                HidD_GetProductString(handle, said[1].as_mut_ptr().cast(), size);
+            }
             CloseHandle(handle);
-            known.then_some(Controller::Hid { vendor: ids.VendorID, product: ids.ProductID })
+            let [maker, name] = said.map(|text| String::from_utf16_lossy(text.split(|&c| c == 0).next().unwrap_or(&[])));
+            let label = if maker.is_empty() { name } else { format!("{maker} {name}") };
+            known.then_some(Controller::Hid(Hid { vendor: ids.VendorID, product: ids.ProductID, version: ids.VersionNumber, label }))
         }
     });
     xbox.map(Controller::Xbox).chain(hid).collect()
@@ -108,36 +203,62 @@ pub fn plugged() -> Vec<Controller> {
 mod tests {
     use super::*;
 
-    const KEYBOARD: Controller = Controller::Hid { vendor: 0x046D, product: 0xC52B };
+    fn hid(vendor: u16, product: u16) -> Controller {
+        Controller::Hid(Hid { vendor, product, ..Hid::default() })
+    }
     fn nintendo(product: u16) -> Controller {
-        Controller::Hid { vendor: NINTENDO, product }
+        hid(NINTENDO, product)
     }
 
     #[test]
     fn each_controller_is_a_player_by_the_name_sdl_gives_it() {
-        let dualsense = Controller::Hid { vendor: SONY, product: 0x0CE6 };
+        let (keyboard, dualsense) = (hid(0x046D, 0xC52B), hid(SONY, 0x0CE6));
         assert_eq!(
-            named(&[Controller::Xbox(0), KEYBOARD, nintendo(0x2009), dualsense, nintendo(0x2009)]),
+            named(&[Controller::Xbox(0), keyboard.clone(), nintendo(0x2009), dualsense, nintendo(0x2009)]),
             [Named::Xbox(0), Named::Sdl(SWITCH_PRO), Named::Sdl(DUALSENSE), Named::Sdl(SWITCH_PRO)]
         );
-        assert!(named(&[KEYBOARD]).is_empty());
+        assert!(named(&[keyboard.clone()]).is_empty() && identified(&[keyboard]).is_empty());
+    }
+
+    #[test]
+    fn sdl_2_knows_a_controller_by_what_it_says_of_itself() {
+        // As SDL 2.30.3 gave it for this very controller, plugged in by USB
+        let pro = Controller::Hid(Hid {
+            vendor: NINTENDO,
+            product: PRO_CONTROLLER_ID.1,
+            version: 0x0200,
+            label: "Nintendo Co., Ltd. Pro Controller".into(),
+        });
+        let guid = "0300bb977e0500000920000000026803";
+        let sdl = |guid: &str, rank: usize, name: &'static str| Identified::Sdl { guid: guid.into(), rank, name };
+        assert_eq!(
+            identified(&[pro.clone(), Controller::Xbox(1), pro]),
+            [sdl(guid, 0, SWITCH_PRO), Identified::Xbox(1), sdl(guid, 1, SWITCH_PRO)]
+        );
+        // SDL's own name for a PlayStation controller, whatever it says: crc16("PS4 Controller")
+        assert_eq!(crc16("123456789"), 0xBB3D);
+        let Identified::Sdl { guid, .. } = &identified(&[hid(SONY, 0x09CC)])[0] else { panic!() };
+        assert_eq!(*guid, format!("0300{:04x}4c050000cc09000000006800", crc16(DUALSHOCK_4).swap_bytes()));
+        // Both Joy-Con are one, and one alone plays nothing on a Wii U
+        let pair = identified(&[nintendo(JOYCON_LEFT), nintendo(JOYCON_RIGHT), nintendo(JOYCON_LEFT)]);
+        assert!(matches!(&pair[..], [Identified::Sdl { name: JOYCON_PAIR, guid, .. }] if guid.ends_with("7e0500000820000000006800")));
     }
 
     #[test]
     fn two_joycon_are_one_controller() {
         let (left, right, grip) = (nintendo(JOYCON_LEFT), nintendo(JOYCON_RIGHT), nintendo(CHARGING_GRIP));
-        assert_eq!(named(&[left, right]), [Named::Sdl(JOYCON_PAIR)]);
-        assert_eq!(named(&[right, left, left]), [Named::Sdl(JOYCON_PAIR), Named::Sdl("Nintendo Switch Joy-Con (L)")]);
-        assert_eq!(named(&[grip, grip]), [Named::Sdl(JOYCON_PAIR)]);
+        assert_eq!(named(&[left.clone(), right.clone()]), [Named::Sdl(JOYCON_PAIR)]);
+        assert_eq!(named(&[right.clone(), left.clone(), left]), [Named::Sdl(JOYCON_PAIR), Named::Sdl("Nintendo Switch Joy-Con (L)")]);
+        assert_eq!(named(&[grip.clone(), grip]), [Named::Sdl(JOYCON_PAIR)]);
         assert_eq!(named(&[right]), [Named::Sdl("Nintendo Switch Joy-Con (R)")]);
     }
 
-    /// What is plugged in now, and how Dolphin will name it.
+    /// What is plugged in now, and how Dolphin and Cemu will know it.
     #[cfg(windows)]
     #[test]
     #[ignore]
     fn live_the_controllers_plugged_in_are_named() {
         let plugged = plugged();
-        println!("{plugged:x?}\n{:?}", named(&plugged));
+        println!("{plugged:x?}\n{:?}\n{:?}", named(&plugged), identified(&plugged));
     }
 }

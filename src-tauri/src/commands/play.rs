@@ -38,8 +38,8 @@ pub async fn launch_game(
         // Minus and Plus together are Mango's to watch: ares quits with Home or Escape only, and
         // Dolphin by itself would show its window once more
         #[cfg(windows)]
-        if game.platform != emulation::library::N64.platform {
-            let (id, engine) = (game.id.clone(), emulation::engine_for(&game.platform).map_or("", |pin| pin.name));
+        if let Some(engine) = emulation::engine_for(&game.platform).filter(|_| game.platform != emulation::library::N64.platform) {
+            let id = game.id.clone();
             launcher::launch_game_process(app.clone(), game, minimize, false).await?;
             emulation::watch::watch(app, id, engine);
             return Ok(());

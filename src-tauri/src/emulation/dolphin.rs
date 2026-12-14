@@ -218,7 +218,9 @@ pub fn launch_args(discs: &[String], user: &Path, saves: &Path) -> Vec<String> {
 mod tests {
     use super::*;
 
-    const PRO: Controller = Controller::Hid { vendor: 0x057E, product: 0x2009 };
+    fn pro_controller() -> Controller {
+        Controller::Hid(controllers::Hid { vendor: 0x057E, product: 0x2009, ..Default::default() })
+    }
     const DISPLAY: Display = Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4, height: None };
 
     fn file(plugged: &[Controller], name: &str) -> String {
@@ -232,7 +234,7 @@ mod tests {
 
     #[test]
     fn the_buttons_go_by_their_place() {
-        let text = file(&[PRO], "GCPadNew.ini");
+        let text = file(&[pro_controller()], "GCPadNew.ini");
         let pro = "SDL/0/Nintendo Switch Pro Controller";
         assert_eq!(line(&text, "GCPad1", "Device"), pro);
         // Dolphin names them as an Xbox controller does: A at the bottom, X on the left
@@ -243,14 +245,14 @@ mod tests {
             format!("`{pro}:Trigger R` | ((`{pro}:Shoulder L`) * 0.6)")
         );
         assert!(!text.contains("[GCPad2]"));
-        let main = file(&[PRO], "Dolphin.ini");
+        let main = file(&[pro_controller()], "Dolphin.ini");
         assert_eq!((line(&main, "Core", "SIDevice0"), line(&main, "Core", "SIDevice1")), ("6", "0"));
         assert_eq!(line(&main, "Core", "SelectedLanguage"), "2");
     }
 
     #[test]
     fn each_controller_has_its_port() {
-        let plugged = [Controller::Xbox(1), PRO, PRO];
+        let plugged = [Controller::Xbox(1), pro_controller(), pro_controller()];
         let text = file(&plugged, "GCPadNew.ini");
         assert_eq!(line(&text, "GCPad1", "Device"), "XInput/1/Gamepad");
         assert_eq!(line(&text, "GCPad2", "Device"), "SDL/0/Nintendo Switch Pro Controller");
@@ -259,7 +261,7 @@ mod tests {
         assert_eq!(line(&text, "GCPad3", "Buttons/Start"), "`SDL/1/Nintendo Switch Pro Controller:Start`");
         assert_eq!(line(&file(&plugged, "Dolphin.ini"), "Core", "SIDevice2"), "6");
         // Four ports, whatever is plugged in
-        assert!(!file(&[PRO; 6], "GCPadNew.ini").contains("[GCPad5]"));
+        assert!(!file(&vec![pro_controller(); 6], "GCPadNew.ini").contains("[GCPad5]"));
     }
 
     #[test]

@@ -42,6 +42,7 @@ import {
   PLATFORMS,
   countByPlatform,
   isConsoleShown,
+  playHints,
   recompConsoles,
   shownPlatforms,
   type PlatformFilterValue,
@@ -808,16 +809,7 @@ export default function App() {
             }}
             onReinstall={() => handleReinstall(detailGame)}
             recompName={detailRecomp?.name}
-            quitHint={
-              detailGame.adapter === "emulated"
-                ? t(
-                    lang,
-                    isNintendoPad(padName)
-                      ? "drawer.quitNintendo"
-                      : "drawer.quitOther"
-                  )
-                : undefined
-            }
+            playHints={playHints(detailGame, isNintendoPad(padName)).map((key) => t(lang, key))}
             onOpenRecomp={
               detailRecomp
                 ? () => {

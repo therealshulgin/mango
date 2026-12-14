@@ -32,8 +32,8 @@ interface GameDetailDrawerProps {
   /** For an emulated game: its recomp in the catalog, when there is one. */
   recompName?: string;
   onOpenRecomp?: () => void;
-  /** For an emulated game: how to quit it with the player's controller. */
-  quitHint?: string;
+  /** For an emulated game: what the player's controller does in it, a line each. */
+  playHints: string[];
   /** Starts the game on its project's own screen, which Mango otherwise skips. */
   onOpenProjectScreen?: () => void;
   onCreateShortcut: () => void;
@@ -60,7 +60,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   onReinstall,
   recompName,
   onOpenRecomp,
-  quitHint,
+  playHints,
   onOpenProjectScreen,
   onCreateShortcut,
   onRemove,
@@ -198,7 +198,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
               updating={updating}
               recompName={recompName}
               onOpenRecomp={onOpenRecomp}
-              quitHint={quitHint}
+              playHints={playHints}
               onReinstall={onReinstall}
               onOpenPrepare={onOpenPrepare}
               onRunUpdate={onRunUpdate}

@@ -78,6 +78,12 @@ pub(crate) fn folder_program(folder: &Path) -> Option<PathBuf> {
     programs.into_iter().next()
 }
 
+/// The folder of the extracted game whose program `path` is (`folder_program`).
+pub(crate) fn game_folder(path: &Path) -> Option<&Path> {
+    let code = path.parent().filter(|_| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rpx")))?;
+    code.parent()
+}
+
 /// A `.wua`'s end: six sections (where each is, its size), a checksum, the file's size, then the
 /// version and the mark. Every number is written most significant byte first.
 const FOOTER_LEN: usize = 144;

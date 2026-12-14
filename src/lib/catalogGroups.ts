@@ -59,11 +59,13 @@ export function projectOf(game: GameEntry, catalog: CatalogItem[]): string | nul
 
 /**
  * The recomp of an emulated game, as the player has it: the same cartridge on the N64, whatever its
- * region, or a project that starts on this very disc of theirs on the GameCube.
+ * region, a project that starts on this very disc of theirs on the GameCube, the same game on the
+ * Wii U.
  */
 export function recompOf(game: GameEntry, catalog: CatalogItem[]): CatalogItem | undefined {
   const code = game.rom?.game_code?.toUpperCase();
   if (game.adapter !== "emulated" || !code) return undefined;
+  if (game.platform === "Wii U") return catalog.find((item) => gameKey(item) === gameKey(game));
   if (game.platform === "GameCube") {
     return catalog.find((item) => item.disc?.ids.some((id) => id.split("@")[0] === code));
   }

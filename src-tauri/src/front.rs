@@ -2,14 +2,18 @@
 //!
 //! Windows lets a program Mango started come to the front, unless the player touched the mouse or
 //! the keyboard in Mango while the game loaded: its window then opens behind Mango, or before it
-//! without the keyboard, which Mango keeps. Mango, still in front, has the right to hand it over.
-//! A player who went to another program meanwhile is left there.
+//! without the keyboard, which Mango keeps. A notification that passes in front as the game opens has
+//! the same effect. Mango, still in front, has the right to hand it over. A player who went to another
+//! program meanwhile, or came back to Mango, is left there.
 
 use crate::close::with_children;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON, VK_RWIN, VK_TAB,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
     IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, WM_NULL,
@@ -18,9 +22,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// A game may take this long to show its window: an emulator reads its game first.
 const WAIT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(100);
-/// Its window may be made again, or grow to the whole screen, for a moment after it shows: the front
-/// went back to Mango, once, as Dolphin did.
+/// Its window may be made again, or grow to the whole screen, for a moment after it shows: looked at
+/// closely then, and now and then while the game loads. The front went back to Mango, once with Dolphin
+/// and once with Cemu.
 const SETTLES: Duration = Duration::from_secs(4);
+const LOADS: Duration = Duration::from_secs(30);
+const NOW_AND_THEN: Duration = Duration::from_millis(500);
 const TRIES: u32 = 15;
 
 /// Who has the front of the screen, as the game's window shows.
@@ -56,6 +63,11 @@ fn owner(window: HWND) -> Option<u32> {
 /// The biggest window `game` shows.
 fn window_of(game: &HashSet<u32>) -> Option<HWND> {
     shown_by(game).into_iter().max_by_key(|&(area, _)| area).map(|(_, window)| window)
+}
+
+/// Which of these programs shows the biggest window.
+pub fn shown_owner(programs: &HashSet<u32>) -> Option<u32> {
+    owner(window_of(programs)?)
 }
 
 /// The windows `game` shows, each with its size: not its console, nor one too small to play in.
@@ -109,26 +121,47 @@ pub fn windows_shown(pid: u32) -> usize {
     shown_by(&with_children(pid)).len()
 }
 
+/// True while the game `pid` has the keyboard.
+pub fn has_the_front(pid: u32) -> bool {
+    // SAFETY: a question with no argument
+    owner(unsafe { GetForegroundWindow() }).is_some_and(|front| front == pid || with_children(pid).contains(&front))
+}
+
+/// The player clicked, or pressed what leads to another window, since this was last asked.
+fn player_moved() -> bool {
+    let keys = [VK_LBUTTON, VK_RBUTTON, VK_MENU, VK_TAB, VK_LWIN, VK_RWIN];
+    // Every key is asked about: each answer tells what happened since the one before
+    // SAFETY: questions about keys
+    let pressed = keys.map(|key| unsafe { GetAsyncKeyState(i32::from(key)) } & (0x8001_u16 as i16) != 0);
+    pressed.contains(&true)
+}
+
 /// Once the window of the game `pid` started shows, gives it the front if Mango still has it, and
-/// again if Mango gets it back while the window settles.
+/// again if Mango gets it back while the game loads, unless the player went there.
 pub fn hand_over(pid: u32) {
     std::thread::spawn(move || {
         let mango = std::process::id();
         let started = Instant::now();
         let mut shown: Option<Instant> = None;
         let mut tries = 0;
-        while shown.map_or(started.elapsed() < WAIT, |at| at.elapsed() < SETTLES) {
-            std::thread::sleep(POLL);
+        while shown.map_or(started.elapsed() < WAIT, |at| at.elapsed() < LOADS) {
+            let settled = shown.is_some_and(|at| at.elapsed() > SETTLES);
+            std::thread::sleep(if settled { NOW_AND_THEN } else { POLL });
             let game = with_children(pid);
             let Some(window) = window_of(&game) else {
                 continue;
             };
-            shown.get_or_insert_with(Instant::now);
+            let moved = player_moved();
+            if shown.is_none() {
+                // What started the game was pressed before
+                shown = Some(Instant::now());
+            } else if moved {
+                return;
+            }
             // SAFETY: a question with no argument
             let foreground = owner(unsafe { GetForegroundWindow() });
             match front_of(foreground, mango, &game) {
-                Front::Nobody | Front::Game => continue,
-                Front::Other => return,
+                Front::Nobody | Front::Game | Front::Other => continue,
                 Front::Mango if tries >= TRIES => return,
                 Front::Mango => {
                     tries += 1;

@@ -1,12 +1,15 @@
 //! What Mango looks after while one of its emulators plays: Minus and Plus held together quit the game,
-//! the taskbar stays behind it, and an emulator that cannot start it does not stay there, unseen.
+//! and Escape where the emulator does not see to it; the taskbar stays behind it; and an emulator that
+//! cannot start it does not stay there, unseen.
 
+use super::engine::{EnginePin, CEMU};
 use super::quit_combo::{xinput, Combo, Pads};
 use crate::front;
 use crate::guards::lock_recover;
 use crate::launcher::{force_to_close, stop_game_process, AppState};
 use std::time::{Duration, Instant};
 use tauri::Manager;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
 
 const POLL: Duration = Duration::from_millis(16);
 /// Controllers plugged in during the game are found again this often.
@@ -43,8 +46,15 @@ impl Start {
     }
 }
 
+/// Escape pressed in the game `pid`. Cemu leaves full screen with it, and shows its menus.
+fn escape_in(pid: u32) -> bool {
+    // SAFETY: a question about a key
+    let pressed = unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE)) } < 0;
+    pressed && front::has_the_front(pid)
+}
+
 /// Looks after `game_id`, which `engine` plays, until it ends.
-pub fn watch(app: tauri::AppHandle, game_id: String, engine: &'static str) {
+pub fn watch(app: tauri::AppHandle, game_id: String, engine: &'static EnginePin) {
     std::thread::spawn(move || {
         let mut pads = Pads::default();
         let mut combo = Combo::default();
@@ -61,7 +71,7 @@ pub fn watch(app: tauri::AppHandle, game_id: String, engine: &'static str) {
                 front::keep_full_screen(&mut window, pid);
                 if start.failed(front::windows_shown(pid), started.elapsed()) {
                     if let Some(r) = lock_recover(&app.state::<AppState>().running).get_mut(&game_id) {
-                        r.failed = Some(format!("EMU_GAME_FAILED|{engine}"));
+                        r.failed = Some(format!("EMU_GAME_FAILED|{}", engine.name));
                     }
                     let _ = tauri::async_runtime::block_on(force_to_close(pid));
                     break;
@@ -71,7 +81,8 @@ pub fn watch(app: tauri::AppHandle, game_id: String, engine: &'static str) {
                 pads.rescan();
                 scanned = Some(Instant::now());
             }
-            if combo.held(pads.buttons() | xinput(), Instant::now()) {
+            let escape = engine.id == CEMU.id && pid != 0 && escape_in(pid);
+            if escape || combo.held(pads.buttons() | xinput(), Instant::now()) {
                 let (app, id) = (app.clone(), game_id.clone());
                 tauri::async_runtime::spawn(async move {
                     let _ = stop_game_process(&app, &id).await;

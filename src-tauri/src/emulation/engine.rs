@@ -107,6 +107,22 @@ pub const DOLPHIN: EnginePin = EnginePin {
     vc_runtime: Some((14, 51)),
 };
 
+/// Cemu 2.6 for Windows x64, tested with Mango on 2026-12-13: the Wii U engine. Its builds are not signed;
+/// this SHA-256 is also the one winget and Scoop had recorded before its Linux files were replaced, in
+/// May 2026. It needs no runtime.
+pub const CEMU: EnginePin = EnginePin {
+    id: "cemu",
+    name: "Cemu",
+    version: "2.6",
+    file_name: "Cemu.exe",
+    url: "https://github.com/cemu-project/Cemu/releases/download/v2.6/cemu-2.6-windows-x64.zip",
+    size: 26_374_093,
+    sha256: "A6BCC2BC42A362D10213819948F3152FAE7D47F70067F25939B51D3DDCFB0896",
+    signer: None,
+    archive: Some(Archive { file: "cemu-2.6-windows-x64.zip", root: "Cemu_2.6", skip: &[] }),
+    vc_runtime: None,
+};
+
 /// Written once an engine's archive is unpacked: the SHA-256 of the archive it came from.
 const UNPACKED: &str = "mango-engine.txt";
 
