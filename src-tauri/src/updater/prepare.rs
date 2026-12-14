@@ -142,6 +142,9 @@ pub(super) async fn run_prepare_stream(
         }))
         .current_dir(cwd)
         .kill_on_drop(true)
+        // Mango has no input of its own when a double-click starts it: passed on as it is, it made the
+        // Python of Wind Waker HD's setup fail, "[WinError 6] The handle is invalid"
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
 

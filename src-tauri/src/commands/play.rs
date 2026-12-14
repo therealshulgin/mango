@@ -42,7 +42,7 @@ pub async fn launch_game(
         if let Some(engine) = emulation::engine_for(&game.platform).filter(|_| game.platform != emulation::library::N64.platform) {
             let id = game.id.clone();
             launcher::launch_game_process(app.clone(), game, how).await?;
-            emulation::watch::watch(app, id, engine);
+            emulation::watch::watch(app, id, Some(engine));
             return Ok(());
         }
         return launcher::launch_game_process(app, game, how).await;
@@ -104,7 +104,13 @@ pub async fn launch_game(
         how.folder = prepared.direct_folder;
     }
 
-    launcher::launch_game_process(app, game, how).await
+    let id = game.id.clone();
+    launcher::launch_game_process(app.clone(), game, how).await?;
+    #[cfg(windows)]
+    emulation::watch::watch(app, id, None);
+    #[cfg(not(windows))]
+    drop((app, id));
+    Ok(())
 }
 
 /// The disc `game_id` starts on is the one it starts on from now on, whatever the dump folders get.

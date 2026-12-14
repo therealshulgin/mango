@@ -37,7 +37,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 - **Guided First Launch** - Three screens get Mango ready: the install folder, with the room left on each drive, your dump folders, and the recomps already installed. Mango finds the last two on your drives, and a controller is enough to go through.
 - **Universal Recursive Scanner** - Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
 - **Unplugged Drives & Broken Games** - Games stored on external SSDs stay in your library with a **Drive unplugged** badge until the drive is reconnected. A game whose files went missing while its drive is plugged in (deleted, or quarantined by an antivirus) shows **Files missing** instead, and a **Reinstall** button puts the same recomp back into its folder, keeping its play time, cover and saves.
-- **Seamless Windows Launching** - Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and a stop button that lets the game write its save first.
+- **Seamless Windows Launching** - Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and a stop button that lets the game write its save first. Holding - and + on the controller (Select and Start) does the same.
 - **Portable Mode** - Place an empty `portable.txt` file next to `Mango.exe` to store all configuration, artwork, runtimes, and save backups in a local `data/` folder.
 
 ### Global Graphics, Presets & DLSS / FSR 4 Runtime Vault

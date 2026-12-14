@@ -761,6 +761,8 @@ export const en: Record<keyof typeof fr, string> = {
   "drawer.gamepadScreenNintendo": "GamePad screen: Capture button",
   "drawer.gamepadScreenOther": "GamePad screen: Tab key",
   "drawer.quitOther": "Quit the game: Select and Start together, or Esc",
+  "drawer.holdNintendo": "Quit the game: hold − and +",
+  "drawer.holdOther": "Quit the game: hold Select and Start",
   "saves.deleteConfirm": "Delete?",
   "saves.runningBlocked": "Close the game before restoring a backup.",
   "prep.busy": "Another operation is running.",

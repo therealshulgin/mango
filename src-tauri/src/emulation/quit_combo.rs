@@ -1,6 +1,6 @@
-//! Minus and Plus held together quit an emulated game, as gopher64 does by itself for the N64.
-//! ares binds one button per hotkey, never two at once, so Mango watches the controllers while
-//! one of its games runs (`watch`), then stops it as « Arrêter » does.
+//! Minus and Plus held together quit a game, as gopher64 does by itself for the N64. ares binds one
+//! button per hotkey, never two at once, and a recomp has its own idea of both: Mango watches the
+//! controllers while a game runs (`watch`), then stops it as « Arrêter » does.
 //!
 //! Mango only listens: XInput for Xbox pads, and the input reports of Nintendo and PlayStation
 //! controllers, which every handle open on them receives. It sends them nothing, so the engine
@@ -12,15 +12,21 @@ pub const MINUS: u8 = 1;
 pub const PLUS: u8 = 2;
 const BOTH: u8 = MINUS | PLUS;
 
-/// Both held this long: a quick Start then Select in a menu does not quit.
-const HOLD: Duration = Duration::from_millis(100);
+/// Both held this long quit an emulated game: a quick Start then Select in a menu does not.
+pub const PRESSED: Duration = Duration::from_millis(100);
+/// And this long a recomp, which may open a menu of its own with both, as Super Mario Odyssey and Link's
+/// Awakening do: a press is theirs.
+pub const HELD: Duration = Duration::from_millis(1500);
 
 const NINTENDO: u16 = 0x057E;
 /// Switch Joy-Con (L), Joy-Con (R), Pro Controller, Charging Grip, and the SNES, N64 and Mega
 /// Drive controllers of Nintendo Switch Online: they all report their buttons the same way.
 const NINTENDO_PADS: [u16; 7] = [0x2006, 0x2007, 0x2009, 0x200E, 0x2017, 0x2019, 0x201E];
 const SONY: u16 = 0x054C;
-const DUALSHOCK4: [u16; 2] = [0x05C4, 0x09CC];
+/// The second one by Sony's own wireless adaptor.
+const DUALSHOCK4: [u16; 3] = [0x05C4, 0x0BA0, 0x09CC];
+/// Half a controller each, with Minus on the left and Plus on the right; the grip shows both.
+const JOYCON: [u16; 3] = [0x2006, 0x2007, 0x200E];
 const DUALSENSE: [u16; 2] = [0x0CE6, 0x0DF2];
 
 /// The controllers whose reports Mango knows how to read.
@@ -69,19 +75,37 @@ pub fn xinput_buttons(buttons: u16) -> u8 {
     (if buttons & BACK != 0 { MINUS } else { 0 }) | (if buttons & START != 0 { PLUS } else { 0 })
 }
 
+/// Minus and Plus are both held on one of these controllers: two players who press one each do not quit.
+/// `(is half a controller, its buttons)`: the halves count as one.
+fn both_on_one(controllers: impl Iterator<Item = (bool, u8)>) -> bool {
+    let mut halves = 0;
+    for (half, buttons) in controllers {
+        if half {
+            halves |= buttons;
+        } else if buttons & BOTH == BOTH {
+            return true;
+        }
+    }
+    halves & BOTH == BOTH
+}
+
 /// Tells when Minus and Plus have been held together long enough, from one reading to the next.
-#[derive(Default)]
 pub struct Combo {
+    long_enough: Duration,
     since: Option<std::time::Instant>,
 }
 
 impl Combo {
-    pub fn held(&mut self, buttons: u8, now: std::time::Instant) -> bool {
-        if buttons & BOTH != BOTH {
+    pub fn new(long_enough: Duration) -> Self {
+        Combo { long_enough, since: None }
+    }
+
+    pub fn held(&mut self, both: bool, now: std::time::Instant) -> bool {
+        if !both {
             self.since = None;
             return false;
         }
-        now.duration_since(*self.since.get_or_insert(now)) >= HOLD
+        now.duration_since(*self.since.get_or_insert(now)) >= self.long_enough
     }
 }
 
@@ -90,10 +114,10 @@ pub fn plugged() -> bool {
     windows::plugged()
 }
 
-pub use self::windows::{xinput, Pads};
+pub use self::windows::Pads;
 
 mod windows {
-    use super::{family, report_buttons, xinput_buttons, Family};
+    use super::{both_on_one, family, report_buttons, xinput_buttons, Family, JOYCON, NINTENDO};
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
     use std::sync::Arc;
@@ -110,40 +134,33 @@ mod windows {
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
     use windows_sys::Win32::UI::Input::XboxController::{XInputGetState, XINPUT_STATE};
 
-    /// The Back and Start of the four XInput pads.
-    pub fn xinput() -> u8 {
-        (0..4).fold(0, |held, user| {
-            let mut state: XINPUT_STATE = unsafe { std::mem::zeroed() };
-            if unsafe { XInputGetState(user, &mut state) } == ERROR_SUCCESS {
-                held | xinput_buttons(state.Gamepad.wButtons)
-            } else {
-                held
-            }
-        })
+    /// The Back and Start of an XInput pad, if there is one there.
+    fn xinput(user: u32) -> Option<u8> {
+        let mut state: XINPUT_STATE = unsafe { std::mem::zeroed() };
+        let found = unsafe { XInputGetState(user, &mut state) } == ERROR_SUCCESS;
+        found.then(|| xinput_buttons(state.Gamepad.wButtons))
     }
 
     /// An XInput pad, or a Nintendo or PlayStation controller, plugged in now.
     pub fn plugged() -> bool {
-        let xinput = (0..4).any(|user| {
-            let mut state: XINPUT_STATE = unsafe { std::mem::zeroed() };
-            let result = unsafe { XInputGetState(user, &mut state) };
-            result == ERROR_SUCCESS
-        });
-        xinput || hid_paths().iter().any(|path| identify(path).is_some())
+        (0..4).any(|user| xinput(user).is_some()) || hid_paths().iter().any(|path| identify(path).is_some())
     }
 
     /// One controller read in a thread of its own.
     struct Reader {
+        half: bool,
         buttons: Arc<AtomicU8>,
         stop: Arc<AtomicBool>,
         alive: Arc<AtomicBool>,
         reports: Arc<AtomicU32>,
     }
 
-    /// The Nintendo and PlayStation controllers plugged in, each by its device path.
+    /// The controllers plugged in: Nintendo and PlayStation ones each by its device path, and the numbers
+    /// of XInput's. Asking for one that is not there is slow.
     #[derive(Default)]
     pub struct Pads {
         readers: HashMap<String, Reader>,
+        xinput: Vec<u32>,
     }
 
     impl Pads {
@@ -157,8 +174,16 @@ mod windows {
                     self.readers.insert(path, reader);
                 }
             }
+            self.xinput = (0..4).filter(|&user| xinput(user).is_some()).collect();
         }
 
+        /// Minus and Plus are held, on one controller.
+        pub fn both(&self) -> bool {
+            let read = self.readers.values().map(|r| (r.half, r.buttons.load(Ordering::Relaxed)));
+            both_on_one(read.chain(self.xinput.iter().filter_map(|&user| Some((false, xinput(user)?)))))
+        }
+
+        #[cfg(test)]
         pub fn buttons(&self) -> u8 {
             self.readers.values().fold(0, |held, r| held | r.buttons.load(Ordering::Relaxed))
         }
@@ -177,8 +202,9 @@ mod windows {
         }
     }
 
-    /// The controller at `path` if Mango knows it, and the length of its input reports.
-    fn identify(path: &str) -> Option<(Family, usize)> {
+    /// The controller at `path` if Mango knows it, whether it is half of one, and the length of its input
+    /// reports.
+    fn identify(path: &str) -> Option<(Family, bool, usize)> {
         // Asking who it is needs no access: keyboards and mice refuse to be opened for reading
         let handle = open_handle(path, 0, 0)?;
         let found = unsafe {
@@ -187,6 +213,7 @@ mod windows {
             let known = HidD_GetAttributes(handle, &mut attributes)
                 .then(|| family(attributes.VendorID, attributes.ProductID))
                 .flatten();
+            let half = attributes.VendorID == NINTENDO && JOYCON.contains(&attributes.ProductID);
             known.and_then(|family| {
                 let mut preparsed = 0;
                 if !HidD_GetPreparsedData(handle, &mut preparsed) {
@@ -196,7 +223,7 @@ mod windows {
                 let status = HidP_GetCaps(preparsed, &mut caps);
                 HidD_FreePreparsedData(preparsed);
                 (status == HIDP_STATUS_SUCCESS && caps.InputReportByteLength > 0)
-                    .then_some((family, caps.InputReportByteLength as usize))
+                    .then_some((family, half, caps.InputReportByteLength as usize))
             })
         };
         unsafe { CloseHandle(handle) };
@@ -204,9 +231,10 @@ mod windows {
     }
 
     fn open(path: &str) -> Option<Reader> {
-        let (family, length) = identify(path)?;
+        let (family, half, length) = identify(path)?;
         let handle = open_handle(path, GENERIC_READ, FILE_FLAG_OVERLAPPED)?;
         let reader = Reader {
+            half,
             buttons: Arc::new(AtomicU8::new(0)),
             stop: Arc::new(AtomicBool::new(false)),
             alive: Arc::new(AtomicBool::new(true)),
@@ -332,6 +360,7 @@ mod tests {
         assert_eq!(family(0x057E, 0x2009), Some(Family::Nintendo));
         assert_eq!(family(0x057E, 0x2017), Some(Family::Nintendo));
         assert_eq!(family(0x054C, 0x09CC), Some(Family::DualShock4));
+        assert_eq!(family(0x054C, 0x0BA0), Some(Family::DualShock4));
         assert_eq!(family(0x054C, 0x0CE6), Some(Family::DualSense));
         // A Nintendo device that is no controller, a keyboard
         assert_eq!(family(0x057E, 0x0337), None);
@@ -399,16 +428,31 @@ mod tests {
 
     #[test]
     fn both_must_be_held_a_moment() {
-        let mut combo = Combo::default();
+        let after = |ms: u64, start: Instant| start + Duration::from_millis(ms);
         let start = Instant::now();
-        assert!(!combo.held(MINUS | PLUS, start));
-        assert!(!combo.held(MINUS | PLUS, start + Duration::from_millis(50)));
-        assert!(combo.held(MINUS | PLUS, start + Duration::from_millis(120)));
-        // Released, it starts over; one button alone never quits
-        let mut combo = Combo::default();
-        assert!(!combo.held(MINUS | PLUS, start));
-        assert!(!combo.held(MINUS, start + Duration::from_millis(60)));
-        assert!(!combo.held(MINUS | PLUS, start + Duration::from_millis(120)));
-        assert!(!combo.held(PLUS, start + Duration::from_millis(500)));
+        let mut combo = Combo::new(PRESSED);
+        assert!(!combo.held(true, start));
+        assert!(!combo.held(true, after(50, start)));
+        assert!(combo.held(true, after(120, start)));
+        // Released, it starts over
+        let mut combo = Combo::new(PRESSED);
+        assert!(!combo.held(true, start));
+        assert!(!combo.held(false, after(60, start)));
+        assert!(!combo.held(true, after(120, start)));
+        // A recomp keeps the press that opens its own menu
+        let mut combo = Combo::new(HELD);
+        assert!(!combo.held(true, start) && !combo.held(true, after(800, start)));
+        assert!(combo.held(true, after(1600, start)));
+    }
+
+    #[test]
+    fn one_controller_quits_not_two_players() {
+        let both = |controllers: &[(bool, u8)]| both_on_one(controllers.iter().copied());
+        assert!(both(&[(false, 0), (false, MINUS | PLUS)]));
+        // One pauses while the other looks at the map
+        assert!(!both(&[(false, MINUS), (false, PLUS)]));
+        // A left and a right Joy-Con, with a button each
+        assert!(both(&[(true, MINUS), (true, PLUS)]));
+        assert!(!both(&[(true, MINUS), (false, PLUS)]) && !both(&[(true, MINUS)]) && !both(&[]));
     }
 }

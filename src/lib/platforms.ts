@@ -37,9 +37,13 @@ export const EMULATION_ENGINES: Partial<Record<Platform, string>> = {
   SNES: "ares",
 };
 
-/** What a controller does in an emulated game beyond the game's own buttons: the texts to show. */
+/** What a controller does in a game beyond the game's own buttons: the texts to show. */
 export function playHints(game: GameEntry, nintendoPad: boolean): TranslationKey[] {
-  if (game.adapter !== "emulated") return [];
+  if (game.adapter !== "emulated") {
+    // On Linux, Mango does not listen to the controllers during a recomp
+    if (LINUX || game.needs_prepare) return [];
+    return [nintendoPad ? "drawer.holdNintendo" : "drawer.holdOther"];
+  }
   const hints: TranslationKey[] = [nintendoPad ? "drawer.quitNintendo" : "drawer.quitOther"];
   // Some games keep a map or a bag on the GamePad's screen: Cemu shows it in the place of the TV's
   if (game.platform === "Wii U") {

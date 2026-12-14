@@ -1,9 +1,9 @@
-//! What Mango looks after while one of its emulators plays: Minus and Plus held together quit the game,
-//! and Escape where the emulator does not see to it; the taskbar stays behind it; and an emulator that
-//! cannot start it does not stay there, unseen.
+//! What Mango looks after while a game plays: Minus and Plus held together quit it. For its emulators,
+//! Escape too, where they do not see to it; the taskbar stays behind them; and one that cannot start its
+//! game does not stay there, unseen.
 
 use super::engine::{EnginePin, CEMU};
-use super::quit_combo::{xinput, Combo, Pads};
+use super::quit_combo::{Combo, Pads, HELD, PRESSED};
 use crate::front;
 use crate::guards::lock_recover;
 use crate::launcher::{force_to_close, stop_game_process, AppState};
@@ -12,6 +12,8 @@ use tauri::Manager;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
 
 const POLL: Duration = Duration::from_millis(16);
+/// Often enough for buttons held longer, in a recomp.
+const SLOW_POLL: Duration = Duration::from_millis(50);
 /// Controllers plugged in during the game are found again this often.
 const RESCAN: Duration = Duration::from_secs(2);
 /// The game's window is looked at this often. The empty message it gets then keeps the taskbar behind.
@@ -53,20 +55,21 @@ fn escape_in(pid: u32) -> bool {
     pressed && front::has_the_front(pid)
 }
 
-/// Looks after `game_id`, which `engine` plays, until it ends.
-pub fn watch(app: tauri::AppHandle, game_id: String, engine: &'static EnginePin) {
+/// Looks after `game_id`, which `engine` plays, or a recomp without one, until it ends.
+pub fn watch(app: tauri::AppHandle, game_id: String, engine: Option<&'static EnginePin>) {
     std::thread::spawn(move || {
         let mut pads = Pads::default();
-        let mut combo = Combo::default();
+        let mut combo = Combo::new(if engine.is_some() { PRESSED } else { HELD });
         let mut start = Start::default();
         let (mut scanned, mut looked) = (None::<Instant>, None::<Instant>);
         let mut window = None;
         loop {
-            let running = lock_recover(&app.state::<AppState>().running).get(&game_id).map(|r| (r.pid, r.started_at));
-            let Some((pid, started)) = running else {
+            let running = lock_recover(&app.state::<AppState>().running).get(&game_id).map(|r| (r.pid, r.started_at, r.elevated));
+            // Windows would ask for an administrator, which no controller answers
+            let Some((pid, started, false)) = running else {
                 break;
             };
-            if pid != 0 && looked.is_none_or(|at| at.elapsed() >= LOOK) {
+            if let Some(engine) = engine.filter(|_| pid != 0 && looked.is_none_or(|at| at.elapsed() >= LOOK)) {
                 looked = Some(Instant::now());
                 front::keep_full_screen(&mut window, pid);
                 if start.failed(front::windows_shown(pid), started.elapsed()) {
@@ -81,15 +84,16 @@ pub fn watch(app: tauri::AppHandle, game_id: String, engine: &'static EnginePin)
                 pads.rescan();
                 scanned = Some(Instant::now());
             }
-            let escape = engine.id == CEMU.id && pid != 0 && escape_in(pid);
-            if escape || combo.held(pads.buttons() | xinput(), Instant::now()) {
+            let escape = engine.is_some_and(|engine| engine.id == CEMU.id) && pid != 0 && escape_in(pid);
+            // The controllers may be at another game's, left in front of this one
+            if escape || (combo.held(pads.both(), Instant::now()) && front::has_the_front(pid)) {
                 let (app, id) = (app.clone(), game_id.clone());
                 tauri::async_runtime::spawn(async move {
                     let _ = stop_game_process(&app, &id).await;
                 });
                 break;
             }
-            std::thread::sleep(POLL);
+            std::thread::sleep(if engine.is_some() { POLL } else { SLOW_POLL });
         }
         pads.close();
     });
