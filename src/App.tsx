@@ -30,8 +30,9 @@ import { useMangoUpdate } from "./hooks/useMangoUpdate";
 import { useRuntime } from "./hooks/useRuntime";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
-import { api, baseName, isWebUrl, onPickerAwaited } from "./lib/api";
-import { gameKey, groupCatalog, installedGame, projectOf, recompOf } from "./lib/catalogGroups";
+import { useShownGames } from "./hooks/useShownGames";
+import { api, isWebUrl, onPickerAwaited } from "./lib/api";
+import { gameKey, groupCatalog, installedGame, recompOf } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { mergeEmulatorSettings } from "./lib/emulators";
 import { follow } from "./lib/follow";
@@ -40,12 +41,9 @@ import { isNintendoPad } from "./lib/gamepad";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, localizeCatalogItem, resolveLang, t, type Lang } from "./lib/i18n";
 import {
-  PLATFORMS,
-  countByPlatform,
   isConsoleShown,
   playHints,
   recompConsoles,
-  shownPlatforms,
   type Platform,
   type PlatformFilterValue,
 } from "./lib/platforms";
@@ -59,12 +57,6 @@ import type {
   ProgressEvent,
   UpdateInfo,
 } from "./types/mango";
-
-/**
- * Installed but never prepared: hidden unless the player shows them. A game that only needs to be
- * prepared again for a new release stays in the library, with its "To prepare" badge.
- */
-const neverPrepared = (g: GameEntry) => g.needs_prepare && !g.prepared_version;
 
 export default function App() {
   const [config, setConfig] = useState<MangoConfig>(DEFAULT_CONFIG);
@@ -299,84 +291,35 @@ export default function App() {
     [library]
   );
 
-  const isShown = useCallback(
-    (g: GameEntry) => !g.hidden && (config.show_unprepared || !neverPrepared(g)),
-    [config.show_unprepared]
-  );
-
-  // The consoles the settings show, and their games
-  const consoles = useMemo(() => shownPlatforms(config), [config]);
-  const consoleGames = useMemo(() => library.filter((g) => isConsoleShown(config, g)), [library, config]);
-  const unpreparedCount = useMemo(
-    () => consoleGames.filter((g) => !g.hidden && neverPrepared(g)).length,
-    [consoleGames]
-  );
-  // Games the library can show at all (hidden and, if asked, unprepared ones left out). An emulated
-  // game stays beside its recomp: it used to vanish when one was installed, though the player had
-  // turned emulation on. Its pill and the console tab's filter tell them apart
-  const shownGames = useMemo(() => consoleGames.filter(isShown), [consoleGames, isShown]);
-  const libraryPlatformCounts = useMemo(() => countByPlatform(shownGames), [shownGames]);
-  const libraryKindCounts = useMemo(() => {
-    const ofConsole = shownGames.filter((g) => g.platform === libraryPlatform);
-    const emulated = ofConsole.filter((g) => g.adapter === "emulated").length;
-    return { all: ofConsole.length, recomp: ofConsole.length - emulated, emulated };
-  }, [shownGames, libraryPlatform]);
-  const kindFilterShown = libraryPlatform !== "all" && libraryKindCounts.emulated > 0;
-  // The catalog of the consoles shown, and of those Mango does not know yet
-  const shownCatalog = useMemo(
-    () =>
-      catalog.filter(
-        (item) =>
-          !(PLATFORMS as readonly string[]).includes(item.platform) ||
-          recompConsoles(config).includes(item.platform)
-      ),
-    [catalog, config]
-  );
-  const catalogConsoles = useMemo(
-    () => PLATFORMS.filter((p) => recompConsoles(config).includes(p)),
-    [config]
-  );
-  // A console turned off takes its tab with it
-  useEffect(() => {
-    if (libraryPlatform !== "all" && !consoles.includes(libraryPlatform)) setLibraryPlatform("all");
-    if (catalogPlatform !== "all" && !catalogConsoles.includes(catalogPlatform)) setCatalogPlatform("all");
-  }, [consoles, catalogConsoles, libraryPlatform, catalogPlatform]);
-
-  const visibleGames = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return shownGames.filter((g) => {
-      if (libraryPlatform !== "all" && g.platform !== libraryPlatform) return false;
-      if (kindFilterShown && libraryKind !== "all") {
-        if ((g.adapter === "emulated") !== (libraryKind === "emulated")) return false;
-      }
-      if (!q) return true;
-      return (
-        g.name.toLowerCase().includes(q) ||
-        g.platform.toLowerCase().includes(q) ||
-        (g.repo?.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [shownGames, search, libraryPlatform, kindFilterShown, libraryKind]);
+  const {
+    consoles,
+    consoleGames,
+    unpreparedCount,
+    shownGames,
+    libraryPlatformCounts,
+    libraryKindCounts,
+    kindFilterShown,
+    shownCatalog,
+    catalogConsoles,
+    visibleGames,
+    projectLabels,
+  } = useShownGames({
+    library,
+    config,
+    catalog,
+    search,
+    libraryPlatform,
+    setLibraryPlatform,
+    libraryKind,
+    catalogPlatform,
+    setCatalogPlatform,
+  });
 
   const openGroup = useMemo(() => {
     if (!openGameKey) return null;
     const items = catalog.filter((item) => gameKey(item) === openGameKey);
     return items.length > 0 ? groupCatalog(items, catalogStatus)[0] : null;
   }, [openGameKey, catalog, catalogStatus]);
-
-  // Two installed projects of the same game look alike: label each tile with its project. An
-  // emulated game has its pill instead
-  const projectLabels = useMemo(() => {
-    const recomps = shownGames.filter((g) => g.adapter !== "emulated");
-    const counts = new Map<string, number>();
-    for (const g of recomps) counts.set(gameKey(g), (counts.get(gameKey(g)) ?? 0) + 1);
-    const labels = new Map<string, string>();
-    for (const g of recomps) {
-      if ((counts.get(gameKey(g)) ?? 0) < 2) continue;
-      labels.set(g.id, projectOf(g, catalog) || baseName(g.install_dir));
-    }
-    return labels;
-  }, [shownGames, catalog]);
 
   useEffect(() => {
     const kept = visibleGames.findIndex((g) => g.id === keepFocusRef.current);
