@@ -3,8 +3,8 @@
 //! Windows lets a program Mango started come to the front, unless the player touched the mouse or
 //! the keyboard in Mango while the game loaded: its window then opens behind Mango, or before it
 //! without the keyboard, which Mango keeps. A notification that passes in front as the game opens has
-//! the same effect. Mango, still in front, has the right to hand it over. A player who went to another
-//! program meanwhile, or came back to Mango, is left there.
+//! the same effect. Mango, still in front, hands it over. A player who went to another program
+//! meanwhile, or came back to Mango, is left there.
 
 use crate::close::with_children;
 use std::collections::HashSet;
@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON, VK_RWIN, VK_TAB,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_MOUSE, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON, VK_RWIN, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+    AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
     IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, WM_NULL,
 };
 
@@ -28,7 +28,8 @@ const POLL: Duration = Duration::from_millis(100);
 const SETTLES: Duration = Duration::from_secs(4);
 const LOADS: Duration = Duration::from_secs(30);
 const NOW_AND_THEN: Duration = Duration::from_millis(500);
-const TRIES: u32 = 15;
+/// Mango got the front back as many times: it is meant to have it.
+const TIMES: u32 = 15;
 
 /// Who has the front of the screen, as the game's window shows.
 #[derive(Debug, PartialEq, Eq)]
@@ -136,14 +137,32 @@ fn player_moved() -> bool {
     pressed.contains(&true)
 }
 
-/// Once the window of the game `pid` started shows, gives it the front if Mango still has it, and
-/// again if Mango gets it back while the game loads, unless the player went there.
+/// Windows lets the program that had the last key or click choose who is in front, and no other, its own
+/// window in front or not. After a game played from the keyboard that program is gone, and a controller
+/// gives none: the next game stayed behind Mango. A mouse that moves by nothing makes it Mango.
+fn take_the_last_input() {
+    // SAFETY: one input, of numbers, its size given
+    unsafe {
+        let mut nothing: INPUT = std::mem::zeroed();
+        nothing.r#type = INPUT_MOUSE;
+        SendInput(1, &nothing, size_of::<INPUT>() as i32);
+    }
+}
+
+/// Lets the game `pid` just started come to the front, gives it the front once its window shows if Mango
+/// still has it, and again if Mango gets it back while the game loads, unless the player went there.
 pub fn hand_over(pid: u32) {
+    let mango = std::process::id();
+    // SAFETY: a question with no argument
+    if owner(unsafe { GetForegroundWindow() }) == Some(mango) {
+        take_the_last_input();
+        // SAFETY: a program's number; one that is gone only makes the call fail
+        unsafe { AllowSetForegroundWindow(pid) };
+    }
     std::thread::spawn(move || {
-        let mango = std::process::id();
         let started = Instant::now();
         let mut shown: Option<Instant> = None;
-        let mut tries = 0;
+        let mut times = 0;
         while shown.map_or(started.elapsed() < WAIT, |at| at.elapsed() < LOADS) {
             let settled = shown.is_some_and(|at| at.elapsed() > SETTLES);
             std::thread::sleep(if settled { NOW_AND_THEN } else { POLL });
@@ -162,14 +181,15 @@ pub fn hand_over(pid: u32) {
             let foreground = owner(unsafe { GetForegroundWindow() });
             match front_of(foreground, mango, &game) {
                 Front::Nobody | Front::Game | Front::Other => continue,
-                Front::Mango if tries >= TRIES => return,
+                Front::Mango if times >= TIMES => return,
                 Front::Mango => {
-                    tries += 1;
+                    take_the_last_input();
                     // SAFETY: the game's own window; Mango, in front, may give its place
-                    unsafe {
+                    let given = unsafe {
                         BringWindowToTop(window);
-                        SetForegroundWindow(window);
-                    }
+                        SetForegroundWindow(window)
+                    };
+                    times += u32::from(given != 0);
                 }
             }
         }
