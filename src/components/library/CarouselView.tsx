@@ -81,7 +81,8 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
           });
         }
       }}
-      className="flex items-center gap-5 overflow-x-auto no-scrollbar px-16 pb-4"
+      // Room below for the shadow of the tiles, which would be cut off, taken back from the dock
+      className="flex items-center gap-5 overflow-x-auto no-scrollbar px-16 pb-14 -mb-10"
     >
       {visibleGames.map((game, idx) => (
         <div
@@ -140,7 +141,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
 
     {/* Signature Switch 2 Circular Action Dock for focused game */}
     {focusedGame && (
-      <div data-nav-menu="game" className="flex flex-col items-center mt-5 gap-3 animate-fade-up">
+      <div data-nav-menu="game" className="relative flex flex-col items-center mt-5 gap-3 animate-fade-up">
         <div className="flex items-center gap-3.5">
           {/* Play / Prepare / Stop hero pill */}
           {runningIds.has(focusedGame.id) ? (

@@ -104,8 +104,8 @@ export const TopBar: React.FC<TopBarProps> = ({
       style={{ borderBottom: "1px solid var(--border-subtle)" }}
     >
       {/* Left: Mango Brand + Clean Switch 2 Navigation Pills */}
-      <div className="flex items-center gap-5">
-        <Brand subtitle={version ? `Recomp OS · v${version}` : "Recomp OS"} />
+      <div className="flex items-center gap-5 shrink-0">
+        <Brand inBar subtitle={version ? `Recomp OS · v${version}` : "Recomp OS"} />
 
         <nav
           className="flex items-center p-1 rounded-full gap-1"
@@ -155,8 +155,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         </nav>
       </div>
 
-      {/* Center: Compact Search */}
-      <div data-nav-skip="" className="relative w-64 hidden md:block">
+      {/* Center: Compact Search, which gives way in a narrow window */}
+      <div data-nav-skip="" className="relative w-64 min-w-0 hidden md:block">
         <Search
           className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
           style={{ color: "var(--text-muted)" }}
@@ -176,7 +176,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Right: Quick Tools + Status */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 shrink-0">
         {activeTab === "library" && (
           <>
             <button
@@ -395,7 +395,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             }}
           >
             <Gamepad2 className="w-3.5 h-3.5" />
-            <span>{t(lang, "topbar.gamepad")}</span>
+            <span className="hidden min-[1200px]:inline">{t(lang, "topbar.gamepad")}</span>
           </div>
         )}
 

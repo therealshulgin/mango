@@ -81,7 +81,7 @@ export const DrawerActions: React.FC<DrawerActionsProps> = ({
         onClick={onLaunch}
         className="flex-1 py-2.5 px-5 rounded-2xl text-sm font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-all hover:brightness-110 shadow-md"
         style={{
-          background: `linear-gradient(135deg, ${game.accent_color}, #FF6B4A)`,
+          background: `linear-gradient(135deg, ${game.accent_color}, var(--accent-solid))`,
         }}
       >
         <Play className="w-4 h-4 fill-current" />

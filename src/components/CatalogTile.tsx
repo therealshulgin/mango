@@ -38,7 +38,7 @@ export function installButtonStyle(
   if (asking) return undefined;
   return installed
     ? { background: "var(--bg-surface-hover)", color: "var(--text-primary)" }
-    : { background: `linear-gradient(135deg, ${accent}, #FF6B4A)`, color: "#fff" };
+    : { background: `linear-gradient(135deg, ${accent}, var(--accent-solid))`, color: "#fff" };
 }
 
 interface CatalogTileProps {
@@ -249,7 +249,7 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
             onClick={variants.onChoose}
             className="flex-1 min-w-0 py-1.5 px-3 rounded-2xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all hover:brightness-110"
             style={{
-              background: `linear-gradient(135deg, ${item.accent_color}, #FF6B4A)`,
+              background: `linear-gradient(135deg, ${item.accent_color}, var(--accent-solid))`,
               color: "#fff",
             }}
           >
