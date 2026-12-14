@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "version": "0.7.1-beta.1",
+  "version": "0.7.5-beta.1",
   "bundle": {
     "targets": ["appimage"],
     "category": "Game",
