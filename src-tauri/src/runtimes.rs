@@ -69,9 +69,10 @@ pub fn is_vendor_signed(path: &Path) -> bool {
     )
 }
 
-/// True when `path` carries a valid Authenticode signature issued to `common_name`.
+/// True when `path` carries a valid Authenticode signature issued to `common_name`. Asked anew each time,
+/// of a program about to run: another one of its size and date may have taken its place since.
 pub fn is_signed_by(path: &Path, common_name: &str) -> bool {
-    subject_has(&signer_subject(path), &[&format!("CN={common_name}")])
+    subject_has(&query_signer_subject(path), &[&format!("CN={common_name}")])
 }
 
 #[cfg(windows)]

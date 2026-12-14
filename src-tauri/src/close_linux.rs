@@ -77,11 +77,16 @@ fn running() -> HashMap<u32, Process> {
 }
 
 /// `1234 (My game (x)) S 1200 1234 ...`: a name may hold spaces and brackets, the last one closes it.
+/// `None` for a program that is over, and only waits for its parent to ask: a signal "reached" it, and
+/// the runtime of an AppImage still unpacking was never ended.
 fn parse(stat: &str) -> Option<Process> {
     let (pid, rest) = stat.split_once(" (")?;
     let (_name, rest) = rest.rsplit_once(") ")?;
     // From the state, the third field: the parent is the 4th, the group the 5th, the start the 22nd
     let fields: Vec<&str> = rest.split_whitespace().collect();
+    if matches!(fields.first(), Some(&"Z" | &"X" | &"x")) {
+        return None;
+    }
     let number = |field: usize| fields.get(field - 3)?.parse::<u64>().ok();
     Some(Process {
         pid: pid.trim().parse().ok()?,
@@ -125,6 +130,8 @@ mod tests {
             Some(Process { pid: 4242, parent: 4000, group: 4100, born: 987_654 })
         );
         assert_eq!(parse("nonsense"), None);
+        // Over, and waiting for its parent to ask: no signal does anything to it
+        assert_eq!(parse(&stat.replace(") S ", ") Z ")), None);
     }
 
     #[test]

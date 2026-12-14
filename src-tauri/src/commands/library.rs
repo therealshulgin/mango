@@ -259,7 +259,8 @@ pub fn update_game_metadata(state: State<AppState>, game: GameEntry) -> Result<V
         .map(|a| a.chars().take(1024).collect())
         .collect();
     slot.repo = clean_repo;
-    if !game.platform.trim().is_empty() {
+    // An emulated game is of the console its file is for, which says what plays it
+    if !game.platform.trim().is_empty() && !crate::emulation::library::is_emulated(slot) {
         slot.platform = game.platform.trim().chars().take(40).collect();
     }
     if catalog::is_valid_accent(game.accent_color.trim()) {

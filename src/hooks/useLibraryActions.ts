@@ -90,7 +90,9 @@ export function useLibraryActions({
     try {
       const map = await api.checkAllUpdates();
       setUpdates(map);
-      const { tracked, pending, unchecked } = sortByUpdate(await api.getLibrary(), map);
+      // As the updates window counts them: a console turned off has none
+      const shown = (await api.getLibrary()).filter((g) => isConsoleShown(configRef.current, g));
+      const { tracked, pending, unchecked } = sortByUpdate(shown, map);
       showToast(
         pending.length > 0
           ? t(lang, "toast.updatesAvailable", { count: pending.length })
@@ -394,10 +396,11 @@ export function useLibraryActions({
           })
         );
       } catch (e) {
-        showToast(formatBackendError(lang, e));
+        // Its emulator may lack what it needs: the shortcut is made once it is there
+        if (!askForRuntime(e, () => void handleCreateShortcut(game))) showToast(formatBackendError(lang, e));
       }
     },
-    [lang, showToast]
+    [lang, showToast, askForRuntime]
   );
 
   const handleAddManual = useCallback(

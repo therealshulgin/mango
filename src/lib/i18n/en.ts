@@ -790,6 +790,8 @@ export const en: Record<keyof typeof fr, string> = {
   "lib.platformEmptyTitle": "No {platform} games in the library",
   "lib.platformEmptyDesc":
     "The catalog has some.",
+  "lib.platformEmptyDumps": "Games to emulate are looked for in the dump folders.",
+  "lib.openDumpDirs": "Dump folders",
   "lib.openPlatformCatalog": "Browse the {platform} catalog",
   "lib.kindAll": "All",
   "lib.kindRecomp": "Recomps",

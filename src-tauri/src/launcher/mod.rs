@@ -264,7 +264,9 @@ pub async fn launch_game_process(
                     running.asked_to_close.is_some()
                 });
                 // Stopped while it was starting again: nobody was there to hear it
-                if !stopped || !crate::close::ask_to_close(heir) {
+                if stopped {
+                    crate::close::ask_to_close(heir);
+                } else {
                     crate::front::hand_over(heir);
                 }
             })

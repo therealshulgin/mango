@@ -140,16 +140,17 @@ pub(crate) fn archive_titles(path: &Path) -> Option<Vec<Title>> {
         if at + NODE_LEN as u64 > tree_len {
             return None;
         }
-        let name = u32_be(&read(tree + at, NODE_LEN)?, 0)?;
+        let name = u32_be(&read(tree.checked_add(at)?, NODE_LEN)?, 0)?;
         if name & IS_FILE != 0 || u64::from(name) >= names_len {
             continue;
         }
         // The names Mango looks for are short: one byte of length, then the name
-        let len = usize::from(read(names + u64::from(name), 1)?[0]);
+        let name_at = names.checked_add(u64::from(name))?;
+        let len = usize::from(read(name_at, 1)?[0]);
         if len >= 0x80 {
             continue;
         }
-        let name = read(names + u64::from(name) + 1, len)?;
+        let name = read(name_at.checked_add(1)?, len)?;
         titles.extend(std::str::from_utf8(&name).ok().and_then(titled_folder));
     }
     Some(titles)

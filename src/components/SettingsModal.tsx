@@ -125,7 +125,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const change = (how: (now: MangoConfig) => MangoConfig, said: string) => {
     if (goneRef.current === "given up") return;
     sounds.tick();
-    if (goneRef.current === null) {
+    // While this window is being kept, what comes is added after
+    if (goneRef.current === null && !savingRef.current) {
       setDraft(how);
       return;
     }

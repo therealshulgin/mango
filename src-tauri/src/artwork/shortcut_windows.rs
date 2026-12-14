@@ -16,7 +16,7 @@ const SHORTCUT_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
     $ws = New-Object -ComObject WScript.Shell; \
     $lnk = $env:MANGO_LNK; \
     if (Test-Path -LiteralPath $lnk) { $ex = $ws.CreateShortcut($lnk); \
-        $mine = ($ex.Arguments -eq [string]$env:MANGO_ARGS) -or ($env:MANGO_ROM -and $ex.Arguments.EndsWith($env:MANGO_ROM, 'OrdinalIgnoreCase')); \
+        $mine = ($ex.Arguments -eq [string]$env:MANGO_ARGS) -or ($env:MANGO_ROM -and (' ' + $ex.Arguments + ' ').IndexOf(' ' + $env:MANGO_ROM + ' ', [StringComparison]::OrdinalIgnoreCase) -ge 0); \
         if (($ex.TargetPath -ne $env:MANGO_TARGET) -or -not $mine) { $lnk = $env:MANGO_LNK_ALT } }; \
     $s = $ws.CreateShortcut($lnk); \
     $s.TargetPath = $env:MANGO_TARGET; \
@@ -134,6 +134,9 @@ mod tests {
             let again = run_script(&lnk, &desk.join("Magical Tetris Challenge (abc111).lnk"), target, &args, europe);
             assert_eq!(again, first);
         }
+        // A game on two discs, whose second one comes last
+        let two = format!("{} {}", in_full(europe), r#"-e "C:\roms\MTC (Europe) (Disc 2).z64""#);
+        assert_eq!(run_script(&lnk, &desk.join("Magical Tetris Challenge (abc111).lnk"), target, &two, europe), first);
         // A game that is not emulated has its arguments alone to be told by
         let other = run_script(&lnk, &desk.join("Magical Tetris Challenge (abc111).lnk"), target, &in_full(europe), "");
         assert_ne!(other, first);

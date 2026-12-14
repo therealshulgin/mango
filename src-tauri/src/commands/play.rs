@@ -102,6 +102,8 @@ pub async fn launch_game(
         // Nothing to read nor to answer there, on its way to the game
         how.hide_console = item.as_ref().is_some_and(|item| item.disc.is_some()) || prepared.direct_folder.is_some();
         how.folder = prepared.direct_folder;
+    } else {
+        game.launch_args.extend(prepared.screen_args);
     }
 
     let id = game.id.clone();

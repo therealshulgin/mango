@@ -88,7 +88,7 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `programs` | The program of each disc, for a project that has one per region: `{ "G8MP01": "ttyd-eu.exe" }`. |
 
 Only checked commands, read in the project's source at the tag of its release. Mango's own catalog alone may
-name a disc or a saves folder: both are ignored in a catalog added by a player.
+name a disc, a ROM, a saves folder or a setup: all are ignored in a catalog added by a player.
 
 `updated_at` is a full UTC date that the tool sets. Change it too when editing the file by hand:
 Mango ignores a list older than its own.

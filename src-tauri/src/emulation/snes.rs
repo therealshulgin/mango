@@ -128,20 +128,26 @@ pub(crate) fn zipped_rom<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Op
     roms.next().is_none().then_some(first)
 }
 
+/// An archive that may hold a ROM, its pictures and its notes: not one of gigabytes, nor one that says it
+/// holds millions of files, for which the zip crate would first take the memory.
+pub(crate) fn open_zip(path: &Path) -> Option<zip::ZipArchive<std::io::BufReader<std::fs::File>>> {
+    let mut file = std::fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > 16 * MAX_ROM_SIZE || crate::updater::declared_zip_entries(&mut file).ok()? > 10_000 {
+        return None;
+    }
+    zip::ZipArchive::new(std::io::BufReader::new(file)).ok()
+}
+
 /// A `.zip` holding one SNES ROM, by its name: nothing is unpacked.
 pub fn is_rom_zip(path: &Path) -> bool {
-    std::fs::File::open(path)
-        .ok()
-        .and_then(|file| zip::ZipArchive::new(std::io::BufReader::new(file)).ok())
-        .is_some_and(|mut archive| zipped_rom(&mut archive).is_some())
+    open_zip(path).is_some_and(|mut archive| zipped_rom(&mut archive).is_some())
 }
 
 /// The header of an SNES ROM file, zipped or not.
 pub fn read_header(path: &Path) -> Option<SnesHeader> {
-    let file = std::fs::File::open(path).ok()?;
     let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
     if ext == "zip" {
-        let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+        let mut archive = open_zip(path)?;
         let index = zipped_rom(&mut archive)?;
         let rom = archive.by_index(index).ok()?;
         let size = rom.size();
@@ -150,6 +156,7 @@ pub fn read_header(path: &Path) -> Option<SnesHeader> {
     if !has_rom_extension(&path.to_string_lossy()) {
         return None;
     }
+    let file = std::fs::File::open(path).ok()?;
     let size = file.metadata().ok()?.len();
     read_from(std::io::BufReader::new(file), size)
 }

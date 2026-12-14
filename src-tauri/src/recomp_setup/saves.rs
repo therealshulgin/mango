@@ -5,7 +5,7 @@ use super::*;
 use crate::scanner::{fill_templates, path_within, SHARED_LOCAL_DIRS};
 
 /// A folder a catalog may name: below the game's own, or below one that a program of its own has
-/// among the player's, never one shared with others.
+/// among the player's, never one shared with others, nor by the short name Windows gives it (`MICROS~1`).
 pub fn is_place(raw: &str) -> bool {
     let Some((root, rest)) = raw.split_once('/') else {
         return false;
@@ -13,7 +13,7 @@ pub fn is_place(raw: &str) -> bool {
     let parts: Vec<&str> = rest.split('/').collect();
     let first = parts[0].to_lowercase();
     parts.len() <= 5
-        && parts.iter().all(|part| crate::catalog::is_safe_folder_name(part))
+        && parts.iter().all(|part| crate::catalog::is_safe_folder_name(part) && !part.contains('~'))
         && match root {
             "{install}" => true,
             "{config}" | "{local}" => !SHARED_LOCAL_DIRS.contains(&first.as_str()),
@@ -48,7 +48,7 @@ mod tests {
             assert!(is_place(good), "{good}");
         }
         for bad in [
-            "{install}", "{config}/..", "{install}/../other", "{config}/Mozilla/Profiles", "{local}/Discord", "C:/Users",
+            "{install}", "{config}/MICROS~1/Windows", "{config}/..", "{install}/../other", "{config}/Mozilla/Profiles", "{local}/Discord", "C:/Users",
             "/etc", "{home}/x", "{config}//x", "{install}/a/b/c/d/e/f", "saves", "",
         ] {
             assert!(!is_place(bad), "{bad}");

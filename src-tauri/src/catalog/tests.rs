@@ -664,7 +664,7 @@ fn only_plain_words_reach_a_game_s_command_line() {
 }
 
 #[test]
-fn only_mangos_own_list_names_a_disc_and_the_folder_of_the_saves() {
+fn only_mangos_own_list_has_mango_put_things_in_place() {
     let disc = |arg: &str| crate::models::DiscWanted {
         name: "A New Game (USA)".into(),
         ids: vec!["GZZE01".into()],
@@ -684,10 +684,20 @@ fn only_mangos_own_list_names_a_disc_and_the_folder_of_the_saves() {
     assert_eq!((mine.disc, mine.saves.len()), (Some(disc("--disc")), 0));
     // In a list the player added, neither for that project nor for one it brings
     let other = CatalogItem { disc: Some(disc("--other")), saves: vec!["{config}/Other".into()], ..known.clone() };
-    let brought = CatalogItem { disc: other.disc.clone(), saves: other.saves.clone(), ..project("more", "someone/more", "More") };
+    let rom = builtin_catalog().into_iter().find_map(|item| item.rom);
+    assert!(rom.is_some());
+    let brought = CatalogItem {
+        disc: other.disc.clone(),
+        saves: other.saves.clone(),
+        rom,
+        setup: Some("paper-cut".into()),
+        ..project("more", "someone/more", "More")
+    };
     let merged = merge_catalog(vec![known.clone()], vec![other, brought]);
     assert_eq!((&merged[0].disc, &merged[0].saves), (&known.disc, &known.saves));
     assert_eq!((&merged[1].disc, merged[1].saves.len()), (&None, 0));
+    // Nor one of the player's ROMs, nor a setup that writes outside its folder
+    assert!(merged[1].rom.is_none() && merged[1].setup.is_none() && merged[1].added);
     // Nor does a list whose disc makes no sense
     let broken = CatalogItem { disc: Some(disc("C:\\x")), saves: vec!["{config}/Discord".into()], ..known };
     let kept = sanitize_remote_items(vec![broken]).remove(0);

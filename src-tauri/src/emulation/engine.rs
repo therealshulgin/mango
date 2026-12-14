@@ -295,15 +295,15 @@ pub async fn ensure_installed(
         }
         return Ok(exe);
     }
-    // An earlier version in place still plays when the new one cannot be had, offline for one
-    let earlier = has_earlier(pin);
     let staging = app_data_dir().join("staging").join(format!("engine-{}", pin.id));
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     let result = install_from(app, game_id, title, pin, &staging).await;
     let _ = fs::remove_dir_all(&staging);
     match result {
-        Err(_) if earlier => {
+        // An earlier version in place still plays when the new one cannot be had, offline for one. Asked
+        // now: cut short as it was put in its place, the new one may have left neither
+        Err(_) if has_earlier(pin) => {
             let later = ProgressText::with("progress.engineLater", json!({ "engine": pin.name, "version": pin.version }));
             emit_warning(app, game_id, title, later);
             Ok(exe)

@@ -60,20 +60,24 @@ export function recompConsoles(config: ConsoleChoice): string[] {
   return config.recomp_consoles ?? [...PLATFORMS];
 }
 
+/** The consoles whose emulation is on, of those this system plays: settings brought from Windows name more. */
+const emulatedConsoles = (config: ConsoleChoice): string[] =>
+  config.emulated_consoles.filter((p) => (EMULATED_PLATFORMS as string[]).includes(p));
+
 /** A game of a console the settings show: its recomps, or its emulation. */
 export function isConsoleShown(
   config: ConsoleChoice,
   game: { platform: string; adapter?: string }
 ): boolean {
   return game.adapter === "emulated"
-    ? config.emulated_consoles.includes(game.platform)
+    ? emulatedConsoles(config).includes(game.platform)
     : recompConsoles(config).includes(game.platform);
 }
 
 /** The consoles the settings show, recomps or emulation, in Mango's order. */
 export function shownPlatforms(config: ConsoleChoice): Platform[] {
   return PLATFORMS.filter(
-    (p) => recompConsoles(config).includes(p) || config.emulated_consoles.includes(p)
+    (p) => recompConsoles(config).includes(p) || emulatedConsoles(config).includes(p)
   );
 }
 

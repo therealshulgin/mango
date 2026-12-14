@@ -173,6 +173,8 @@ pub async fn prepare_launch(
     if !Path::new(&rom.path).is_file() {
         return Err(format!("EMU_ROM_MISSING|{}", rom.path));
     }
+    // A library brought from Windows may hold games of a console that nothing plays here
+    let pin = engine_for(&game.platform).ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", game.platform))?;
     let _engine = ENGINE_LOCK.lock().await;
     let defaults = GlobalGraphicsConfig::default();
     let graphics = if game.use_global_graphics {
@@ -198,7 +200,6 @@ pub async fn prepare_launch(
             return prepare_wiiu(app, game, &rom, &display, &screen, language).await;
         }
     }
-    let pin = &engine::GOPHER64;
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
 
     // The controllers plugged in now go to players 1 to 4

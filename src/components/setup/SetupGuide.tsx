@@ -10,7 +10,13 @@ import {
   type Lang,
   type TranslationKey,
 } from "../../lib/i18n";
-import { FIRST_CONSOLES, PLATFORMS, isExperimental, withConsole } from "../../lib/platforms";
+import {
+  EMULATED_PLATFORMS,
+  FIRST_CONSOLES,
+  PLATFORMS,
+  isExperimental,
+  withConsole,
+} from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
 import type {
   DiscoveredFolder,
@@ -177,7 +183,10 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
 
   const n64Roms = dumps.kept.reduce((sum, r) => sum + (r.found?.n64_roms ?? 0), 0);
   const snesRoms = dumps.kept.reduce((sum, r) => sum + (r.found?.snes_roms ?? 0), 0);
-  const romsFound: Record<string, number> = { N64: n64Roms, SNES: snesRoms };
+  // On Linux, Mango plays the N64's alone
+  const romsFound: Record<string, number> = Object.fromEntries(
+    Object.entries({ N64: n64Roms, SNES: snesRoms }).filter(([p]) => (EMULATED_PLATFORMS as string[]).includes(p))
+  );
   const toggleEmulation = (console: string) => {
     sounds.tick();
     setEmulated((list) => withConsole(list, console, !list.includes(console)));
@@ -306,7 +315,7 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
                 )
               }
             >
-              {n64Roms > 0 && (
+              {romsFound.N64 > 0 && (
                 <ChoiceRow
                   title={t(lang, "set.n64Emulation")}
                   detail={t(lang, "set.n64EmulationDesc", { engine: "gopher64" })}
@@ -314,7 +323,7 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
                   onToggle={() => toggleEmulation("N64")}
                 />
               )}
-              {snesRoms > 0 && (
+              {romsFound.SNES > 0 && (
                 <ChoiceRow
                   title={t(lang, "set.snesEmulation")}
                   detail={t(lang, "set.snesEmulationDesc", { engine: "ares" })}

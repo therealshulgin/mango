@@ -165,6 +165,8 @@ pub struct Prepared {
     pub direct_folder: Option<PathBuf>,
     /// The disc it starts on, which the library remembers.
     pub disc: Option<PathBuf>,
+    /// What opens the project's own screen, when its program would otherwise start the game at once.
+    pub screen_args: Vec<String>,
 }
 
 impl Prepared {
@@ -178,6 +180,7 @@ impl Prepared {
             direct_program: None,
             direct_folder: None,
             disc: None,
+            screen_args: Vec::new(),
         }
     }
 }
@@ -201,6 +204,9 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
             prepared.direct_env.push(("SNESRECOMP_NO_LAUNCHER".into(), "1".into()));
         }
         prepared.direct_env.extend(wiiu::environment(setup));
+        if matches!(setup, Setup::WindWakerHd | Setup::Nsmbu) {
+            prepared.screen_args.push("--setup".into());
+        }
     }
     if let Some((setup, built)) = setup.and_then(|setup| Some((setup, wiiu::built_game(setup, Path::new(&game.install_dir))?))) {
         let language = match config.global_graphics.game_language.as_str() {

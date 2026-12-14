@@ -311,6 +311,8 @@ export function useAppNavigation({
     [
       setupOpen,
       onSetupBack,
+      runtimeOpen,
+      closeRuntime,
       openGroup,
       prepareGame,
       artworkGame,

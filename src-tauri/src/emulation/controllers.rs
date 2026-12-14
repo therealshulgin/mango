@@ -192,7 +192,7 @@ pub fn plugged() -> Vec<Controller> {
             }
             CloseHandle(handle);
             let [maker, name] = said.map(|text| String::from_utf16_lossy(text.split(|&c| c == 0).next().unwrap_or(&[])));
-            let label = if maker.is_empty() { name } else { format!("{maker} {name}") };
+            let label = format!("{maker} {name}").trim().to_string();
             known.then_some(Controller::Hid(Hid { vendor: ids.VendorID, product: ids.ProductID, version: ids.VersionNumber, label }))
         }
     });

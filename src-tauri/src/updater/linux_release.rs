@@ -170,8 +170,10 @@ fn extract_tar_clean(tarball: &Path, extract_dir: &Path) -> Result<PathBuf, Stri
         let out_path = extract_dir.join(&rel);
         let kind = entry.header().entry_type();
         if kind.is_dir() {
+            count_in(&mut written, entry.size())?;
             fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
         } else if kind.is_symlink() || kind.is_hard_link() {
+            count_in(&mut written, entry.size())?;
             if let Ok(Some(target)) = entry.link_name() {
                 links.0.push(Link { at: rel, target: target.into_owned(), hard: kind.is_hard_link() });
             }

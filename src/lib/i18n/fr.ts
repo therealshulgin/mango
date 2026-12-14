@@ -790,6 +790,8 @@ export const fr = {
   "lib.platformEmptyTitle": "Aucun jeu {platform} dans la bibliothèque",
   "lib.platformEmptyDesc":
     "Le catalogue en propose.",
+  "lib.platformEmptyDumps": "Les jeux à émuler sont cherchés dans les dossiers de dumps.",
+  "lib.openDumpDirs": "Dossiers de dumps",
   "lib.openPlatformCatalog": "Voir le catalogue {platform}",
   "lib.kindAll": "Tous",
   "lib.kindRecomp": "Recomp'",

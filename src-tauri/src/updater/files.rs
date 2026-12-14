@@ -375,6 +375,9 @@ impl OverlayJournal {
         }
         for (file, rel) in files_for_link(&src, &leads_to, root) {
             let copy = target.join(rel);
+            if should_preserve_existing_user_file(&copy) {
+                continue;
+            }
             if let Some(parent) = copy.parent() {
                 self.create_dir(parent)?;
             }

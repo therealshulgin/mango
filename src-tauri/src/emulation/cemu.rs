@@ -19,7 +19,7 @@ pub fn data_dir(engine_dir: &Path) -> PathBuf {
 
 /// One game's saves, in the console's storage: `title` is a game's ID, "0005000010143600".
 pub fn saves_dir(engine_dir: &Path, title: &str) -> PathBuf {
-    let (kind, game) = title.split_at(title.len().min(8));
+    let (kind, game) = title.split_at_checked(8).unwrap_or((title, ""));
     data_dir(engine_dir).join("mlc01").join("usr").join("save").join(kind).join(game.to_lowercase())
 }
 

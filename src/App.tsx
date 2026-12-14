@@ -283,11 +283,6 @@ export default function App() {
     setLibrary,
   });
 
-  const unpreparedCount = useMemo(
-    () => library.filter((g) => !g.hidden && neverPrepared(g)).length,
-    [library]
-  );
-
   const installedRepos = useMemo(
     () =>
       new Set(
@@ -307,6 +302,10 @@ export default function App() {
   // The consoles the settings show, and their games
   const consoles = useMemo(() => shownPlatforms(config), [config]);
   const consoleGames = useMemo(() => library.filter((g) => isConsoleShown(config, g)), [library, config]);
+  const unpreparedCount = useMemo(
+    () => consoleGames.filter((g) => !g.hidden && neverPrepared(g)).length,
+    [consoleGames]
+  );
   // Games the library can show at all (hidden and, if asked, unprepared ones left out). An emulated
   // game stays beside its recomp: it used to vanish when one was installed, though the player had
   // turned emulation on. Its pill and the console tab's filter tell them apart
@@ -628,6 +627,8 @@ export default function App() {
               value={libraryPlatform}
               onChange={(value) => {
                 setLibraryPlatform(value);
+                // Chosen for the other console: this one may have none of that kind
+                setLibraryKind("all");
                 setSelectedIdx(0);
               }}
               platforms={consoles}
@@ -685,8 +686,15 @@ export default function App() {
         <PlatformEmpty
           lang={lang}
           libraryPlatform={libraryPlatform}
+          inCatalog={catalogConsoles.includes(libraryPlatform)}
+          emulated={isConsoleShown(config, { platform: libraryPlatform, adapter: "emulated" })}
           setCatalogPlatform={setCatalogPlatform}
           setActiveTab={setActiveTab}
+          onOpenSettings={() => {
+            sounds.confirm();
+            setSettingsTab("general");
+            setSettingsOpen(true);
+          }}
         />
       ) : visibleGames.length === 0 ? (
         <EmptyLibrary

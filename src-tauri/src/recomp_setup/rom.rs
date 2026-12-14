@@ -81,9 +81,8 @@ const MAX_ROM: u64 = crate::emulation::snes::MAX_ROM_SIZE + 512;
 
 /// The ROM a dump file holds, without a copier header: a `.sfc`, a `.smc`, or a `.zip` of one.
 fn rom_in(path: &Path) -> Option<Vec<u8>> {
-    let file = std::fs::File::open(path).ok()?;
     let data = if is_zip(path) {
-        let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+        let mut archive = crate::emulation::snes::open_zip(path)?;
         let index = crate::emulation::snes::zipped_rom(&mut archive)?;
         let entry = archive.by_index(index).ok()?;
         if entry.size() > MAX_ROM {
@@ -93,6 +92,7 @@ fn rom_in(path: &Path) -> Option<Vec<u8>> {
         entry.take(MAX_ROM).read_to_end(&mut data).ok()?;
         data
     } else {
+        let file = std::fs::File::open(path).ok()?;
         if file.metadata().ok()?.len() > MAX_ROM {
             return None;
         }
@@ -107,8 +107,7 @@ fn rom_in(path: &Path) -> Option<Vec<u8>> {
 /// carries a copier header.
 fn crc_in(path: &Path) -> Option<u32> {
     if is_zip(path) {
-        let file = std::fs::File::open(path).ok()?;
-        let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+        let mut archive = crate::emulation::snes::open_zip(path)?;
         let index = crate::emulation::snes::zipped_rom(&mut archive)?;
         let entry = archive.by_index_raw(index).ok()?;
         if entry.size() % 1024 != 512 {
