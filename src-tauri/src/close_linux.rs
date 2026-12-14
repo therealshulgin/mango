@@ -119,7 +119,7 @@ fn game_of(root: u32, running: &HashMap<u32, Process>) -> HashSet<u32> {
 mod tests {
     use super::*;
     use std::os::unix::process::CommandExt;
-    use std::process::{Child, Command};
+    use std::process::{Child, Command, Stdio};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -213,11 +213,14 @@ mod tests {
     fn an_appimage_still_unpacking_itself_can_be_ended() {
         let dir = std::env::temp_dir().join(format!("mango-unpacking-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
+        // A shell that waits by itself, for a line nobody writes: Ubuntu's own `sleep` no longer runs under
+        // another name
         let file = dir.join("Game-1.0-x86_64.AppImage");
-        fs::copy("/bin/sleep", &file).unwrap();
+        fs::copy("/bin/bash", &file).unwrap();
         crate::system::let_run(&file);
-        let mut runtime = Command::new(&file).arg("30").process_group(0).spawn().unwrap();
+        let mut runtime = Command::new(&file).args(["-c", "read line"]).stdin(Stdio::piped()).process_group(0).spawn().unwrap();
         std::thread::sleep(Duration::from_millis(200));
+        assert!(runtime.try_wait().unwrap().is_none(), "it runs");
         assert!(!ask_to_close(runtime.id()), "its files would go before the game");
         assert!(force_to_close(runtime.id()) && ended(&mut runtime).is_some());
         let _ = fs::remove_dir_all(&dir);
