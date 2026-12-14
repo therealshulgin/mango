@@ -141,6 +141,22 @@ pub(super) fn read_text_trimmed(path: &Path) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// The version a project's file gives: its whole text most of the time, else the first word of it that is
+/// one. Wind Waker HD's goes "Wind Waker HD native PC port v0.6.2 (windows-x86_64)", then says what the
+/// package is.
+pub(super) fn read_version(path: &Path) -> Option<String> {
+    let text = read_text_trimmed(path)?;
+    if !text.contains(char::is_whitespace) {
+        return Some(text);
+    }
+    let word = text.split_whitespace().map(|word| word.trim_matches(|c: char| !c.is_ascii_alphanumeric())).find(|word| {
+        let number = word.trim_start_matches(['v', 'V']);
+        number.starts_with(|c: char| c.is_ascii_digit()) && number.contains('.')
+    });
+    let line = text.lines().next().map(str::trim).filter(|line| line.len() <= 40);
+    word.or(line).map(str::to_string)
+}
+
 pub(super) fn read_version_from_log(log_path: &Path) -> Option<String> {
     use std::io::Read;
     // Its first lines only: a log grows with every session
@@ -285,11 +301,11 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     }
 
     // Detect installed version & game version
-    let mut installed_version = read_text_trimmed(&dir.join("VERSION"))
-        .or_else(|| read_text_trimmed(&dir.join("version.txt")))
-        .or_else(|| read_text_trimmed(&dir.join("tools").join("version.txt")))
-        .or_else(|| read_text_trimmed(&data_dir.join("VERSION")))
-        .or_else(|| read_text_trimmed(&data_dir.join("version.txt")));
+    let mut installed_version = read_version(&dir.join("VERSION"))
+        .or_else(|| read_version(&dir.join("version.txt")))
+        .or_else(|| read_version(&dir.join("tools").join("version.txt")))
+        .or_else(|| read_version(&data_dir.join("VERSION")))
+        .or_else(|| read_version(&data_dir.join("version.txt")));
     let mut game_version: Option<String> = None;
 
     if let Some(t) = read_text_capped(&data_dir.join("totk-install.json"), MAX_MANIFEST_BYTES) {
@@ -556,6 +572,23 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             accepts_folder: kind == "folder" || kind == "any",
             extensions: Vec::new(),
         });
+    }
+
+    // Wanted by some formats of another input alone (`requires`): the keys of an encrypted Wii U image,
+    // which an archive does without. The builder says when they miss
+    let by_format: Vec<&str> = manifest
+        .get("inputs")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|input| input.get("formats")?.as_array())
+        .flatten()
+        .filter_map(|format| format.get("requires")?.as_array())
+        .flatten()
+        .filter_map(|id| id.as_str())
+        .collect();
+    for input in prepare_inputs.iter_mut().filter(|input| by_format.contains(&input.id.as_str())) {
+        input.optional = true;
     }
 
     // Parse optional prepare flags (DLSS, FSR 4, telemetry, etc.), those of this system only

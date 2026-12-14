@@ -319,5 +319,6 @@ pub(super) async fn unpack_release(
     })
     .await
     .map_err(|e| e.to_string())??;
+    crate::recomp_setup::lay_manifest(repo, target_dir);
     Ok(unpacked_root)
 }

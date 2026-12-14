@@ -14,7 +14,7 @@ use crate::models::{AdapterKind, GameEntry, GameStatusEvent};
 use crate::system;
 use chrono::Utc;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
@@ -27,6 +27,7 @@ pub struct RunningProcess {
     /// When the game was asked to close: asked again later, it is forced to.
     pub asked_to_close: Option<Instant>,
     /// Why Mango ended it: its emulator could not start it.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub failed: Option<String>,
 }
 
@@ -57,6 +58,17 @@ impl Drop for LaunchReservation {
             lock_recover(&self.running).remove(&self.game_id);
         }
     }
+}
+
+/// How a game is started, beyond what the library says of it.
+#[derive(Debug, Default)]
+pub struct Start {
+    /// Mango leaves its place to the game.
+    pub minimize: bool,
+    /// The window of a console program is not shown.
+    pub hide_console: bool,
+    /// Where the program runs, when it is not beside itself.
+    pub folder: Option<PathBuf>,
 }
 
 fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a Path {
@@ -101,17 +113,16 @@ pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<Stri
     rom.into_iter().chain(typed).chain(direct).collect()
 }
 
-/// Starts the game's program, its console out of sight with `hide_console`: it, its number, and whether
-/// Windows asked for an administrator.
-async fn start(game: &GameEntry, hide_console: bool) -> Result<(Child, u32, bool), String> {
+/// Starts the game's program: it, its number, and whether Windows asked for an administrator.
+async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), String> {
     let exe_path = Path::new(&game.exe_path);
-    let work_dir = resolve_working_directory(exe_path, game);
+    let work_dir = how.folder.as_deref().unwrap_or_else(|| resolve_working_directory(exe_path, game));
     system::let_run(exe_path);
     let mut cmd = Command::new(exe_path);
     system::own_env(cmd.as_std_mut());
     cmd.current_dir(work_dir).args(&game.launch_args).envs(&game.launch_env);
     #[cfg(windows)]
-    if hide_console || exe_path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")) {
+    if how.hide_console || exe_path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")) {
         cmd.creation_flags(0x08000000);
     }
     // A group of its own: what the game starts is found again, even once its parent has ended
@@ -147,8 +158,7 @@ async fn start(game: &GameEntry, hide_console: bool) -> Result<(Child, u32, bool
 pub async fn launch_game_process(
     app: AppHandle,
     game: GameEntry,
-    minimize: bool,
-    hide_console: bool,
+    how: Start,
 ) -> Result<(), String> {
     let exe_path = Path::new(&game.exe_path);
     if !exe_path.is_file() {
@@ -178,7 +188,7 @@ pub async fn launch_game_process(
         }
     };
 
-    let (mut child, pid, elevated) = start(&game, hide_console).await?;
+    let (mut child, pid, elevated) = start(&game, &how).await?;
     // Its window may open behind Mango if the player touched the mouse meanwhile
     #[cfg(windows)]
     if pid != 0 {
@@ -225,6 +235,7 @@ pub async fn launch_game_process(
         },
     );
 
+    let minimize = how.minimize;
     if minimize {
         if let Some(win) = app.get_webview_window("main") {
             let _ = win.minimize();

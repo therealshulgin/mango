@@ -9,7 +9,7 @@
 //! each project reads (`Setup`).
 //!
 //! GameCube recomps read their game from its disc, left where it is: Mango finds it by its code and
-//! tells the project where it is (`disc`).
+//! tells the project where it is (`disc`). Wii U ones build the game, then Mango starts it (`wiiu`).
 
 use crate::ini_editor::{read_ini_map, write_ini_updates};
 use crate::models::{CatalogItem, DiscWanted, GameEntry, MangoConfig, RomWanted};
@@ -27,6 +27,7 @@ mod first;
 mod pads;
 mod rom;
 mod saves;
+mod wiiu;
 
 pub use self::disc::is_sound as is_sound_disc;
 use self::first::{player_data, write_first_settings};
@@ -34,6 +35,7 @@ use self::pads::give_player_one;
 pub use self::rom::is_sound;
 use self::rom::{name_rom_in_cfg, place_rom};
 pub use self::saves::{is_place as is_saves_place, known as known_saves};
+pub use self::wiiu::lay_manifest;
 
 /// What Mango knows of how a project is set up beyond its ROM, named by its catalog entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +56,10 @@ pub enum Setup {
     Nookery,
     MeleePc,
     PaperCut,
+    /// The Wii U's Wind Waker HD, and New Super Mario Bros. U: built by their own setup, then started by
+    /// Mango.
+    WindWakerHd,
+    Nsmbu,
 }
 
 impl Setup {
@@ -67,6 +73,8 @@ impl Setup {
             "nookery" => Self::Nookery,
             "melee-pc" => Self::MeleePc,
             "paper-cut" => Self::PaperCut,
+            "wind-waker-hd" => Self::WindWakerHd,
+            "nsmbu" => Self::Nsmbu,
             _ => return None,
         })
     }
@@ -130,6 +138,15 @@ async fn import_rom(exe: &Path, rom: &Path) -> bool {
     )
 }
 
+/// The text of a project's settings file, empty when there is none yet. Nothing for one that cannot be
+/// read: written again, it would lose what the player chose.
+fn settings_text(path: &Path) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(e) => (e.kind() == std::io::ErrorKind::NotFound).then(String::new),
+    }
+}
+
 /// What a launch takes from the setup.
 #[derive(Debug)]
 pub struct Prepared {
@@ -141,14 +158,24 @@ pub struct Prepared {
     pub direct_env: Vec<(String, String)>,
     /// Its ROM, for a program that is told of it then.
     pub rom_arg: Option<String>,
-    /// What starts it on its disc, and the program that plays it when it has one for each.
-    pub disc_args: Vec<String>,
-    pub disc_program: Option<PathBuf>,
+    /// What starts it on its disc or on the game it built, the program that plays it when it is not the
+    /// project's own, and where that one runs when it is not beside it.
+    pub direct_args: Vec<String>,
+    pub direct_program: Option<PathBuf>,
+    pub direct_folder: Option<PathBuf>,
 }
 
 impl Prepared {
     pub fn nothing() -> Self {
-        Prepared { ready: true, env: Vec::new(), direct_env: Vec::new(), rom_arg: None, disc_args: Vec::new(), disc_program: None }
+        Prepared {
+            ready: true,
+            env: Vec::new(),
+            direct_env: Vec::new(),
+            rom_arg: None,
+            direct_args: Vec::new(),
+            direct_program: None,
+            direct_folder: None,
+        }
     }
 }
 
@@ -171,13 +198,24 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
             prepared.direct_env.push(("SNESRECOMP_NO_LAUNCHER".into(), "1".into()));
         }
     }
+    if let Some((setup, built)) = setup.and_then(|setup| Some((setup, wiiu::built_game(setup, Path::new(&game.install_dir))?))) {
+        let language = match config.global_graphics.game_language.as_str() {
+            "game" => &config.language,
+            chosen => chosen,
+        };
+        wiiu::write_first_choices(setup, Path::new(&game.install_dir), full_screen, language);
+        prepared.direct_env.extend(wiiu::environment(setup));
+        prepared.direct_args = built.args;
+        prepared.direct_program = Some(built.program);
+        prepared.direct_folder = Some(built.folder);
+    }
     if let Some(wanted) = item.disc.as_ref().filter(|_| direct) {
         match disc::look_for(app, game, wanted, &config.dump_dirs).await {
             Some((found, code)) => {
                 let (args, env) = disc::told(wanted, &found, &code, full_screen);
-                prepared.disc_args = args;
+                prepared.direct_args = args;
                 let program = wanted.programs.get(&code).map(|name| dir.join(crate::system::program_name(name)));
-                prepared.disc_program = program.filter(|path| crate::system::is_program(path));
+                prepared.direct_program = program.filter(|path| crate::system::is_program(path));
                 prepared.direct_env.extend(env);
             }
             None => prepared.ready = false,
@@ -210,7 +248,7 @@ mod tests {
 
     #[test]
     fn setups_and_programs_are_mangos_own() {
-        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut"] {
+        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu"] {
             assert!(Setup::named(name).is_some(), "{name}");
         }
         assert!(Setup::named("SNESRECOMP").is_none());

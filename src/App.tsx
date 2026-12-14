@@ -37,7 +37,7 @@ import { follow } from "./lib/follow";
 import { skipsProjectScreen } from "./lib/direct";
 import { isNintendoPad } from "./lib/gamepad";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
-import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
+import { formatBackendError, localizeCatalogItem, resolveLang, t, type Lang } from "./lib/i18n";
 import {
   PLATFORMS,
   countByPlatform,
@@ -155,6 +155,13 @@ export default function App() {
     () => (prepareGameId ? library.find((g) => g.id === prepareGameId) ?? null : null),
     [library, prepareGameId]
   );
+
+  /** A Wii U project downloads a compiler and builds the game: its wizard says so before. */
+  const prepareNote = useMemo(() => {
+    const repo = prepareGame?.platform === "Wii U" ? prepareGame.repo?.toLowerCase() : undefined;
+    const item = repo ? catalog.find((entry) => entry.repo.toLowerCase() === repo) : undefined;
+    return item ? localizeCatalogItem(lang, item).description : undefined;
+  }, [prepareGame, catalog, lang]);
 
   // Close game-targeted modals if the entry disappears from the library
   useEffect(() => {
@@ -990,6 +997,7 @@ export default function App() {
         >
           <PrepareWizardModal
             game={prepareGame}
+            note={prepareNote}
             lang={lang}
             busy={pipelineBusy}
             dumpDirs={config.dump_dirs ?? []}

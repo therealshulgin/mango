@@ -15,13 +15,18 @@ pub(super) fn decode_console_line(bytes: &[u8]) -> String {
 /// What one line printed by a prepare program says. Besides RecompLauncher's
 /// `progress <0..1> <text>`, builders print machine lines starting with `@@` (`@@stage <id>
 /// <text>`, `@@progress <0..1>`, `@@error <text>`, `@@eta <seconds>`...): they are read, never
-/// shown as they are.
+/// shown as they are. Setups written for a terminal count their steps, `[3/7] Compiling`, then how far
+/// each one is, `code 40% 120 of 300 files`.
 #[derive(Debug, PartialEq)]
 pub(super) enum PrepareLine {
     /// How far the preparation is (0..1), and what it does when the line says it
     Progress(f64, Option<String>),
     /// A step begins
     Stage(String),
+    /// A step begins, the first number of that many
+    Step(u32, u32, String),
+    /// How far that step is (0..1)
+    Percent(f64),
     /// The program stops on this error
     Error(String),
     /// Another machine line: nothing to show
@@ -41,7 +46,7 @@ pub(super) fn parse_prepare_line(line: &str) -> PrepareLine {
         );
     }
     let Some(rest) = line.strip_prefix("@@") else {
-        return PrepareLine::Text(line.to_string());
+        return counted_line(line).unwrap_or_else(|| PrepareLine::Text(line.to_string()));
     };
     let (word, tail) = rest.split_once(' ').unwrap_or((rest, ""));
     let tail = tail.trim();
@@ -56,6 +61,18 @@ pub(super) fn parse_prepare_line(line: &str) -> PrepareLine {
         "error" if !tail.is_empty() => PrepareLine::Error(tail.to_string()),
         _ => PrepareLine::Machine,
     }
+}
+
+/// `[3/7] Compiling the game`, or `code 40% 120 of 300 files`.
+fn counted_line(line: &str) -> Option<PrepareLine> {
+    if let Some((count, title)) = line.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+        let (n, total) = count.split_once('/')?;
+        let (n, total): (u32, u32) = (n.trim().parse().ok()?, total.trim().parse().ok()?);
+        let title = title.trim();
+        return ((1..=total).contains(&n) && total <= 99 && !title.is_empty()).then(|| PrepareLine::Step(n, total, title.to_string()));
+    }
+    let percent = line.split_whitespace().find_map(|word| word.strip_suffix('%')?.parse::<u32>().ok())?;
+    (percent <= 100).then(|| PrepareLine::Percent(f64::from(percent) / 100.0))
 }
 
 /// Why a prepare program failed: its own `@@error` when it gave one, else the last lines it
@@ -158,6 +175,8 @@ pub(super) async fn run_prepare_stream(
         let mut last_lines = Vec::new();
         let mut reported = None;
         let mut step: Option<String> = None;
+        // The step begun, of how many
+        let mut counted: Option<(u32, u32)> = None;
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out);
             let mut raw = Vec::new();
@@ -183,6 +202,20 @@ pub(super) async fn run_prepare_stream(
                                 PrepareLine::Stage(text) => {
                                     step = Some(text.clone());
                                     shown.1 = ProgressText::Raw(text);
+                                }
+                                PrepareLine::Step(n, total, text) => {
+                                    counted = Some((n, total));
+                                    shown.0 = start_p + (end_p - start_p) * f64::from(n - 1) / f64::from(total);
+                                    shown.1 = ProgressText::Raw(text);
+                                }
+                                PrepareLine::Percent(done) if counted.is_some() => {
+                                    let (n, total) = counted.unwrap_or((1, 1));
+                                    shown.0 = start_p + (end_p - start_p) * (f64::from(n - 1) + done) / f64::from(total);
+                                }
+                                // Of no step: a line like another
+                                PrepareLine::Percent(_) => {
+                                    keep_last(&mut last_lines, line.clone());
+                                    shown.1 = ProgressText::Raw(line.clone());
                                 }
                                 PrepareLine::Error(text) => reported = Some(text),
                                 PrepareLine::Machine => {}
@@ -222,6 +255,7 @@ pub(super) async fn run_prepare_stream(
                         match parse_prepare_line(&line) {
                             PrepareLine::Error(text) => reported = Some(text),
                             PrepareLine::Text(text) => keep_last(&mut errs, text),
+                            PrepareLine::Percent(_) => keep_last(&mut errs, line.clone()),
                             _ => {}
                         }
                         let (p, text) = shown.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -272,7 +306,8 @@ pub(super) async fn drained<T: Default>(mut reader: tokio::task::JoinHandle<T>, 
 }
 
 /// Substitutes `{game}` and `{input:<id>}` placeholders across an argument list, once: a folder of the
-/// player's called so is a name like another.
+/// player's called so is a name like another. `{input-file:<id>}` is for a file alone, and
+/// `{input-folder:<id>}` for a folder: some projects have an argument for each (Mango's own manifests).
 /// When a referenced input is empty, omits that argument — and pops its preceding `--flag`
 /// ONLY when the placeholder was passed as a separate value token (not `--flag={input:x}`).
 pub(super) fn substitute_prepare_args(
@@ -295,13 +330,20 @@ pub(super) fn substitute_prepare_args(
             };
             let (token, after) = from.split_at(end + 1);
             rest = after;
-            let id = match token {
-                "{game}" => Some("game"),
-                _ => token.strip_prefix("{input:").and_then(|id| id.strip_suffix('}')),
+            let named = |start: &str| token.strip_prefix(start).and_then(|id| id.strip_suffix('}'));
+            let (id, kind) = match token {
+                "{game}" => (Some("game"), None),
+                _ => match (named("{input:"), named("{input-file:"), named("{input-folder:")) {
+                    (Some(id), ..) => (Some(id), None),
+                    (_, Some(id), _) => (Some(id), Some(false)),
+                    (.., id) => (id, Some(true)),
+                },
             };
             match id {
                 Some(id) => {
-                    let value = inputs.get(id).map(|s| s.trim()).unwrap_or("");
+                    let given = inputs.get(id).map(|s| s.trim()).unwrap_or("");
+                    let fits = kind.is_none_or(|folder| Path::new(given).is_dir() == folder);
+                    let value = if fits { given } else { "" };
                     omitted |= value.is_empty();
                     current.push_str(value);
                 }

@@ -717,6 +717,12 @@ fn a_prepare_program_s_machine_lines_are_read_not_shown() {
     assert_eq!(parse_prepare_line("@@progress nan"), PrepareLine::Machine);
     assert_eq!(parse_prepare_line("@@eta 120"), PrepareLine::Machine);
     assert_eq!(parse_prepare_line("@@stage"), PrepareLine::Machine);
+    // Wind Waker HD's setup, written for a terminal
+    assert_eq!(parse_prepare_line("[3/7] Getting the compiler"), PrepareLine::Step(3, 7, "Getting the compiler".into()));
+    assert_eq!(parse_prepare_line("download 40% 76.3 MB of 190.7 MB"), PrepareLine::Percent(0.4));
+    for text in ["[8/7] Too far", "[info] Compiling", "[120/3400] Building game.c", "[2/7]", "100%% sure", "done at 140%"] {
+        assert_eq!(parse_prepare_line(text), PrepareLine::Text(text.into()), "{text}");
+    }
     assert_eq!(
         parse_prepare_line("@@error The dump is incomplete."),
         PrepareLine::Error("The dump is incomplete.".into())
@@ -1092,6 +1098,12 @@ fn a_path_is_put_in_an_argument_as_it_is() {
         ["--prepare", "--game=/dumps/Game.nsp", "/dumps/Game.nsp/exefs", "/games/Game/out", "/games/Game/data", "{other} {"]
     );
     assert_eq!(told(&["{game}", "--update={input:update}"], &given), ["/dumps/Game.nsp"]);
+    // One argument for a file, another for a folder: what is not there is taken for a file
+    let here = std::env::temp_dir();
+    let folder = here.to_string_lossy().into_owned();
+    let either = ["--archive={input-file:game}", "--game-dir={input-folder:game}"];
+    assert_eq!(told(&either, &given), ["--archive=/dumps/Game.nsp"]);
+    assert_eq!(told(&either, &[("game", &folder)]), [format!("--game-dir={folder}")]);
     // A folder of the player's named as what Mango looks for: it was looked for again, for ever
     let odd = [("game", "/dumps/{input:game}/{install}.nsp"), ("update", "/dumps/{input:game}.nsp")];
     assert_eq!(told(&["{input:game}", "{input:update}"], &odd), ["/dumps/{input:game}/{install}.nsp", "/dumps/{input:game}.nsp"]);

@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-13T23:06:58Z",
+  "updated_at": "2026-12-13T23:51:26Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -7380,6 +7380,62 @@
     }
   ],
   "more_items": [
+    {
+      "id": "zeldawwhdrecomp",
+      "name": "The Legend of Zelda: The Wind Waker HD",
+      "project_name": "ZeldaWWHDRecomp",
+      "platform": "Wii U",
+      "description": "La préparation télécharge un compilateur (190 Mo), puis construit le jeu en quelques minutes.",
+      "repo": "ZeldaWWHDRecomp/ZeldaWWHDRecomp",
+      "website": "https://github.com/ZeldaWWHDRecomp/ZeldaWWHDRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda The Wind Waker HD",
+      "accent_color": "#0EA5E9",
+      "description_en": "Getting it ready downloads a compiler (190 MB), then builds the game in a few minutes.",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Wii_U/master/Named_Boxarts/Legend%20of%20Zelda%2C%20The%20-%20The%20Wind%20Waker%20HD%20(USA%2C%20Asia)%20(En%2CFr%2CEs).png",
+      "tags": [
+        "Aventure",
+        "Haut FPS",
+        "Mods",
+        "Gyroscope"
+      ],
+      "tags_en": [
+        "Adventure",
+        "High FPS",
+        "Mods",
+        "Gyro"
+      ],
+      "setup": "wind-waker-hd",
+      "linux": true
+    },
+    {
+      "id": "nsmbu-recomp",
+      "name": "New Super Mario Bros. U",
+      "project_name": "NSMBU Recomp",
+      "platform": "Wii U",
+      "description": "La préparation télécharge un compilateur (190 Mo), puis construit le jeu en quelques minutes.",
+      "repo": "nsmbu-recomp/nsmbu-recomp",
+      "website": "https://github.com/nsmbu-recomp/nsmbu-recomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "New Super Mario Bros. U",
+      "accent_color": "#84CC16",
+      "description_en": "Getting it ready downloads a compiler (190 MB), then builds the game in a few minutes.",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Wii_U/master/Named_Boxarts/New%20Super%20Mario%20Bros.%20U%20(USA)%20(En%2CFr%2CEs)%20(Rev%202).png",
+      "tags": [
+        "Plateforme",
+        "Coop locale",
+        "Mods",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Local co-op",
+        "Mods",
+        "Widescreen"
+      ],
+      "setup": "nsmbu",
+      "linux": true
+    },
     {
       "id": "dusklight",
       "name": "The Legend of Zelda: Twilight Princess",

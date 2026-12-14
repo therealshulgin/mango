@@ -189,6 +189,45 @@ fn a_game_that_starts_on_the_players_discs_asks_for_them_once() {
 }
 
 #[test]
+fn a_version_is_read_among_other_words() {
+    let tmp = TempDir::new();
+    let version = |text: &str| {
+        let file = tmp.0.join("VERSION");
+        fs::write(&file, text).unwrap();
+        read_version(&file)
+    };
+    assert_eq!(version("v0.6.2\n").as_deref(), Some("v0.6.2"));
+    assert_eq!(version("build-1234").as_deref(), Some("build-1234"));
+    let talkative = "Wind Waker HD native PC port v0.6.2 (windows-x86_64)\nThis package contains no game code,\ngame data or keys.";
+    assert_eq!(version(talkative).as_deref(), Some("v0.6.2"));
+    assert_eq!(version("1.4.0 (stable)").as_deref(), Some("1.4.0"));
+    assert_eq!(version("Nightly build").as_deref(), Some("Nightly build"));
+    assert_eq!(version("A long sentence that says nothing at all of the version it comes from."), None);
+    assert_eq!(version("  \n"), None);
+}
+
+#[test]
+fn what_only_some_formats_require_is_not_asked_of_the_others() {
+    // New Super Mario Bros. U: a disc image needs the player's keys, an archive or a folder none
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("nsmbu-recomp/nsmbu-recomp", serde_json::json!({
+        "prepare": { "program": [exe("game")], "args": ["--image={input:game}", "--common-key={input:common}"] },
+        "inputs": [
+            { "id": "game", "label": "Dump", "formats": [
+                { "type": "file", "extensions": ["wua"] }, { "type": "folder" },
+                { "type": "file", "extensions": ["wud", "wux"], "requires": ["common"] },
+            ] },
+            { "id": "common", "label": "Common key", "role": "key" },
+            { "id": "other", "label": "Other key", "role": "key" },
+        ],
+    }));
+    let inputs = scan_single_folder(&game).unwrap().prepare_inputs;
+    let wanted: Vec<_> = inputs.iter().filter(|i| !i.optional).map(|i| i.id.as_str()).collect();
+    assert_eq!(wanted, ["game", "other"]);
+    assert!(inputs[0].accepts_file && inputs[0].accepts_folder && inputs[0].extensions.contains(&"wua".to_string()));
+}
+
+#[test]
 fn a_dump_the_builder_kept_is_not_asked_for_again() {
     // Deleted once the game was built, it blocked the next update (R2-EXEC-03)
     let tmp = TempDir::new();

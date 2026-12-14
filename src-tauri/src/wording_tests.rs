@@ -57,7 +57,10 @@ fn not_an_error(code: &str) -> bool {
     // What a Linux session, its desktop and an AppImage set
     const LINUX: [&str; 11] =
         ["LC_", "LD_", "XDG_", "GDK_", "GIO_", "GST_", "GTK_", "GSETTINGS_", "WEBKIT_", "APPIMAGE_", "__NV_"];
+    // The variables two Wii U projects read (recomp_setup)
+    const WIIU: [&str; 2] = ["WWHD_", "NSMBU_"];
     code.starts_with("MANGO_")
+        || WIIU.iter().any(|start| code.starts_with(start))
         || LINUX.iter().any(|start| code.starts_with(start))
         || matches!(
             code,

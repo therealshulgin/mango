@@ -21,6 +21,8 @@ import type { DumpCandidate, GameEntry, PrepareInputSpec } from "../types/mango"
 
 interface PrepareWizardModalProps {
   game: GameEntry;
+  /** What its preparation takes, in the catalog's words: said instead of the project's own label. */
+  note?: string;
   lang: Lang;
   busy?: boolean;
   /** Dump folders from the settings, searched (subfolders included) to fill in the inputs. */
@@ -36,6 +38,7 @@ interface PrepareWizardModalProps {
 
 export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   game,
+  note,
   lang,
   busy = false,
   dumpDirs,
@@ -216,10 +219,10 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                 </h2>
               </div>
               <p
-                className="text-xs truncate"
+                className="text-xs line-clamp-2"
                 style={{ color: "var(--text-secondary)" }}
               >
-                {game.prepare_label || t(lang, "prep.subtitle")}
+                {note || game.prepare_label || t(lang, "prep.subtitle")}
               </p>
             </div>
           </div>

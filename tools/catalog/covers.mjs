@@ -1,6 +1,7 @@
 // The cover of a game: the one its other projects already have, else the square one of the
 // Nintendo eShop, or for the older consoles the original box from the libretro collection.
 
+import fs from "node:fs";
 import { normalized } from "./entries.mjs";
 
 const HEADERS = { "User-Agent": "mango-catalog" };
@@ -41,7 +42,19 @@ function noIntro(name) {
   return [moved, ...rest].join(" - ").replace(/[&*/:`<>?\\|"]/g, "_");
 }
 
+/** The Wii U's boxes also say their languages, "(USA, Asia) (En,Fr,Es)": the list Mango has of them tells. */
+function listedBox(name, platform) {
+  if (platform !== "Wii U") return null;
+  const list = fs.readFileSync(new URL("../../src-tauri/src/artwork/wiiu-boxes.txt", import.meta.url), "utf8");
+  const boxes = list.split(/\r?\n/).map((line) => line.split("\t")[1]).filter(Boolean);
+  const same = boxes.filter((box) => normalized(box.split(" (")[0]) === normalized(noIntro(name)));
+  const found = ["(USA", "(Europe", "(Japan"].map((region) => same.find((box) => box.includes(region))).find(Boolean) ?? same[0];
+  return found ? `${BOXES[platform]}/${encodeURIComponent(`${found}.png`)}` : null;
+}
+
 async function originalBox(name, platform) {
+  const listed = listedBox(name, platform);
+  if (listed) return listed;
   for (const region of ["USA", "USA, Europe", "Europe", "Japan"]) {
     const url = `${BOXES[platform]}/${encodeURIComponent(`${noIntro(name)} (${region}).png`)}`;
     const answer = await fetch(url, { method: "HEAD", headers: HEADERS, signal: AbortSignal.timeout(20_000) });

@@ -45,7 +45,9 @@ async fn snesrecomp_controller(dir: &Path) {
 /// Sets `key=value` in a file of plain `key=value` lines, as DKC writes its `launcher.cfg`: the
 /// line in place, or one more. Nothing is written when it holds it already.
 fn set_plain_key(path: &Path, key: &str, value: &str) {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let Some(text) = settings_text(path) else {
+        return;
+    };
     let wanted = format!("{key}={value}");
     let mut found = false;
     let mut lines: Vec<String> = text
@@ -90,6 +92,7 @@ pub(super) async fn give_player_one(setup: Setup, dir: &Path) {
             }
         }
         Setup::Sdl2 | Setup::PhaseDistorter | Setup::Nookery | Setup::MeleePc | Setup::PaperCut => {}
+        Setup::WindWakerHd | Setup::Nsmbu => {}
     }
 }
 

@@ -141,6 +141,9 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         return Err(e);
     }
     let _ = tokio::task::spawn_blocking(move || journal.commit()).await;
+    if let Some(repo) = &game.repo {
+        crate::recomp_setup::lay_manifest(repo, &install_dir);
+    }
 
     let replaced = renamed_program.is_some() && named_after_version(&game.exe_path);
     let fresh = entry_after_update(

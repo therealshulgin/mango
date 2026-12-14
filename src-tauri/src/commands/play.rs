@@ -23,7 +23,8 @@ pub async fn launch_game(
     // meanwhile would change it under its feet
     let _starting = acquire_game_op(&game_id)?;
     let config = lock_recover(&state.config).clone();
-    let (minimize, global_graphics) = (config.minimize_on_launch, config.global_graphics.clone());
+    let global_graphics = config.global_graphics.clone();
+    let mut how = launcher::Start { minimize: config.minimize_on_launch, ..Default::default() };
     let mut game = {
         let lib = lock_recover(&state.library);
         lib.iter()
@@ -40,11 +41,11 @@ pub async fn launch_game(
         #[cfg(windows)]
         if let Some(engine) = emulation::engine_for(&game.platform).filter(|_| game.platform != emulation::library::N64.platform) {
             let id = game.id.clone();
-            launcher::launch_game_process(app.clone(), game, minimize, false).await?;
+            launcher::launch_game_process(app.clone(), game, how).await?;
             emulation::watch::watch(app, id, engine);
             return Ok(());
         }
-        return launcher::launch_game_process(app, game, minimize, false).await;
+        return launcher::launch_game_process(app, game, how).await;
     }
 
     // The player's files its manifest names there, those of the last preparation
@@ -82,19 +83,23 @@ pub async fn launch_game(
     game.launch_env.extend(prepared.env);
 
     // Past the project's own screen, unless the player asks for it from the game's sheet
-    let mut hide_console = false;
     if prepared.ready && past_screen {
         game.launch_env.extend(prepared.direct_env);
-        let direct = launcher::direct_args(&game).into_iter().chain(prepared.disc_args).collect();
+        // Another program than its launcher, which its manifest's command is for
+        if prepared.direct_program.is_some() && !game.manual {
+            game.launch_args.clear();
+        }
+        let direct = launcher::direct_args(&game).into_iter().chain(prepared.direct_args).collect();
         game.launch_args = launcher::past_its_screen(game.launch_args, prepared.rom_arg, direct);
-        if let Some(program) = prepared.disc_program {
+        if let Some(program) = prepared.direct_program {
             game.exe_path = program.to_string_lossy().into_owned();
         }
         // Nothing to read nor to answer there, on its way to the game
-        hide_console = item.as_ref().is_some_and(|item| item.disc.is_some());
+        how.hide_console = item.as_ref().is_some_and(|item| item.disc.is_some()) || prepared.direct_folder.is_some();
+        how.folder = prepared.direct_folder;
     }
 
-    launcher::launch_game_process(app, game, minimize, hide_console).await
+    launcher::launch_game_process(app, game, how).await
 }
 
 #[tauri::command]
