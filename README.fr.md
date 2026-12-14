@@ -4,7 +4,9 @@
 
 # Mango
 
-**Un lanceur léger, rapide et élégant - inspiré de la Nintendo Switch 2 - pour gérer, configurer, modder et mettre à jour vos recompilations statiques Nintendo Switch, Switch 2, Nintendo 64 & Super Nintendo sur PC, et jouer à vos jeux Nintendo 64 et Super Nintendo en émulation.**
+### Votre Recomp OS tout-en-un, inspiré de Nintendo.
+
+Tout au même endroit : une bibliothèque rapide et légère, avec réglages, mods et mises à jour, pour vos recompilations PC statiques de jeux Nintendo Switch, Switch 2, Nintendo 64 et Super Nintendo, et pour vos jeux Nintendo 64 et Super Nintendo émulés. La GameCube et la Wii U les rejoignent, en expérimental.
 
 [![Version](https://img.shields.io/badge/version-0.7.5-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Plateforme](https://img.shields.io/badge/plateforme-Windows%20%7C%20Linux%20b%C3%AAta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
