@@ -15,8 +15,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_MOUSE, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON, VK_RWIN, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-    IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, WM_NULL,
+    AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetForegroundWindow, GetShellWindow, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsWindow, IsWindowVisible, PostMessageW, SetForegroundWindow, WM_NULL,
 };
 
 /// A game may take this long to show its window: an emulator reads its game first.
@@ -124,8 +124,20 @@ pub fn windows_shown(pid: u32) -> usize {
 
 /// True while the game `pid` has the keyboard.
 pub fn has_the_front(pid: u32) -> bool {
-    // SAFETY: a question with no argument
-    owner(unsafe { GetForegroundWindow() }).is_some_and(|front| front == pid || with_children(pid).contains(&front))
+    in_front().is_some_and(|front| is_of(front, pid))
+}
+
+/// The program in front, when there is one. Windows' own taskbar, switcher and Game Bar are none: they pass
+/// in front of what the player is at.
+pub fn in_front() -> Option<u32> {
+    // SAFETY: questions with no argument
+    let (front, shell) = unsafe { (GetForegroundWindow(), GetShellWindow()) };
+    owner(front).filter(|&program| owner(shell) != Some(program))
+}
+
+/// `program` is the game `pid`, or one it started.
+pub fn is_of(program: u32, pid: u32) -> bool {
+    program == pid || with_children(pid).contains(&program)
 }
 
 /// The player clicked, or pressed what leads to another window, since this was last asked.
@@ -153,8 +165,7 @@ fn take_the_last_input() {
 /// still has it, and again if Mango gets it back while the game loads, unless the player went there.
 pub fn hand_over(pid: u32) {
     let mango = std::process::id();
-    // SAFETY: a question with no argument
-    if owner(unsafe { GetForegroundWindow() }) == Some(mango) {
+    if in_front() == Some(mango) {
         take_the_last_input();
         // SAFETY: a program's number; one that is gone only makes the call fail
         unsafe { AllowSetForegroundWindow(pid) };
@@ -177,9 +188,7 @@ pub fn hand_over(pid: u32) {
             } else if moved {
                 return;
             }
-            // SAFETY: a question with no argument
-            let foreground = owner(unsafe { GetForegroundWindow() });
-            match front_of(foreground, mango, &game) {
+            match front_of(in_front(), mango, &game) {
                 Front::Nobody | Front::Game | Front::Other => continue,
                 Front::Mango if times >= TIMES => return,
                 Front::Mango => {

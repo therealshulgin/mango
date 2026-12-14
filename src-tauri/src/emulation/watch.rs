@@ -85,8 +85,9 @@ pub fn watch(app: tauri::AppHandle, game_id: String, engine: Option<&'static Eng
                 scanned = Some(Instant::now());
             }
             let escape = engine.is_some_and(|engine| engine.id == CEMU.id) && pid != 0 && escape_in(pid);
+            let pressed_for = combo.held(pads.both(), front::in_front(), Instant::now());
             // The controllers may be at another game's, left in front of this one
-            if escape || (combo.held(pads.both(), Instant::now()) && front::has_the_front(pid)) {
+            if escape || pressed_for.is_some_and(|program| front::is_of(program, pid)) {
                 let (app, id) = (app.clone(), game_id.clone());
                 tauri::async_runtime::spawn(async move {
                     let _ = stop_game_process(&app, &id).await;

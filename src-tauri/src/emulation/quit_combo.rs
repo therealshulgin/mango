@@ -93,19 +93,24 @@ fn both_on_one(controllers: impl Iterator<Item = (bool, u8)>) -> bool {
 pub struct Combo {
     long_enough: Duration,
     since: Option<std::time::Instant>,
+    before: Option<u32>,
 }
 
 impl Combo {
     pub fn new(long_enough: Duration) -> Self {
-        Combo { long_enough, since: None }
+        Combo { long_enough, since: None, before: None }
     }
 
-    pub fn held(&mut self, both: bool, now: std::time::Instant) -> bool {
+    /// The program they were pressed for, once held long enough: the last one in front before they went
+    /// down, `front` being the one in front now, if there is one. Windows takes the two of an Xbox pad for
+    /// its Xbox button, and opens its Game Bar over the game as soon as they are down.
+    pub fn held(&mut self, both: bool, front: Option<u32>, now: std::time::Instant) -> Option<u32> {
         if !both {
             self.since = None;
-            return false;
+            self.before = front.or(self.before);
+            return None;
         }
-        now.duration_since(*self.since.get_or_insert(now)) >= self.long_enough
+        self.before.filter(|_| now.duration_since(*self.since.get_or_insert(now)) >= self.long_enough)
     }
 }
 
@@ -426,23 +431,74 @@ mod tests {
         assert_eq!(buttons, 0, "nobody presses Minus or Plus");
     }
 
+    /// With a controller on which Minus and Plus are held for two seconds, some seconds after this starts.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn live_minus_and_plus_held_are_seen() {
+        let (mut pads, mut combo) = (windows::Pads::default(), Combo::new(HELD));
+        let (start, mut scanned) = (Instant::now(), None::<Instant>);
+        let (mut seen, mut slowest) = (0, Duration::ZERO);
+        while start.elapsed() < Duration::from_secs(20) {
+            if scanned.is_none_or(|at| at.elapsed() >= Duration::from_secs(2)) {
+                let from = Instant::now();
+                pads.rescan();
+                slowest = slowest.max(from.elapsed());
+                scanned = Some(Instant::now());
+            }
+            let both = pads.both();
+            seen += u32::from(both);
+            if combo.held(both, Some(1), Instant::now()).is_some() {
+                println!("held after {:?}, {seen} readings, the slowest look for controllers {slowest:?}", start.elapsed());
+                pads.close();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        pads.close();
+        panic!("never held: {seen} readings with both, the slowest look for controllers {slowest:?}");
+    }
+
     #[test]
     fn both_must_be_held_a_moment() {
-        let after = |ms: u64, start: Instant| start + Duration::from_millis(ms);
         let start = Instant::now();
-        let mut combo = Combo::new(PRESSED);
-        assert!(!combo.held(true, start));
-        assert!(!combo.held(true, after(50, start)));
-        assert!(combo.held(true, after(120, start)));
+        // With the game in front; `readings` are whether both are down, and when
+        let held = |long_enough: Duration, readings: &[(bool, u64)]| {
+            let mut combo = Combo::new(long_enough);
+            combo.held(false, Some(7), start);
+            readings.iter().fold(None, |_, &(both, ms)| combo.held(both, Some(7), start + Duration::from_millis(ms)))
+        };
+        assert_eq!(held(PRESSED, &[(true, 10)]), None);
+        assert_eq!(held(PRESSED, &[(true, 10), (true, 60)]), None);
+        assert_eq!(held(PRESSED, &[(true, 10), (true, 130)]), Some(7));
         // Released, it starts over
-        let mut combo = Combo::new(PRESSED);
-        assert!(!combo.held(true, start));
-        assert!(!combo.held(false, after(60, start)));
-        assert!(!combo.held(true, after(120, start)));
+        assert_eq!(held(PRESSED, &[(true, 10), (false, 60), (true, 130)]), None);
         // A recomp keeps the press that opens its own menu
+        assert_eq!(held(HELD, &[(true, 10), (true, 800)]), None);
+        assert_eq!(held(HELD, &[(true, 10), (true, 1600)]), Some(7));
+    }
+
+    #[test]
+    fn they_are_for_the_program_in_front_before_they_went_down() {
+        let (game, other, start) = (Some(7), Some(9), Instant::now());
+        let after = |ms: u64| start + Duration::from_millis(ms);
+        // With an Xbox pad, Windows opens its Game Bar over the game, then goes to another window
         let mut combo = Combo::new(HELD);
-        assert!(!combo.held(true, start) && !combo.held(true, after(800, start)));
-        assert!(combo.held(true, after(1600, start)));
+        assert_eq!(combo.held(false, game, start), None);
+        assert_eq!(combo.held(true, None, after(20)), None);
+        // Not held long enough: the Game Bar stays there, and the next press is for the game all the same
+        assert_eq!(combo.held(false, None, after(400)), None);
+        assert_eq!(combo.held(true, None, after(900)), None);
+        assert_eq!(combo.held(true, other, after(2500)), game);
+        // The player went to another program before: not for the game, even if it comes back meanwhile
+        let mut combo = Combo::new(PRESSED);
+        assert_eq!(combo.held(false, other, start), None);
+        assert_eq!(combo.held(true, game, after(20)), None);
+        assert_eq!(combo.held(true, game, after(150)), other);
+        // They were down before Mango looked: from the game before, maybe
+        let mut combo = Combo::new(PRESSED);
+        assert_eq!(combo.held(true, game, start), None);
+        assert_eq!(combo.held(true, game, after(500)), None);
     }
 
     #[test]
