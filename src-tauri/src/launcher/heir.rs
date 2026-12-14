@@ -1,5 +1,5 @@
 //! The game a program leaves behind. Some projects' launchers start the game and end at once, and Wind
-//! Waker HD starts again as the build its mods made: the game seemed over, its time was not counted and
+//! Waker HD starts again as the build its settings ask for: the game seemed over, its time was not counted and
 //! nothing could stop it. A program of the game's folder that is left with a window is the game, followed
 //! until it ends. One from elsewhere, as the browser a game opened, never is.
 
