@@ -79,6 +79,8 @@ export const GameTile: React.FC<GameTileProps> = ({
   };
 
   const emulated = game.adapter === "emulated";
+  const showsStatus = running || game.offline || game.needs_prepare;
+  const showsPlaytime = focused && !showsStatus;
   const initials = game.name
     .replace(/^The Legend of Zelda:\s*/i, "")
     .split(/\s+/)
@@ -161,7 +163,10 @@ export const GameTile: React.FC<GameTileProps> = ({
             <CoverArt sources={imgSources} alt={game.name} onError={handleImageError} />
           ) : (
             <div
-              className="w-full h-full flex flex-col justify-between p-5 relative overflow-hidden"
+              // Its title, at the bottom, makes way for what is shown there
+              className={`w-full h-full flex flex-col justify-between px-5 pt-5 relative overflow-hidden transition-[padding] duration-200 ${
+                showsStatus || showsPlaytime ? "pb-12" : "pb-5"
+              }`}
               style={{
                 background: `linear-gradient(145deg, ${game.accent_color} 0%, #141821 100%)`,
               }}
@@ -259,7 +264,7 @@ export const GameTile: React.FC<GameTileProps> = ({
           ) : null}
 
           {/* Bottom subtle metadata bar when focused and not running */}
-          {focused && !running && !game.offline && !game.needs_prepare && (
+          {showsPlaytime && (
             <div className="absolute inset-x-0 bottom-0 pt-8 pb-2.5 px-3.5 bg-gradient-to-t from-black/75 via-black/35 to-transparent flex items-end justify-between">
               <span className="text-[11px] font-semibold text-white/90 tabular-nums">
                 {formatPlaytime(game.playtime_seconds, lang)}
