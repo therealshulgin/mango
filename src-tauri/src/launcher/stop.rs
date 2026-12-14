@@ -2,6 +2,8 @@
 //! to when it does not answer. The prepare programs, which have no save, are forced to at once.
 
 use super::{lock_recover, AppState};
+use crate::emulation::library::{is_emulated, WIIU};
+use crate::models::GameEntry;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
@@ -31,6 +33,15 @@ pub(crate) async fn force_to_close(pid: u32) -> Result<(), String> {
 /// short on a slow disk, and lost it (R2-EXEC-07).
 const CLOSE_GRACE: Duration = Duration::from_secs(15);
 
+/// Cemu leaves in less than a second and has nothing to write then: its games keep their saves as they go.
+/// Once in a while it hangs instead, on a picture that does not move any more.
+const CEMU_GRACE: Duration = Duration::from_secs(5);
+
+fn grace_of(state: &AppState, game_id: &str) -> Duration {
+    let on_cemu = |game: &GameEntry| game.id == game_id && is_emulated(game) && game.platform == WIIU.platform;
+    if lock_recover(&state.library).iter().any(on_cemu) { CEMU_GRACE } else { CLOSE_GRACE }
+}
+
 /// Asked to close again after this long (the interface has said by then that the game is closing),
 /// it is forced to at once. Sooner, it is a double click.
 const FORCE_AFTER: Duration = Duration::from_millis(1500);
@@ -59,7 +70,7 @@ pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), Str
 
     // 1. Asked as by its own cross, so that it writes its save and its settings
     if !elevated && asked.is_none() && crate::close::ask_to_close(pid) {
-        let until = Instant::now() + CLOSE_GRACE;
+        let until = Instant::now() + grace_of(&state, game_id);
         while Instant::now() < until {
             tokio::time::sleep(Duration::from_millis(200)).await;
             if !lock_recover(&state.running).contains_key(game_id) {
