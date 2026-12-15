@@ -14,6 +14,12 @@ pub(super) fn listed_or_withdrawn<'a>(items: &'a [CatalogItem], repo: &str) -> O
     by_repo(items, repo).or_else(|| by_repo(&builtin().0, repo))
 }
 
+/// The project of the game named `name` on `platform` (e.g. `Switch 2` Ocarina of Time rather
+/// than the N64 port).
+pub fn find_by_name_and_platform(name: &str, platform: &str) -> Option<CatalogItem> {
+    by_name_and_platform(&current().items, name, platform).cloned()
+}
+
 /// The project of the game named `name`, compared on letters and digits with the game's title,
 /// the project's name, the folder Mango installs it in and its repository's name. `None` when
 /// projects of that name are for different consoles (Ocarina of Time has an N64 port and a
@@ -46,6 +52,32 @@ pub(super) fn by_repo<'a>(items: &'a [CatalogItem], repo: &str) -> Option<&'a Ca
         return None;
     }
     items.iter().find(|i| address(&i.repo) == wanted)
+}
+
+pub(super) fn by_name_and_platform<'a>(
+    items: &'a [CatalogItem],
+    name: &str,
+    platform: &str,
+) -> Option<&'a CatalogItem> {
+    let key = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let wanted = key(name);
+    if wanted.is_empty() || platform.trim().is_empty() {
+        return None;
+    }
+    items.iter().find(|i| {
+        if !i.platform.eq_ignore_ascii_case(platform) {
+            return false;
+        }
+        let repo_name = i.repo.rsplit('/').next().unwrap_or("");
+        [i.name.as_str(), i.project_name.as_str(), i.default_folder_name.as_str(), repo_name]
+            .iter()
+            .any(|n| key(n) == wanted)
+    })
 }
 
 pub(super) fn by_name<'a>(items: &'a [CatalogItem], name: &str) -> Option<&'a CatalogItem> {

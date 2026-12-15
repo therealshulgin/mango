@@ -130,7 +130,7 @@ pub const EDEN: EnginePin = EnginePin {
     name: "Eden",
     version: "0.2.1",
     file_name: "eden.exe",
-    url: "https://stable.eden-emu.dev/Eden-Windows-v0.2.1-amd64-clang-pgo.zip",
+    url: "https://stable.eden-emu.dev/v0.2.1/Eden-Windows-v0.2.1-amd64-clang-pgo.zip",
     size: 36_943_177,
     sha256: "6C1B53CE325170A026CC0F87098380027DC6170D94BA95F913AAB7596FD097CB",
     signer: None,
@@ -511,6 +511,10 @@ mod tests {
         assert!(ARES.archive.unwrap().root.ends_with(ARES.version));
         assert!(DOLPHIN.url.contains(&format!("/{}/", DOLPHIN.version)) && DOLPHIN.sha256.len() == 64);
         assert!(DOLPHIN.url.ends_with(DOLPHIN.archive.unwrap().file));
+        assert!(EDEN.url.contains(&format!("/v{}/", EDEN.version)) && EDEN.sha256.len() == 64);
+        assert!(EDEN.url.ends_with(EDEN.archive.unwrap().file));
+        assert!(LICHII.url.contains(&format!("/{}/", LICHII.version)) && LICHII.sha256.len() == 64);
+        assert!(LICHII.url.ends_with(LICHII.archive.unwrap().file));
     }
 
     #[test]
@@ -729,5 +733,28 @@ mod tests {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.parse::<u64>().ok());
         assert_eq!(size, Some(GOPHER64.size));
+    }
+
+    /// Before a release: Eden and Lichii pinned archives are still published at their pinned sizes.
+    #[tokio::test]
+    #[ignore]
+    async fn live_the_pinned_switch_engines_are_still_published() {
+        let client = crate::net::http_client(60).unwrap();
+        for pin in [&EDEN, &LICHII] {
+            let url = crate::net::validate_public_https_url(pin.url).await.unwrap();
+            let resp = client
+                .head(url)
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap();
+            let size = resp
+                .headers()
+                .get(reqwest::header::CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok());
+            assert_eq!(size, Some(pin.size), "size mismatch for {}", pin.name);
+        }
     }
 }

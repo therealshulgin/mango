@@ -195,13 +195,14 @@ fn read_switch_gen(path: &Path, expected_gen: u8, prefix: &str) -> Option<RomId>
     };
     let fallback_name = path
         .file_name()
-        .map(|n| rom::display_name(&n.to_string_lossy()))
+        .map(|n| rom::switch_display_name(&n.to_string_lossy()))
         .unwrap_or_default();
+    let display = name.or_else(|| (!fallback_name.is_empty()).then(|| fallback_name.clone()));
     Some(RomId {
         id,
         title: fallback_name,
         game_code,
-        name,
+        name: display,
         disc: 0,
     })
 }
@@ -334,6 +335,7 @@ pub fn find_roms(console: &Console, dump_dirs: &[String], library: &[GameEntry])
         .filter(|g| is_emulated(g) && g.platform == console.platform)
         .filter_map(|g| g.rom.as_ref().filter(|r| r.size > 0).map(|r| (r.path.as_str(), (g, r))))
         .collect();
+    let is_switch = console.platform == "Switch" || console.platform == "Switch 2";
     let mut paths = (console.candidates)(dump_dirs);
     paths.sort();
     let found = paths
@@ -341,7 +343,11 @@ pub fn find_roms(console: &Console, dump_dirs: &[String], library: &[GameEntry])
         .filter_map(|path| {
             let stamp = stamp_of(&path);
             let key = path.to_string_lossy();
-            let unchanged = read_before.get(key.as_ref()).filter(|(_, r)| (r.size, r.modified) == stamp);
+            // Switch/Switch 2 header reads take < 1 ms (no decompression), so re-reading ensures
+            // title IDs (e.g. ticketless .cnmt.xml) and clean display names always stay current.
+            let unchanged = (!is_switch)
+                .then(|| read_before.get(key.as_ref()).filter(|(_, r)| (r.size, r.modified) == stamp))
+                .flatten();
             let rom = match unchanged {
                 Some((game, r)) => RomId {
                     id: game.id.clone(),
@@ -461,7 +467,12 @@ pub fn refresh(library: &mut Vec<GameEntry>, found: Vec<(PathBuf, RomHeader)>, e
 /// something of the game (played, renamed, hidden): it then waits, offline, as a recomp without its
 /// files does. The other consoles' games are left alone.
 pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: Vec<FoundRom>, engine_exe: &str) {
+    let is_switch = console.platform == "Switch" || console.platform == "Switch 2";
     let found_ids: HashSet<String> = found.iter().map(|f| f.rom.id.clone()).collect();
+    let found_paths: HashSet<String> = found
+        .iter()
+        .map(|f| crate::scanner::path_key(&f.path))
+        .collect();
     for rom in &found {
         // Another file with the same header does not take the place of the one that was played
         let played = library
@@ -476,14 +487,35 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
         };
         let fresh = entry(console, &source, engine_exe);
         let fresh_path = fresh.rom.as_ref().map(|r| r.path.clone()).unwrap_or_default();
-        match library.iter_mut().find(|g| g.id == fresh.id) {
-            Some(prev) => {
+        let fresh_key = crate::scanner::path_key(Path::new(&fresh_path));
+        let matched_idx = library
+            .iter()
+            .position(|g| g.id == fresh.id)
+            .or_else(|| {
+                // Migrate an earlier entry pointing to the exact same ROM file when its identity
+                // improves (e.g. a ticketless Switch NSP upgraded from a filename hash to its real
+                // Title ID from `.cnmt.xml`).
+                library.iter().position(|g| {
+                    is_emulated(g)
+                        && g.platform == console.platform
+                        && g.rom
+                            .as_ref()
+                            .is_some_and(|r| crate::scanner::path_key(Path::new(&r.path)) == fresh_key)
+                })
+            });
+        match matched_idx {
+            Some(idx) => {
+                let prev = &mut library[idx];
                 let same_file = prev.rom.as_ref().is_some_and(|r| r.path == fresh_path);
                 let sha256 = if same_file {
                     prev.rom.as_ref().and_then(|r| r.sha256.clone())
                 } else {
                     None
                 };
+                prev.id = fresh.id.clone();
+                if is_switch && !prev.manual && !fresh.name.is_empty() {
+                    prev.name = fresh.name.clone();
+                }
                 prev.adapter = AdapterKind::Emulated;
                 prev.platform = console.platform.into();
                 prev.install_dir = fresh.install_dir.clone();
@@ -505,6 +537,10 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
         let Some(path) = game.rom.as_ref().map(|r| PathBuf::from(&r.path)) else {
             return false;
         };
+        // Drop any stale duplicate entry whose ROM file is already claimed by a refreshed entry
+        if found_paths.contains(&crate::scanner::path_key(&path)) {
+            return false;
+        }
         // Its file or extracted dump folder may be there, out of the walk's reach this time
         game.offline = !path.exists();
         // Moved, or its folder renamed: the scan at launch comes before the new folder can be given,
@@ -731,6 +767,63 @@ mod tests {
         leave_with_their_folder(&mut library, &[native(if cfg!(windows) { r"d:\in\" } else { r"D:\In\" })]);
         let names: Vec<&str> = library.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["2", "3", "5"]);
+    }
+
+    #[test]
+    fn ticketless_nsp_with_cnmt_xml_upgrades_legacy_entry_in_place() {
+        let dir = std::env::temp_dir().join(format!("mango-sw1-cnmt-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let nsp = dir.join("Super Mario Bros Wonder [v0] NSP -CLC.nsp");
+        let xml = concat!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+            "<ContentMeta><Type>Application</Type><Id>0x010015100b514000</Id>",
+            "<Content><Type>Program</Type><Id>80c9212bec9f9b276ed1db4a55fe0fd6</Id></Content>",
+            "<PatchId>0x010015100b514800</PatchId></ContentMeta>"
+        );
+        let xml_name = b"meta.cnmt.xml\0";
+        let mut pfs0 = Vec::new();
+        pfs0.extend_from_slice(b"PFS0");
+        pfs0.extend_from_slice(&1u32.to_le_bytes());
+        pfs0.extend_from_slice(&(xml_name.len() as u32).to_le_bytes());
+        pfs0.extend_from_slice(&0u32.to_le_bytes());
+        pfs0.extend_from_slice(&0u64.to_le_bytes()); // data_offset
+        pfs0.extend_from_slice(&(xml.len() as u64).to_le_bytes()); // file_size
+        pfs0.extend_from_slice(&0u32.to_le_bytes()); // name_offset
+        pfs0.extend_from_slice(&0u32.to_le_bytes());
+        pfs0.extend_from_slice(xml_name);
+        pfs0.extend_from_slice(xml.as_bytes());
+        std::fs::write(&nsp, &pfs0).unwrap();
+
+        // Simulate an older library.json entry that fell back to a filename hash + raw name
+        let stamp = stamp_of(&nsp);
+        let mut legacy = entry(
+            &SWITCH,
+            &FoundRom {
+                path: nsp.clone(),
+                rom: RomId {
+                    id: "sw1-6ab91bec551da7df".into(),
+                    title: "Super Mario Bros Wonder [v0] NSP -CLC".into(),
+                    game_code: String::new(),
+                    name: Some("Super Mario Bros Wonder [v0] NSP -CLC".into()),
+                    disc: 0,
+                },
+                stamp,
+                discs: Vec::new(),
+            },
+            r"C:\engines\eden\eden.exe",
+        );
+        legacy.playtime_seconds = 1800;
+        let mut library = vec![legacy];
+
+        let found = find_roms(&SWITCH, &[dir.to_string_lossy().into_owned()], &library);
+        refresh_console(&mut library, &SWITCH, found, r"C:\engines\eden\eden.exe");
+
+        assert_eq!(library.len(), 1, "upgraded in place without duplicates");
+        assert_eq!(library[0].id, "sw1-010015100b514000");
+        assert_eq!(library[0].name, "Super Mario Bros. Wonder");
+        assert_eq!(library[0].rom.as_ref().unwrap().game_code, "010015100B514000");
+        assert_eq!(library[0].playtime_seconds, 1800);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

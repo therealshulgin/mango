@@ -104,6 +104,96 @@ pub fn display_name(file_name: &str) -> String {
     }
 }
 
+/// A readable title from a Switch / Switch 2 dump file or folder name:
+/// `"Super Mario Bros Wonder [v0] NSP -CLC.nsp"` -> `"Super Mario Bros Wonder"`.
+pub fn switch_display_name(file_name: &str) -> String {
+    let stem = match file_name.rsplit_once('.') {
+        Some((stem, ext))
+            if matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "nsp" | "nsz" | "xci" | "xcz" | "nup" | "nx"
+            ) =>
+        {
+            stem
+        }
+        _ => file_name,
+    };
+
+    // Strip all `[...]` bracketed metadata groups (title IDs, versions, region/format tags)
+    let mut without_brackets = String::with_capacity(stem.len());
+    let mut depth = 0usize;
+    for ch in stem.chars() {
+        match ch {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            '_' if depth == 0 => without_brackets.push(' '),
+            _ if depth == 0 => without_brackets.push(ch),
+            _ => {}
+        }
+    }
+
+    let mut title = without_brackets
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    // Repeatedly peel trailing release junk: `(...)`, scene group `-CLC`, format words `NSP`/`XCI`,
+    // standalone `Base`, version tags `v0`/`v1.0.0`, and leftover trailing separators.
+    loop {
+        let before = title.len();
+        title = title.trim().to_string();
+
+        // Trailing separator (` -`, ` –`, ` |`)
+        for sep in [" -", " \u{2013}", " |"] {
+            if let Some(rest) = title.strip_suffix(sep) {
+                title = rest.trim_end().to_string();
+            }
+        }
+
+        // Trailing parenthesized tag: `(USA)`, `(v3.2.0 & DLC)`, `(Base)`, `(NSP)`
+        if title.ends_with(')') {
+            if let Some(at) = title.rfind('(') {
+                if at > 0 {
+                    title = title[..at].trim_end().to_string();
+                }
+            }
+        }
+
+        // Trailing whitespace-preceded token
+        if let Some((prefix, last)) = title.rsplit_once(' ') {
+            let prefix = prefix.trim_end();
+            if !prefix.is_empty() {
+                let is_scene_group = last
+                    .strip_prefix('-')
+                    .is_some_and(|tag| {
+                        (2..=12).contains(&tag.len())
+                            && tag.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+                    });
+                let is_format_tag = matches!(
+                    last.to_ascii_uppercase().as_str(),
+                    "NSP" | "NSZ" | "XCI" | "XCZ" | "NUP" | "NX" | "BASE" | "NSW"
+                );
+                let is_version_tag = last
+                    .strip_prefix(['v', 'V'])
+                    .is_some_and(|v| {
+                        !v.is_empty()
+                            && v.bytes().next().is_some_and(|b| b.is_ascii_digit())
+                            && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                    });
+                if is_scene_group || is_format_tag || is_version_tag {
+                    title = prefix.to_string();
+                }
+            }
+        }
+
+        if title.len() == before {
+            break;
+        }
+    }
+
+    title.trim().to_string()
+}
+
 /// Save files gopher64 keeps for one ROM, among the names of its saves folder:
 /// `<NAME>-<SHA-256>.<eep|sra|fla|mpk>`.
 pub fn save_files<'a>(names: impl IntoIterator<Item = &'a str>, sha256: &str) -> Vec<&'a str> {
@@ -177,6 +267,27 @@ mod tests {
         ];
         for (file, title) in cases {
             assert_eq!(display_name(file), title, "{file}");
+        }
+    }
+
+    #[test]
+    fn switch_dump_names_strip_release_tags_cleanly() {
+        let cases = [
+            ("Super Mario Bros Wonder [v0] NSP -CLC.nsp", "Super Mario Bros Wonder"),
+            ("Super Mario Bros. Wonder [010015100B514000][v0].nsp", "Super Mario Bros. Wonder"),
+            ("Donkey Kong Bananza (v3.2.0 & DLC).nup", "Donkey Kong Bananza"),
+            ("Mario Kart 8 Deluxe (v3.0.3) [NSP] -VENOM.nsp", "Mario Kart 8 Deluxe"),
+            ("Metroid_Dread_[010093801237C000][v0].xci", "Metroid Dread"),
+            ("Hollow Knight (USA) (En,Fr,De) [v1.4.3.2] XCI.xci", "Hollow Knight"),
+            ("The Legend of Zelda Ocarina of Time [0400486024dec000][v131072].nup", "The Legend of Zelda Ocarina of Time"),
+            ("Super Mario Bros. Wonder - Nintendo Switch 2 Edition", "Super Mario Bros. Wonder - Nintendo Switch 2 Edition"),
+            ("Pokémon Legends: Z-A [0100F43008C44000][v0].nsp", "Pokémon Legends: Z-A"),
+            ("F-Zero 99 [v0].nsp", "F-Zero 99"),
+            ("Yoshi's Crafted World - Base [v0].xci", "Yoshi's Crafted World"),
+            ("Pikmin 4 v1.0.2 NSZ -HR.nsz", "Pikmin 4"),
+        ];
+        for (file, title) in cases {
+            assert_eq!(switch_display_name(file), title, "{file}");
         }
     }
 

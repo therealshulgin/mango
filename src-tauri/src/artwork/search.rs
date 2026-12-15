@@ -192,11 +192,13 @@ fn same_game_title(title: &str, name: &str) -> bool {
     short.contains(' ') && format!(" {long} ").contains(&format!(" {short} "))
 }
 
-/// The eShop sells Switch games only: for an older console's game, emulated or a port, it answers
-/// with a Switch remake's box (Paper Mario, Ocarina of Time...), never the game's own.
+/// The eShop sells Switch and Switch 2 games only: for an older console's game, emulated or a
+/// port, it answers with a Switch remake's box (Paper Mario, Ocarina of Time...), never the
+/// game's own.
 fn eshop_sells(game: &GameEntry) -> bool {
-    game.adapter != AdapterKind::Emulated
-        && !["N64", "SNES", "GameCube", "Wii U"].iter().any(|console| game.platform.eq_ignore_ascii_case(console))
+    !["N64", "SNES", "GameCube", "Wii U"]
+        .iter()
+        .any(|console| game.platform.eq_ignore_ascii_case(console))
 }
 
 /// Searches Nintendo of Europe's public eShop catalog for official 1:1 Switch & Switch 2 artwork.
@@ -350,15 +352,17 @@ async fn nintendo_search(
     Ok(scored.into_iter().map(|(_, title, a)| (title, a)).take(20).collect())
 }
 
-/// The catalog's cover for a recomp: its project's, found by its repository or, for a folder found
-/// without one (LASRecomp), by its game's name. An emulated game gets its own region's box instead.
+/// The catalog's cover for a game: its project's, found by repository or by name (matching the
+/// console first, then uniquely across consoles). Retro emulated games get their own region's box
+/// from libretro instead; Switch / Switch 2 games share official 1:1 eShop covers.
 pub fn catalog_cover(game: &GameEntry) -> Option<String> {
-    if game.adapter == AdapterKind::Emulated {
+    if game.adapter == AdapterKind::Emulated && !eshop_sells(game) {
         return None;
     }
     game.repo
         .as_deref()
         .and_then(crate::catalog::find_by_repo)
+        .or_else(|| crate::catalog::find_by_name_and_platform(&game.name, &game.platform))
         .or_else(|| crate::catalog::find_by_name(&game.name))
         .and_then(|item| item.cover_url)
 }
@@ -382,12 +386,13 @@ pub async fn auto_fetch_artwork_for_game(
         }
     }
 
-    // 0b. An emulated game: its original box, by the name No-Intro or Redump gives it. The eShop has
-    // none of them (it would answer with Switch remakes), so only SteamGridDB comes after
+    // 0b. A retro emulated game (N64, SNES, GameCube, Wii U): its original box from libretro, by
+    // the name No-Intro or Redump gives it. Switch / Switch 2 emulated games skip this and use the
+    // Nintendo eShop below.
     let rom = game
         .rom
         .as_ref()
-        .filter(|_| game.adapter == AdapterKind::Emulated);
+        .filter(|_| game.adapter == AdapterKind::Emulated && !eshop_sells(game));
     if let Some(rom) = rom {
         if provider == "auto" || provider == "nintendo" {
             // Its own name's box first, then the same title's in libretro's list, and the same
@@ -528,6 +533,8 @@ mod tests {
             (totk, totk),
             (totk, "Tears of the Kingdom"),
             (wonder, "Super Mario Bros. Wonder"),
+            (wonder, "Super Mario Bros. Wonder - Nintendo Switch 2 Edition"),
+            ("Super Mario Bros. Wonder", "Super Mario Bros Wonder"),
             ("Donkey Kong Bananza", "Donkey Kong Bananza PC"),
             ("Pokémon Legends: Z-A", "Pokémon Legends Z-A"),
             ("Celeste", "Celeste"),
@@ -562,10 +569,35 @@ mod tests {
         assert!(!eshop_sells(&game("N64", "manual")));
         assert!(!eshop_sells(&game("N64", "emulated")));
         assert!(!eshop_sells(&game("SNES", "recomp_manifest")));
+        assert!(!eshop_sells(&game("SNES", "emulated")));
         assert!(!eshop_sells(&game("GameCube", "recomp_manifest")));
+        assert!(!eshop_sells(&game("GameCube", "emulated")));
         assert!(!eshop_sells(&game("Wii U", "manual")));
+        assert!(!eshop_sells(&game("Wii U", "emulated")));
         assert!(eshop_sells(&game("Switch", "recomp_manifest")));
+        assert!(eshop_sells(&game("Switch", "emulated")));
         assert!(eshop_sells(&game("Switch 2", "manual")));
+        assert!(eshop_sells(&game("Switch 2", "emulated")));
+    }
+
+    #[test]
+    fn emulated_switch_games_can_use_platform_matched_catalog_covers() {
+        let make = |name: &str, platform: &str| -> GameEntry {
+            serde_json::from_value(serde_json::json!({
+                "id": "sw-test", "name": name, "platform": platform, "adapter": "emulated",
+                "install_dir": "", "data_dir": "", "exe_path": "", "launch_args": [],
+                "launch_env": {}, "accent_color": "#E60012", "playtime_seconds": 0,
+                "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+            }))
+            .unwrap()
+        };
+        assert!(catalog_cover(&make("Super Mario Bros. Wonder", "Switch")).is_some());
+        assert!(catalog_cover(&make("Donkey Kong Bananza", "Switch 2")).is_some());
+        assert!(catalog_cover(&make("Mario Kart World", "Switch 2")).is_some());
+        let oot_sw2 = catalog_cover(&make("The Legend of Zelda: Ocarina of Time", "Switch 2"));
+        assert!(oot_sw2.as_deref().is_some_and(|u| u.contains("nintendo_switch_2")), "{oot_sw2:?}");
+        // Retro emulated games still skip catalog covers and take their region's box from libretro
+        assert!(catalog_cover(&make("The Legend of Zelda: Ocarina of Time", "N64")).is_none());
     }
 
     #[test]

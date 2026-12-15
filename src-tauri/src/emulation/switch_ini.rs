@@ -101,6 +101,7 @@ impl QtIni {
 
     /// Sets a per-game override in `custom/<TITLEID>.ini`: writes `use_global=false`,
     /// `default=false`, and `<key>=<value>`.
+    #[cfg(test)]
     pub fn set_custom(&mut self, section: &str, key: &str, value: &str) {
         self.set_raw(section, &format!("{key}\\use_global"), "false");
         self.set_raw(section, &format!("{key}\\default"), "false");
@@ -108,6 +109,7 @@ impl QtIni {
     }
 
     /// Reads the raw string value for `(section, key)` (stripping optional surrounding quotes).
+    #[cfg(test)]
     pub fn get(&self, section: &str, key: &str) -> Option<String> {
         let (_, lines) = self.sections.iter().find(|(s, _)| s == section)?;
         for line in lines {
@@ -772,12 +774,12 @@ pub fn known_switch_title(title_id: u64) -> Option<&'static str> {
         0x0400_32B0_23CA_4000 => Some("Orbitals"),
         0x0400_9210_25B3_2000 => Some("Sonic Frontiers: Nintendo Switch 2 Edition"),
         0x0400_3F40_232D_E000 => Some("Hyrule Warriors: Age of Imprisonment"),
-        0x0400_1510_0B51_4001 => Some("Super Mario Bros. Wonder - Switch 2 Edition"),
-        0x0400_4D30_0C5A_E001 => Some("Kirby and the Forgotten Land - Switch 2 Edition"),
-        0x0400_F2C0_115B_6001 => Some("The Legend of Zelda: Tears of the Kingdom - Switch 2 Edition"),
-        0x0400_FF50_0E34_A001 => Some("Xenoblade Chronicles: Definitive Edition - Switch 2 Edition"),
-        0x0400_E950_0403_8001 => Some("Xenoblade Chronicles 2 - Switch 2 Edition"),
-        0x0400_4530_19AA_8001 => Some("Xenoblade Chronicles X - Switch 2 Edition"),
+        0x0400_1510_0B51_4001 => Some("Super Mario Bros. Wonder - Nintendo Switch 2 Edition"),
+        0x0400_4D30_0C5A_E001 => Some("Kirby and the Forgotten Land - Nintendo Switch 2 Edition"),
+        0x0400_F2C0_115B_6001 => Some("The Legend of Zelda: Tears of the Kingdom - Nintendo Switch 2 Edition"),
+        0x0400_FF50_0E34_A001 => Some("Xenoblade Chronicles: Definitive Edition - Nintendo Switch 2 Edition"),
+        0x0400_E950_0403_8001 => Some("Xenoblade Chronicles 2 - Nintendo Switch 2 Edition"),
+        0x0400_4530_19AA_8001 => Some("Xenoblade Chronicles X: Definitive Edition - Nintendo Switch 2 Edition"),
         0x0100_0000_0001_0000 => Some("Super Mario Odyssey"),
         0x0100_7EF0_0011_E000 => Some("The Legend of Zelda: Breath of the Wild"),
         0x0100_F2C0_115B_6000 => Some("The Legend of Zelda: Tears of the Kingdom"),

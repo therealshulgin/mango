@@ -36,7 +36,7 @@ use self::builtin::*;
 #[allow(unused_imports)]
 use self::current::*;
 pub use self::current::{current, offered, open, refresh};
-pub use self::lookup::{cover_by_n64_id, find_by_name, find_by_repo};
+pub use self::lookup::{cover_by_n64_id, find_by_name, find_by_name_and_platform, find_by_repo};
 pub use self::sanitize::{is_safe_folder_name, is_valid_accent, is_valid_repo};
 pub use self::status::check_catalog_status;
 pub(crate) use self::status::{

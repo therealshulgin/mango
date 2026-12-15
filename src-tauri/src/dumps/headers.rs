@@ -118,9 +118,12 @@ pub(super) fn nup_titles(path: &Path) -> Option<Vec<(u64, bool)>> {
     Some(titles)
 }
 
-/// The title IDs of an NSP's (or NSZ's) tickets: its PFS0 file list names each one after its
-/// rights ID, which starts with the title ID.
+/// The title IDs of an NSP's (or NSZ's) tickets or `.cnmt.xml` metadata: its PFS0 file list names
+/// each ticket after its rights ID (starting with the title ID), and ticketless NSPs carry
+/// `<ContentMeta><Id>0x...</Id>` in plaintext inside `*.cnmt.xml`.
 pub(super) fn nsp_ticket_ids(path: &Path) -> Vec<u64> {
+    use std::io::{Seek, SeekFrom};
+
     let Ok(mut file) = File::open(path) else {
         return Vec::new();
     };
@@ -133,12 +136,15 @@ pub(super) fn nsp_ticket_ids(path: &Path) -> Vec<u64> {
     if count == 0 || count > 4096 || strings > 0x10_0000 {
         return Vec::new();
     }
-    let mut table = vec![0u8; count * 0x18 + strings];
+    let table_len = count * 0x18 + strings;
+    let mut table = vec![0u8; table_len];
     if file.read_exact(&mut table).is_err() {
         return Vec::new();
     }
+    let data_start = 0x10u64 + table_len as u64;
     let (entries, names) = table.split_at(count * 0x18);
     let mut ids = Vec::new();
+    let mut cnmt_xmls: Vec<(u64, usize)> = Vec::new();
     for entry in entries.chunks_exact(0x18) {
         let Some(offset) = u32_at(entry, 0x10) else { continue };
         let Some(rest) = names.get(offset as usize..) else { continue };
@@ -148,9 +154,43 @@ pub(super) fn nsp_ticket_ids(path: &Path) -> Vec<u64> {
             if rights.len() == 32 && rights.is_ascii() {
                 ids.extend(switch_title_id(&rights[..16]));
             }
+        } else if name.ends_with(".cnmt.xml") && cnmt_xmls.len() < 16 {
+            let Some(data_off) = u64_at(entry, 0x00) else { continue };
+            let Some(size) = u64_at(entry, 0x08) else { continue };
+            if (1..=65_536).contains(&size) {
+                cnmt_xmls.push((data_off, size as usize));
+            }
+        }
+    }
+    if ids.is_empty() {
+        for (data_off, size) in cnmt_xmls {
+            let Some(abs) = data_start.checked_add(data_off) else { continue };
+            if file.seek(SeekFrom::Start(abs)).is_err() {
+                continue;
+            }
+            let mut xml = vec![0u8; size];
+            if file.read_exact(&mut xml).is_err() {
+                continue;
+            }
+            if let Ok(text) = std::str::from_utf8(&xml) {
+                if let Some(id) = cnmt_xml_title_id(text) {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
         }
     }
     ids
+}
+
+/// Extracts `<ContentMeta><Id>0x0100...</Id>` from a Switch `.cnmt.xml` header (before `<Content>`).
+fn cnmt_xml_title_id(xml: &str) -> Option<u64> {
+    let header = xml.split("<Content>").next().unwrap_or(xml);
+    let after = header.split("<Id>").nth(1)?;
+    let raw = after.split("</Id>").next()?.trim();
+    let hex = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")).unwrap_or(raw);
+    switch_title_id(hex)
 }
 
 /// The program ID of an extracted game, from `exefs/main.npdm` (its ACI0 section).
