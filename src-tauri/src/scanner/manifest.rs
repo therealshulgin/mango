@@ -738,5 +738,6 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         offline: false,
         missing_files: false,
         rom: None,
+        emulator_overrides: None,
     })
 }

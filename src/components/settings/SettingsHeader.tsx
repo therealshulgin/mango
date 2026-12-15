@@ -1,5 +1,5 @@
 import React from "react";
-import { Settings, SlidersHorizontal, X } from "lucide-react";
+import { Gamepad2, Settings, SlidersHorizontal, X } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
 import { sounds } from "../../lib/sounds";
 import { LINUX } from "../../lib/system";
@@ -87,6 +87,25 @@ export const SettingsHeader: React.FC<SettingsHeaderProps> = ({
               {activeGfxCount}
             </span>
           )}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            sounds.tick();
+            setActiveTab("emulators");
+          }}
+          className="px-3.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+          style={
+            activeTab === "emulators"
+              ? {
+                  background: "var(--accent-gradient)",
+                  color: "#fff",
+                }
+              : { color: "var(--text-secondary)" }
+          }
+        >
+          <Gamepad2 className="w-3.5 h-3.5" />
+          <span>{t(lang, "set.tabEmulators")}</span>
         </button>
       </div>
     </div>

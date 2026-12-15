@@ -4,7 +4,7 @@ import { isDeliberateConfirm } from "../lib/confirm";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
-import type { GameEntry, UpdateInfo } from "../types/mango";
+import type { EmulatorSettingsConfig, GameEntry, UpdateInfo } from "../types/mango";
 import { GameBackupsTab } from "./GameBackupsTab";
 import { GameDiagnosticsTab } from "./GameDiagnosticsTab";
 import { GameModsTab } from "./GameModsTab";
@@ -12,6 +12,7 @@ import { AdvancedTab } from "./drawer/AdvancedTab";
 import { DrawerActions } from "./drawer/DrawerActions";
 import { DrawerTabs } from "./drawer/DrawerTabs";
 import { DrawerTitle } from "./drawer/DrawerTitle";
+import { EmulatorGameTab } from "./drawer/EmulatorGameTab";
 import { IniTab } from "./drawer/IniTab";
 import { OverviewTab } from "./drawer/OverviewTab";
 
@@ -41,6 +42,9 @@ interface GameDetailDrawerProps {
   onSaveMeta: (updated: GameEntry) => Promise<void> | void;
   onToggleGlobalGraphics: (enabled: boolean) => void;
   onOpenGlobalGraphics: () => void;
+  emulatorSettings: EmulatorSettingsConfig;
+  onSaveEmulatorOverrides: (overrides: Record<string, unknown> | null) => Promise<void>;
+  onOpenEmulatorSettings: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -67,6 +71,9 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   onSaveMeta,
   onToggleGlobalGraphics,
   onOpenGlobalGraphics,
+  emulatorSettings,
+  onSaveEmulatorOverrides,
+  onOpenEmulatorSettings,
   onToast,
 }) => {
   const asideRef = useRef<HTMLElement | null>(null);
@@ -185,7 +192,14 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
           />
 
           {/* Drawer Tabs */}
-          <DrawerTabs lang={lang} emulated={emulated} tab={tab} setTab={setTab} />
+          <DrawerTabs
+            lang={lang}
+            emulated={emulated}
+            hasMods={Boolean(game.mods_dir)}
+            hasLogs={Boolean(game.logs_dir)}
+            tab={tab}
+            setTab={setTab}
+          />
         </div>
 
         {/* Drawer Body: a tab opens at its top, wherever the one before was scrolled to */}
@@ -209,15 +223,26 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
             />
           )}
 
-          {tab === "ini" && (
-            <IniTab
-              game={game}
-              lang={lang}
-              onClose={onClose}
-              onToggleGlobalGraphics={onToggleGlobalGraphics}
-              onOpenGlobalGraphics={onOpenGlobalGraphics}
-            />
-          )}
+          {tab === "ini" &&
+            (emulated ? (
+              <EmulatorGameTab
+                game={game}
+                lang={lang}
+                emulatorSettings={emulatorSettings}
+                onToggleGlobalGraphics={onToggleGlobalGraphics}
+                onSaveOverrides={onSaveEmulatorOverrides}
+                onOpenEmulatorSettings={onOpenEmulatorSettings}
+                onClose={onClose}
+              />
+            ) : (
+              <IniTab
+                game={game}
+                lang={lang}
+                onClose={onClose}
+                onToggleGlobalGraphics={onToggleGlobalGraphics}
+                onOpenGlobalGraphics={onOpenGlobalGraphics}
+              />
+            ))}
 
           {tab === "mods" && (
             <GameModsTab game={game} lang={lang} onToast={onToast} />

@@ -123,6 +123,41 @@ pub const CEMU: EnginePin = EnginePin {
     vc_runtime: None,
 };
 
+/// Eden v0.2.1 (Clang PGO) for Windows x64, tested with Mango on 2026-12-15: the Switch 1 engine.
+/// Rootless zip; `eden-cli.exe` stays out because Mango drives `eden.exe` in portable `user/` mode.
+pub const EDEN: EnginePin = EnginePin {
+    id: "eden",
+    name: "Eden",
+    version: "0.2.1",
+    file_name: "eden.exe",
+    url: "https://stable.eden-emu.dev/Eden-Windows-v0.2.1-amd64-clang-pgo.zip",
+    size: 36_943_177,
+    sha256: "6C1B53CE325170A026CC0F87098380027DC6170D94BA95F913AAB7596FD097CB",
+    signer: None,
+    archive: Some(Archive { file: "Eden-Windows-v0.2.1-amd64-clang-pgo.zip", root: "", skip: &["eden-cli.exe"] }),
+    vc_runtime: None,
+};
+
+/// Lichii build-650 (PGO) for Windows x64, tested with Mango on 2026-12-15: the Switch 2 engine.
+/// Rootless zip; updater, VC++ redist installer and CLI stay out because Mango manages updates and
+/// drives `lichii.exe` in portable `user/` mode.
+pub const LICHII: EnginePin = EnginePin {
+    id: "lichii",
+    name: "Lichii",
+    version: "build-650",
+    file_name: "lichii.exe",
+    url: "https://github.com/zortos293/Lichii/releases/download/build-650/lichii-windows-x86_64-pgo.zip",
+    size: 101_184_202,
+    sha256: "6F6AF1CD1DC1464008D1144BB4270863EA9E7649DE605E7CEB0981EE2D6E2419",
+    signer: None,
+    archive: Some(Archive {
+        file: "lichii-windows-x86_64-pgo.zip",
+        root: "",
+        skip: &["lichii-updater.exe", "vc_redist.x64.exe", "eden-cli.exe"],
+    }),
+    vc_runtime: None,
+};
+
 /// Written once an engine's archive is unpacked: the SHA-256 of the archive it came from.
 const UNPACKED: &str = "mango-engine.txt";
 
@@ -633,6 +668,28 @@ mod tests {
         assert!(profile.join("saves").join("GAME-BB.sra").is_file());
         assert_eq!(import_previous_saves(Some(profile), &engine_data), 0);
         assert_eq!(import_previous_saves(None, &engine_data), 0);
+    }
+
+    #[test]
+    fn rootless_archives_unpack_safely_for_eden_and_lichii() {
+        let dir = Path::new("engines/lichii");
+        let lichii_arc = LICHII.archive.as_ref().unwrap();
+        assert_eq!(place_in(dir, "lichii.exe", lichii_arc), Some(dir.join("lichii.exe")));
+        assert_eq!(
+            place_in(dir, "plugins/platforms/qwindows.dll", lichii_arc),
+            Some(dir.join("plugins/platforms/qwindows.dll"))
+        );
+        assert_eq!(place_in(dir, "lichii-updater.exe", lichii_arc), None);
+        assert_eq!(place_in(dir, "vc_redist.x64.exe", lichii_arc), None);
+        assert_eq!(place_in(dir, "eden-cli.exe", lichii_arc), None);
+        assert_eq!(place_in(dir, "../escape.exe", lichii_arc), None);
+        assert_eq!(place_in(dir, "plugins/../../escape.dll", lichii_arc), None);
+
+        let eden_dir = Path::new("engines/eden");
+        let eden_arc = EDEN.archive.as_ref().unwrap();
+        assert_eq!(place_in(eden_dir, "eden.exe", eden_arc), Some(eden_dir.join("eden.exe")));
+        assert_eq!(place_in(eden_dir, "eden-cli.exe", eden_arc), None);
+        assert_eq!(place_in(eden_dir, "../escape.exe", eden_arc), None);
     }
 
     /// A downloaded gopher64 (`GOPHER64_EXE`, for instance Mango's own `engines\gopher64`)

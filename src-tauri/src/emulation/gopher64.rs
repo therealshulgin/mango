@@ -53,8 +53,83 @@ pub struct Settings {
     pub upscale: u8,
     pub widescreen: bool,
     pub vsync: bool,
+    pub fullscreen: bool,
+    pub ssaa: bool,
+    pub integer_scaling: bool,
+    pub crt: bool,
+    pub overclock: bool,
+    pub disable_expansion_pak: bool,
+    pub rewind: bool,
+    /// Stick deadzone percentage (0..=30).
+    pub deadzone: u8,
     /// Controllers given to players for this launch; with none, the keyboard plays on port 1.
     pub players: usize,
+}
+
+/// Merges optional sparse per-game overrides onto global `Gopher64Settings`.
+pub fn effective_settings(
+    base: &crate::models::Gopher64Settings,
+    overrides: Option<&Value>,
+) -> crate::models::Gopher64Settings {
+    let Some(obj) = overrides.and_then(Value::as_object) else {
+        return base.clone();
+    };
+    if obj.is_empty() {
+        return base.clone();
+    }
+    let Ok(mut merged) = serde_json::to_value(base) else {
+        return base.clone();
+    };
+    if let Some(target) = merged.as_object_mut() {
+        for (k, v) in obj {
+            target.insert(k.clone(), v.clone());
+        }
+    }
+    serde_json::from_value(merged).unwrap_or_else(|_| base.clone())
+}
+
+/// Resolves Mango's global display + gopher64 settings into concrete launch settings.
+pub fn resolve(
+    cfg: &crate::models::Gopher64Settings,
+    display: &super::Display,
+    players: usize,
+) -> Settings {
+    let upscale = match cfg.upscale.as_str() {
+        "1x" => 1,
+        "2x" => 2,
+        "4x" => 4,
+        "8x" => 8,
+        _ => display.upscale,
+    };
+    let fullscreen = match cfg.fullscreen.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => display.fullscreen,
+    };
+    let widescreen = match cfg.widescreen.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => display.widescreen,
+    };
+    let vsync = match cfg.vsync.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => display.vsync,
+    };
+    Settings {
+        upscale,
+        widescreen,
+        vsync,
+        fullscreen,
+        ssaa: cfg.ssaa,
+        integer_scaling: cfg.integer_scaling,
+        crt: cfg.crt,
+        overclock: cfg.overclock,
+        disable_expansion_pak: cfg.disable_expansion_pak,
+        rewind: cfg.rewind,
+        deadzone: cfg.deadzone.min(30),
+        players,
+    }
 }
 
 /// Internal resolution factor for a screen: the N64's 240 lines brought close to the screen's.
@@ -89,6 +164,19 @@ pub fn patch_config(config: &mut Value, settings: &Settings) -> Result<(), Patch
     video.insert("upscale".into(), json!(settings.upscale));
     video.insert("widescreen".into(), json!(settings.widescreen));
     video.insert("vsync".into(), json!(settings.vsync));
+    video.insert("fullscreen".into(), json!(settings.fullscreen));
+    video.insert("ssaa".into(), json!(settings.ssaa));
+    video.insert("integer_scaling".into(), json!(settings.integer_scaling));
+    video.insert("crt".into(), json!(settings.crt));
+
+    if let Some(emulation) = config.get_mut("emulation").and_then(Value::as_object_mut) {
+        emulation.insert("overclock".into(), json!(settings.overclock));
+        emulation.insert(
+            "disable_expansion_pak".into(),
+            json!(settings.disable_expansion_pak),
+        );
+        emulation.insert("rewind".into(), json!(settings.rewind));
+    }
 
     let input = section(config, "input")?;
     let ports = settings.players.clamp(1, 4);
@@ -97,6 +185,14 @@ pub fn patch_config(config: &mut Value, settings: &Settings) -> Result<(), Patch
         "controller_enabled".into(),
         json!((0..4).map(|port| port < ports).collect::<Vec<_>>()),
     );
+    if let Some(profile) = input
+        .get_mut("input_profiles")
+        .and_then(Value::as_object_mut)
+        .and_then(|p| p.get_mut("default"))
+        .and_then(Value::as_object_mut)
+    {
+        profile.insert("deadzone".into(), json!(settings.deadzone));
+    }
     if let Some(assigned) = input
         .get_mut("controller_assignment")
         .and_then(Value::as_array_mut)
@@ -175,7 +271,20 @@ mod tests {
     }
 
     fn settings(players: usize) -> Settings {
-        Settings { upscale: 8, widescreen: false, vsync: true, players }
+        Settings {
+            upscale: 8,
+            widescreen: false,
+            vsync: true,
+            fullscreen: true,
+            ssaa: false,
+            integer_scaling: false,
+            crt: false,
+            overclock: false,
+            disable_expansion_pak: false,
+            rewind: false,
+            deadzone: 5,
+            players,
+        }
     }
 
     #[test]
@@ -210,13 +319,27 @@ mod tests {
     fn only_mango_s_keys_change() {
         let mut config = config();
         config["future_section"] = json!({"kept": true});
-        config["video"]["crt"] = json!(true);
-        patch_config(&mut config, &settings(1)).unwrap();
+        let mut s = settings(1);
+        s.crt = true;
+        s.ssaa = true;
+        s.integer_scaling = true;
+        s.overclock = true;
+        s.disable_expansion_pak = true;
+        s.rewind = true;
+        s.deadzone = 12;
+        patch_config(&mut config, &s).unwrap();
 
         assert_eq!(config["future_section"], json!({"kept": true}));
         assert_eq!(config["video"]["crt"], json!(true));
+        assert_eq!(config["video"]["ssaa"], json!(true));
+        assert_eq!(config["video"]["integer_scaling"], json!(true));
         assert_eq!(config["video"]["upscale"], json!(8));
         assert_eq!(config["video"]["vsync"], json!(true));
+        assert_eq!(config["video"]["fullscreen"], json!(true));
+        assert_eq!(config["emulation"]["overclock"], json!(true));
+        assert_eq!(config["emulation"]["disable_expansion_pak"], json!(true));
+        assert_eq!(config["emulation"]["rewind"], json!(true));
+        assert_eq!(config["input"]["input_profiles"]["default"]["deadzone"], json!(12));
         assert_eq!(config["ui"], serde_json::from_str::<Value>(CONFIG).unwrap()["ui"]);
     }
 

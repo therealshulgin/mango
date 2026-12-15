@@ -136,6 +136,7 @@ pub async fn add_manual_game(
         offline: false,
         missing_files: false,
         rom: None,
+        emulator_overrides: None,
     });
 
     if !req.name.trim().is_empty() {

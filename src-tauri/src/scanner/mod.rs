@@ -114,6 +114,7 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
         fresh.last_played = old.last_played;
         fresh.hidden = old.hidden;
         fresh.use_global_graphics = old.use_global_graphics;
+        fresh.emulator_overrides = old.emulator_overrides;
         // A console nothing tells any more (its project left the catalog) stays the one known
         if !fresh.manual && known_accent_and_platform(fresh.repo.as_deref(), &fresh.name).is_none() {
             fresh.platform = old.platform.clone();

@@ -5,13 +5,17 @@ import { resolveLang, t, type TranslationKey } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type {
   DiscoveredFolder,
+  EmulatorSettingsConfig,
   GameEntry,
   GlobalGraphicsConfig,
   MangoConfig,
   SystemDiagnostics,
 } from "../types/mango";
 import type { PersistConfig } from "../hooks/useSettingsActions";
+import { mergeEmulatorSettings } from "../lib/emulators";
 import { countActiveGraphicsOverrides } from "../lib/graphics";
+import type { Platform } from "../lib/platforms";
+import { EmulatorsView } from "./EmulatorsView";
 import { GraphicsView } from "./GraphicsView";
 import { ArtworkSection } from "./settings/ArtworkSection";
 import { CatalogUrlSection } from "./settings/CatalogUrlSection";
@@ -23,7 +27,7 @@ import { ScanDirsSection } from "./settings/ScanDirsSection";
 import { SettingsHeader } from "./settings/SettingsHeader";
 import { SystemStrip } from "./settings/SystemStrip";
 
-export type SettingsTab = "general" | "graphics";
+export type SettingsTab = "general" | "graphics" | "emulators";
 
 /** What the keyboard and the controller ask of the window. */
 export interface SettingsWindow {
@@ -39,6 +43,7 @@ interface SettingsModalProps {
   ref?: React.Ref<SettingsWindow>;
   config: MangoConfig;
   initialTab?: SettingsTab;
+  initialEmulatorPlatform?: Platform;
   library: GameEntry[];
   libraryVersion: number;
   fetchingArtwork: boolean;
@@ -53,6 +58,10 @@ interface SettingsModalProps {
   ) => void;
   onChangeGlobalGraphics: (next: GlobalGraphicsConfig) => void;
   onApplyGlobalGraphicsAll: (cfg: GlobalGraphicsConfig) => Promise<void>;
+  onSaveEmulatorSettings: (
+    next: EmulatorSettingsConfig,
+    console?: Platform
+  ) => Promise<void>;
   onToggleGameGlobalGraphics: (gameId: string, enabled: boolean) => Promise<void>;
   onRestoreRemoved: () => void;
   onToast: (msg: string) => void;
@@ -62,6 +71,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   ref,
   config,
   initialTab = "general",
+  initialEmulatorPlatform,
   library,
   libraryVersion,
   fetchingArtwork,
@@ -71,6 +81,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onFetchArtworkNow,
   onChangeGlobalGraphics,
   onApplyGlobalGraphicsAll,
+  onSaveEmulatorSettings,
   onToggleGameGlobalGraphics,
   onRestoreRemoved,
   onToast,
@@ -238,7 +249,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         aria-labelledby="settings-modal-title"
         tabIndex={-1}
         className={`w-full ${
-          activeTab === "graphics" ? "max-w-5xl" : "max-w-2xl"
+          activeTab === "general" ? "max-w-2xl" : "max-w-5xl"
         } max-h-[88vh] rounded-3xl overflow-hidden flex flex-col animate-modal shadow-2xl transition-all duration-200`}
         style={{
           background: "var(--bg-surface)",
@@ -266,6 +277,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onToast={onToast}
               libraryVersion={libraryVersion}
               embedded
+            />
+          ) : activeTab === "emulators" ? (
+            <EmulatorsView
+              lang={lang}
+              settings={mergeEmulatorSettings(config.emulator_settings)}
+              initialPlatform={initialEmulatorPlatform}
+              onSaveSettings={onSaveEmulatorSettings}
+              onToast={onToast}
             />
           ) : (
             <>
@@ -331,7 +350,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         >
           <button
             onClick={() => {
-              if (activeTab === "graphics") {
+              if (activeTab !== "general") {
                 handleClose();
               } else if (!savingRef.current) {
                 goneRef.current = "given up";
@@ -344,8 +363,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               color: "var(--text-secondary)",
             }}
           >
-            {/* A graphics choice is saved as it is made: nothing to cancel there */}
-            {t(lang, activeTab === "graphics" ? "common.close" : "set.cancel")}
+            {/* Graphics and emulator choices are saved as they are made */}
+            {t(lang, activeTab !== "general" ? "common.close" : "set.cancel")}
           </button>
           {activeTab === "general" && (
             <button

@@ -127,6 +127,7 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   FILE_NOT_FOUND: ["err.fileNotFound"],
   PATH_INVALID: ["err.pathInvalid", "path"],
   FILE_WRITE_FAILED: ["err.fileWriteFailed", "path", "detail"],
+  FILE_READ_FAILED: ["err.fileReadFailed", "path", "detail"],
   FILE_READ_ONLY: ["err.fileReadOnly", "path"],
   FILE_IN_USE: ["err.fileInUse", "path", "detail"],
   DELETE_FAILED: ["err.deleteFailed", "path", "detail"],

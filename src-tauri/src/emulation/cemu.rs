@@ -9,7 +9,36 @@
 
 use super::controllers::{self, Controller, Identified};
 use super::{Display, Screen};
+use crate::models::{CemuSettings, GlobalGraphicsConfig};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
+
+/// Merges optional sparse per-game JSON overrides onto global `CemuSettings`.
+pub fn effective_settings(base: &CemuSettings, overrides: Option<&Value>) -> CemuSettings {
+    let Some(obj) = overrides.and_then(Value::as_object) else {
+        return base.clone();
+    };
+    if obj.is_empty() {
+        return base.clone();
+    }
+    let Ok(mut merged) = serde_json::to_value(base) else {
+        return base.clone();
+    };
+    if let Some(target) = merged.as_object_mut() {
+        for (k, v) in obj {
+            target.insert(k.clone(), v.clone());
+        }
+    }
+    serde_json::from_value(merged).unwrap_or_else(|_| base.clone())
+}
+
+pub fn is_fullscreen(cfg: &CemuSettings, display: &Display) -> bool {
+    match cfg.fullscreen.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => display.fullscreen,
+    }
+}
 
 /// Where Cemu keeps everything once this folder is beside its exe: settings, caches and the console's
 /// own storage.
@@ -171,15 +200,78 @@ pub fn console_language(language: &str) -> u8 {
     }
 }
 
-/// Cemu's `settings.xml`: no question asked, nothing written over the picture, nothing sent.
-pub fn settings(display: &Display, screen: &Screen, language: &str) -> String {
+fn filter_index(choice: &str) -> u8 {
+    match choice {
+        "bicubic" => 1,
+        "hermite" => 2,
+        "nearest" => 3,
+        _ => 0,
+    }
+}
+
+/// Cemu's `settings.xml`: no question asked, full video/audio/system tuning driven by Mango.
+pub fn settings_with_options(
+    display: &Display,
+    screen: &Screen,
+    language: &str,
+    cfg: &CemuSettings,
+    global: &GlobalGraphicsConfig,
+) -> String {
+    let fullscreen = is_fullscreen(cfg, display);
     // In full screen, its window opens where the game will be, as large: Cemu shows it half a second
-    let (width, height) = match display.fullscreen {
+    let (width, height) = match fullscreen {
         true => (screen.width, screen.height),
         false => (screen.height * 7 / 10 * 16 / 9, screen.height * 7 / 10),
     };
     let beside = |whole: u32, part: u32| (whole.saturating_sub(part) / 2) as i32;
     let (x, y) = (screen.x + beside(screen.width, width), screen.y + beside(screen.height, height));
+
+    let lang = if cfg.console_language == "global" {
+        language
+    } else {
+        &cfg.console_language
+    };
+    let gfx_api = if cfg.graphics_api == "opengl" { 0 } else { 1 };
+    let vsync = match cfg.vsync.as_str() {
+        "off" => 0,
+        "double" => 1,
+        "triple" => 2,
+        "match" => 3,
+        _ => match global.vsync.as_str() {
+            "off" => 0,
+            "fast" => 2,
+            "on" => 1,
+            _ => u8::from(display.vsync),
+        },
+    };
+    let upscale = filter_index(&cfg.upscale_filter);
+    let downscale = filter_index(&cfg.downscale_filter);
+    let scaling = u8::from(cfg.fullscreen_scaling == "stretch");
+    let overlay_pos = match cfg.fps_overlay.as_str() {
+        "off" => 0,
+        "top_left" => 1,
+        "top_right" => 2,
+        "bottom_left" => 3,
+        "bottom_right" => 4,
+        _ => if matches!(global.perf_overlay.as_str(), "fps" | "full") { 1 } else { 0 },
+    };
+    let overlay_fps = overlay_pos > 0;
+    let audio_api = match cfg.audio_api.as_str() {
+        "xaudio2" => 1,
+        "cubeb" => 3,
+        _ => 0, // DirectSound
+    };
+    let tv_channels = match cfg.audio_channels.as_str() {
+        "mono" => 0,
+        "stereo" => 1,
+        "surround" => 2,
+        _ => match global.audio_channels.as_str() {
+            "5.1" => 2,
+            _ => 1,
+        },
+    };
+    let tv_volume = cfg.volume.min(100);
+
     let mut text = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n");
     let mut set = |key: &str, value: &dyn std::fmt::Display| text.push_str(&format!("<{key}>{value}</{key}>\n"));
     for off in ["use_discord_presence", "fullscreen_menubar", "check_update", "receive_untested_updates", "play_boot_sound", "open_pad"] {
@@ -189,30 +281,45 @@ pub fn settings(display: &Display, screen: &Screen, language: &str) -> String {
     for on in ["vk_warning", "gp_download", "disable_screensaver"] {
         set(on, &true);
     }
-    set("fullscreen", &display.fullscreen);
-    set("console_language", &console_language(language));
+    set("fullscreen", &fullscreen);
+    set("console_language", &console_language(lang));
     set("window_position", &format!("<x>{x}</x><y>{y}</y>"));
     set("window_size", &format!("<x>{width}</x><y>{height}</y>"));
-    // Vulkan, its shaders made beside the game, not while it waits; the picture keeps its shape
     set(
         "Graphic",
         &format!(
-            "\n<api>1</api><VSync>{}</VSync><GX2DrawdoneSync>true</GX2DrawdoneSync><FullscreenScaling>0</FullscreenScaling>\n\
-             <AsyncCompile>true</AsyncCompile><vkAccurateBarriers>true</vkAccurateBarriers>\n\
-             <Overlay><Position>0</Position></Overlay>\n\
+            "\n<api>{gfx_api}</api><VSync>{vsync}</VSync><GX2DrawdoneSync>{}</GX2DrawdoneSync>\
+             <UpscaleFilter>{upscale}</UpscaleFilter><DownscaleFilter>{downscale}</DownscaleFilter>\
+             <FullscreenScaling>{scaling}</FullscreenScaling>\n\
+             <AsyncCompile>{}</AsyncCompile><vkAccurateBarriers>{}</vkAccurateBarriers>\n\
+             <Overlay><Position>{overlay_pos}</Position><FPS>{overlay_fps}</FPS></Overlay>\n\
              <Notification><Position>0</Position><ControllerProfiles>false</ControllerProfiles>\
              <ControllerBattery>false</ControllerBattery><ShaderCompiling>false</ShaderCompiling>\
              <FriendService>false</FriendService></Notification>\n",
-            u8::from(display.vsync)
+            cfg.gx2_drawdone_sync, cfg.async_compile, cfg.accurate_barriers,
         ),
     );
     // Without a device, no sound: "default" follows Windows
     set(
         "Audio",
-        &"\n<api>0</api><delay>2</delay><TVChannels>1</TVChannels><TVVolume>100</TVVolume><TVDevice>default</TVDevice>\n",
+        &format!(
+            "\n<api>{audio_api}</api><delay>2</delay><TVChannels>{tv_channels}</TVChannels>\
+             <TVVolume>{tv_volume}</TVVolume><TVDevice>default</TVDevice>\n"
+        ),
     );
     text.push_str("</content>\n");
     text
+}
+
+#[cfg(test)]
+pub fn settings(display: &Display, screen: &Screen, language: &str) -> String {
+    settings_with_options(
+        display,
+        screen,
+        language,
+        &CemuSettings::default(),
+        &GlobalGraphicsConfig::default(),
+    )
 }
 
 /// The command line of one game: a `.wua`, or the program of an extracted one. It comes last, which a
@@ -296,5 +403,44 @@ mod tests {
         assert!(saves.ends_with(Path::new("portable/mlc01/usr/save/00050000/1019e600")), "{}", saves.display());
         assert_eq!(launch_args("WWHD.wua", true), ["-f", "-g", "WWHD.wua"]);
         assert_eq!(launch_args("WWHD.wua", false), ["-g", "WWHD.wua"]);
+    }
+
+    #[test]
+    fn cemu_full_settings_are_written_to_xml() {
+        let cfg = CemuSettings {
+            fullscreen: "off".into(),
+            graphics_api: "opengl".into(),
+            vsync: "triple".into(),
+            upscale_filter: "bicubic".into(),
+            downscale_filter: "hermite".into(),
+            fullscreen_scaling: "stretch".into(),
+            async_compile: false,
+            accurate_barriers: false,
+            gx2_drawdone_sync: false,
+            fps_overlay: "top_right".into(),
+            audio_api: "cubeb".into(),
+            audio_channels: "surround".into(),
+            volume: 65,
+            console_language: "ja".into(),
+        };
+        let xml = settings_with_options(&DISPLAY, &Screen::default(), "fr", &cfg, &GlobalGraphicsConfig::default());
+        for expected in [
+            "<fullscreen>false</fullscreen>",
+            "<console_language>0</console_language>",
+            "<api>0</api>",
+            "<VSync>2</VSync>",
+            "<UpscaleFilter>1</UpscaleFilter>",
+            "<DownscaleFilter>2</DownscaleFilter>",
+            "<FullscreenScaling>1</FullscreenScaling>",
+            "<AsyncCompile>false</AsyncCompile>",
+            "<vkAccurateBarriers>false</vkAccurateBarriers>",
+            "<GX2DrawdoneSync>false</GX2DrawdoneSync>",
+            "<Position>2</Position><FPS>true</FPS>",
+            "<api>3</api>",
+            "<TVChannels>2</TVChannels>",
+            "<TVVolume>65</TVVolume>",
+        ] {
+            assert!(xml.contains(expected), "missing {expected} in {xml}");
+        }
     }
 }

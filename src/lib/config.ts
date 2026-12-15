@@ -1,4 +1,5 @@
 import type { MangoConfig } from "../types/mango";
+import { DEFAULT_EMULATOR_SETTINGS } from "./emulators";
 import { DEFAULT_GLOBAL_GRAPHICS } from "./graphics";
 
 /** Mango settings before config.json is read, and the values of the fields it lacks. */
@@ -13,6 +14,7 @@ export const DEFAULT_CONFIG: MangoConfig = {
   view_mode: "carousel",
   language: "fr",
   global_graphics: { ...DEFAULT_GLOBAL_GRAPHICS },
+  emulator_settings: { ...DEFAULT_EMULATOR_SETTINGS },
   catalog_url: "",
   show_unprepared: true,
   direct_play: true,

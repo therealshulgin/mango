@@ -1,4 +1,4 @@
-use crate::models::{GameEntry, GlobalGraphicsConfig, MangoConfig};
+use crate::models::{EmulatorSettingsConfig, GameEntry, GlobalGraphicsConfig, MangoConfig};
 use serde_json::Value;
 use std::fs;
 use std::io::Write;
@@ -169,6 +169,7 @@ pub fn default_config() -> MangoConfig {
         view_mode: "carousel".to_string(),
         language: system_language().to_string(),
         global_graphics: GlobalGraphicsConfig::default(),
+        emulator_settings: EmulatorSettingsConfig::default(),
         dump_dirs: Vec::new(),
         recomp_consoles: None,
         emulated_consoles: Vec::new(),

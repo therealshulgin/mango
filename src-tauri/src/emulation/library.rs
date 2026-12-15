@@ -1,9 +1,9 @@
 //! The emulated games of the library: one entry per ROM found in the dump folders, for each
 //! console whose emulation is on.
 
-use super::engine::{self, ARES, CEMU, DOLPHIN, GOPHER64};
+use super::engine::{self, ARES, CEMU, DOLPHIN, EDEN, GOPHER64, LICHII};
 use super::rom::{self, RomHeader};
-use super::{ares, cemu, dolphin, gopher64, snes};
+use super::{ares, cemu, dolphin, eden, gopher64, lichii, snes, switch_ini};
 use crate::dumps::wiiu;
 use crate::models::{AdapterKind, GameEntry, MangoConfig, RomRef};
 use std::collections::{HashMap, HashSet};
@@ -62,8 +62,30 @@ pub const WIIU: Console = Console {
     files: wiiu_files,
 };
 
+pub const SWITCH: Console = Console {
+    platform: "Switch",
+    accent: "#E60012",
+    candidates: crate::dumps::switch_candidates,
+    read: read_switch1,
+    engine_exe: switch1_exe,
+    files: switch1_files,
+};
+
+pub const SWITCH2: Console = Console {
+    platform: "Switch 2",
+    accent: "#FF5733",
+    candidates: crate::dumps::switch_candidates,
+    read: read_switch2,
+    engine_exe: switch2_exe,
+    files: switch2_files,
+};
+
 /// The consoles this system has an engine for.
-pub const CONSOLES: &[&Console] = if cfg!(windows) { &[&N64, &SNES, &GAMECUBE, &WIIU] } else { &[&N64] };
+pub const CONSOLES: &[&Console] = if cfg!(windows) {
+    &[&SWITCH2, &SWITCH, &WIIU, &GAMECUBE, &N64, &SNES]
+} else {
+    &[&N64]
+};
 
 /// What the library takes from a ROM's header.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -144,6 +166,54 @@ fn wiiu_exe() -> PathBuf {
     engine::exe_path(&CEMU)
 }
 
+fn switch1_exe() -> PathBuf {
+    engine::exe_path(&EDEN)
+}
+
+fn switch2_exe() -> PathBuf {
+    engine::exe_path(&LICHII)
+}
+
+fn read_switch_gen(path: &Path, expected_gen: u8, prefix: &str) -> Option<RomId> {
+    let dump = crate::dumps::read_switch_dump(path)?;
+    if dump.generation != expected_gen {
+        return None;
+    }
+    let (id, game_code, name) = if dump.title_id != 0 {
+        let tid_hex = format!("{:016X}", dump.title_id);
+        let known = switch_ini::known_switch_title(dump.title_id).map(str::to_string);
+        (format!("{prefix}-{}", tid_hex.to_ascii_lowercase()), tid_hex, known)
+    } else {
+        // Stable deterministic ID from filename stem when a bare .xci/.nsp carries no title ID
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let digest = <sha2::Sha256 as sha2::Digest>::digest(stem.as_bytes());
+        let short: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+        (format!("{prefix}-{short}"), String::new(), None)
+    };
+    let fallback_name = path
+        .file_name()
+        .map(|n| rom::display_name(&n.to_string_lossy()))
+        .unwrap_or_default();
+    Some(RomId {
+        id,
+        title: fallback_name,
+        game_code,
+        name,
+        disc: 0,
+    })
+}
+
+fn read_switch1(path: &Path) -> Option<RomId> {
+    read_switch_gen(path, 1, "sw1")
+}
+
+fn read_switch2(path: &Path) -> Option<RomId> {
+    read_switch_gen(path, 2, "sw2")
+}
+
 /// An engine's folders for one game, and the arguments that start it.
 pub struct EngineFiles {
     data_dir: Option<PathBuf>,
@@ -191,6 +261,22 @@ fn wiiu_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
         saves_dir: dir.map(|d| cemu::saves_dir(d, &found.rom.game_code)),
         launch_args: cemu::launch_args(&found.path.to_string_lossy(), true),
+    }
+}
+
+fn switch1_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    EngineFiles {
+        data_dir: dir.map(eden::user_dir),
+        saves_dir: dir.map(|d| eden::saves_dir(d, &found.rom.game_code)),
+        launch_args: eden::launch_args(&found.path.to_string_lossy(), true),
+    }
+}
+
+fn switch2_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    EngineFiles {
+        data_dir: dir.map(lichii::user_dir),
+        saves_dir: dir.map(|d| lichii::saves_dir(d, &found.rom.game_code)),
+        launch_args: lichii::launch_args(&found.path.to_string_lossy(), true),
     }
 }
 
@@ -348,6 +434,7 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
             modified: found.stamp.1,
             discs: found.discs.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
         }),
+        emulator_overrides: None,
     }
 }
 
@@ -418,8 +505,8 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
         let Some(path) = game.rom.as_ref().map(|r| PathBuf::from(&r.path)) else {
             return false;
         };
-        // Its file may be there, out of the walk's reach this time
-        game.offline = !path.is_file();
+        // Its file or extracted dump folder may be there, out of the walk's reach this time
+        game.offline = !path.exists();
         // Moved, or its folder renamed: the scan at launch comes before the new folder can be given,
         // and the play time went with the game. An untouched one comes back as it was
         let touched = game.playtime_seconds > 0 || game.manual || game.hidden;

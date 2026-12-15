@@ -66,6 +66,7 @@ export interface MangoConfig {
   view_mode: "carousel" | "grid" | string;
   language: "fr" | "en" | string;
   global_graphics: GlobalGraphicsConfig;
+  emulator_settings?: EmulatorSettingsConfig;
   catalog_url: string;
   show_unprepared: boolean;
   /** A game starts past its project's own screen, where Mango knows how. */
@@ -210,6 +211,8 @@ export interface GameEntry {
   missing_files: boolean;
   /** For `emulated` games: the ROM to play. */
   rom?: RomRef | null;
+  /** Optional per-game emulator setting overrides merged over global emulator settings. */
+  emulator_overrides?: Record<string, unknown> | null;
 }
 
 /** One cover found by the automatic search, sent as soon as it is saved. */
@@ -478,4 +481,203 @@ export interface SaveBackupInfo {
   created_at: string;
   size_bytes: number;
   auto_created: boolean;
+}
+
+export interface LichiiSettings {
+  fullscreen_mode: string;
+  fullscreen: string;
+  resolution_setup: string;
+  aspect_ratio: string;
+  scaling_filter: string;
+  fsr_sharpness: number;
+  anti_aliasing: string;
+  vsync: string;
+  fps_limit: number;
+  nx2_frame_rate_limit: number;
+  hdr_mode: string;
+  hdr_swapchain: string;
+  upscaler: string;
+  nvidia_dlss_quality: string;
+  nvidia_dlss_preset: string;
+  frame_gen: string;
+  frame_gen_type: string;
+  frame_gen_multiplier: number;
+  frame_gen_flyhigh_protect_hud: boolean;
+  frame_gen_flyhigh_precise_motion: boolean;
+  frame_gen_flyhigh_gpu_priority: boolean;
+  perf_overlay: string;
+  gpu_accuracy: string;
+  dma_accuracy: string;
+  max_anisotropy: string;
+  accelerate_astc: string;
+  astc_recompression: string;
+  vram_usage_mode: string;
+  nvdec_emulation: string;
+  frame_pacing_mode: string;
+  use_disk_shader_cache: boolean;
+  use_asynchronous_shaders: boolean;
+  async_presentation: boolean;
+  use_reactive_flushing: boolean;
+  render_thread: boolean;
+  precache_shaders: string;
+  native_async_draws: string;
+  mesh_shaders: string;
+  dyna_state: string;
+  force_max_clock: boolean;
+  nx2_split: string;
+  nx2_fence_batch: boolean;
+  nx2_frames_ahead: string;
+  docked_mode: boolean;
+  language: string;
+  region: string;
+  cpu_accuracy: string;
+  cpu_clock: string;
+  gpu_clock: string;
+  memory_layout: string;
+  use_speed_limit: boolean;
+  speed_limit: number;
+  audio_engine: string;
+  audio_mode: string;
+  volume: number;
+  vibration_enabled: boolean;
+  motion_enabled: boolean;
+}
+
+export interface EdenSettings {
+  backend: string;
+  fullscreen_mode: string;
+  fullscreen: string;
+  resolution_setup: string;
+  aspect_ratio: string;
+  scaling_filter: string;
+  fsr_sharpness: number;
+  anti_aliasing: string;
+  vsync: string;
+  gpu_accuracy: string;
+  dma_accuracy: string;
+  max_anisotropy: string;
+  accelerate_astc: string;
+  astc_recompression: string;
+  vram_usage_mode: string;
+  nvdec_emulation: string;
+  frame_pacing_mode: string;
+  use_disk_shader_cache: boolean;
+  use_asynchronous_shaders: boolean;
+  async_presentation: boolean;
+  use_reactive_flushing: boolean;
+  dyna_state: string;
+  force_max_clock: boolean;
+  gpu_overclock: string;
+  docked_mode: boolean;
+  language: string;
+  region: string;
+  cpu_accuracy: string;
+  cpu_clock: string;
+  memory_layout: string;
+  use_speed_limit: boolean;
+  speed_limit: number;
+  audio_engine: string;
+  audio_mode: string;
+  volume: number;
+  vibration_enabled: boolean;
+  motion_enabled: boolean;
+}
+
+export interface CemuSettings {
+  fullscreen: string;
+  graphics_api: string;
+  vsync: string;
+  upscale_filter: string;
+  downscale_filter: string;
+  fullscreen_scaling: string;
+  async_compile: boolean;
+  accurate_barriers: boolean;
+  gx2_drawdone_sync: boolean;
+  fps_overlay: string;
+  audio_api: string;
+  audio_channels: string;
+  volume: number;
+  console_language: string;
+}
+
+export interface DolphinSettings {
+  fullscreen: string;
+  backend: string;
+  internal_resolution: string;
+  msaa: string;
+  ssaa: boolean;
+  max_anisotropy: string;
+  vsync: string;
+  aspect_ratio: string;
+  widescreen_hack: string;
+  shader_compilation_mode: string;
+  wait_for_shaders: boolean;
+  show_fps: string;
+  hires_textures: boolean;
+  force_true_color: boolean;
+  dual_core: boolean;
+  fast_disc_speed: boolean;
+  enable_cheats: boolean;
+  overclock_enable: boolean;
+  overclock_percent: number;
+  audio_stretch: boolean;
+  volume: number;
+  console_language: string;
+}
+
+export interface Gopher64Settings {
+  fullscreen: string;
+  upscale: string;
+  widescreen: string;
+  vsync: string;
+  ssaa: boolean;
+  integer_scaling: boolean;
+  crt: boolean;
+  overclock: boolean;
+  disable_expansion_pak: boolean;
+  rewind: boolean;
+  deadzone: number;
+}
+
+export interface AresSettings {
+  fullscreen: string;
+  video_driver: string;
+  vsync: string;
+  output: string;
+  aspect_correction: string;
+  color_emulation: boolean;
+  interframe_blending: boolean;
+  overscan: boolean;
+  color_bleed: boolean;
+  deep_black_boost: boolean;
+  pixel_accuracy: boolean;
+  luminance: number;
+  saturation: number;
+  gamma: number;
+  run_ahead: boolean;
+  rewind: boolean;
+  audio_driver: string;
+  audio_volume: number;
+  audio_latency: number;
+  region_prefer: string;
+}
+
+export interface EmulatorSettingsConfig {
+  lichii: LichiiSettings;
+  eden: EdenSettings;
+  cemu: CemuSettings;
+  dolphin: DolphinSettings;
+  gopher64: Gopher64Settings;
+  ares: AresSettings;
+}
+
+export interface EmulatorStatus {
+  console: string;
+  engine_id: string;
+  engine_name: string;
+  version: string;
+  installed: boolean;
+  has_keys?: boolean | null;
+  has_firmware?: boolean | null;
+  config_path: string;
 }

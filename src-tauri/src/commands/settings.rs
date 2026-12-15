@@ -123,20 +123,24 @@ pub async fn apply_global_graphics_all(
     state: State<'_, AppState>,
     override_cfg: Option<GlobalGraphicsConfig>,
 ) -> Result<ApplyGraphicsResult, String> {
-    let cfg = if let Some(c) = override_cfg {
+    let (cfg, full_cfg) = if let Some(c) = override_cfg {
         let mut state_cfg = lock_recover(&state.config);
         let mut updated_cfg = state_cfg.clone();
         updated_cfg.global_graphics = c.clone();
         config::save_config(&updated_cfg)?;
-        *state_cfg = updated_cfg;
-        c
+        *state_cfg = updated_cfg.clone();
+        (c, updated_cfg)
     } else {
-        lock_recover(&state.config).global_graphics.clone()
+        let state_cfg = lock_recover(&state.config).clone();
+        (state_cfg.global_graphics.clone(), state_cfg)
     };
     let snapshot = lock_recover(&state.library).clone();
-    tokio::task::spawn_blocking(move || graphics::apply_to_library(&snapshot, &cfg))
+    let res = tokio::task::spawn_blocking(move || graphics::apply_to_library(&snapshot, &cfg))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // Also immediately sync installed emulators so global graphics changes reach them on disk
+    let _ = crate::emulation::apply_settings_to_installed(&full_cfg, None).await;
+    Ok(res)
 }
 
 #[tauri::command]

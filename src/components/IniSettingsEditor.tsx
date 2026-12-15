@@ -104,11 +104,14 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
     if (game.settings_schema && game.settings_schema.length > 0) {
       return game.settings_schema;
     }
-    if (game.ini_path) {
+    if (
+      game.ini_path &&
+      (game.adapter === "totk_recomp" || game.adapter === "dkb_recomp")
+    ) {
       return buildFallbackSchema(lang);
     }
     return [];
-  }, [game.settings_schema, game.ini_path, lang]);
+  }, [game.settings_schema, game.ini_path, game.adapter, lang]);
 
   useEffect(() => {
     if (!game.ini_path) {

@@ -33,6 +33,7 @@ import { useSetup } from "./hooks/useSetup";
 import { api, baseName, isWebUrl, onPickerAwaited } from "./lib/api";
 import { gameKey, groupCatalog, installedGame, projectOf, recompOf } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
+import { mergeEmulatorSettings } from "./lib/emulators";
 import { follow } from "./lib/follow";
 import { skipsProjectScreen } from "./lib/direct";
 import { isNintendoPad } from "./lib/gamepad";
@@ -45,6 +46,7 @@ import {
   playHints,
   recompConsoles,
   shownPlatforms,
+  type Platform,
   type PlatformFilterValue,
 } from "./lib/platforms";
 import { sounds } from "./lib/sounds";
@@ -112,6 +114,9 @@ export default function App() {
   const [prepareGameId, setPrepareGameId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [settingsEmulatorPlatform, setSettingsEmulatorPlatform] = useState<
+    Platform | undefined
+  >(undefined);
   const settingsRef = useRef<SettingsWindow | null>(null);
   const closeSettings = useCallback(() => settingsRef.current?.close(), []);
   const [updatesOpen, setUpdatesOpen] = useState(false);
@@ -406,6 +411,7 @@ export default function App() {
     handleFetchArtworkFromSettings,
     handleGlobalGraphicsChange,
     handleApplyGlobalGraphicsAll,
+    handleSaveEmulatorSettings,
   } = useSettingsActions({
     configLoadedRef,
     configRef,
@@ -863,6 +869,24 @@ export default function App() {
               setSettingsTab("graphics");
               setSettingsOpen(true);
             }}
+            emulatorSettings={mergeEmulatorSettings(config.emulator_settings)}
+            onSaveEmulatorOverrides={async (overrides) => {
+              try {
+                const refreshed = await api.setGameEmulatorOverrides(
+                  detailGame.id,
+                  overrides
+                );
+                updateLib(refreshed);
+                showToast(t(lang, "toast.changesSaved"));
+              } catch (e) {
+                showToast(formatBackendError(lang, e));
+              }
+            }}
+            onOpenEmulatorSettings={() => {
+              setSettingsEmulatorPlatform(detailGame.platform as Platform);
+              setSettingsTab("emulators");
+              setSettingsOpen(true);
+            }}
             onToast={showToast}
           />
         </WindowBoundary>
@@ -921,6 +945,7 @@ export default function App() {
           ref={settingsRef}
           config={config}
           initialTab={settingsTab}
+          initialEmulatorPlatform={settingsEmulatorPlatform}
           library={library}
           libraryVersion={libraryVersion}
           fetchingArtwork={fetchingArtwork}
@@ -937,6 +962,7 @@ export default function App() {
           onFetchArtworkNow={handleFetchArtworkFromSettings}
           onChangeGlobalGraphics={handleGlobalGraphicsChange}
           onApplyGlobalGraphicsAll={handleApplyGlobalGraphicsAll}
+          onSaveEmulatorSettings={handleSaveEmulatorSettings}
           onToggleGameGlobalGraphics={handleToggleGameGlobalGraphics}
           onRestoreRemoved={async () => {
             try {

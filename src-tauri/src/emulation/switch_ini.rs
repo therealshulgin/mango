@@ -1,0 +1,870 @@
+//! Shared INI, keys/firmware sync, title lookup, and SDL controller configuration for Switch 1
+//! (Eden) and Switch 2 (Lichii).
+//!
+//! Both Eden v0.2.1 and Lichii build-650 share the yuzu/CSimpleIniA `qt-config.ini` format:
+//! - No spaces around `=` (`key=value`).
+//! - Spaces in section/key names are `%20`-encoded (`[Data%20Storage]`).
+//! - EVERY setting MUST carry `<key>\default=false` alongside `<key>=<value>`, otherwise the
+//!   emulator ignores the value and resets it to its C++ default.
+//! - Per-game configs live in `<user>/config/custom/<16-HEX-UPPER>.ini` and require all three
+//!   lines: `<key>\use_global=false`, `<key>\default=false`, and `<key>=<value>`.
+
+use super::controllers::{self, Controller, Identified};
+use super::sdl::Pad;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Special characters that cause CSimpleIniA / `Config::AdjustOutputString` to quote a value.
+const SPECIAL_CHARS: &[char] = &[
+    '!', '#', '$', '%', '^', '&', '*', '|', ';', '\'', '"', ',', '<', '>', '?', '`', '~', '=',
+];
+
+/// Wraps `value` in double quotes when it contains any special character, matching Lichii & Eden.
+pub fn format_ini_value(value: &str) -> String {
+    let normalized = value.replace('\\', "/");
+    if normalized.chars().any(|c| SPECIAL_CHARS.contains(&c)) {
+        format!("\"{normalized}\"")
+    } else {
+        normalized
+    }
+}
+
+/// Section-preserving Qt/CSimpleIniA editor for `qt-config.ini` and `custom/<TID>.ini`.
+#[derive(Debug, Clone, Default)]
+pub struct QtIni {
+    /// Ordered sections: `(section_name, lines)`. `section_name == ""` holds preamble lines.
+    sections: Vec<(String, Vec<String>)>,
+}
+
+impl QtIni {
+    pub fn parse(text: &str) -> Self {
+        let mut sections: Vec<(String, Vec<String>)> = Vec::new();
+        let mut current = String::new();
+        let mut lines: Vec<String> = Vec::new();
+
+        for raw_line in text.lines() {
+            let trimmed = raw_line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2 {
+                if !current.is_empty() || !lines.is_empty() {
+                    sections.push((current, lines));
+                }
+                current = trimmed[1..trimmed.len() - 1].to_string();
+                lines = Vec::new();
+            } else {
+                lines.push(raw_line.trim_end_matches('\r').to_string());
+            }
+        }
+        if !current.is_empty() || !lines.is_empty() {
+            sections.push((current, lines));
+        }
+        Self { sections }
+    }
+
+    pub fn load_or_empty(path: &Path) -> Self {
+        match fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text),
+            Err(_) => Self::default(),
+        }
+    }
+
+    /// Sets a single raw `key=value` inside `[section]` without touching `\default`.
+    pub fn set_raw(&mut self, section: &str, key: &str, value: &str) {
+        let formatted = format_ini_value(value);
+        let new_line = format!("{key}={formatted}");
+        let lines = self.section_lines_mut(section);
+        let mut replaced = false;
+        for line in lines.iter_mut() {
+            if let Some((k, _)) = line.split_once('=') {
+                if k.trim() == key {
+                    *line = new_line.clone();
+                    replaced = true;
+                    break;
+                }
+            }
+        }
+        if !replaced {
+            // Insert before trailing blank lines inside the section for tidy formatting
+            let pos = lines
+                .iter()
+                .rposition(|l| !l.trim().is_empty())
+                .map_or(0, |i| i + 1);
+            lines.insert(pos, new_line);
+        }
+    }
+
+    /// Sets a global setting: writes `<key>\default=false` AND `<key>=<value>`.
+    pub fn set_global(&mut self, section: &str, key: &str, value: &str) {
+        self.set_raw(section, &format!("{key}\\default"), "false");
+        self.set_raw(section, key, value);
+    }
+
+    /// Sets a per-game override in `custom/<TITLEID>.ini`: writes `use_global=false`,
+    /// `default=false`, and `<key>=<value>`.
+    pub fn set_custom(&mut self, section: &str, key: &str, value: &str) {
+        self.set_raw(section, &format!("{key}\\use_global"), "false");
+        self.set_raw(section, &format!("{key}\\default"), "false");
+        self.set_raw(section, key, value);
+    }
+
+    /// Reads the raw string value for `(section, key)` (stripping optional surrounding quotes).
+    pub fn get(&self, section: &str, key: &str) -> Option<String> {
+        let (_, lines) = self.sections.iter().find(|(s, _)| s == section)?;
+        for line in lines {
+            if let Some((k, v)) = line.split_once('=') {
+                if k.trim() == key {
+                    let v = v.trim();
+                    let unquoted = v
+                        .strip_prefix('"')
+                        .and_then(|s| s.strip_suffix('"'))
+                        .unwrap_or(v);
+                    return Some(unquoted.to_string());
+                }
+            }
+        }
+        None
+    }
+
+    fn section_lines_mut(&mut self, section: &str) -> &mut Vec<String> {
+        if let Some(pos) = self.sections.iter().position(|(s, _)| s == section) {
+            return &mut self.sections[pos].1;
+        }
+        self.sections.push((section.to_string(), Vec::new()));
+        &mut self.sections.last_mut().expect("just pushed").1
+    }
+
+    pub fn render(&self) -> String {
+        let mut out = String::new();
+        for (idx, (section, lines)) in self.sections.iter().enumerate() {
+            if !section.is_empty() {
+                if idx > 0 && !out.ends_with("\n\n") {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push('\n');
+                }
+                out.push('[');
+                out.push_str(section);
+                out.push_str("]\n");
+            }
+            // Trim trailing empty lines so sections stay cleanly separated
+            let end = lines
+                .iter()
+                .rposition(|l| !l.trim().is_empty())
+                .map_or(0, |i| i + 1);
+            for line in &lines[..end] {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        out
+    }
+}
+
+/// Converts UI FSR sharpness percentage (`0..=100`, 100 = sharpest) to Lichii/Eden's inverted
+/// `fsr_sharpening_slider` (`0..=200`, 0 = 100% sharp, 200 = 0% sharp).
+pub fn fsr_sharpness_to_raw(percent: u8) -> u16 {
+    let clamped = u16::from(percent.min(100));
+    200 - 2 * clamped
+}
+
+pub fn resolution_setup_index(choice: &str, global_res: &str) -> u8 {
+    let effective = if choice == "global" {
+        match global_res {
+            "720p" => "1x",
+            "1080p" => "1x",
+            "1440p" | "3440x1440" | "5120x1440" => "1.5x",
+            "2160p" => "2x",
+            _ => "1x",
+        }
+    } else {
+        choice
+    };
+    match effective {
+        "0.25x" => 0,
+        "0.5x" => 1,
+        "0.75x" => 2,
+        "1x" => 3,
+        "1.25x" => 4,
+        "1.5x" => 5,
+        "2x" => 6,
+        "3x" => 7,
+        "4x" => 8,
+        "5x" => 9,
+        "6x" => 10,
+        _ => 3,
+    }
+}
+
+pub fn aspect_ratio_index(choice: &str, global_aspect: &str) -> u8 {
+    let effective = if choice == "global" {
+        match global_aspect {
+            "16:9" => "16:9",
+            "16:10" => "16:10",
+            "21:9" | "32:9" => "21:9",
+            "auto" => "stretch",
+            _ => "16:9",
+        }
+    } else {
+        choice
+    };
+    match effective {
+        "4:3" => 1,
+        "21:9" => 2,
+        "16:10" => 3,
+        "stretch" => 4,
+        _ => 0,
+    }
+}
+
+pub fn fullscreen_mode_index(choice: &str, global_display: &str) -> u8 {
+    let effective = if choice == "global" {
+        if global_display == "fullscreen" {
+            "exclusive"
+        } else {
+            "borderless"
+        }
+    } else {
+        choice
+    };
+    u8::from(effective == "exclusive")
+}
+
+pub fn wants_fullscreen(choice: &str, global_display: &str) -> bool {
+    match choice {
+        "on" => true,
+        "off" => false,
+        _ => global_display != "windowed",
+    }
+}
+
+pub fn vsync_mode_index(choice: &str, global_vsync: &str) -> u8 {
+    let effective = if choice == "global" {
+        match global_vsync {
+            "off" => "off",
+            "fast" => "mailbox",
+            "on" => "fifo",
+            _ => "fifo",
+        }
+    } else {
+        choice
+    };
+    match effective {
+        "off" | "immediate" => 0,
+        "mailbox" => 1,
+        "fifo_relaxed" => 3,
+        _ => 2,
+    }
+}
+
+pub fn anisotropy_index(choice: &str, global_aniso: &str) -> u8 {
+    let effective = if choice == "global" {
+        match global_aniso {
+            "4" => "4x",
+            "8" => "8x",
+            "16" => "16x",
+            _ => "auto",
+        }
+    } else {
+        choice
+    };
+    match effective {
+        "default" => 1,
+        "2x" => 2,
+        "4x" => 3,
+        "8x" => 4,
+        "16x" => 5,
+        _ => 0,
+    }
+}
+
+pub fn language_index(choice: &str, global_lang: &str, app_lang: &str) -> u8 {
+    let raw = if choice == "global" {
+        if global_lang == "game" {
+            app_lang
+        } else {
+            global_lang
+        }
+    } else {
+        choice
+    };
+    match raw {
+        "ja" => 0,
+        "en-US" => 1,
+        "fr" => 2,
+        "de" => 3,
+        "it" => 4,
+        "es" => 5,
+        "zh" => 6,
+        "ko" => 7,
+        "nl" => 8,
+        "pt" => 9,
+        "ru" => 10,
+        "en-GB" => 12,
+        "fr-CA" => 13,
+        "pl" => 18,
+        "en" => 1,
+        _ => match raw.split('-').next().unwrap_or("") {
+            "ja" => 0,
+            "fr" => 2,
+            "de" => 3,
+            "it" => 4,
+            "es" => 5,
+            "zh" => 6,
+            "ko" => 7,
+            "nl" => 8,
+            "pt" => 9,
+            "ru" => 10,
+            _ => 1,
+        },
+    }
+}
+
+pub fn region_index(choice: &str) -> u8 {
+    match choice {
+        "japan" => 0,
+        "usa" => 1,
+        "europe" => 2,
+        "australia" => 3,
+        "china" => 4,
+        "korea" => 5,
+        "taiwan" => 6,
+        _ => 2,
+    }
+}
+
+pub fn audio_mode_index(choice: &str, global_audio: &str) -> u8 {
+    let effective = if choice == "global" {
+        match global_audio {
+            "stereo" => "stereo",
+            "5.1" => "surround",
+            _ => "stereo",
+        }
+    } else {
+        choice
+    };
+    match effective {
+        "mono" => 0,
+        "surround" => 2,
+        _ => 1,
+    }
+}
+
+pub fn cpu_accuracy_index(choice: &str) -> u8 {
+    match choice {
+        "accurate" => 1,
+        "unsafe" => 2,
+        "paranoid" => 3,
+        _ => 0,
+    }
+}
+
+pub fn memory_layout_index(choice: &str) -> u8 {
+    match choice {
+        "6gb" => 1,
+        "8gb" => 2,
+        "10gb" => 3,
+        "12gb" => 4,
+        _ => 0,
+    }
+}
+
+pub fn dma_accuracy_index(choice: &str) -> u8 {
+    match choice {
+        "unsafe" => 1,
+        "safe" => 2,
+        _ => 0,
+    }
+}
+
+pub fn astc_decode_index(choice: &str) -> u8 {
+    match choice {
+        "cpu" => 0,
+        "cpu_async" => 2,
+        _ => 1,
+    }
+}
+
+pub fn astc_recompression_index(choice: &str) -> u8 {
+    match choice {
+        "uncompressed" => 0,
+        "bc1" => 1,
+        _ => 2,
+    }
+}
+
+pub fn vram_usage_index(choice: &str) -> u8 {
+    u8::from(choice == "aggressive")
+}
+
+pub fn nvdec_index(choice: &str) -> u8 {
+    match choice {
+        "off" => 0,
+        "cpu" => 1,
+        _ => 2,
+    }
+}
+
+pub fn frame_pacing_index(choice: &str) -> u8 {
+    match choice {
+        "30" => 1,
+        "60" => 2,
+        "90" => 3,
+        "120" => 4,
+        _ => 0,
+    }
+}
+
+pub fn dyna_state_index(choice: &str) -> u8 {
+    match choice {
+        "disabled" => 0,
+        "eds1" => 1,
+        "eds3" => 3,
+        _ => 2,
+    }
+}
+
+pub fn bool_str(b: bool) -> &'static str {
+    if b { "true" } else { "false" }
+}
+
+/// Zeroes bytes 2 and 3 (chars 4..8) of a 32-hex SDL GUID, matching `SDLDriver::GetGUID` in
+/// Lichii & Eden (`memset(data + 2, 0, 2)`).
+pub fn zero_sdl_guid_crc(guid: &str) -> Option<String> {
+    let clean = guid.trim().to_ascii_lowercase();
+    if clean.len() != 32 || !clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!("{}0000{}", &clean[..4], &clean[8..]))
+}
+
+fn pad_field<'a>(mapping: &'a str, name: &str) -> Option<&'a str> {
+    mapping
+        .split(',')
+        .filter_map(|f| f.split_once(':'))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.trim())
+}
+
+/// Translates one SDL gamepad mapping token (`b1`, `h0.1`, `a4`, `+a4`) into a Lichii/Eden
+/// `engine:sdl` ParamPackage string.
+fn sdl_token_to_param(guid: &str, port: usize, token: &str) -> Option<String> {
+    let token = token.trim().trim_end_matches('~');
+    if let Some(btn) = token.strip_prefix('b') {
+        let idx: u32 = btn.parse().ok()?;
+        return Some(format!("engine:sdl,button:{idx},port:{port},guid:{guid}"));
+    }
+    if let Some(hat) = token.strip_prefix('h') {
+        let (h, mask) = hat.split_once('.')?;
+        let h: u32 = h.parse().ok()?;
+        let dir = match mask {
+            "1" => "up",
+            "2" => "right",
+            "4" => "down",
+            "8" => "left",
+            _ => return None,
+        };
+        return Some(format!(
+            "engine:sdl,direction:{dir},port:{port},guid:{guid},hat:{h}"
+        ));
+    }
+    let (invert, rest) = match token.as_bytes().first()? {
+        b'-' => ("-", &token[1..]),
+        b'+' => ("+", &token[1..]),
+        _ => ("+", token),
+    };
+    let axis: u32 = rest.strip_prefix('a')?.parse().ok()?;
+    Some(format!(
+        "engine:sdl,invert:{invert},port:{port},guid:{guid},axis:{axis},threshold:0.500000"
+    ))
+}
+
+fn sdl_axis_index(token: &str) -> Option<(u32, &'static str)> {
+    let inverted = token.ends_with('~');
+    let clean = token.trim().trim_end_matches('~').trim_start_matches(['+', '-']);
+    let idx: u32 = clean.strip_prefix('a')?.parse().ok()?;
+    Some((idx, if inverted { "-" } else { "+" }))
+}
+
+/// Writes `[Controls]` global settings and auto-configures `player_0..3` from SDL3 pads or Windows
+/// HID controllers. Preserves existing manual controller bindings when no pad is connected.
+pub fn write_controls(
+    ini: &mut QtIni,
+    plugged: &[Controller],
+    sdl_pads: &[Pad],
+    docked_mode: bool,
+    vibration_enabled: bool,
+    motion_enabled: bool,
+) {
+    ini.set_global("Controls", "vibration_enabled", bool_str(vibration_enabled));
+    ini.set_global("Controls", "motion_enabled", bool_str(motion_enabled));
+    ini.set_global("Controls", "controller_navigation", "true");
+    // Ensure Player 0 is Pro Controller (0) when docked; Handheld (4) forces docked mode OFF!
+    let p0_type = if docked_mode { "0" } else { "0" };
+    ini.set_global("Controls", "player_0_type", p0_type);
+    ini.set_global("Controls", "player_0_connected", "true");
+
+    // Prefer live SDL3 probe mappings (exact joystick indices + covers Xbox, Switch Pro, DualSense)
+    let mut configured: Vec<(String, usize, Option<String>)> = Vec::new();
+    let mut guid_counts: HashMap<String, usize> = HashMap::new();
+
+    if !sdl_pads.is_empty() {
+        for pad in sdl_pads.iter().take(4) {
+            let raw_guid = pad.device.split('/').next().unwrap_or("");
+            if let Some(guid) = zero_sdl_guid_crc(raw_guid) {
+                let port = *guid_counts.get(&guid).unwrap_or(&0);
+                guid_counts.insert(guid.clone(), port + 1);
+                let map = (!pad.mapping.is_empty()).then(|| pad.mapping.clone());
+                configured.push((guid, port, map));
+            }
+        }
+    } else {
+        // Pure-Win32 fallback when no SDL3.dll was probed: HID Nintendo/Sony pads via SDL2 GUID
+        for id in controllers::identified(plugged).into_iter().take(4) {
+            if let Identified::Sdl { guid, .. } = id {
+                if let Some(zeroed) = zero_sdl_guid_crc(&guid) {
+                    let port = *guid_counts.get(&zeroed).unwrap_or(&0);
+                    guid_counts.insert(zeroed.clone(), port + 1);
+                    configured.push((zeroed, port, None));
+                }
+            }
+        }
+    }
+
+    if configured.is_empty() {
+        // Keep any existing user controller bindings untouched; keyboard defaults remain active.
+        return;
+    }
+
+    // Standard HIDAPI layout fallback (Switch Pro / DualSense / standard gamepad)
+    const FALLBACK_MAPPING: &str = "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b11";
+
+    // Nintendo positional mapping: Switch A = East (SDL `b`), Switch B = South (SDL `a`),
+    // Switch X = North (SDL `y`), Switch Y = West (SDL `x`)
+    const BUTTON_MAP: [(&str, &str); 22] = [
+        ("button_a", "b"),
+        ("button_b", "a"),
+        ("button_x", "y"),
+        ("button_y", "x"),
+        ("button_lstick", "leftstick"),
+        ("button_rstick", "rightstick"),
+        ("button_l", "leftshoulder"),
+        ("button_r", "rightshoulder"),
+        ("button_zl", "lefttrigger"),
+        ("button_zr", "righttrigger"),
+        ("button_plus", "start"),
+        ("button_minus", "back"),
+        ("button_dleft", "dpleft"),
+        ("button_dup", "dpup"),
+        ("button_dright", "dpright"),
+        ("button_ddown", "dpdown"),
+        ("button_slleft", "leftshoulder"),
+        ("button_srleft", "rightshoulder"),
+        ("button_home", "guide"),
+        ("button_screenshot", "misc1"),
+        ("button_slright", "leftshoulder"),
+        ("button_srright", "rightshoulder"),
+    ];
+
+    for (player, (guid, port, mapping_opt)) in configured.iter().enumerate() {
+        let prefix = format!("player_{player}_");
+        let mapping = mapping_opt.as_deref().unwrap_or(FALLBACK_MAPPING);
+        ini.set_global("Controls", &format!("{prefix}connected"), "true");
+        ini.set_global("Controls", &format!("{prefix}type"), "0");
+        ini.set_global(
+            "Controls",
+            &format!("{prefix}vibration_enabled"),
+            bool_str(vibration_enabled),
+        );
+
+        for (ini_btn, sdl_name) in BUTTON_MAP {
+            let token = pad_field(mapping, sdl_name)
+                .or_else(|| pad_field(FALLBACK_MAPPING, sdl_name));
+            if let Some(param) = token.and_then(|t| sdl_token_to_param(guid, *port, t)) {
+                ini.set_global("Controls", &format!("{prefix}{ini_btn}"), &param);
+            }
+        }
+
+        let (lx, lix) = pad_field(mapping, "leftx")
+            .and_then(sdl_axis_index)
+            .unwrap_or((0, "+"));
+        let (ly, liy) = pad_field(mapping, "lefty")
+            .and_then(sdl_axis_index)
+            .unwrap_or((1, "+"));
+        let (rx, rix) = pad_field(mapping, "rightx")
+            .and_then(sdl_axis_index)
+            .unwrap_or((2, "+"));
+        let (ry, riy) = pad_field(mapping, "righty")
+            .and_then(sdl_axis_index)
+            .unwrap_or((3, "+"));
+
+        let lstick = format!(
+            "engine:sdl,axis_x:{lx},axis_y:{ly},invert_x:{lix},invert_y:{liy},deadzone:0.150000,range:0.950000,port:{port},guid:{guid}"
+        );
+        let rstick = format!(
+            "engine:sdl,axis_x:{rx},axis_y:{ry},invert_x:{rix},invert_y:{riy},deadzone:0.150000,range:0.950000,port:{port},guid:{guid}"
+        );
+        ini.set_global("Controls", &format!("{prefix}lstick"), &lstick);
+        ini.set_global("Controls", &format!("{prefix}rstick"), &rstick);
+
+        let motion = format!("engine:sdl,motion:0,port:{port},guid:{guid}");
+        ini.set_global("Controls", &format!("{prefix}motionleft"), &motion);
+        ini.set_global("Controls", &format!("{prefix}motionright"), &motion);
+    }
+
+    // Disconnect unused players 1..3 cleanly
+    for player in configured.len()..4 {
+        if player > 0 {
+            ini.set_global("Controls", &format!("player_{player}_connected"), "false");
+        }
+    }
+}
+
+/// Checks whether `prod.keys` is present in `<user_dir>/keys/`.
+pub fn has_keys(user_dir: &Path) -> bool {
+    user_dir.join("keys").join("prod.keys").is_file()
+}
+
+/// Checks whether at least one firmware `.nca` is registered in `<user_dir>/nand/system/Contents/registered/`.
+pub fn has_firmware(user_dir: &Path) -> bool {
+    let dir = user_dir
+        .join("nand")
+        .join("system")
+        .join("Contents")
+        .join("registered");
+    fs::read_dir(dir)
+        .ok()
+        .is_some_and(|mut entries| entries.any(|e| e.is_ok()))
+}
+
+/// Auto-syncs missing Switch keys (`prod.keys`, `title.keys`, `console.keys`, `key_retail.bin`)
+/// and firmware NCAs into `<user_dir>` from `dump_dirs` or existing emulator installs in AppData.
+/// Never overwrites existing files in `<user_dir>`.
+pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appdata_dir: &str) {
+    let dest_keys = user_dir.join("keys");
+    let _ = fs::create_dir_all(&dest_keys);
+
+    let key_files = ["prod.keys", "title.keys", "console.keys", "key_retail.bin"];
+    let mut key_sources: Vec<PathBuf> = Vec::new();
+
+    if let Some(appdata) = dirs::config_dir() {
+        // Preferred emulator's own AppData first (e.g. %APPDATA%\lichii or %APPDATA%\eden)
+        key_sources.push(appdata.join(prefer_appdata_dir).join("keys"));
+        for (folder, sub) in [
+            ("lichii", "keys"),
+            ("eden", "keys"),
+            ("Ryujinx", "system"),
+            ("citron", "keys"),
+            ("sudachi", "keys"),
+            ("suyu", "keys"),
+            ("yuzu", "keys"),
+        ] {
+            let p = appdata.join(folder).join(sub);
+            if !key_sources.contains(&p) {
+                key_sources.push(p);
+            }
+        }
+    }
+    for dir in dump_dirs {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            key_sources.push(p.clone());
+            key_sources.push(p.join("keys"));
+        }
+    }
+
+    for name in key_files {
+        let target = dest_keys.join(name);
+        if target.is_file() {
+            continue;
+        }
+        for src_dir in &key_sources {
+            let candidate = src_dir.join(name);
+            if candidate.is_file() {
+                let _ = fs::copy(&candidate, &target);
+                break;
+            }
+        }
+    }
+
+    // Firmware NCAs: copy once from existing Lichii/Eden/yuzu NAND if target has none
+    if !has_firmware(user_dir) {
+        if let Some(appdata) = dirs::config_dir() {
+            let mut fw_sources = vec![appdata
+                .join(prefer_appdata_dir)
+                .join("nand")
+                .join("system")
+                .join("Contents")
+                .join("registered")];
+            for folder in ["lichii", "eden", "citron", "sudachi", "suyu", "yuzu"] {
+                let p = appdata
+                    .join(folder)
+                    .join("nand")
+                    .join("system")
+                    .join("Contents")
+                    .join("registered");
+                if !fw_sources.contains(&p) {
+                    fw_sources.push(p);
+                }
+            }
+            let dest_fw = user_dir
+                .join("nand")
+                .join("system")
+                .join("Contents")
+                .join("registered");
+            for src in fw_sources {
+                if !src.is_dir() {
+                    continue;
+                }
+                let Ok(entries) = fs::read_dir(&src) else {
+                    continue;
+                };
+                let items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+                if items.is_empty() {
+                    continue;
+                }
+                if fs::create_dir_all(&dest_fw).is_ok() {
+                    for item in items {
+                        if let Some(name) = item.file_name() {
+                            let dst = dest_fw.join(name);
+                            if item.is_file() && !dst.exists() {
+                                let _ = fs::copy(&item, &dst);
+                            } else if item.is_dir() && !dst.exists() {
+                                let _ = copy_dir_shallow(&item, &dst);
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+}
+
+fn copy_dir_shallow(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)?.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            fs::copy(&p, dst.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Looks up a clean game title for known Switch 1 and Switch 2 Title IDs.
+pub fn known_switch_title(title_id: u64) -> Option<&'static str> {
+    match title_id {
+        0x0400_74A0_1BF1_2000 => Some("Donkey Kong Bananza"),
+        0x0400_7720_1BE5_0000 => Some("Kirby Air Riders"),
+        0x0400_D420_1C6E_A000 => Some("Mario Tennis Fever"),
+        0x0400_E880_25B1_A000 => Some("Star Fox"),
+        0x0400_7EF0_1F8A_E000 => Some("Fire Emblem: Fortune's Weave"),
+        0x0400_C3F0_0006_E000 => Some("Mario Kart World"),
+        0x0400_8E00_1F09_8000 => Some("Nintendo Switch Sports Resort"),
+        0x0400_A3A0_1EE4_C000 => Some("Pokémon Pokopia"),
+        0x0400_41E0_212A_E000 => Some("Fast Fusion"),
+        0x0400_8A90_274E_C000 => Some("Minecraft: Nintendo Switch 2 Edition"),
+        0x0400_57C0_2159_A000 => Some("Nintendo Switch 2 Welcome Tour"),
+        0x0400_4860_24DE_C000 => Some("The Legend of Zelda: Ocarina of Time"),
+        0x0400_2450_21D2_C000 => Some("Yoshi and the Mysterious Book"),
+        0x0400_DDB0_2064_8000 => Some("Cyberpunk 2077: Ultimate Edition"),
+        0x0400_32B0_23CA_4000 => Some("Orbitals"),
+        0x0400_9210_25B3_2000 => Some("Sonic Frontiers: Nintendo Switch 2 Edition"),
+        0x0400_3F40_232D_E000 => Some("Hyrule Warriors: Age of Imprisonment"),
+        0x0400_1510_0B51_4001 => Some("Super Mario Bros. Wonder - Switch 2 Edition"),
+        0x0400_4D30_0C5A_E001 => Some("Kirby and the Forgotten Land - Switch 2 Edition"),
+        0x0400_F2C0_115B_6001 => Some("The Legend of Zelda: Tears of the Kingdom - Switch 2 Edition"),
+        0x0400_FF50_0E34_A001 => Some("Xenoblade Chronicles: Definitive Edition - Switch 2 Edition"),
+        0x0400_E950_0403_8001 => Some("Xenoblade Chronicles 2 - Switch 2 Edition"),
+        0x0400_4530_19AA_8001 => Some("Xenoblade Chronicles X - Switch 2 Edition"),
+        0x0100_0000_0001_0000 => Some("Super Mario Odyssey"),
+        0x0100_7EF0_0011_E000 => Some("The Legend of Zelda: Breath of the Wild"),
+        0x0100_F2C0_115B_6000 => Some("The Legend of Zelda: Tears of the Kingdom"),
+        0x0100_6BB0_0C6F_0000 => Some("The Legend of Zelda: Link's Awakening"),
+        0x0100_2DA0_1348_4000 => Some("The Legend of Zelda: Skyward Sword HD"),
+        0x0100_1520_0002_2000 => Some("Mario Kart 8 Deluxe"),
+        0x0100_1510_0B51_4000 => Some("Super Mario Bros. Wonder"),
+        0x0100_EA80_032E_A000 => Some("New Super Mario Bros. U Deluxe"),
+        0x0100_4D30_0C5A_E000 => Some("Kirby and the Forgotten Land"),
+        0x0100_6A80_0016_E000 => Some("Super Smash Bros. Ultimate"),
+        0x0100_6F80_0232_6000 => Some("Animal Crossing: New Horizons"),
+        0x0100_19A0_1E2F_2000 => Some("Metroid Prime 4: Beyond"),
+        0x0100_C250_0FC2_0000 => Some("Splatoon 3"),
+        0x0100_6D00_17F7_A000 => Some("Mario & Luigi: Brothership"),
+        0x0100_F430_08C4_4000 => Some("Pokémon Legends: Z-A"),
+        0x0100_1F50_10DF_A000 => Some("Pokémon Legends: Arceus"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qt_ini_writes_default_false_and_preserves_unknown_sections() {
+        let original = "[DisabledAddOns]\nsize=1\n1\\title_id=123\n\n[Renderer]\nresolution_setup\\default=true\nresolution_setup=3\ncustom_note=keep\n";
+        let mut ini = QtIni::parse(original);
+        ini.set_global("Renderer", "resolution_setup", "6");
+        ini.set_global("UI", "confirmStop", "2");
+        let rendered = ini.render();
+
+        let parsed = QtIni::parse(&rendered);
+        assert_eq!(parsed.get("DisabledAddOns", "size").as_deref(), Some("1"));
+        assert_eq!(parsed.get("Renderer", "custom_note").as_deref(), Some("keep"));
+        assert_eq!(parsed.get("Renderer", "resolution_setup").as_deref(), Some("6"));
+        assert_eq!(
+            parsed.get("Renderer", "resolution_setup\\default").as_deref(),
+            Some("false")
+        );
+        assert_eq!(parsed.get("UI", "confirmStop").as_deref(), Some("2"));
+        assert_eq!(parsed.get("UI", "confirmStop\\default").as_deref(), Some("false"));
+    }
+
+    #[test]
+    fn custom_ini_writes_all_three_override_keys() {
+        let mut ini = QtIni::default();
+        ini.set_custom("Renderer", "resolution_setup", "6");
+        let text = ini.render();
+        assert!(text.contains("resolution_setup\\use_global=false\n"));
+        assert!(text.contains("resolution_setup\\default=false\n"));
+        assert!(text.contains("resolution_setup=6\n"));
+    }
+
+    #[test]
+    fn fsr_sharpness_formula_matches_lichii_and_eden() {
+        assert_eq!(fsr_sharpness_to_raw(0), 200);
+        assert_eq!(fsr_sharpness_to_raw(88), 24);
+        assert_eq!(fsr_sharpness_to_raw(100), 0);
+        assert_eq!(fsr_sharpness_to_raw(150), 0);
+    }
+
+    #[test]
+    fn sdl_guid_crc_zeroing_and_controls_binding() {
+        assert_eq!(
+            zero_sdl_guid_crc("0300bb977e0500000920000000026803").as_deref(),
+            Some("030000007e0500000920000000026803")
+        );
+        let pad = Pad {
+            device: "0300bb977e0500000920000000026803/0".into(),
+            mapping: "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b11".into(),
+        };
+        let mut ini = QtIni::default();
+        write_controls(&mut ini, &[], &[pad], true, true, true);
+        assert_eq!(
+            ini.get("Controls", "player_0_button_a").as_deref(),
+            Some("engine:sdl,button:1,port:0,guid:030000007e0500000920000000026803")
+        );
+        assert_eq!(
+            ini.get("Controls", "player_0_button_zl").as_deref(),
+            Some("engine:sdl,invert:+,port:0,guid:030000007e0500000920000000026803,axis:4,threshold:0.500000")
+        );
+        assert_eq!(
+            ini.get("Controls", "player_0_button_dup").as_deref(),
+            Some("engine:sdl,direction:up,port:0,guid:030000007e0500000920000000026803,hat:0")
+        );
+        assert_eq!(ini.get("Controls", "player_0_type").as_deref(), Some("0"));
+        assert_eq!(ini.get("Controls", "player_1_connected").as_deref(), Some("false"));
+    }
+}

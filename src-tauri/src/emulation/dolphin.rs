@@ -9,7 +9,28 @@
 
 use super::controllers::{self, Controller, Named};
 use super::{Display, Screen};
+use crate::models::{DolphinSettings, GlobalGraphicsConfig};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
+
+/// Merges optional sparse per-game JSON overrides onto global `DolphinSettings`.
+pub fn effective_settings(base: &DolphinSettings, overrides: Option<&Value>) -> DolphinSettings {
+    let Some(obj) = overrides.and_then(Value::as_object) else {
+        return base.clone();
+    };
+    if obj.is_empty() {
+        return base.clone();
+    }
+    let Ok(mut merged) = serde_json::to_value(base) else {
+        return base.clone();
+    };
+    if let Some(target) = merged.as_object_mut() {
+        for (k, v) in obj {
+            target.insert(k.clone(), v.clone());
+        }
+    }
+    serde_json::from_value(merged).unwrap_or_else(|_| base.clone())
+}
 
 /// Dolphin's folder for Mango: settings, caches and logs, next to its exe.
 pub fn user_dir(engine_dir: &Path) -> PathBuf {
@@ -126,35 +147,134 @@ fn console_language(language: &str) -> u8 {
 }
 
 /// Dolphin's own settings: no question asked, nothing written over the picture, nothing sent.
-fn main_settings(players: usize, display: &Display, language: &str) -> String {
+fn main_settings(
+    players: usize,
+    display: &Display,
+    language: &str,
+    cfg: &DolphinSettings,
+) -> String {
+    let yes = |on: bool| if on { "True" } else { "False" };
+    let fullscreen = match cfg.fullscreen.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => display.fullscreen,
+    };
+    let backend = match cfg.backend.as_str() {
+        "d3d12" => "D3D12",
+        "d3d11" => "D3D",
+        "opengl" => "OGL",
+        _ => "Vulkan",
+    };
+    let lang = if cfg.console_language == "global" {
+        language
+    } else {
+        &cfg.console_language
+    };
+    let overclock = f64::from(cfg.overclock_percent.clamp(50, 400)) / 100.0;
+    let volume = cfg.volume.min(100);
+
     let mut text = String::from("[Analytics]\nPermissionAsked = True\nEnabled = False\n");
     text.push_str("[General]\nUseDiscordPresence = False\n");
     text.push_str("[Interface]\nConfirmStop = False\nOnScreenDisplayMessages = False\n");
     text.push_str("SkipNKitWarning = True\nUsePanicHandlers = False\n");
     // Nothing to point at on a TV; in a window, the pointer hides once it rests
-    text.push_str(&format!("CursorVisibility = {}\n", if display.fullscreen { 0 } else { 2 }));
+    text.push_str(&format!("CursorVisibility = {}\n", if fullscreen { 0 } else { 2 }));
     // Full screen from its window's own geometry: told here, it opens in a small one for two seconds
     text.push_str("[Display]\nFullscreen = False\n");
-    text.push_str(&format!("[Core]\nSelectedLanguage = {}\nAutoDiscChange = True\n", console_language(language)));
+    text.push_str(&format!(
+        "[Core]\nGFXBackend = {backend}\nCPUThread = {}\nFastDiscSpeed = {}\nEnableCheats = {}\n\
+         OverclockEnable = {}\nOverclock = {overclock:.6}\nSelectedLanguage = {}\nAutoDiscChange = True\n",
+        yes(cfg.dual_core),
+        yes(cfg.fast_disc_speed),
+        yes(cfg.enable_cheats),
+        yes(cfg.overclock_enable),
+        console_language(lang),
+    ));
     for port in 0..PLAYERS {
         // 6 is a GameCube controller, 0 an empty port
         text.push_str(&format!("SIDevice{port} = {}\n", if port < players { 6 } else { 0 }));
     }
+    text.push_str(&format!(
+        "[DSP]\nVolume = {volume}\nAudioStretch = {}\n",
+        yes(cfg.audio_stretch),
+    ));
     text
 }
 
 /// How the picture is drawn: at the screen's size unless the player chose one, its shaders made
 /// beside the game, not while it waits.
-fn graphics(display: &Display) -> String {
+fn graphics(display: &Display, cfg: &DolphinSettings, global: &GlobalGraphicsConfig) -> String {
     let yes = |on: bool| if on { "True" } else { "False" };
     // The GameCube draws 528 lines; 0 follows the window
-    let scale = display.height.map_or(0, |lines| lines.div_ceil(528));
+    let scale = match cfg.internal_resolution.as_str() {
+        "auto" => 0,
+        "1x" => 1,
+        "2x" => 2,
+        "3x" => 3,
+        "4x" => 4,
+        "5x" => 5,
+        "6x" => 6,
+        _ => display.height.map_or(0, |lines| lines.div_ceil(528)),
+    };
+    let vsync = match cfg.vsync.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => display.vsync,
+    };
+    let widescreen = match cfg.widescreen_hack.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => display.widescreen,
+    };
+    let aspect = match cfg.aspect_ratio.as_str() {
+        "auto" => 0,
+        "16:9" => 1,
+        "4:3" => 2,
+        "stretch" => 3,
+        _ => u8::from(widescreen),
+    };
+    let msaa = match cfg.msaa.as_str() {
+        "2x" => "0x00000002",
+        "4x" => "0x00000004",
+        "8x" => "0x00000008",
+        _ => "0x00000001",
+    };
+    let shader_mode = match cfg.shader_compilation_mode.as_str() {
+        "sync" => 0,
+        "uber" => 1,
+        "skip" => 3,
+        _ => 2,
+    };
+    let show_fps = match cfg.show_fps.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => matches!(global.perf_overlay.as_str(), "fps" | "full"),
+    };
+    let aniso = match cfg.max_anisotropy.as_str() {
+        "1x" => 0,
+        "2x" => 1,
+        "4x" => 2,
+        "8x" => 3,
+        "16x" => 4,
+        _ => match global.aniso.as_str() {
+            "4" => 2,
+            "8" => 3,
+            "16" => 4,
+            _ => 0,
+        },
+    };
     format!(
         "[Hardware]\nVSync = {}\n[Settings]\nBorderlessFullscreen = True\nInternalResolution = {scale}\n\
-         ShaderCompilationMode = 2\nwideScreenHack = {}\nAspectRatio = {}\n",
-        yes(display.vsync),
-        yes(display.widescreen),
-        u8::from(display.widescreen),
+         MSAA = {msaa}\nSSAA = {}\nShaderCompilationMode = {shader_mode}\nWaitForShadersBeforeStarting = {}\n\
+         wideScreenHack = {}\nAspectRatio = {aspect}\nShowFPS = {}\nHiresTextures = {}\n\
+         [Enhancements]\nMaxAnisotropy = {aniso}\nForceTrueColor = {}\n",
+        yes(vsync),
+        yes(cfg.ssaa),
+        yes(cfg.wait_for_shaders),
+        yes(widescreen),
+        yes(show_fps),
+        yes(cfg.hires_textures),
+        yes(cfg.force_true_color),
     )
 }
 
@@ -179,20 +299,52 @@ fn window_geometry(display: &Display, screen: &Screen) -> String {
 }
 
 /// Dolphin's settings files for one game, by their name in its `Config` folder.
+pub fn settings_with_options(
+    plugged: &[Controller],
+    display: &Display,
+    screen: &Screen,
+    language: &str,
+    cfg: &DolphinSettings,
+    global: &GlobalGraphicsConfig,
+) -> [(&'static str, String); 5] {
+    let players = players(plugged);
+    let effective_display = Display {
+        fullscreen: match cfg.fullscreen.as_str() {
+            "on" => true,
+            "off" => false,
+            _ => display.fullscreen,
+        },
+        widescreen: match cfg.widescreen_hack.as_str() {
+            "on" => true,
+            "off" => false,
+            _ => display.widescreen,
+        },
+        ..*display
+    };
+    [
+        ("Qt.ini", window_geometry(&effective_display, screen)),
+        ("Dolphin.ini", main_settings(players.len(), &effective_display, language, cfg)),
+        ("GFX.ini", graphics(&effective_display, cfg, global)),
+        ("GCPadNew.ini", pads(&players)),
+        ("Hotkeys.ini", hotkeys(&players)),
+    ]
+}
+
+#[cfg(test)]
 pub fn settings(
     plugged: &[Controller],
     display: &Display,
     screen: &Screen,
     language: &str,
 ) -> [(&'static str, String); 5] {
-    let players = players(plugged);
-    [
-        ("Qt.ini", window_geometry(display, screen)),
-        ("Dolphin.ini", main_settings(players.len(), display, language)),
-        ("GFX.ini", graphics(display)),
-        ("GCPadNew.ini", pads(&players)),
-        ("Hotkeys.ini", hotkeys(&players)),
-    ]
+    settings_with_options(
+        plugged,
+        display,
+        screen,
+        language,
+        &DolphinSettings::default(),
+        &GlobalGraphicsConfig::default(),
+    )
 }
 
 /// The command line of one game: straight on its disc, without Dolphin's main window. A game in two
@@ -277,12 +429,60 @@ mod tests {
 
     #[test]
     fn the_player_s_graphics_settings_reach_dolphin() {
-        assert_eq!(line(&graphics(&DISPLAY), "Settings", "InternalResolution"), "0");
+        let def_cfg = DolphinSettings::default();
+        let def_global = GlobalGraphicsConfig::default();
+        assert_eq!(line(&graphics(&DISPLAY, &def_cfg, &def_global), "Settings", "InternalResolution"), "0");
         let chosen = Display { fullscreen: false, widescreen: true, vsync: false, upscale: 4, height: Some(1080) };
-        let text = graphics(&chosen);
+        let text = graphics(&chosen, &def_cfg, &def_global);
         assert_eq!(line(&text, "Settings", "InternalResolution"), "3");
         assert_eq!((line(&text, "Settings", "wideScreenHack"), line(&text, "Settings", "AspectRatio")), ("True", "1"));
         assert_eq!(line(&text, "Hardware", "VSync"), "False");
+
+        let custom = DolphinSettings {
+            fullscreen: "off".into(),
+            backend: "d3d12".into(),
+            internal_resolution: "4x".into(),
+            msaa: "4x".into(),
+            ssaa: true,
+            max_anisotropy: "16x".into(),
+            vsync: "off".into(),
+            aspect_ratio: "16:9".into(),
+            widescreen_hack: "on".into(),
+            shader_compilation_mode: "uber".into(),
+            wait_for_shaders: true,
+            show_fps: "on".into(),
+            hires_textures: true,
+            force_true_color: false,
+            dual_core: false,
+            fast_disc_speed: true,
+            enable_cheats: true,
+            overclock_enable: true,
+            overclock_percent: 150,
+            audio_stretch: true,
+            volume: 80,
+            console_language: "de".into(),
+        };
+        let files = settings_with_options(&[], &DISPLAY, &Screen::default(), "fr", &custom, &def_global);
+        let main = &files[1].1;
+        let gfx = &files[2].1;
+        assert_eq!(line(main, "Core", "GFXBackend"), "D3D12");
+        assert_eq!(line(main, "Core", "CPUThread"), "False");
+        assert_eq!(line(main, "Core", "FastDiscSpeed"), "True");
+        assert_eq!(line(main, "Core", "EnableCheats"), "True");
+        assert_eq!(line(main, "Core", "OverclockEnable"), "True");
+        assert_eq!(line(main, "Core", "Overclock"), "1.500000");
+        assert_eq!(line(main, "Core", "SelectedLanguage"), "1");
+        assert_eq!(line(main, "DSP", "Volume"), "80");
+        assert_eq!(line(main, "DSP", "AudioStretch"), "True");
+        assert_eq!(line(gfx, "Settings", "InternalResolution"), "4");
+        assert_eq!(line(gfx, "Settings", "MSAA"), "0x00000004");
+        assert_eq!(line(gfx, "Settings", "SSAA"), "True");
+        assert_eq!(line(gfx, "Settings", "ShaderCompilationMode"), "1");
+        assert_eq!(line(gfx, "Settings", "WaitForShadersBeforeStarting"), "True");
+        assert_eq!(line(gfx, "Settings", "ShowFPS"), "True");
+        assert_eq!(line(gfx, "Settings", "HiresTextures"), "True");
+        assert_eq!(line(gfx, "Enhancements", "MaxAnisotropy"), "4");
+        assert_eq!(line(gfx, "Enhancements", "ForceTrueColor"), "False");
     }
 
     #[test]

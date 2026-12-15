@@ -149,6 +149,141 @@ pub(crate) fn wiiu_games(dump_dirs: &[String]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Decoded Switch 1 / Switch 2 dump identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SwitchDump {
+    /// 1 for Switch 1 (Eden), 2 for Switch 2 (Lichii).
+    pub generation: u8,
+    /// Primary program / application title ID (0 when unknown, e.g. bare `.xci` without ID in name).
+    pub title_id: u64,
+}
+
+fn is_switch_skip_dir(dir: &Path) -> bool {
+    discover::is_installed_game(dir)
+        || dir.join("Cargo.toml").is_file()
+        || dir.join("package.json").is_file()
+        || dir.join("CMakeLists.txt").is_file()
+        || dir.join("mango-engine.txt").is_file()
+        || dir.join("portable.txt").is_file()
+}
+
+/// Candidate Switch 1 / Switch 2 files (`.nup`, `.nx`, `.nsp`, `.xci`, `.nsz`, `.xcz`) and
+/// extracted game folders (`exefs/` + `romfs/`) in `dump_dirs`.
+pub(crate) fn switch_candidates(dump_dirs: &[String]) -> Vec<PathBuf> {
+    let roots = distinct_roots(dump_dirs);
+    let extensions: HashSet<String> = ["nup", "nx", "nsp", "xci", "nsz", "xcz"]
+        .iter()
+        .map(|e| e.to_string())
+        .collect();
+    walk(&roots, &extensions, &HashSet::new(), true, &LIBRARY, is_switch_skip_dir)
+        .into_iter()
+        .filter(|f| !f.wiiu)
+        .map(|f| f.path)
+        .collect()
+}
+
+fn is_base_program_id(id: u64) -> bool {
+    // Standard base (...000) or multi-program Switch 2 Edition (...001..7FF), excluding update (0x800) and DLC (>= 0x1000)
+    (id & 0x1FFF) < 0x800
+}
+
+fn looks_like_update_or_dlc_name(path: &Path) -> bool {
+    let lower = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    lower.contains("[upd]") || lower.contains("[dlc]") || lower.contains("update only")
+}
+
+/// Reads a Switch 1 or Switch 2 dump cheaply (no keys needed) and classifies its generation and
+/// base title ID. Returns `None` for standalone updates, standalone DLCs, or invalid files.
+pub(crate) fn read_switch_dump(path: &Path) -> Option<SwitchDump> {
+    if path.is_dir() {
+        let id = npdm_program_id(path)?;
+        if !is_base_program_id(id) {
+            return None;
+        }
+        let generation = if (id >> 56) == 0x04 { 2 } else { 1 };
+        return Some(SwitchDump { generation, title_id: id });
+    }
+
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let name_text = path.to_string_lossy();
+
+    match ext.as_str() {
+        "nup" => {
+            let rows = nup_titles(path)?;
+            // Prefer a program row with a base/Switch 2 Edition ID (< 0x800)
+            let base = rows
+                .iter()
+                .find(|(id, has_code)| *has_code && is_base_program_id(*id))
+                .or_else(|| rows.iter().find(|(_, has_code)| *has_code))
+                .map(|(id, _)| if is_base_program_id(*id) { *id } else { family(*id) })?;
+            let generation = if rows.iter().any(|(id, has_code)| *has_code && (*id >> 56) == 0x04)
+                || (base >> 56) == 0x04
+            {
+                2
+            } else {
+                1
+            };
+            Some(SwitchDump { generation, title_id: base })
+        }
+        "nsp" | "nsz" => {
+            let head = read_prefix(path, 4)?;
+            if head.as_slice() != b"PFS0" {
+                return None;
+            }
+            let mut ids = nsp_ticket_ids(path);
+            if ids.is_empty() {
+                ids = ids_in_name(&name_text);
+            }
+            if !ids.is_empty() {
+                let base = ids.iter().copied().find(|&id| is_base_program_id(id))?;
+                let generation = if (base >> 56) == 0x04 { 2 } else { 1 };
+                return Some(SwitchDump { generation, title_id: base });
+            }
+            if looks_like_update_or_dlc_name(path) {
+                return None;
+            }
+            Some(SwitchDump { generation: 1, title_id: 0 })
+        }
+        "xci" | "xcz" => {
+            let head = read_prefix(path, 0x104)?;
+            let valid_xci = head.get(0x100..0x104) == Some(b"HEAD")
+                || head.get(0..4) == Some(b"PFS0");
+            if !valid_xci {
+                return None;
+            }
+            let ids = ids_in_name(&name_text);
+            if !ids.is_empty() {
+                let base = ids.iter().copied().find(|&id| is_base_program_id(id))?;
+                let generation = if (base >> 56) == 0x04 { 2 } else { 1 };
+                return Some(SwitchDump { generation, title_id: base });
+            }
+            if looks_like_update_or_dlc_name(path) {
+                return None;
+            }
+            Some(SwitchDump { generation: 1, title_id: 0 })
+        }
+        "nx" => {
+            let head = read_prefix(path, 4)?;
+            if !head.starts_with(b"NX") {
+                return None;
+            }
+            let ids = ids_in_name(&name_text);
+            if let Some(base) = ids.into_iter().find(|&id| is_base_program_id(id)) {
+                let generation = if (base >> 56) == 0x04 { 2 } else { 1 };
+                return Some(SwitchDump { generation, title_id: base });
+            }
+            Some(SwitchDump { generation: 2, title_id: 0 })
+        }
+        _ => None,
+    }
+}
+
 /// An N64 ROM's bytes in the .z64 byte order, or `None` when they are not an N64 ROM's.
 pub(crate) fn n64_to_z64(mut data: Vec<u8>) -> Option<Vec<u8>> {
     let order = n64_order(&data)?;

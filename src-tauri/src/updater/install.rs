@@ -183,6 +183,7 @@ pub(super) async fn install_catalog_project_inner(
                 offline: false,
                 missing_files: false,
                 rom: None,
+                emulator_overrides: None,
             }
         }
     };

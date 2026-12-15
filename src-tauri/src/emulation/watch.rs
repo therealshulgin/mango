@@ -2,7 +2,7 @@
 //! Escape too, where they do not see to it; the taskbar stays behind them; and one that cannot start its
 //! game does not stay there, unseen.
 
-use super::engine::{EnginePin, CEMU};
+use super::engine::{EnginePin, CEMU, EDEN, LICHII};
 use super::quit_combo::{Combo, Pads, HELD, PRESSED};
 use crate::front;
 use crate::guards::lock_recover;
@@ -72,7 +72,10 @@ pub fn watch(app: tauri::AppHandle, game_id: String, engine: Option<&'static Eng
             if let Some(engine) = engine.filter(|_| pid != 0 && looked.is_none_or(|at| at.elapsed() >= LOOK)) {
                 looked = Some(Instant::now());
                 front::keep_full_screen(&mut window, pid);
-                if start.failed(front::windows_shown(pid), started.elapsed()) {
+                // Switch emulators compile shaders and spawn brief Vulkan probes on startup,
+                // so never kill them prematurely based on window count.
+                let skip_start_check = engine.id == LICHII.id || engine.id == EDEN.id;
+                if !skip_start_check && start.failed(front::windows_shown(pid), started.elapsed()) {
                     if let Some(r) = lock_recover(&app.state::<AppState>().running).get_mut(&game_id) {
                         r.failed = Some(format!("EMU_GAME_FAILED|{}", engine.name));
                     }

@@ -15,6 +15,8 @@ import type {
   DumpCandidate,
   DumpFolder,
   DllInfo,
+  EmulatorSettingsConfig,
+  EmulatorStatus,
   GameEntry,
   GameGraphicsPreview,
   GameLogsResponse,
@@ -106,6 +108,17 @@ export const api = {
 
   installEmulationEngine: (console: string) =>
     invoke<void>("install_emulation_engine", { console }),
+  getEmulatorStatuses: () => invoke<EmulatorStatus[]>("get_emulator_statuses"),
+  saveEmulatorSettings: (settings: EmulatorSettingsConfig, console?: string | null) =>
+    invoke<string[]>("save_emulator_settings", {
+      settings,
+      console: console || null,
+    }),
+  setGameEmulatorOverrides: (
+    gameId: string,
+    overrides: Record<string, unknown> | null
+  ) => invoke<GameEntry[]>("set_game_emulator_overrides", { gameId, overrides }),
+  syncSwitchKeys: () => invoke<EmulatorStatus[]>("sync_switch_keys"),
   /** Installs the Visual C++ runtime an emulator needs: Windows asks the player first. */
   installVcredist: (engine: string) => invoke<void>("install_vcredist", { engine }),
   stopGame: (gameId: string) => invoke<void>("stop_game", { gameId }),

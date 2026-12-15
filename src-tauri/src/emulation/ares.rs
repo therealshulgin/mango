@@ -3,7 +3,37 @@
 //! button is the SNES B, the right one its A.
 
 use super::sdl::Pad;
+use super::Display;
+use crate::models::AresSettings;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
+
+/// Merges optional sparse per-game JSON overrides onto global `AresSettings`.
+pub fn effective_settings(base: &AresSettings, overrides: Option<&Value>) -> AresSettings {
+    let Some(obj) = overrides.and_then(Value::as_object) else {
+        return base.clone();
+    };
+    if obj.is_empty() {
+        return base.clone();
+    }
+    let Ok(mut merged) = serde_json::to_value(base) else {
+        return base.clone();
+    };
+    if let Some(target) = merged.as_object_mut() {
+        for (k, v) in obj {
+            target.insert(k.clone(), v.clone());
+        }
+    }
+    serde_json::from_value(merged).unwrap_or_else(|_| base.clone())
+}
+
+pub fn is_fullscreen(cfg: &AresSettings, display: &Display) -> bool {
+    match cfg.fullscreen.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => display.fullscreen,
+    }
+}
 
 /// The settings file Mango writes before each game, next to ares's exe.
 pub fn settings_path(engine_dir: &Path) -> PathBuf {
@@ -123,13 +153,75 @@ fn saves_path(saves: &Path) -> String {
 }
 
 /// ares's settings for one game: the controllers by their place (the first one also on the
-/// keyboard), the Home or Guide button and Escape to quit, and the game's own saves folder.
-pub fn settings(pads: &[Pad], saves: &Path) -> String {
+/// keyboard), the Home or Guide button and Escape to quit, the game's own saves folder, and all
+/// video, audio, boot, and general tuning from Mango.
+pub fn settings_with_options(
+    pads: &[Pad],
+    saves: &Path,
+    cfg: &AresSettings,
+    display: &Display,
+) -> String {
     let saves = saves_path(saves);
+    let vsync = match cfg.vsync.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => display.vsync,
+    };
+    let video_driver = match cfg.video_driver.as_str() {
+        "Direct3D 9.0" => "Direct3D 9.0",
+        "GDI" => "GDI",
+        _ => "OpenGL 3.2",
+    };
+    let output = match cfg.output.as_str() {
+        "Center" => "Center",
+        "Stretch" => "Stretch",
+        _ => "Scale",
+    };
+    let aspect = match cfg.aspect_correction.as_str() {
+        "Pixel" => "Pixel",
+        "None" => "None",
+        _ => "Standard",
+    };
+    let audio_driver = match cfg.audio_driver.as_str() {
+        "XAudio2" => "XAudio2",
+        "DirectSound 7.0" => "DirectSound 7.0",
+        _ => "WASAPI",
+    };
+    let prefer = match cfg.region_prefer.as_str() {
+        "NTSC-J" => "NTSC-J",
+        "PAL" => "PAL",
+        _ => "NTSC-U",
+    };
+    let b = |v: bool| if v { "true" } else { "false" };
+    let lum = f64::from(cfg.luminance.clamp(50, 100)) / 100.0;
+    let sat = f64::from(cfg.saturation.min(200)) / 100.0;
+    let gam = f64::from(cfg.gamma.clamp(100, 200)) / 100.0;
+    let vol = f64::from(cfg.audio_volume.min(200)) / 100.0;
+    // ares v148 exposes discrete latencies in 20 ms steps (0, 20, 40, 60, 80, 100) for WASAPI/DirectSound
+    let lat = ((cfg.audio_latency.min(100) + 10) / 20) * 20;
+
     let mut text = String::new();
     text.push_str("Input\n  Driver: SDL\n  Defocus: Allow\n");
-    text.push_str("General\n  AutoSaveMemory: true\n");
+    text.push_str(&format!(
+        "General\n  AutoSaveMemory: true\n  NoFilePrompt: true\n  RunAhead: {}\n  Rewind: {}\n",
+        b(cfg.run_ahead),
+        b(cfg.rewind),
+    ));
     text.push_str(&format!("Paths\n  Saves: {saves}\n"));
+    text.push_str(&format!(
+        "Video\n  Driver: {video_driver}\n  Blocking: {}\n  Output: {output}\n  AspectCorrectionMode: {aspect}\n  ColorEmulation: {}\n  InterframeBlending: {}\n  Overscan: {}\n  ColorBleed: {}\n  DeepBlackBoost: {}\n  PixelAccuracy: {}\n  Luminance: {lum:.2}\n  Saturation: {sat:.2}\n  Gamma: {gam:.2}\n",
+        b(vsync),
+        b(cfg.color_emulation),
+        b(cfg.interframe_blending),
+        b(cfg.overscan),
+        b(cfg.color_bleed),
+        b(cfg.deep_black_boost),
+        b(cfg.pixel_accuracy),
+    ));
+    text.push_str(&format!(
+        "Audio\n  Driver: {audio_driver}\n  Latency: {lat}\n  Volume: {vol:.2}\n"
+    ));
+    text.push_str(&format!("Boot\n  Prefer: {prefer}\n"));
     for player in 0..PLAYERS {
         text.push_str(&format!("VirtualPad{}\n", player + 1));
         let bound = pads.get(player).map(pad_bindings).unwrap_or_default();
@@ -153,6 +245,13 @@ pub fn settings(pads: &[Pad], saves: &Path) -> String {
     quit.push(format!("{KEYBOARD}/{KEY_ESCAPE}"));
     text.push_str(&format!("Hotkey\n  QuitEmulator: {}\n", quit.join(";")));
     text
+}
+
+/// Default settings helper kept for backward-compatible tests.
+#[cfg(test)]
+pub fn settings(pads: &[Pad], saves: &Path) -> String {
+    let display = Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4, height: None };
+    settings_with_options(pads, saves, &AresSettings::default(), &display)
 }
 
 fn pad_field(pad: &Pad, name: &str) -> Option<String> {
@@ -259,5 +358,53 @@ mod tests {
             ]
         );
         assert_eq!(launch_args("rom.sfc", settings, saves, false)[0], "--no-file-prompt");
+    }
+
+    #[test]
+    fn ares_video_audio_boot_and_general_settings_are_written() {
+        let cfg = AresSettings {
+            fullscreen: "off".into(),
+            video_driver: "Direct3D 9.0".into(),
+            vsync: "off".into(),
+            output: "Stretch".into(),
+            aspect_correction: "Pixel".into(),
+            color_emulation: false,
+            interframe_blending: false,
+            overscan: false,
+            color_bleed: true,
+            deep_black_boost: true,
+            pixel_accuracy: true,
+            luminance: 85,
+            saturation: 125,
+            gamma: 120,
+            run_ahead: true,
+            rewind: true,
+            audio_driver: "WASAPI".into(),
+            audio_volume: 75,
+            audio_latency: 40,
+            region_prefer: "PAL".into(),
+        };
+        let display = Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4, height: None };
+        let text = settings_with_options(&[], Path::new("C:/saves"), &cfg, &display);
+        assert_eq!(line(&text, "Video", "Driver"), "Direct3D 9.0");
+        assert_eq!(line(&text, "Video", "Blocking"), "false");
+        assert_eq!(line(&text, "Video", "Output"), "Stretch");
+        assert_eq!(line(&text, "Video", "AspectCorrectionMode"), "Pixel");
+        assert_eq!(line(&text, "Video", "ColorEmulation"), "false");
+        assert_eq!(line(&text, "Video", "InterframeBlending"), "false");
+        assert_eq!(line(&text, "Video", "Overscan"), "false");
+        assert_eq!(line(&text, "Video", "ColorBleed"), "true");
+        assert_eq!(line(&text, "Video", "DeepBlackBoost"), "true");
+        assert_eq!(line(&text, "Video", "PixelAccuracy"), "true");
+        assert_eq!(line(&text, "Video", "Luminance"), "0.85");
+        assert_eq!(line(&text, "Video", "Saturation"), "1.25");
+        assert_eq!(line(&text, "Video", "Gamma"), "1.20");
+        assert_eq!(line(&text, "General", "RunAhead"), "true");
+        assert_eq!(line(&text, "General", "Rewind"), "true");
+        assert_eq!(line(&text, "Audio", "Driver"), "WASAPI");
+        assert_eq!(line(&text, "Audio", "Latency"), "40");
+        assert_eq!(line(&text, "Audio", "Volume"), "0.75");
+        assert_eq!(line(&text, "Boot", "Prefer"), "PAL");
+        assert!(!is_fullscreen(&cfg, &display));
     }
 }

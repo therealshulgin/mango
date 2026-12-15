@@ -12,23 +12,28 @@ pub mod ares;
 pub mod cemu;
 pub mod controllers;
 pub mod dolphin;
+pub mod eden;
 pub mod engine;
 pub mod gopher64;
 #[cfg(windows)]
 mod hid;
 pub mod library;
+pub mod lichii;
+#[cfg(all(test, windows))]
+mod live_verify_tests;
 #[cfg(windows)]
 pub mod quit_combo;
 pub mod rom;
 pub mod sdl;
 pub mod snes;
+pub mod switch_ini;
 #[cfg(windows)]
 pub mod vcredist;
 #[cfg(windows)]
 pub mod watch;
 
 use crate::config::write_atomic;
-use crate::models::{GameEntry, GlobalGraphicsConfig, MangoConfig};
+use crate::models::{EmulatorStatus, GameEntry, GlobalGraphicsConfig, MangoConfig};
 use serde_json::Value;
 use std::path::Path;
 use tauri::{AppHandle, Manager};
@@ -43,8 +48,185 @@ pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
         "SNES" if cfg!(windows) => Some(&engine::ARES),
         "GameCube" if cfg!(windows) => Some(&engine::DOLPHIN),
         "Wii U" if cfg!(windows) => Some(&engine::CEMU),
+        "Switch" if cfg!(windows) => Some(&engine::EDEN),
+        "Switch 2" if cfg!(windows) => Some(&engine::LICHII),
         _ => None,
     }
+}
+
+/// Live status of every supported emulator on this platform (installed, version, keys/firmware).
+pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
+    let mut out = Vec::new();
+    for console in library::CONSOLES {
+        let Some(pin) = engine_for(console.platform) else {
+            continue;
+        };
+        let dir = engine::engine_dir(pin);
+        let installed = engine::is_installed(pin);
+        let (has_keys, has_firmware, cfg_path) = match console.platform {
+            "Switch 2" => {
+                let u = lichii::user_dir(&dir);
+                (
+                    Some(switch_ini::has_keys(&u)),
+                    Some(switch_ini::has_firmware(&u)),
+                    lichii::config_path(&dir),
+                )
+            }
+            "Switch" => {
+                let u = eden::user_dir(&dir);
+                (
+                    Some(switch_ini::has_keys(&u)),
+                    Some(switch_ini::has_firmware(&u)),
+                    eden::config_path(&dir),
+                )
+            }
+            "Wii U" => (None, None, cemu::data_dir(&dir).join("settings.xml")),
+            "GameCube" => (None, None, dolphin::user_dir(&dir).join("Config").join("Dolphin.ini")),
+            "N64" => (None, None, engine::config_path(pin)),
+            "SNES" => (None, None, ares::settings_path(&dir)),
+            _ => (None, None, dir),
+        };
+        out.push(EmulatorStatus {
+            console: console.platform.to_string(),
+            engine_id: pin.id.to_string(),
+            engine_name: pin.name.to_string(),
+            version: pin.version.to_string(),
+            installed,
+            has_keys,
+            has_firmware,
+            config_path: cfg_path.to_string_lossy().into_owned(),
+        });
+    }
+    out
+}
+
+/// Persists Mango's emulator settings immediately to the on-disk config files of every installed
+/// emulator (or one specific console), so settings take effect even outside a direct launch.
+pub async fn apply_settings_to_installed(
+    config: &MangoConfig,
+    target_console: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let _engine = ENGINE_LOCK.lock().await;
+    let screen = Screen::default();
+    let display = display_for(&config.global_graphics, screen.height);
+    let language = match config.global_graphics.game_language.as_str() {
+        "game" => config.language.as_str(),
+        chosen => chosen,
+    };
+    let mut updated = Vec::new();
+    let wants = |c: &str| target_console.is_none_or(|t| t == c);
+
+    // Switch 2 (Lichii)
+    #[cfg(windows)]
+    if wants(library::SWITCH2.platform) && engine::is_installed(&engine::LICHII) {
+        let dir = engine::engine_dir(&engine::LICHII);
+        let user = lichii::user_dir(&dir);
+        switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
+        let cfg_file = lichii::config_path(&dir);
+        let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
+        let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+        let pads = probe_sdl_pads_if_available().await;
+        lichii::apply_to_ini(
+            &mut ini,
+            &config.emulator_settings.lichii,
+            &config.global_graphics,
+            &config.language,
+            &plugged,
+            &pads,
+        );
+        write_atomic(&cfg_file, ini.render().as_bytes())?;
+        updated.push(library::SWITCH2.platform.to_string());
+    }
+
+    // Switch 1 (Eden)
+    #[cfg(windows)]
+    if wants(library::SWITCH.platform) && engine::is_installed(&engine::EDEN) {
+        let dir = engine::engine_dir(&engine::EDEN);
+        let user = eden::user_dir(&dir);
+        switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
+        let cfg_file = eden::config_path(&dir);
+        let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
+        let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+        let pads = probe_sdl_pads_if_available().await;
+        eden::apply_to_ini(
+            &mut ini,
+            &config.emulator_settings.eden,
+            &config.global_graphics,
+            &config.language,
+            &plugged,
+            &pads,
+        );
+        write_atomic(&cfg_file, ini.render().as_bytes())?;
+        updated.push(library::SWITCH.platform.to_string());
+    }
+
+    // Wii U (Cemu)
+    #[cfg(windows)]
+    if wants(library::WIIU.platform) && engine::is_installed(&engine::CEMU) {
+        let dir = engine::engine_dir(&engine::CEMU);
+        let data = cemu::data_dir(&dir);
+        let xml = cemu::settings_with_options(
+            &display,
+            &screen,
+            language,
+            &config.emulator_settings.cemu,
+            &config.global_graphics,
+        );
+        write_atomic(&data.join("settings.xml"), xml.as_bytes())?;
+        updated.push(library::WIIU.platform.to_string());
+    }
+
+    // GameCube (Dolphin)
+    #[cfg(windows)]
+    if wants(library::GAMECUBE.platform) && engine::is_installed(&engine::DOLPHIN) {
+        let dir = engine::engine_dir(&engine::DOLPHIN);
+        let cfg_dir = dolphin::user_dir(&dir).join("Config");
+        let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+        for (name, text) in dolphin::settings_with_options(
+            &plugged,
+            &display,
+            &screen,
+            language,
+            &config.emulator_settings.dolphin,
+            &config.global_graphics,
+        ) {
+            write_atomic(&cfg_dir.join(name), text.as_bytes())?;
+        }
+        updated.push(library::GAMECUBE.platform.to_string());
+    }
+
+    // N64 (gopher64)
+    if wants(library::N64.platform) && engine::is_installed(&engine::GOPHER64) {
+        let cfg_file = engine::config_path(&engine::GOPHER64);
+        if cfg_file.is_file() {
+            let resolved = gopher64::resolve(&config.emulator_settings.gopher64, &display, 1);
+            write_engine_config(&cfg_file, &resolved)?;
+            updated.push(library::N64.platform.to_string());
+        }
+    }
+
+    // SNES (ares)
+    #[cfg(windows)]
+    if wants(library::SNES.platform) && engine::is_installed(&engine::ARES) {
+        let dir = engine::engine_dir(&engine::ARES);
+        let pads = sdl::pads(&dir).await.unwrap_or_default();
+        let saves = dir.join("saves");
+        let settings = ares::settings_path(&dir);
+        let text = ares::settings_with_options(&pads, &saves, &config.emulator_settings.ares, &display);
+        write_atomic(&settings, text.as_bytes())?;
+        updated.push(library::SNES.platform.to_string());
+    }
+
+    Ok(updated)
+}
+
+/// Probes SDL3 controllers when an engine directory holding `SDL3.dll` (such as ares) is present.
+async fn probe_sdl_pads_if_available() -> Vec<sdl::Pad> {
+    let ares_dir = engine::engine_dir(&engine::ARES);
+    if ares_dir.join("SDL3.dll").is_file() {
+        return sdl::pads(&ares_dir).await.unwrap_or_default();
+    }
+    Vec::new()
 }
 
 /// Why an emulated game that ended as soon as it started did: Dolphin leaves with an error when it
@@ -170,7 +352,7 @@ pub async fn prepare_launch(
     config: &MangoConfig,
 ) -> Result<GameEntry, String> {
     let rom = game.rom.clone().ok_or("EMU_ROM_MISSING")?;
-    if !Path::new(&rom.path).is_file() {
+    if !Path::new(&rom.path).exists() {
         return Err(format!("EMU_ROM_MISSING|{}", rom.path));
     }
     // A library brought from Windows may hold games of a console that nothing plays here
@@ -184,8 +366,10 @@ pub async fn prepare_launch(
     };
     let screen = screen_of(app);
     let display = display_for(graphics, screen.height);
+    let overrides = game.emulator_overrides.clone();
     if game.platform == library::SNES.platform {
-        return prepare_snes(app, game, &rom.path, display.fullscreen).await;
+        let ares_cfg = ares::effective_settings(&config.emulator_settings.ares, overrides.as_ref());
+        return prepare_snes(app, game, &rom.path, &ares_cfg, &display).await;
     }
     #[cfg(windows)]
     {
@@ -194,10 +378,22 @@ pub async fn prepare_launch(
             chosen => chosen,
         };
         if game.platform == library::GAMECUBE.platform {
-            return prepare_gamecube(app, game, &rom, &display, &screen, language).await;
+            let dolphin_cfg =
+                dolphin::effective_settings(&config.emulator_settings.dolphin, overrides.as_ref());
+            return prepare_gamecube(app, game, &rom, &display, &screen, language, &dolphin_cfg, graphics).await;
         }
         if game.platform == library::WIIU.platform {
-            return prepare_wiiu(app, game, &rom, &display, &screen, language).await;
+            let cemu_cfg = cemu::effective_settings(&config.emulator_settings.cemu, overrides.as_ref());
+            return prepare_wiiu(app, game, &rom, &display, &screen, language, &cemu_cfg, graphics).await;
+        }
+        if game.platform == library::SWITCH.platform {
+            let eden_cfg = eden::effective_settings(&config.emulator_settings.eden, overrides.as_ref());
+            return prepare_switch(app, game, &rom, config, &eden_cfg, graphics).await;
+        }
+        if game.platform == library::SWITCH2.platform {
+            let lichii_cfg =
+                lichii::effective_settings(&config.emulator_settings.lichii, overrides.as_ref());
+            return prepare_switch2(app, game, &rom, config, &lichii_cfg, graphics).await;
         }
     }
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
@@ -209,23 +405,25 @@ pub async fn prepare_launch(
         gopher64::assign_controller(&exe, number, port).await?;
     }
 
-    let settings = gopher64::Settings {
-        upscale: display.upscale,
-        widescreen: display.widescreen,
-        vsync: display.vsync,
-        players: plan.len(),
-    };
+    let g64_cfg = gopher64::effective_settings(&config.emulator_settings.gopher64, overrides.as_ref());
+    let settings = gopher64::resolve(&g64_cfg, &display, plan.len());
     write_engine_config(&engine::config_path(pin), &settings)?;
 
     game.exe_path = exe.to_string_lossy().into_owned();
-    game.launch_args = gopher64::launch_args(&rom.path, display.fullscreen);
+    game.launch_args = gopher64::launch_args(&rom.path, settings.fullscreen);
     game.launch_env.clear();
     Ok(game)
 }
 
 /// An SNES game: ares installed, the controllers plugged in now bound by their place, the game's
 /// own saves folder given.
-async fn prepare_snes(app: &AppHandle, mut game: GameEntry, rom: &str, fullscreen: bool) -> Result<GameEntry, String> {
+async fn prepare_snes(
+    app: &AppHandle,
+    mut game: GameEntry,
+    rom: &str,
+    cfg: &crate::models::AresSettings,
+    display: &Display,
+) -> Result<GameEntry, String> {
     let pin = &engine::ARES;
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
     let dir = engine::engine_dir(pin);
@@ -234,7 +432,9 @@ async fn prepare_snes(app: &AppHandle, mut game: GameEntry, rom: &str, fullscree
     let saves = ares::saves_dir(&dir, &game.id);
     std::fs::create_dir_all(&saves).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", saves.display(), e))?;
     let settings = ares::settings_path(&dir);
-    write_atomic(&settings, ares::settings(&pads, &saves).as_bytes())?;
+    let text = ares::settings_with_options(&pads, &saves, cfg, display);
+    write_atomic(&settings, text.as_bytes())?;
+    let fullscreen = ares::is_fullscreen(cfg, display);
     game.exe_path = exe.to_string_lossy().into_owned();
     game.launch_args = ares::launch_args(rom, &settings, &saves, fullscreen);
     game.launch_env.clear();
@@ -252,6 +452,8 @@ async fn prepare_gamecube(
     display: &Display,
     screen: &Screen,
     language: &str,
+    cfg: &crate::models::DolphinSettings,
+    global: &GlobalGraphicsConfig,
 ) -> Result<GameEntry, String> {
     let pin = &engine::DOLPHIN;
     check_runtime(pin)?;
@@ -263,7 +465,7 @@ async fn prepare_gamecube(
         std::fs::create_dir_all(folder).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", folder.display(), e))?;
     }
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
-    for (name, text) in dolphin::settings(&plugged, display, screen, language) {
+    for (name, text) in dolphin::settings_with_options(&plugged, display, screen, language, cfg, global) {
         write_atomic(&config.join(name), text.as_bytes())?;
     }
     let discs: Vec<String> = std::iter::once(&rom.path).chain(&rom.discs).cloned().collect();
@@ -284,6 +486,8 @@ async fn prepare_wiiu(
     display: &Display,
     screen: &Screen,
     language: &str,
+    cfg: &crate::models::CemuSettings,
+    global: &GlobalGraphicsConfig,
 ) -> Result<GameEntry, String> {
     let pin = &engine::CEMU;
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
@@ -299,11 +503,89 @@ async fn prepare_wiiu(
             None => drop(std::fs::remove_file(profiles.join(name))),
         }
     }
-    write_atomic(&data.join("settings.xml"), cemu::settings(display, screen, language).as_bytes())?;
+    let xml = cemu::settings_with_options(display, screen, language, cfg, global);
+    write_atomic(&data.join("settings.xml"), xml.as_bytes())?;
+    let fullscreen = cemu::is_fullscreen(cfg, display);
     game.exe_path = exe.to_string_lossy().into_owned();
-    game.launch_args = cemu::launch_args(&rom.path, display.fullscreen);
+    game.launch_args = cemu::launch_args(&rom.path, fullscreen);
     game.launch_env.clear();
     game.saves_dir = Some(cemu::saves_dir(&dir, &rom.game_code).to_string_lossy().into_owned());
+    Ok(game)
+}
+
+/// A Switch 1 game: Eden installed in portable `user/` mode, keys/firmware synced, controllers
+/// bound and all Mango settings written to `qt-config.ini`.
+#[cfg(windows)]
+async fn prepare_switch(
+    app: &AppHandle,
+    mut game: GameEntry,
+    rom: &crate::models::RomRef,
+    config: &MangoConfig,
+    cfg: &crate::models::EdenSettings,
+    global: &GlobalGraphicsConfig,
+) -> Result<GameEntry, String> {
+    let pin = &engine::EDEN;
+    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    let dir = engine::engine_dir(pin);
+    let user = eden::user_dir(&dir);
+    std::fs::create_dir_all(user.join("config"))
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
+    switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
+
+    let cfg_file = eden::config_path(&dir);
+    let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
+    let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+    let pads = probe_sdl_pads_if_available().await;
+    eden::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
+    write_atomic(&cfg_file, ini.render().as_bytes())?;
+
+    let fullscreen = eden::is_fullscreen(cfg, global);
+    game.exe_path = exe.to_string_lossy().into_owned();
+    game.launch_args = eden::launch_args(&rom.path, fullscreen);
+    game.launch_env.clear();
+    game.saves_dir = Some(eden::saves_dir(&dir, &rom.game_code).to_string_lossy().into_owned());
+    if !rom.game_code.is_empty() {
+        game.mods_dir = Some(user.join("load").join(&rom.game_code).to_string_lossy().into_owned());
+    }
+    game.logs_dir = Some(user.join("log").to_string_lossy().into_owned());
+    Ok(game)
+}
+
+/// A Switch 2 game: Lichii installed in portable `user/` mode, keys/firmware synced, controllers
+/// bound, all Mango settings written to `qt-config.ini`, and NX2 switches passed via env.
+#[cfg(windows)]
+async fn prepare_switch2(
+    app: &AppHandle,
+    mut game: GameEntry,
+    rom: &crate::models::RomRef,
+    config: &MangoConfig,
+    cfg: &crate::models::LichiiSettings,
+    global: &GlobalGraphicsConfig,
+) -> Result<GameEntry, String> {
+    let pin = &engine::LICHII;
+    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    let dir = engine::engine_dir(pin);
+    let user = lichii::user_dir(&dir);
+    std::fs::create_dir_all(user.join("config"))
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
+    switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
+
+    let cfg_file = lichii::config_path(&dir);
+    let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
+    let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+    let pads = probe_sdl_pads_if_available().await;
+    lichii::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
+    write_atomic(&cfg_file, ini.render().as_bytes())?;
+
+    let fullscreen = lichii::is_fullscreen(cfg, global);
+    game.exe_path = exe.to_string_lossy().into_owned();
+    game.launch_args = lichii::launch_args(&rom.path, fullscreen);
+    game.launch_env = lichii::launch_env(cfg);
+    game.saves_dir = Some(lichii::saves_dir(&dir, &rom.game_code).to_string_lossy().into_owned());
+    if !rom.game_code.is_empty() {
+        game.mods_dir = Some(user.join("load").join(&rom.game_code).to_string_lossy().into_owned());
+    }
+    game.logs_dir = Some(user.join("log").to_string_lossy().into_owned());
     Ok(game)
 }
 

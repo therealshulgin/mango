@@ -59,6 +59,7 @@ fn detect_installed_project(dir: &Path) -> Option<GameEntry> {
         offline: false,
         missing_files: false,
         rom: None,
+        emulator_overrides: None,
     })
 }
 
@@ -160,6 +161,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             offline: false,
             missing_files: false,
             rom: None,
+            emulator_overrides: None,
         });
     }
 
@@ -207,6 +209,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             offline: false,
             missing_files: false,
             rom: None,
+            emulator_overrides: None,
         });
     }
 
@@ -255,6 +258,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             offline: false,
             missing_files: false,
             rom: None,
+            emulator_overrides: None,
         });
     }
 
@@ -303,6 +307,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             offline: false,
             missing_files: false,
             rom: None,
+            emulator_overrides: None,
         });
     }
 
@@ -396,6 +401,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
                     offline: false,
                     missing_files: false,
                     rom: None,
+                    emulator_overrides: None,
                 });
             }
         }

@@ -27,10 +27,14 @@ export const isExperimental = (platform: string) => EXPERIMENTAL.includes(platfo
 
 /** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, the N64 alone
  * (`emulation` in the backend says why). */
-export const EMULATED_PLATFORMS: Platform[] = LINUX ? ["N64"] : ["Wii U", "GameCube", "N64", "SNES"];
+export const EMULATED_PLATFORMS: Platform[] = LINUX
+  ? ["N64"]
+  : ["Switch 2", "Switch", "Wii U", "GameCube", "N64", "SNES"];
 
 /** The engine Mango installs for each console it emulates, credited in the settings. */
 export const EMULATION_ENGINES: Partial<Record<Platform, string>> = {
+  "Switch 2": "Lichii",
+  Switch: "Eden",
   "Wii U": "Cemu",
   GameCube: "Dolphin",
   N64: "gopher64",

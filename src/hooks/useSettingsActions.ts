@@ -8,10 +8,12 @@ import type { AskForRuntime } from "./useRuntime";
 import type {
   CatalogItemStatus,
   CatalogResponse,
+  EmulatorSettingsConfig,
   GameEntry,
   GlobalGraphicsConfig,
   MangoConfig,
 } from "../types/mango";
+import type { Platform } from "../lib/platforms";
 
 /** Saves the settings and applies what they change; false when they were refused. */
 export type PersistConfig = (
@@ -234,6 +236,22 @@ export function useSettingsActions({
     [lang, showToast]
   );
 
+  const handleSaveEmulatorSettings = useCallback(
+    async (nextEmu: EmulatorSettingsConfig, console?: Platform) => {
+      if (!configLoadedRef.current) return;
+      const prev = configRef.current;
+      const nextCfg: MangoConfig = { ...prev, emulator_settings: nextEmu };
+      setConfig(nextCfg);
+      try {
+        await api.saveEmulatorSettings(nextEmu, console ?? null);
+      } catch (e) {
+        setConfig(prev);
+        showToast(formatBackendError(lang, e));
+      }
+    },
+    [lang, showToast]
+  );
+
   const handleToggleGameGlobalGraphics = useCallback(
     async (gameId: string, enabled: boolean) => {
       try {
@@ -253,5 +271,6 @@ export function useSettingsActions({
     handleFetchArtworkFromSettings,
     handleGlobalGraphicsChange,
     handleApplyGlobalGraphicsAll,
+    handleSaveEmulatorSettings,
   };
 }

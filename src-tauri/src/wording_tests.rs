@@ -60,6 +60,7 @@ fn not_an_error(code: &str) -> bool {
     // The variables two Wii U projects read (recomp_setup)
     const WIIU: [&str; 2] = ["WWHD_", "NSMBU_"];
     code.starts_with("MANGO_")
+        || code.starts_with("EDEN_")
         || WIIU.iter().any(|start| code.starts_with(start))
         || LINUX.iter().any(|start| code.starts_with(start))
         || matches!(

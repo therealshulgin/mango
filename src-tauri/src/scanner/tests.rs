@@ -422,6 +422,7 @@ fn entry_at(install: &Path, exe: &Path, manual: bool) -> GameEntry {
         offline: false,
         missing_files: false,
         rom: None,
+        emulator_overrides: None,
     };
     refresh_presence(&mut entry);
     entry
