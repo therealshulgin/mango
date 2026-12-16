@@ -854,7 +854,7 @@ export const en: Record<keyof typeof fr, string> = {
   "emu.saving": "Saving...",
   "emu.autoSyncHint": "Each setting is written straight to the emulator's config file and applied on launch.",
   "emu.gameProfileTitle": "{engine} settings",
-  "emu.gameProfileDesc": "Override options for this game only, without changing {engine}'s general settings.",
+  "emu.gameProfileDesc": "Options for this game only. The general settings stay.",
   "emu.openAllSettings": "All {engine} settings",
   "emu.resetGameOverrides": "Reset ({count})",
   "emu.groupVideo": "Display & Picture",
