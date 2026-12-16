@@ -1,0 +1,359 @@
+use super::*;
+
+#[test]
+fn qt_ini_writes_default_false_and_preserves_unknown_sections() {
+    let original = "[DisabledAddOns]\nsize=1\n1\\title_id=123\n\n[Renderer]\nresolution_setup\\default=true\nresolution_setup=3\ncustom_note=keep\n";
+    let mut ini = QtIni::parse(original);
+    ini.set_global("Renderer", "resolution_setup", "6");
+    ini.set_global("UI", "confirmStop", "2");
+    let rendered = ini.render();
+
+    let parsed = QtIni::parse(&rendered);
+    assert_eq!(parsed.get("DisabledAddOns", "size").as_deref(), Some("1"));
+    assert_eq!(parsed.get("Renderer", "custom_note").as_deref(), Some("keep"));
+    assert_eq!(parsed.get("Renderer", "resolution_setup").as_deref(), Some("6"));
+    assert_eq!(
+        parsed.get("Renderer", "resolution_setup\\default").as_deref(),
+        Some("false")
+    );
+    assert_eq!(parsed.get("UI", "confirmStop").as_deref(), Some("2"));
+    assert_eq!(parsed.get("UI", "confirmStop\\default").as_deref(), Some("false"));
+}
+
+#[test]
+fn custom_ini_writes_all_three_override_keys() {
+    let mut ini = QtIni::default();
+    ini.set_custom("Renderer", "resolution_setup", "6");
+    let text = ini.render();
+    assert!(text.contains("resolution_setup\\use_global=false\n"));
+    assert!(text.contains("resolution_setup\\default=false\n"));
+    assert!(text.contains("resolution_setup=6\n"));
+}
+
+#[test]
+fn fsr_sharpness_formula_matches_lichii_and_eden() {
+    assert_eq!(fsr_sharpness_to_raw(0), 200);
+    assert_eq!(fsr_sharpness_to_raw(88), 24);
+    assert_eq!(fsr_sharpness_to_raw(100), 0);
+    assert_eq!(fsr_sharpness_to_raw(150), 0);
+}
+
+#[test]
+fn sdl_guid_crc_zeroing_and_controls_binding() {
+    assert_eq!(
+        zero_sdl_guid_crc("0300bb977e0500000920000000026803").as_deref(),
+        Some("030000007e0500000920000000026803")
+    );
+    let pad = Pad {
+        device: "0300bb977e0500000920000000026803/0".into(),
+        mapping: "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b11".into(),
+    };
+    let mut ini = QtIni::default();
+    write_controls(&mut ini, &[], &[pad], true, true, true);
+    assert_eq!(
+        ini.get("Controls", "player_0_button_a").as_deref(),
+        Some("engine:sdl,button:1,port:0,guid:030000007e0500000920000000026803")
+    );
+    assert_eq!(
+        ini.get("Controls", "player_0_button_zl").as_deref(),
+        Some("engine:sdl,invert:+,port:0,guid:030000007e0500000920000000026803,axis:4,threshold:0.500000")
+    );
+    assert_eq!(
+        ini.get("Controls", "player_0_button_dup").as_deref(),
+        Some("engine:sdl,direction:up,port:0,guid:030000007e0500000920000000026803,hat:0")
+    );
+    assert_eq!(ini.get("Controls", "player_0_type").as_deref(), Some("0"));
+    assert_eq!(ini.get("Controls", "player_1_connected").as_deref(), Some("false"));
+}
+
+#[test]
+fn recursive_keys_and_firmware_zip_sync_safely() {
+    use std::io::Write;
+
+    let root = std::env::temp_dir().join(format!("mango-sw-sync-{}", uuid::Uuid::new_v4()));
+    let dumps = root.join("dumps");
+    let nested_keys = dumps.join("Switch").join("System").join("Keys");
+    fs::create_dir_all(&nested_keys).unwrap();
+    fs::write(nested_keys.join("prod.keys"), b"master_key_00 = 00").unwrap();
+
+    // Build a firmware zip with 22 valid .nca entries plus a malicious traversal entry
+    let zip_path = dumps.join("Firmware 19.0.1.zip");
+    {
+        let file = fs::File::create(&zip_path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        for i in 0..22 {
+            zip.start_file(format!("Firmware/{i:032x}.nca"), opts).unwrap();
+            zip.write_all(b"nca").unwrap();
+        }
+        zip.start_file("../../evil.txt", opts).unwrap();
+        zip.write_all(b"bad").unwrap();
+        zip.finish().unwrap();
+    }
+
+    let user_dir = root.join("user");
+    let found_keys = find_keys_in_dump_dirs(&[dumps.to_string_lossy().into_owned()], &["prod.keys"]);
+    assert_eq!(found_keys.get("prod.keys"), Some(&nested_keys.join("prod.keys")));
+
+    let dest_fw = firmware_dir(&user_dir);
+    assert!(extract_firmware_zip(&zip_path, &dest_fw));
+    assert_eq!(firmware_count(&user_dir), 22);
+    assert!(!root.join("evil.txt").exists(), "traversal entry was ignored");
+
+    let mut ini = QtIni::default();
+    write_game_dirs(&mut ini, &[dumps.to_string_lossy().into_owned()]);
+    assert_eq!(ini.get("UI", "Paths\\gamedirs\\size").as_deref(), Some("1"));
+    assert_eq!(ini.get("UI", "Paths\\gamedirs\\1\\deep_scan").as_deref(), Some("true"));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn import_keys_and_firmware_validate_and_swap_atomically() {
+    use std::io::Write;
+
+    let root = std::env::temp_dir().join(format!("mango-sw-import-{}", uuid::Uuid::new_v4()));
+    let src_dir = root.join("src");
+    let user_dir = root.join("user");
+    fs::create_dir_all(&src_dir).unwrap();
+
+    // Reject invalid extension & malformed keys
+    let bad_ext = src_dir.join("prod.txt");
+    fs::write(&bad_ext, b"master_key_00 = 00").unwrap();
+    assert_eq!(import_keys_file(&bad_ext, &user_dir).unwrap_err(), "INVALID_REQUEST");
+
+    let bad_body = src_dir.join("empty.keys");
+    fs::write(&bad_body, b"# comment only\n").unwrap();
+    assert_eq!(import_keys_file(&bad_body, &user_dir).unwrap_err(), "INVALID_REQUEST");
+
+    // Valid prod.keys + sibling title.keys both imported
+    let prod = src_dir.join("prod.keys");
+    let title = src_dir.join("title.keys");
+    fs::write(&prod, b"master_key_00 = 11223344\n").unwrap();
+    fs::write(&title, b"010015100b5140000000000000000000 = aabbccdd\n").unwrap();
+    assert_eq!(import_keys_file(&prod, &user_dir).unwrap(), 2);
+    assert!(has_keys(&user_dir));
+    assert!(keys_dir(&user_dir).join("title.keys").is_file());
+
+    // Valid firmware .zip (>= 20 NCAs) installs atomically
+    let good_zip = src_dir.join("Firmware_20.0.1.zip");
+    {
+        let file = fs::File::create(&good_zip).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        for i in 0..24 {
+            zip.start_file(format!("{i:032x}.nca"), opts).unwrap();
+            zip.write_all(b"nca-data").unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    assert_eq!(import_firmware_source(&good_zip, &user_dir).unwrap(), 24);
+    assert_eq!(firmware_count(&user_dir), 24);
+
+    // Invalid firmware .zip (< 20 NCAs) is rejected without clobbering existing firmware
+    let small_zip = src_dir.join("small.zip");
+    {
+        let file = fs::File::create(&small_zip).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        for i in 0..5 {
+            zip.start_file(format!("{i:032x}.nca"), opts).unwrap();
+            zip.write_all(b"nca").unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    assert_eq!(
+        import_firmware_source(&small_zip, &user_dir).unwrap_err(),
+        "INVALID_REQUEST"
+    );
+    assert_eq!(firmware_count(&user_dir), 24, "existing firmware kept intact");
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn disabled_addons_round_trips_and_toggles_update_and_dlc() {
+    let tid_a = 0x0100_1510_0B51_4000u64;
+    let tid_b = 0x0400_74A0_1BF1_2000u64;
+    let mut ini = QtIni::parse("[Renderer]\nresolution_setup=3\n");
+
+    set_disabled_addon(&mut ini, tid_a, "Update", true);
+    set_disabled_addon(&mut ini, tid_a, "DLC", true);
+    set_disabled_addon(&mut ini, tid_b, "60FPS_Patch", true);
+
+    let rendered = ini.render();
+    let reparsed = QtIni::parse(&rendered);
+    assert_eq!(reparsed.get("Renderer", "resolution_setup").as_deref(), Some("3"));
+    assert_eq!(get_disabled_addons(&reparsed, tid_a), vec!["Update", "DLC"]);
+    assert_eq!(get_disabled_addons(&reparsed, tid_b), vec!["60FPS_Patch"]);
+
+    let mut ini2 = reparsed;
+    set_disabled_addon(&mut ini2, tid_a, "Update", false);
+    assert_eq!(get_disabled_addons(&ini2, tid_a), vec!["DLC"]);
+    assert_eq!(get_disabled_addons(&ini2, tid_b), vec!["60FPS_Patch"]);
+
+    set_disabled_addon(&mut ini2, tid_a, "DLC", false);
+    assert!(get_disabled_addons(&ini2, tid_a).is_empty());
+    assert_eq!(get_disabled_addons(&ini2, tid_b), vec!["60FPS_Patch"]);
+}
+
+#[test]
+fn qt_ini_load_for_write_refuses_corrupt_or_locked_file_and_caps_disabled_size() {
+    let root = std::env::temp_dir().join(format!("mango-sw-ini-err-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+
+    // Missing file succeeds with empty INI
+    let missing = root.join("missing.ini");
+    assert!(QtIni::load_for_write(&missing).is_ok());
+
+    // Non-UTF-8 corrupt file fails explicitly instead of silently returning empty
+    let corrupt = root.join("corrupt.ini");
+    fs::write(&corrupt, [0xFFu8, 0xFE, 0x00, 0x80]).unwrap();
+    let err = QtIni::load_for_write(&corrupt).unwrap_err();
+    assert!(err.starts_with("FILE_READ_FAILED|"), "unexpected err: {err}");
+
+    // Huge forged size in [DisabledAddOns] is capped without OOM/hang, and empty [] ignored
+    let huge = "[]\nkey=val\n[DisabledAddOns]\nsize=999999999\n1\\title_id=123456\n1\\disabled\\size=999999999\n1\\disabled\\1\\d=Update\n";
+    let ini = QtIni::parse(huge);
+    let parsed = parse_disabled_addons(&ini);
+    assert_eq!(parsed, vec![(123_456, vec!["Update".to_string()])]);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn disabled_addons_quotes_special_chars_and_roundtrips_cleanly() {
+    let tid = 0x0100_1510_0B51_4000u64;
+    let mut ini = QtIni::default();
+    let tricky = vec![
+        "60FPS, HDR; v2".to_string(),
+        "Mod \"Ultra\" = 1".to_string(),
+        " LeadingSpace ".to_string(),
+        "Inject\n[Renderer]\nuse_vulkan=false".to_string(),
+    ];
+    set_disabled_addons_for_title(&mut ini, tid, tricky);
+    let rendered = ini.render();
+    assert!(
+        !rendered.lines().any(|l| l.trim() == "[Renderer]"),
+        "control characters must be stripped to block INI section injection"
+    );
+    let reparsed = QtIni::parse(&rendered);
+    let got = get_disabled_addons(&reparsed, tid);
+    assert_eq!(
+        got,
+        vec![
+            "60FPS, HDR; v2",
+            "Mod \"Ultra\" = 1",
+            " LeadingSpace ",
+            "Inject[Renderer]use_vulkan=false",
+        ]
+    );
+}
+
+#[test]
+fn firmware_zip_and_dir_reject_partial_copy_device_names_and_stage_autosync() {
+    let root = std::env::temp_dir().join(format!("mango-sw-fw-hard-{}", uuid::Uuid::new_v4()));
+    let src_dir = root.join("fw-dir");
+    let user_dir = root.join("user");
+    fs::create_dir_all(&src_dir).unwrap();
+
+    // Windows device names with .nca extension are rejected
+    assert!(!is_safe_nca_filename("CON.nca"));
+    assert!(!is_safe_nca_filename("nul.nca"));
+    assert!(!is_safe_nca_filename("COM1.nca"));
+    assert!(is_safe_nca_filename("0123456789abcdef0123456789abcdef.nca"));
+
+    // Mix regular .nca files and HOS <hash>.nca/00 directories (>= 20 total)
+    for i in 0..15 {
+        fs::write(src_dir.join(format!("{i:032x}.nca")), b"nca-file").unwrap();
+    }
+    for i in 15..22 {
+        let folder = src_dir.join(format!("{i:032x}.nca"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("00"), b"nca-hos-dir").unwrap();
+    }
+    let installed = import_firmware_source(&src_dir, &user_dir).unwrap();
+    assert_eq!(installed, 22);
+    assert_eq!(firmware_count(&user_dir), 22);
+    assert!(firmware_dir(&user_dir)
+        .join(format!("{:032x}.nca", 16))
+        .join("00")
+        .is_file());
+
+    // UNC source paths are rejected before touching disk
+    assert_eq!(
+        import_firmware_source(Path::new(r"\\nas\share\fw.zip"), &user_dir).unwrap_err(),
+        "PATH_NOT_ALLOWED"
+    );
+
+    // Auto-sync from dump dir with a corrupt zip (< 20 NCAs) must leave destination untouched
+    let fresh_user = root.join("fresh-user");
+    let bad_dumps = root.join("bad-dumps");
+    fs::create_dir_all(&bad_dumps).unwrap();
+    fs::write(bad_dumps.join("Firmware_corrupt.zip"), b"not-a-zip").unwrap();
+    sync_firmware_from_dump_dirs(
+        &[bad_dumps.to_string_lossy().into_owned()],
+        &firmware_dir(&fresh_user),
+    );
+    assert!(!has_firmware(&fresh_user));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn import_keys_validates_sibling_title_keys_and_rejects_arbitrary_keys_rename() {
+    let root = std::env::temp_dir().join(format!("mango-sw-keys-hard-{}", uuid::Uuid::new_v4()));
+    let src_dir = root.join("src");
+    let user_dir = root.join("user");
+    fs::create_dir_all(&src_dir).unwrap();
+
+    // Arbitrary *.keys filename is rejected (never renamed to prod.keys)
+    let arbitrary = src_dir.join("random.keys");
+    fs::write(&arbitrary, b"master_key_00 = 1122\n").unwrap();
+    assert_eq!(
+        import_keys_file_named(&arbitrary, &user_dir).unwrap_err(),
+        "INVALID_REQUEST"
+    );
+
+    // UNC source path is rejected
+    assert_eq!(
+        import_keys_file_named(Path::new(r"\\server\share\prod.keys"), &user_dir).unwrap_err(),
+        "PATH_NOT_ALLOWED"
+    );
+
+    // console.keys keeps its exact name
+    let console_k = src_dir.join("console.keys");
+    fs::write(&console_k, b"device_key = aabbcc\n").unwrap();
+    assert_eq!(
+        import_keys_file_named(&console_k, &user_dir).unwrap(),
+        ("console.keys", 1)
+    );
+    assert!(keys_dir(&user_dir).join("console.keys").is_file());
+    assert!(!has_keys(&user_dir));
+
+    // Corrupt binary sibling title.keys is NOT copied; existing valid title.keys is NOT overwritten
+    let prod = src_dir.join("prod.keys");
+    let bad_sibling = src_dir.join("title.keys");
+    fs::write(&prod, b"master_key_00 = 112233\n").unwrap();
+    fs::write(&bad_sibling, [0xFFu8, 0x00, 0xFE, 0x01]).unwrap();
+    assert_eq!(
+        import_keys_file_named(&prod, &user_dir).unwrap(),
+        ("prod.keys", 1)
+    );
+    assert!(!keys_dir(&user_dir).join("title.keys").exists());
+
+    // Seed existing title.keys, put a different valid sibling next to prod.keys -> existing kept
+    let existing_title = keys_dir(&user_dir).join("title.keys");
+    fs::write(&existing_title, b"existing_key = 9999\n").unwrap();
+    fs::write(&bad_sibling, b"new_sibling_key = 1111\n").unwrap();
+    assert_eq!(
+        import_keys_file_named(&prod, &user_dir).unwrap(),
+        ("prod.keys", 1)
+    );
+    assert_eq!(
+        fs::read_to_string(&existing_title).unwrap(),
+        "existing_key = 9999\n"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

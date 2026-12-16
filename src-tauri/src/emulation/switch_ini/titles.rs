@@ -1,0 +1,48 @@
+//! The names of the Switch games Mango knows by their title ID.
+
+/// Looks up a clean game title for known Switch 1 and Switch 2 Title IDs.
+pub fn known_switch_title(title_id: u64) -> Option<&'static str> {
+    match title_id {
+        0x0400_74A0_1BF1_2000 => Some("Donkey Kong Bananza"),
+        0x0400_7720_1BE5_0000 => Some("Kirby Air Riders"),
+        0x0400_D420_1C6E_A000 => Some("Mario Tennis Fever"),
+        0x0400_E880_25B1_A000 => Some("Star Fox"),
+        0x0400_7EF0_1F8A_E000 => Some("Fire Emblem: Fortune's Weave"),
+        0x0400_C3F0_0006_E000 => Some("Mario Kart World"),
+        0x0400_8E00_1F09_8000 => Some("Nintendo Switch Sports Resort"),
+        0x0400_A3A0_1EE4_C000 => Some("Pokémon Pokopia"),
+        0x0400_41E0_212A_E000 => Some("Fast Fusion"),
+        0x0400_8A90_274E_C000 => Some("Minecraft: Nintendo Switch 2 Edition"),
+        0x0400_57C0_2159_A000 => Some("Nintendo Switch 2 Welcome Tour"),
+        0x0400_4860_24DE_C000 => Some("The Legend of Zelda: Ocarina of Time"),
+        0x0400_2450_21D2_C000 => Some("Yoshi and the Mysterious Book"),
+        0x0400_DDB0_2064_8000 => Some("Cyberpunk 2077: Ultimate Edition"),
+        0x0400_32B0_23CA_4000 => Some("Orbitals"),
+        0x0400_9210_25B3_2000 => Some("Sonic Frontiers: Nintendo Switch 2 Edition"),
+        0x0400_3F40_232D_E000 => Some("Hyrule Warriors: Age of Imprisonment"),
+        0x0400_1510_0B51_4001 => Some("Super Mario Bros. Wonder - Nintendo Switch 2 Edition"),
+        0x0400_4D30_0C5A_E001 => Some("Kirby and the Forgotten Land - Nintendo Switch 2 Edition"),
+        0x0400_F2C0_115B_6001 => Some("The Legend of Zelda: Tears of the Kingdom - Nintendo Switch 2 Edition"),
+        0x0400_FF50_0E34_A001 => Some("Xenoblade Chronicles: Definitive Edition - Nintendo Switch 2 Edition"),
+        0x0400_E950_0403_8001 => Some("Xenoblade Chronicles 2 - Nintendo Switch 2 Edition"),
+        0x0400_4530_19AA_8001 => Some("Xenoblade Chronicles X: Definitive Edition - Nintendo Switch 2 Edition"),
+        0x0100_0000_0001_0000 => Some("Super Mario Odyssey"),
+        0x0100_7EF0_0011_E000 => Some("The Legend of Zelda: Breath of the Wild"),
+        0x0100_F2C0_115B_6000 => Some("The Legend of Zelda: Tears of the Kingdom"),
+        0x0100_6BB0_0C6F_0000 => Some("The Legend of Zelda: Link's Awakening"),
+        0x0100_2DA0_1348_4000 => Some("The Legend of Zelda: Skyward Sword HD"),
+        0x0100_1520_0002_2000 => Some("Mario Kart 8 Deluxe"),
+        0x0100_1510_0B51_4000 => Some("Super Mario Bros. Wonder"),
+        0x0100_EA80_032E_A000 => Some("New Super Mario Bros. U Deluxe"),
+        0x0100_4D30_0C5A_E000 => Some("Kirby and the Forgotten Land"),
+        0x0100_6A80_0016_E000 => Some("Super Smash Bros. Ultimate"),
+        0x0100_6F80_0232_6000 => Some("Animal Crossing: New Horizons"),
+        0x0100_19A0_1E2F_2000 => Some("Metroid Prime 4: Beyond"),
+        0x0100_C250_0FC2_0000 => Some("Splatoon 3"),
+        0x0100_6D00_17F7_A000 => Some("Mario & Luigi: Brothership"),
+        0x0100_F430_08C4_4000 => Some("Pokémon Legends: Z-A"),
+        0x0100_1F50_10DF_A000 => Some("Pokémon Legends: Arceus"),
+        _ => None,
+    }
+}
+

@@ -1,0 +1,157 @@
+//! Mango's settings written into the emulators installed, outside any game.
+
+use super::*;
+
+/// Persists Mango's emulator settings immediately to the on-disk config files of every installed
+/// emulator (or one specific console), so settings take effect even outside a direct launch.
+pub async fn apply_settings_to_installed(
+    config: &MangoConfig,
+    target_console: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let _engine = ENGINE_LOCK.lock().await;
+    let screen = Screen::default();
+    let display = display_for(&config.global_graphics, screen.height);
+    let language = match config.global_graphics.game_language.as_str() {
+        "game" => config.language.as_str(),
+        chosen => chosen,
+    };
+    let mut updated = Vec::new();
+    let wants = |c: &str| target_console.is_none_or(|t| t == c);
+
+    // Switch 2 (Lichii)
+    if wants(library::SWITCH2.platform) {
+        let custom = engine::resolve_custom_exe(config.emulator_settings.lichii.custom_exe.as_deref());
+        let dir = engine::engine_dir(&engine::LICHII);
+        if custom.is_some() || engine::is_installed(&engine::LICHII) || dir.is_dir() {
+            let user = switch_user_dir(library::SWITCH2.platform, custom.as_deref(), &dir);
+            switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
+            let cfg_file = switch_config_path(library::SWITCH2.platform, custom.as_deref(), &dir);
+            let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+            let pads = probe_sdl_pads_if_available().await;
+            let mut ini = switch_ini::QtIni::load_for_write(&cfg_file)?;
+            lichii::apply_to_ini(
+                &mut ini,
+                &config.emulator_settings.lichii,
+                &config.global_graphics,
+                &config.language,
+                &plugged,
+                &pads,
+            );
+            switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+            write_atomic(&cfg_file, ini.render().as_bytes())?;
+            updated.push(library::SWITCH2.platform.to_string());
+        }
+    }
+
+    // Switch 1 (Eden)
+    if wants(library::SWITCH.platform) {
+        let custom = engine::resolve_custom_exe(config.emulator_settings.eden.custom_exe.as_deref());
+        let dir = engine::engine_dir(&engine::EDEN);
+        if custom.is_some() || engine::is_installed(&engine::EDEN) || dir.is_dir() {
+            let user = switch_user_dir(library::SWITCH.platform, custom.as_deref(), &dir);
+            switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
+            let cfg_file = switch_config_path(library::SWITCH.platform, custom.as_deref(), &dir);
+            let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+            let pads = probe_sdl_pads_if_available().await;
+            let mut ini = switch_ini::QtIni::load_for_write(&cfg_file)?;
+            eden::apply_to_ini(
+                &mut ini,
+                &config.emulator_settings.eden,
+                &config.global_graphics,
+                &config.language,
+                &plugged,
+                &pads,
+            );
+            switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+            write_atomic(&cfg_file, ini.render().as_bytes())?;
+            updated.push(library::SWITCH.platform.to_string());
+        }
+    }
+
+    // Wii U (Cemu)
+    if wants(library::WIIU.platform) {
+        let dir = engine::engine_dir(&engine::CEMU);
+        #[cfg(windows)]
+        let cemu_cfg_dir = engine::is_installed(&engine::CEMU).then(|| cemu::data_dir(&dir));
+        #[cfg(not(windows))]
+        let cemu_cfg_dir = linux_engines::detect_linux_engine("Wii U", None, None).map(|cmd| {
+            let is_fp = matches!(cmd, linux_engines::LinuxEngineCommand::Flatpak { .. });
+            cemu::config_and_data_dirs(&dir, is_fp).0
+        });
+        if let Some(cfg_dir) = cemu_cfg_dir {
+            let settings_file = cfg_dir.join("settings.xml");
+            let existing = cemu::read_settings_for_write(&settings_file)?;
+            let xml = cemu::preserve_graphic_packs(
+                cemu::settings_with_options(
+                    &display,
+                    &screen,
+                    language,
+                    &config.emulator_settings.cemu,
+                    &config.global_graphics,
+                ),
+                existing.as_deref(),
+            );
+            write_atomic(&settings_file, xml.as_bytes())?;
+            updated.push(library::WIIU.platform.to_string());
+        }
+    }
+
+    // GameCube & Wii (Dolphin)
+    if wants(library::GAMECUBE.platform) || wants(library::WII.platform) {
+        let dir = engine::engine_dir(&engine::DOLPHIN);
+        if engine::is_installed(&engine::DOLPHIN) || (cfg!(not(windows)) && dir.is_dir()) {
+            let cfg_dir = dolphin::user_dir(&dir).join("Config");
+            let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+            for (name, text) in dolphin::settings_with_options(
+                &plugged,
+                &display,
+                &screen,
+                language,
+                &config.emulator_settings.dolphin,
+                &config.global_graphics,
+            ) {
+                write_atomic(&cfg_dir.join(name), text.as_bytes())?;
+            }
+            if wants(library::GAMECUBE.platform) {
+                updated.push(library::GAMECUBE.platform.to_string());
+            }
+            if wants(library::WII.platform) {
+                updated.push(library::WII.platform.to_string());
+            }
+        }
+    }
+
+    // N64 (gopher64)
+    if wants(library::N64.platform) && engine::is_installed(&engine::GOPHER64) {
+        let cfg_file = engine::config_path(&engine::GOPHER64);
+        if cfg_file.is_file() {
+            let resolved = gopher64::resolve(&config.emulator_settings.gopher64, &display, 1);
+            write_engine_config(&cfg_file, &resolved)?;
+            updated.push(library::N64.platform.to_string());
+        }
+    }
+
+    // SNES (ares)
+    #[cfg(windows)]
+    if wants(library::SNES.platform) && engine::is_installed(&engine::ARES) {
+        let dir = engine::engine_dir(&engine::ARES);
+        let pads = sdl::pads(&dir).await.unwrap_or_default();
+        let saves = dir.join("saves");
+        let settings = ares::settings_path(&dir);
+        let text = ares::settings_with_options(&pads, &saves, &config.emulator_settings.ares, &display);
+        write_atomic(&settings, text.as_bytes())?;
+        updated.push(library::SNES.platform.to_string());
+    }
+
+    Ok(updated)
+}
+
+/// Probes SDL3 controllers when an engine directory holding `SDL3.dll` (such as ares) is present.
+pub(super) async fn probe_sdl_pads_if_available() -> Vec<sdl::Pad> {
+    let ares_dir = engine::engine_dir(&engine::ARES);
+    if ares_dir.join("SDL3.dll").is_file() {
+        return sdl::pads(&ares_dir).await.unwrap_or_default();
+    }
+    Vec::new()
+}
+
