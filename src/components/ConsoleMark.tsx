@@ -10,6 +10,8 @@ const MARKS: Partial<Record<Platform, { shape: string; colors: string[] }>> = {
   SNES: { shape: "rounded-full", colors: ["#D7202F", "#F5C200", "#1C5FB0", "#16944A"] },
   // The GameCube controller's: A, B, the C stick and Z
   GameCube: { shape: "rounded-full", colors: ["#00A57C", "#D7202F", "#F5C200", "#5B52B5"] },
+  // The Wii's light bar & crisp cyan
+  Wii: { shape: "rounded-full", colors: ["#00A9E0", "#9ADDF5"] },
   // The Wii U's two screens, the TV and the GamePad, in the blue of its logo
   "Wii U": { shape: "rounded-[3px]", colors: ["#009AC7", "#7FCDE3"] },
 };

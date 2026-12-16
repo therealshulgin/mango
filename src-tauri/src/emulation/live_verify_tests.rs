@@ -405,6 +405,7 @@ fn live_verify_3_dolphin_2609b_honors_all_mango_settings() {
         audio_stretch: true,
         volume: 80,
         console_language: "de".into(),
+        wiimote_profile: "nunchuk".into(),
     };
     let display = Display { fullscreen: false, widescreen: true, vsync: false, upscale: 4, height: None };
     for (name, text) in dolphin::settings_with_options(

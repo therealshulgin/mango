@@ -649,6 +649,6 @@ fn live_the_player_s_discs_tell_their_games() {
         eprintln!("{}\n    {:x?}", path.display(), titles);
     }
     for dir in &dirs {
-        eprintln!("{:?}", dumps_in(Path::new(dir), &HashSet::new()));
+        eprintln!("{:?}", dumps_in(Path::new(dir), &HashMap::new()));
     }
 }

@@ -13,6 +13,8 @@ function gamesOf(folder: DumpFolder, platform: Platform): number {
       return folder.snes_roms ?? 0;
     case "GameCube":
       return folder.gamecube ?? 0;
+    case "Wii":
+      return folder.wii ?? 0;
     case "Wii U":
       return folder.wiiu ?? 0;
     case "Switch":

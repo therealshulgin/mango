@@ -613,6 +613,9 @@ pub struct DumpFolder {
     /// GameCube discs, in any format.
     #[serde(default)]
     pub gamecube: usize,
+    /// Wii discs, in any format (ISO, WBFS, RVZ, WIA, GCZ, CISO).
+    #[serde(default)]
+    pub wii: usize,
     /// Wii U games Mango can read: `.wua` archives and extracted games.
     #[serde(default)]
     pub wiiu: usize,
@@ -1154,6 +1157,8 @@ pub struct DolphinSettings {
     pub volume: u8,
     /// "global" | "en" | "de" | "fr" | "es" | "it" | "nl"
     pub console_language: String,
+    /// Wii controller layout: "classic" | "nunchuk" | "sideways"
+    pub wiimote_profile: String,
 }
 
 impl Default for DolphinSettings {
@@ -1181,6 +1186,7 @@ impl Default for DolphinSettings {
             audio_stretch: false,
             volume: 100,
             console_language: default_global(),
+            wiimote_profile: default_str("nunchuk"),
         }
     }
 }

@@ -16,6 +16,7 @@ export const PLATFORM_TO_EMULATOR_KEY: Record<Platform, EmulatorKey> = {
   "Switch 2": "lichii",
   Switch: "eden",
   "Wii U": "cemu",
+  Wii: "dolphin",
   GameCube: "dolphin",
   N64: "gopher64",
   SNES: "ares",
@@ -25,6 +26,7 @@ export const PLATFORM_ACCENT: Record<Platform, string> = {
   "Switch 2": "#FF5733",
   Switch: "#E60012",
   "Wii U": "#0099C6",
+  Wii: "#00A9E0",
   GameCube: "#5650A8",
   N64: "#E4000F",
   SNES: "#7C3AED",
@@ -145,6 +147,7 @@ export const DEFAULT_CEMU_SETTINGS: CemuSettings = {
   audio_channels: "global",
   volume: 100,
   console_language: "global",
+  wiimote_profile: "nunchuk",
 };
 
 export const DEFAULT_DOLPHIN_SETTINGS: DolphinSettings = {
@@ -170,6 +173,7 @@ export const DEFAULT_DOLPHIN_SETTINGS: DolphinSettings = {
   audio_stretch: false,
   volume: 100,
   console_language: "global",
+  wiimote_profile: "nunchuk",
 };
 
 export const DEFAULT_GOPHER64_SETTINGS: Gopher64Settings = {
@@ -1179,6 +1183,17 @@ const DOLPHIN_GROUPS: EmuSettingGroup[] = [
           { value: "nl", raw: "Nederlands" },
         ],
       },
+      {
+        key: "wiimote_profile",
+        labelKey: "emu.wiimoteProfile",
+        kind: "pills",
+        perGame: true,
+        options: [
+          { value: "nunchuk", labelKey: "emu.wiimoteNunchuk" },
+          { value: "classic", labelKey: "emu.wiimoteClassic" },
+          { value: "sideways", labelKey: "emu.wiimoteSideways" },
+        ],
+      },
     ],
   },
 ];
@@ -1307,6 +1322,7 @@ export const EMULATOR_SCHEMA: Record<Platform, EmuSettingGroup[]> = {
   "Switch 2": LICHII_GROUPS,
   Switch: EDEN_GROUPS,
   "Wii U": CEMU_GROUPS,
+  Wii: DOLPHIN_GROUPS,
   GameCube: DOLPHIN_GROUPS,
   N64: GOPHER64_GROUPS,
   SNES: ARES_GROUPS,

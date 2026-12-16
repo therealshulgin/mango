@@ -26,7 +26,7 @@ use self::images::*;
 use self::search::*;
 #[allow(unused_imports)]
 use self::shortcut::*;
-pub use self::boxes::gamecube_name;
+pub use self::boxes::{gamecube_name, wii_name};
 pub use self::images::{can_decode_local_image, read_image_as_data_url};
 pub use self::search::catalog_cover;
 pub use self::search::{auto_fetch_artwork_for_game, nintendo_search_artwork, sgdb_get_assets, sgdb_search};

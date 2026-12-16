@@ -97,8 +97,8 @@ enum N64Order {
 /// Largest file taken for an N64 ROM: cartridges hold 64 MB at most, homebrew a little more.
 const N64_ROM_MAX_SIZE: u64 = 128 * 1024 * 1024;
 
-/// A dual-layer disc holds no more, and a GameCube one much less: a bigger archive is something else.
-const DISC_ARCHIVE_MAX_SIZE: u64 = 3 * 1024 * 1024 * 1024;
+/// A dual-layer Wii disc holds up to 8.5 GB; a bigger archive is something else.
+const DISC_ARCHIVE_MAX_SIZE: u64 = 9 * 1024 * 1024 * 1024;
 
 /// The files of the dump folders, subfolders included, with one of these extensions and a fitting size, and
 /// the archives up to `packed` bytes that hold a game of `console`. Installed games are not entered.
@@ -142,6 +142,12 @@ pub(crate) fn snes_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
 /// read by the library.
 pub(crate) fn gamecube_discs(dump_dirs: &[String]) -> Vec<PathBuf> {
     games_of(dump_dirs, "GameCube", &discs::DISC_EXTENSIONS, 0..=u64::MAX, DISC_ARCHIVE_MAX_SIZE)
+}
+
+/// The disc images of the dump folders that may be a Wii game's, alone or in an archive. Their header is
+/// read by the library.
+pub(crate) fn wii_discs(dump_dirs: &[String]) -> Vec<PathBuf> {
+    games_of(dump_dirs, "Wii", &discs::DISC_EXTENSIONS, 0..=u64::MAX, DISC_ARCHIVE_MAX_SIZE)
 }
 
 /// The same, those in an archive left out: a recomp reads its disc by itself.

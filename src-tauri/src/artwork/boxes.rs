@@ -8,19 +8,26 @@ use std::path::Path;
 
 /// libretro's collections: the word that marks their boxes in the lists, the console they are for and
 /// their repository.
-const COLLECTIONS: [(&str, &str, &str); 5] = [
+const COLLECTIONS: [(&str, &str, &str); 6] = [
     ("N64", "N64", "Nintendo_-_Nintendo_64"),
     ("64DD", "N64", "Nintendo_-_Nintendo_64DD"),
     ("SNES", "SNES", "Nintendo_-_Super_Nintendo_Entertainment_System"),
     ("GC", "GameCube", "Nintendo_-_GameCube"),
+    ("Wii", "Wii", "Nintendo_-_Wii"),
     ("WiiU", "Wii U", "Nintendo_-_Wii_U"),
 ];
-/// The GameCube's also gives the codes of each game's discs, after a second tab, and the games that
-/// have no box, whose collection is left empty.
+/// The GameCube and Wii lists also give the codes of each game's discs, after a second tab, and
+/// the games that have no box, whose collection is left empty.
 const GAMECUBE: &str = include_str!("gamecube-boxes.txt");
+const WII: &str = include_str!("wii-boxes.txt");
 /// One box a line: its collection, a tab, its name.
-const LISTED: [&str; 4] =
-    [include_str!("n64-boxes.txt"), include_str!("snes-boxes.txt"), GAMECUBE, include_str!("wiiu-boxes.txt")];
+const LISTED: [&str; 5] = [
+    include_str!("n64-boxes.txt"),
+    include_str!("snes-boxes.txt"),
+    GAMECUBE,
+    WII,
+    include_str!("wiiu-boxes.txt"),
+];
 
 /// libretro's file name for a No-Intro name: `&*/:\`<>?\|"` become `_`, then URL-encoded.
 pub(super) fn file_name(name: &str) -> String {
@@ -65,9 +72,23 @@ pub fn gamecube_name(code: &str) -> Option<&'static str> {
     })
 }
 
+/// The name Redump gives a Wii game, from its disc's code: "RMGE01" -> "Super Mario Galaxy (USA)".
+pub fn wii_name(code: &str) -> Option<&'static str> {
+    let code = code.get(..4)?;
+    WII.lines().find_map(|line| {
+        let mut fields = line.split('\t').skip(1);
+        let (name, codes) = (fields.next()?, fields.next()?);
+        codes.split_whitespace().any(|c| c == code).then_some(name)
+    })
+}
+
 /// What a dump is called, for its box: the name Redump gives a disc it knows, else the file's.
 pub(super) fn name_of(rom: &crate::models::RomRef, platform: &str) -> String {
-    let known = if platform == "GameCube" { gamecube_name(&rom.game_code) } else { None };
+    let known = match platform {
+        "GameCube" => gamecube_name(&rom.game_code),
+        "Wii" => wii_name(&rom.game_code),
+        _ => None,
+    };
     let path = Path::new(&rom.path);
     let file = || {
         // An extracted Wii U game is called as its folder, not as its program

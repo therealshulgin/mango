@@ -358,6 +358,8 @@ export interface DumpFolder {
   snes_roms?: number;
   /** GameCube discs, in any format. */
   gamecube?: number;
+  /** Wii discs, in any format (ISO, WBFS, RVZ, WIA, GCZ, CISO). */
+  wii?: number;
   /** Wii U games: `.wua` archives and extracted games. */
   wiiu?: number;
   /** Wii U disc images, which take keys. */
@@ -609,6 +611,7 @@ export interface CemuSettings {
   audio_channels: string;
   volume: number;
   console_language: string;
+  wiimote_profile: string;
 }
 
 export interface DolphinSettings {
@@ -634,6 +637,7 @@ export interface DolphinSettings {
   audio_stretch: boolean;
   volume: number;
   console_language: string;
+  wiimote_profile: string;
 }
 
 export interface Gopher64Settings {

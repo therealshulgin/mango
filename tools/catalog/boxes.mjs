@@ -10,9 +10,11 @@ const LISTS = [
   ["n64-boxes.txt", [["N64", "Nintendo_-_Nintendo_64"], ["64DD", "Nintendo_-_Nintendo_64DD"]]],
   ["snes-boxes.txt", [["SNES", "Nintendo_-_Super_Nintendo_Entertainment_System"]]],
   ["gamecube-boxes.txt", [["GC", "Nintendo_-_GameCube"]]],
+  ["wii-boxes.txt", [["Wii", "Nintendo_-_Wii"]]],
   ["wiiu-boxes.txt", [["WiiU", "Nintendo_-_Wii_U"]]],
 ];
 const GAMECUBE_NAMES = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/redump/Nintendo%20-%20GameCube.dat";
+const WII_NAMES = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/redump/Nintendo%20-%20Wii.dat";
 
 export async function boxes(write) {
   for (const [name, collections] of LISTS) {
@@ -32,7 +34,13 @@ async function boxList(file, collections, write) {
       .filter(Boolean)
       .sort();
     console.log(`${kind}: ${names.length} boxes`);
-    lines.push(...(kind === "GC" ? await withCodes(names) : names.map((name) => `${kind}\t${name}`)));
+    lines.push(
+      ...(kind === "GC"
+        ? await withCodes(names, "GC", GAMECUBE_NAMES, /serial "DL-DOL-([A-Z0-9]{4})(?:-(\d))?/)
+        : kind === "Wii"
+          ? await withCodes(names, "Wii", WII_NAMES, /serial "RVL-([A-Z0-9]{4})(?:-(\d))?/)
+          : names.map((name) => `${kind}\t${name}`))
+    );
   }
   const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean) : [];
   const added = lines.filter((l) => !before.includes(l)).length;
@@ -44,16 +52,16 @@ async function boxList(file, collections, write) {
 /** libretro's file name for a game: some characters cannot be in one. */
 const fileName = (name) => name.replace(/[&*/:`<>?\\|"]/g, "_");
 
-async function withCodes(boxes) {
-  const answer = await fetch(GAMECUBE_NAMES);
-  if (!answer.ok) throw new Error(`GameCube names: ${answer.status} ${answer.statusText}`);
+async function withCodes(boxes, kind, datUrl, serialRe) {
+  const answer = await fetch(datUrl);
+  if (!answer.ok) throw new Error(`${kind} names: ${answer.status} ${answer.statusText}`);
   const text = await answer.text();
-  // Each disc by its code: "DL-DOL-GZ2P-EUR", or "DL-DOL-GGSP-0-EUR" for the first disc of two
+  // Each disc by its code: "DL-DOL-GZ2P-EUR" (GC) or "RVL-RMGE-USA" (Wii)
   const byCode = new Map();
   for (const [, game] of text.matchAll(/^game \(\r?\n([\s\S]*?)^\)/gm)) {
-    const name = /name "([^"]*)"/.exec(game)[1];
-    const [, code, disc] = /serial "DL-DOL-([A-Z0-9]{4})(?:-(\d))?/.exec(game) ?? [];
-    if (!code || (disc ?? "0") !== "0") continue;
+    const name = /name "([^"]*)"/.exec(game)?.[1];
+    const [, code, disc] = serialRe.exec(game) ?? [];
+    if (!name || !code || (disc ?? "0") !== "0") continue;
     byCode.set(code, [...(byCode.get(code) ?? []), name]);
   }
   // Hacks, and prototypes by their label, say nothing of a player's disc
@@ -67,8 +75,8 @@ async function withCodes(boxes) {
     codes.set(name, [...(codes.get(name) ?? []), code]);
   }
   const listed = new Map([...codes].map(([name, list]) => [fileName(name), [name, list.sort().join(" ")]]));
-  const withBox = kept.map((box) => ["GC", ...(listed.get(box) ?? [box])].join("\t"));
+  const withBox = kept.map((box) => [kind, ...(listed.get(box) ?? [box])].join("\t"));
   const without = [...listed].filter(([box]) => !known.has(box)).map(([, entry]) => ["", ...entry].join("\t"));
-  console.log(`GC: ${byCode.size} codes, ${without.length} games without a box under their name`);
+  console.log(`${kind}: ${byCode.size} codes, ${without.length} games without a box under their name`);
   return [...withBox, ...without.sort()];
 }

@@ -970,4 +970,10 @@ export const en: Record<keyof typeof fr, string> = {
   "drawer.switchContent": "Grouped Switch content",
   "drawer.switchUpdates": "{count} update(s)",
   "drawer.switchDlcs": "{count} DLC(s)",
+  "setup.wii": "{count} Wii games",
+  "setup.wiiOne": "{count} Wii game",
+  "emu.wiimoteProfile": "Wii controller profile",
+  "emu.wiimoteNunchuk": "Wiimote + Nunchuk",
+  "emu.wiimoteClassic": "Classic Controller",
+  "emu.wiimoteSideways": "Sideways Wiimote",
 };

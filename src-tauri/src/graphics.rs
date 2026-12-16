@@ -1143,16 +1143,18 @@ fn compute_emulated_preview(platform: &str, cfg: &GlobalGraphicsConfig) -> BTree
     if is_active(&cfg.aspect_ratio) && platform != "SNES" {
         out.insert("aspect_ratio".into(), cfg.aspect_ratio.clone());
     }
-    if is_active(&cfg.aniso) && matches!(platform, "Switch 2" | "Switch" | "GameCube") {
+    if is_active(&cfg.aniso) && matches!(platform, "Switch 2" | "Switch" | "GameCube" | "Wii") {
         out.insert("anisotropy".into(), format!("{}x", cfg.aniso));
     }
-    if is_active(&cfg.game_language) && matches!(platform, "Switch 2" | "Switch" | "Wii U" | "GameCube") {
+    if is_active(&cfg.game_language)
+        && matches!(platform, "Switch 2" | "Switch" | "Wii U" | "Wii" | "GameCube")
+    {
         out.insert("language".into(), cfg.game_language.clone());
     }
     if is_active(&cfg.audio_channels) && matches!(platform, "Switch 2" | "Switch" | "Wii U") {
         out.insert("audio_channels".into(), cfg.audio_channels.clone());
     }
-    if is_active(&cfg.perf_overlay) && matches!(platform, "Switch 2" | "Wii U" | "GameCube") {
+    if is_active(&cfg.perf_overlay) && matches!(platform, "Switch 2" | "Wii U" | "Wii" | "GameCube") {
         out.insert("perf_overlay".into(), cfg.perf_overlay.clone());
     }
     if platform == "Switch 2" {

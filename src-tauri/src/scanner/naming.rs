@@ -82,6 +82,11 @@ pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Optio
         ("#5650A8".into(), "GameCube".into())
     } else if ["wii u", "wiiu", "wii-u"].iter().any(|word| n64_key.contains(word)) {
         ("#007BA3".into(), "Wii U".into())
+    } else if n64_key
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| word == "wii")
+    {
+        ("#00A9E0".into(), "Wii".into())
     } else if looks_like_n64(&n64_key) {
         ("#E4000F".into(), "N64".into())
     } else if key.contains("totk") || key.contains("tears of the kingdom") {

@@ -196,7 +196,7 @@ fn same_game_title(title: &str, name: &str) -> bool {
 /// port, it answers with a Switch remake's box (Paper Mario, Ocarina of Time...), never the
 /// game's own.
 fn eshop_sells(game: &GameEntry) -> bool {
-    !["N64", "SNES", "GameCube", "Wii U"]
+    !["N64", "SNES", "GameCube", "Wii", "Wii U"]
         .iter()
         .any(|console| game.platform.eq_ignore_ascii_case(console))
 }

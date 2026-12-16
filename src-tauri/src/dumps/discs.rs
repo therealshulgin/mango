@@ -6,24 +6,44 @@ use std::fs::File;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// The formats a GameCube disc is kept in. Other consoles' discs share them: the header tells.
-pub(crate) const DISC_EXTENSIONS: [&str; 6] = ["iso", "gcm", "rvz", "wia", "gcz", "ciso"];
+/// The formats a GameCube or Wii disc is kept in. Other consoles' discs share them: the header tells.
+pub(crate) const DISC_EXTENSIONS: [&str; 7] = ["iso", "gcm", "wbfs", "rvz", "wia", "gcz", "ciso"];
 
 /// What is read of a disc's header: its identity, the console's mark and its title.
 const HEADER_LEN: usize = 0x60;
 /// What every GameCube disc carries at 0x1C.
 const GAMECUBE_MARK: [u8; 4] = [0xC2, 0x33, 0x9F, 0x3D];
+/// What every Wii disc carries at 0x18.
+const WII_MARK: [u8; 4] = [0x5D, 0x1C, 0x9E, 0xA3];
 
-/// A GameCube disc, as its header names it.
+/// Which console a Dolphin-compatible disc belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DiscConsole {
+    GameCube,
+    Wii,
+}
+
+impl DiscConsole {
+    pub(crate) fn platform(self) -> &'static str {
+        match self {
+            Self::GameCube => "GameCube",
+            Self::Wii => "Wii",
+        }
+    }
+}
+
+/// A GameCube or Wii disc, as its header names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Disc {
-    /// Game, region and maker: "GZ2P01".
+    /// Game, region and maker: "GZ2P01" (GC) or "RMGE01" (Wii).
     pub(crate) id: String,
     /// 0 for a game's first disc, 1 for its second.
     pub(crate) number: u8,
     pub(crate) revision: u8,
     /// Its title, when it is written in plain letters: "SUPER MARIO SUNSHINE".
     pub(crate) title: String,
+    /// Whether this header carries the GameCube or Wii magic word.
+    pub(crate) console: DiscConsole,
 }
 
 /// What has to be read of an image in an archive to find the disc's header: a GCZ keeps it past the list of
@@ -31,9 +51,8 @@ pub(crate) struct Disc {
 const HEAD_IN_ARCHIVE: u64 = 0x9000;
 const GCZ_HEAD_IN_ARCHIVE: u64 = 4 * 1024 * 1024;
 
-/// The GameCube disc an image holds, alone or in an archive. `None` for another console's disc, or any
-/// other file.
-pub(crate) fn read_disc(path: &Path) -> Option<Disc> {
+/// The GameCube or Wii disc an image holds, alone or in an archive. `None` for any other file.
+pub(crate) fn read_any_disc(path: &Path) -> Option<Disc> {
     if is_archive(path) {
         let image = GameFile::at(path).filter(|image| DISC_EXTENSIONS.contains(&image.ext.as_str()))?;
         let head = if image.ext == "gcz" { GCZ_HEAD_IN_ARCHIVE } else { HEAD_IN_ARCHIVE };
@@ -42,12 +61,30 @@ pub(crate) fn read_disc(path: &Path) -> Option<Disc> {
     disc_in(&mut File::open(path).ok()?)
 }
 
+/// The GameCube disc an image holds, alone or in an archive. `None` for Wii discs or any other file.
+pub(crate) fn read_disc(path: &Path) -> Option<Disc> {
+    read_any_disc(path).filter(|d| d.console == DiscConsole::GameCube)
+}
+
+/// The Wii disc an image holds, alone or in an archive. `None` for GameCube discs or any other file.
+pub(crate) fn read_wii_disc(path: &Path) -> Option<Disc> {
+    read_any_disc(path).filter(|d| d.console == DiscConsole::Wii)
+}
+
 fn disc_in(file: &mut (impl Read + Seek)) -> Option<Disc> {
     let start = read_at(file, 0)?;
     let header = match start.get(..4)? {
         // Both keep the header as it is, for programs that only list games
         b"RVZ\x01" | b"WIA\x01" => read_at(file, 0x58)?,
         b"CISO" => read_at(file, 0x8000)?,
+        // WBFS: byte 0x08 is hd_sector_size_shift (usually 9 => 0x200), followed immediately by the Wii disc header
+        b"WBFS" => {
+            let shift = *start.get(8)?;
+            if !(9..=16).contains(&shift) {
+                return None;
+            }
+            read_at(file, 1u64 << shift)?
+        }
         [0x01, 0xC0, 0x0B, 0xB1] => gcz_header(file, &start)?,
         // .iso, .gcm, and NKit's images, which start like the disc
         _ => start,
@@ -79,9 +116,13 @@ fn gcz_header(file: &mut (impl Read + Seek), start: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn disc_from(header: &[u8]) -> Option<Disc> {
-    if header.get(0x1C..0x20)? != GAMECUBE_MARK {
+    let console = if header.get(0x1C..0x20) == Some(GAMECUBE_MARK.as_slice()) {
+        DiscConsole::GameCube
+    } else if header.get(0x18..0x1C) == Some(WII_MARK.as_slice()) {
+        DiscConsole::Wii
+    } else {
         return None;
-    }
+    };
     let id = header.get(..6)?;
     if !id.iter().all(u8::is_ascii_alphanumeric) {
         return None;
@@ -94,6 +135,7 @@ fn disc_from(header: &[u8]) -> Option<Disc> {
         number: header[6],
         revision: header[7],
         title: if readable { String::from_utf8_lossy(title).trim().to_string() } else { String::new() },
+        console,
     })
 }
 
@@ -113,10 +155,29 @@ pub(crate) mod tests {
         data
     }
 
+    /// The start of a Wii disc.
+    pub(crate) fn wii_header(id: &str, number: u8, revision: u8, title: &str) -> Vec<u8> {
+        let mut data = vec![0u8; 0x4000];
+        data[..6].copy_from_slice(id.as_bytes());
+        data[6] = number;
+        data[7] = revision;
+        data[0x18..0x1C].copy_from_slice(&WII_MARK);
+        data[0x20..0x20 + title.len()].copy_from_slice(title.as_bytes());
+        data
+    }
+
     fn read(data: &[u8]) -> Option<Disc> {
         let path = std::env::temp_dir().join(format!("mango-disc-{}", uuid::Uuid::new_v4()));
         std::fs::write(&path, data).unwrap();
         let disc = read_disc(&path);
+        let _ = std::fs::remove_file(&path);
+        disc
+    }
+
+    fn read_wii(data: &[u8]) -> Option<Disc> {
+        let path = std::env::temp_dir().join(format!("mango-wii-disc-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, data).unwrap();
+        let disc = read_wii_disc(&path);
         let _ = std::fs::remove_file(&path);
         disc
     }
@@ -150,6 +211,7 @@ pub(crate) mod tests {
             number: 0,
             revision: 1,
             title: "The Legend of Zelda Twilight Princess".into(),
+            console: DiscConsole::GameCube,
         };
         assert_eq!(read(&disc), Some(known.clone()), "iso");
         for magic in [b"RVZ\x01", b"WIA\x01"] {
@@ -173,6 +235,33 @@ pub(crate) mod tests {
         let mut japanese = header("GAFJ01", 0, 0, "");
         japanese[0x20..0x24].copy_from_slice(&[0x82, 0xC7, 0x82, 0xA4]);
         assert_eq!(read(&japanese).unwrap().title, "");
+    }
+
+    #[test]
+    fn a_wii_disc_is_read_in_iso_rvz_and_wbfs() {
+        let disc = wii_header("RMGE01", 0, 0, "SUPER MARIO GALAXY");
+        let expected = Disc {
+            id: "RMGE01".into(),
+            number: 0,
+            revision: 0,
+            title: "SUPER MARIO GALAXY".into(),
+            console: DiscConsole::Wii,
+        };
+        assert_eq!(read_wii(&disc), Some(expected.clone()), "iso");
+        assert_eq!(read(&disc), None, "Wii disc is never misread as GameCube");
+
+        // RVZ container
+        let mut rvz = vec![0u8; 0x58];
+        rvz[..4].copy_from_slice(b"RVZ\x01");
+        rvz.extend(&disc[..0x80]);
+        assert_eq!(read_wii(&rvz), Some(expected.clone()), "rvz");
+
+        // WBFS container (hd_sector_size_shift = 9 => disc header at 0x200)
+        let mut wbfs = vec![0u8; 0x200];
+        wbfs[..4].copy_from_slice(b"WBFS");
+        wbfs[8] = 9;
+        wbfs.extend(&disc[..0x80]);
+        assert_eq!(read_wii(&wbfs), Some(expected), "wbfs");
     }
 
     #[test]

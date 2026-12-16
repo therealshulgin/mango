@@ -1,7 +1,7 @@
 //! Games kept in an archive, as collections often are, one `.zip` or `.7z` a game: the one game file it
 //! holds is known by its name and read from there. An archive of several games is left alone.
 
-use super::discs::{read_disc, DISC_EXTENSIONS};
+use super::discs::{read_any_disc, DISC_EXTENSIONS};
 use super::*;
 use crate::updater::declared_zip_entries;
 use serde::{Deserialize, Serialize};
@@ -162,7 +162,7 @@ fn look_into(path: &Path) -> Option<&'static str> {
     match game.ext.as_str() {
         ext if N64_IN_ARCHIVES.contains(&ext) => Some("N64"),
         ext if SNES_IN_ARCHIVES.contains(&ext) => Some("SNES"),
-        _ => read_disc(path).map(|_| "GameCube"),
+        _ => read_any_disc(path).map(|d| d.console.platform()),
     }
 }
 

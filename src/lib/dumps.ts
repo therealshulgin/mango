@@ -7,6 +7,7 @@ export function dumpsOf(lang: Lang, f: DumpFolder): string {
     f.n64_roms > 0 ? tCount(lang, "setup.n64Roms", f.n64_roms) : "",
     (f.snes_roms ?? 0) > 0 ? tCount(lang, "setup.snesRoms", f.snes_roms ?? 0) : "",
     (f.gamecube ?? 0) > 0 ? tCount(lang, "setup.gamecube", f.gamecube ?? 0) : "",
+    (f.wii ?? 0) > 0 ? tCount(lang, "setup.wii", f.wii ?? 0) : "",
     (f.wiiu ?? 0) > 0 ? tCount(lang, "setup.wiiu", f.wiiu ?? 0) : "",
     (f.wiiu_locked ?? 0) > 0 ? tCount(lang, "setup.wiiuLocked", f.wiiu_locked ?? 0) : "",
     f.nup > 0 ? t(lang, "setup.nup", { count: f.nup }) : "",

@@ -53,6 +53,15 @@ pub const GAMECUBE: Console = Console {
     files: gamecube_files,
 };
 
+pub const WII: Console = Console {
+    platform: "Wii",
+    accent: "#00A9E0",
+    candidates: crate::dumps::wii_discs,
+    read: read_wii,
+    engine_exe: gamecube_exe,
+    files: wii_files,
+};
+
 pub const WIIU: Console = Console {
     platform: "Wii U",
     accent: "#0099C6",
@@ -82,7 +91,7 @@ pub const SWITCH2: Console = Console {
 
 /// The consoles this system has an engine for.
 pub const CONSOLES: &[&Console] = if cfg!(windows) {
-    &[&SWITCH2, &SWITCH, &WIIU, &GAMECUBE, &N64, &SNES]
+    &[&SWITCH2, &SWITCH, &WIIU, &WII, &GAMECUBE, &N64, &SNES]
 } else {
     &[&N64]
 };
@@ -127,6 +136,18 @@ fn read_gamecube(path: &Path) -> Option<RomId> {
     Some(RomId {
         id: format!("gc-{}", disc.id.to_lowercase()),
         name: crate::artwork::gamecube_name(&disc.id).map(|name| rom::display_name(&format!("{name}.iso"))),
+        title: disc.title,
+        game_code: disc.id,
+        disc: disc.number,
+    })
+}
+
+/// A Wii disc (ISO, WBFS, RVZ, WIA, GCZ, CISO): matched to Redump titles by its 4-char game code.
+fn read_wii(path: &Path) -> Option<RomId> {
+    let disc = crate::dumps::discs::read_wii_disc(path)?;
+    Some(RomId {
+        id: format!("wii-{}", disc.id.to_lowercase()),
+        name: crate::artwork::wii_name(&disc.id).map(|name| rom::display_name(&format!("{name}.iso"))),
         title: disc.title,
         game_code: disc.id,
         disc: disc.number,
@@ -244,7 +265,7 @@ fn snes_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     }
 }
 
-/// Dolphin gets each game's own memory card, and its discs in their order.
+/// Dolphin gets each GameCube game's own memory card, and its discs in their order.
 fn gamecube_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     let user = dir.map(dolphin::user_dir).unwrap_or_default();
     let saves = dir.map(|d| dolphin::saves_dir(d, &found.rom.id));
@@ -252,6 +273,18 @@ fn gamecube_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
         launch_args: dolphin::launch_args(&discs, &user, &saves.clone().unwrap_or_default()),
+        saves_dir: saves,
+    }
+}
+
+/// Dolphin stores Wii saves inside its portable Wii NAND (`user/Wii/title/00010000/<hex4>/data`).
+fn wii_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    let user = dir.map(dolphin::user_dir).unwrap_or_default();
+    let saves = dir.map(|d| dolphin::wii_saves_dir(d, &found.rom.game_code));
+    let discs: Vec<String> = [&found.path].into_iter().chain(&found.discs).map(|p| p.to_string_lossy().into_owned()).collect();
+    EngineFiles {
+        data_dir: dir.map(Path::to_path_buf),
+        launch_args: dolphin::wii_launch_args(&discs, &user),
         saves_dir: saves,
     }
 }
@@ -1024,6 +1057,29 @@ mod tests {
         assert_eq!(r.updates.len(), 1);
         assert_eq!(r.dlcs.len(), 2);
         assert_eq!(r.patch_version.as_deref(), Some("v131072"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wii_disc_is_discovered_and_named_via_dolphin() {
+        use crate::dumps::discs::tests::wii_header;
+        let dir = std::env::temp_dir().join(format!("mango-wii-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut wbfs = vec![0u8; 0x200];
+        wbfs[..4].copy_from_slice(b"WBFS");
+        wbfs[8] = 9;
+        wbfs.extend(wii_header("RMGE01", 0, 0, "SUPER MARIO GALAXY"));
+        std::fs::write(dir.join("galaxy.wbfs"), wbfs).unwrap();
+
+        let found = find_roms(&WII, &[dir.to_string_lossy().into_owned()], &[]);
+        assert_eq!(found.len(), 1);
+        let mut library = Vec::new();
+        refresh_console(&mut library, &WII, found, &native(r"C:\engines\dolphin\Dolphin.exe"));
+        assert_eq!(library.len(), 1);
+        assert_eq!(library[0].id, "wii-rmge01");
+        assert_eq!(library[0].platform, "Wii");
+        assert_eq!(library[0].name, "Super Mario Galaxy");
+        assert!(library[0].saves_dir.as_deref().unwrap().contains("524d4745"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

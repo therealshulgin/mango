@@ -970,4 +970,10 @@ export const fr = {
   "drawer.switchContent": "Contenu Switch regroupé",
   "drawer.switchUpdates": "{count} MAJ",
   "drawer.switchDlcs": "{count} DLC",
+  "setup.wii": "{count} jeux Wii",
+  "setup.wiiOne": "{count} jeu Wii",
+  "emu.wiimoteProfile": "Profil manette Wii",
+  "emu.wiimoteNunchuk": "Wiimote + Nunchuk",
+  "emu.wiimoteClassic": "Manette Classique",
+  "emu.wiimoteSideways": "Wiimote à l'horizontale",
 } as const;

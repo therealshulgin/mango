@@ -3,7 +3,7 @@ import type { TranslationKey } from "./i18n";
 import { LINUX } from "./system";
 
 /** Consoles Mango knows, newest first: catalog sections and filters follow this order. */
-export const PLATFORMS = ["Switch 2", "Switch", "Wii U", "GameCube", "N64", "SNES"] as const;
+export const PLATFORMS = ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64", "SNES"] as const;
 
 export type Platform = (typeof PLATFORMS)[number];
 export type PlatformFilterValue = "all" | Platform;
@@ -13,6 +13,7 @@ export const PLATFORM_TITLES: Record<Platform, string> = {
   "Switch 2": "Nintendo Switch 2",
   Switch: "Nintendo Switch",
   "Wii U": "Nintendo Wii U",
+  Wii: "Nintendo Wii",
   GameCube: "Nintendo GameCube",
   N64: "Nintendo 64",
   SNES: "Super Nintendo",
@@ -22,20 +23,21 @@ export const PLATFORM_TITLES: Record<Platform, string> = {
 export const FIRST_CONSOLES: Platform[] = ["Switch", "Switch 2"];
 
 /** Consoles Mango is still learning: only the player turns them on, never the first launch. */
-const EXPERIMENTAL: string[] = ["Wii U", "GameCube"];
+const EXPERIMENTAL: string[] = ["Wii U", "Wii", "GameCube"];
 export const isExperimental = (platform: string) => EXPERIMENTAL.includes(platform);
 
 /** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, the N64 alone
  * (`emulation` in the backend says why). */
 export const EMULATED_PLATFORMS: Platform[] = LINUX
   ? ["N64"]
-  : ["Switch 2", "Switch", "Wii U", "GameCube", "N64", "SNES"];
+  : ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64", "SNES"];
 
 /** The engine Mango installs for each console it emulates, credited in the settings. */
 export const EMULATION_ENGINES: Partial<Record<Platform, string>> = {
   "Switch 2": "Lichii",
   Switch: "Eden",
   "Wii U": "Cemu",
+  Wii: "Dolphin",
   GameCube: "Dolphin",
   N64: "gopher64",
   SNES: "ares",
@@ -107,6 +109,7 @@ export function countByPlatform(
     "Switch 2": 0,
     Switch: 0,
     "Wii U": 0,
+    Wii: 0,
     GameCube: 0,
     N64: 0,
     SNES: 0,

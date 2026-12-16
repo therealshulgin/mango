@@ -27,10 +27,9 @@ pub async fn discover_dump_folders() -> Result<Vec<DumpFolder>, String> {
 /// What is in a folder the player picked for their dumps.
 #[tauri::command]
 pub async fn inspect_dump_folder(state: State<'_, AppState>, path: PathBuf) -> Result<DumpFolder, String> {
-    let known = lock_recover(&state.library)
+    let known: std::collections::HashMap<PathBuf, String> = lock_recover(&state.library)
         .iter()
-        .filter_map(|game| game.rom.as_ref())
-        .map(|rom| PathBuf::from(&rom.path))
+        .filter_map(|game| game.rom.as_ref().map(|rom| (PathBuf::from(&rom.path), game.platform.clone())))
         .collect();
     on_disk(move || dumps::dumps_in(&path, &known)).await
 }

@@ -37,9 +37,22 @@ pub fn user_dir(engine_dir: &Path) -> PathBuf {
     engine_dir.join("user")
 }
 
-/// One game's own saves folder, a memory card of which each save is a file.
+/// One GameCube game's own saves folder, a memory card of which each save is a file.
 pub fn saves_dir(engine_dir: &Path, game_id: &str) -> PathBuf {
     engine_dir.join("saves").join(game_id)
+}
+
+/// One Wii game's NAND save folder in Dolphin: `user/Wii/title/00010000/<hex4>/data`, where `<hex4>`
+/// is the lowercase hex of the first 4 ASCII bytes of the disc's 6-char game code (`RMGE01` -> `524d4745`).
+pub fn wii_saves_dir(engine_dir: &Path, game_code: &str) -> PathBuf {
+    let prefix = game_code.as_bytes().get(..4).unwrap_or(b"0000");
+    let hex: String = prefix.iter().map(|b| format!("{b:02x}")).collect();
+    user_dir(engine_dir)
+        .join("Wii")
+        .join("title")
+        .join("00010000")
+        .join(hex)
+        .join("data")
 }
 
 /// The GameCube has four controller ports.
@@ -121,6 +134,103 @@ fn pads(players: &[Vec<String>]) -> String {
     text
 }
 
+/// Wii Remote / Nunchuk / Classic Controller bindings for Dolphin (`WiimoteNew.ini`).
+/// Supports three profiles selectable in Mango's Dolphin settings (`nunchuk`, `classic`, `sideways`).
+fn wiimotes(players: &[Vec<String>], cfg: &DolphinSettings) -> String {
+    let profile = cfg.wiimote_profile.as_str();
+    let mut text = String::new();
+    for (i, devices) in players.iter().enumerate() {
+        let port = i + 1;
+        let bind = |btn: &str, key: Option<&str>| {
+            let mut ways = any(devices, btn);
+            if i == 0 {
+                if let Some(k) = key {
+                    ways.push_str(&format!(" | `{KEYBOARD}:{k}`"));
+                }
+            }
+            ways
+        };
+        text.push_str(&format!("[Wiimote{port}]\nDevice = {}\nSource = 1\n", devices[0]));
+        text.push_str("Options/Always Connected = True\n");
+        text.push_str(&format!("Buttons/A = {}\n", bind("Button A", Some("X"))));
+        text.push_str(&format!("Buttons/B = {}\n", bind("Trigger R", Some("Z"))));
+        text.push_str(&format!("Buttons/1 = {}\n", bind("Button X", Some("1"))));
+        text.push_str(&format!("Buttons/2 = {}\n", bind("Button B", Some("2"))));
+        text.push_str(&format!("Buttons/- = {}\n", bind("Back", Some("Q"))));
+        text.push_str(&format!("Buttons/+ = {}\n", bind("Start", Some("RETURN"))));
+        text.push_str(&format!("Buttons/Home = {}\n", bind("Guide", Some("H"))));
+        text.push_str(&format!("D-Pad/Up = {}\n", bind("Pad N", Some("UP"))));
+        text.push_str(&format!("D-Pad/Down = {}\n", bind("Pad S", Some("DOWN"))));
+        text.push_str(&format!("D-Pad/Left = {}\n", bind("Pad W", Some("LEFT"))));
+        text.push_str(&format!("D-Pad/Right = {}\n", bind("Pad E", Some("RIGHT"))));
+        text.push_str(&format!("IR/Up = {}\n", bind("Right Y+", Some("I"))));
+        text.push_str(&format!("IR/Down = {}\n", bind("Right Y-", Some("K"))));
+        text.push_str(&format!("IR/Left = {}\n", bind("Right X-", Some("J"))));
+        text.push_str(&format!("IR/Right = {}\n", bind("Right X+", Some("L"))));
+        text.push_str("IR/Auto-Hide = True\n");
+        let shake = bind("Shoulder R", Some("SPACE"));
+        text.push_str(&format!("Shake/X = {shake}\nShake/Y = {shake}\nShake/Z = {shake}\n"));
+        text.push_str(&format!(
+            "Rumble/Motor = {} | {}\n",
+            any(devices, "Motor L"),
+            any(devices, "Motor R")
+        ));
+
+        match profile {
+            "classic" => {
+                text.push_str("Extension = Classic\n");
+                text.push_str(&format!("Classic/Buttons/A = {}\n", bind("Button B", Some("X"))));
+                text.push_str(&format!("Classic/Buttons/B = {}\n", bind("Button A", Some("Z"))));
+                text.push_str(&format!("Classic/Buttons/X = {}\n", bind("Button Y", Some("C"))));
+                text.push_str(&format!("Classic/Buttons/Y = {}\n", bind("Button X", Some("S"))));
+                text.push_str(&format!("Classic/Buttons/ZL = {}\n", bind("Shoulder L", Some("Q"))));
+                text.push_str(&format!("Classic/Buttons/ZR = {}\n", bind("Shoulder R", Some("E"))));
+                text.push_str(&format!("Classic/Buttons/- = {}\n", bind("Back", Some("BACK"))));
+                text.push_str(&format!("Classic/Buttons/+ = {}\n", bind("Start", Some("RETURN"))));
+                text.push_str(&format!("Classic/Buttons/Home = {}\n", bind("Guide", Some("H"))));
+                text.push_str(&format!("Classic/Triggers/L = {}\n", bind("Trigger L", Some("A"))));
+                text.push_str(&format!("Classic/Triggers/R = {}\n", bind("Trigger R", Some("D"))));
+                text.push_str(&format!("Classic/D-Pad/Up = {}\n", bind("Pad N", Some("UP"))));
+                text.push_str(&format!("Classic/D-Pad/Down = {}\n", bind("Pad S", Some("DOWN"))));
+                text.push_str(&format!("Classic/D-Pad/Left = {}\n", bind("Pad W", Some("LEFT"))));
+                text.push_str(&format!("Classic/D-Pad/Right = {}\n", bind("Pad E", Some("RIGHT"))));
+                text.push_str(&format!("Classic/Left Stick/Up = {}\n", bind("Left Y+", Some("W"))));
+                text.push_str(&format!("Classic/Left Stick/Down = {}\n", bind("Left Y-", Some("S"))));
+                text.push_str(&format!("Classic/Left Stick/Left = {}\n", bind("Left X-", Some("A"))));
+                text.push_str(&format!("Classic/Left Stick/Right = {}\n", bind("Left X+", Some("D"))));
+                text.push_str(&format!("Classic/Right Stick/Up = {}\n", bind("Right Y+", Some("I"))));
+                text.push_str(&format!("Classic/Right Stick/Down = {}\n", bind("Right Y-", Some("K"))));
+                text.push_str(&format!("Classic/Right Stick/Left = {}\n", bind("Right X-", Some("J"))));
+                text.push_str(&format!("Classic/Right Stick/Right = {}\n", bind("Right X+", Some("L"))));
+                text.push_str("Classic/Left Stick/Dead Zone = 10.\nClassic/Right Stick/Dead Zone = 10.\n");
+            }
+            "sideways" => {
+                text.push_str("Extension = None\nOptions/Sideways Wii Remote = True\n");
+                text.push_str(&format!("D-Pad/Up = {} | {}\n", bind("Pad N", Some("UP")), any(devices, "Left Y+")));
+                text.push_str(&format!("D-Pad/Down = {} | {}\n", bind("Pad S", Some("DOWN")), any(devices, "Left Y-")));
+                text.push_str(&format!("D-Pad/Left = {} | {}\n", bind("Pad W", Some("LEFT")), any(devices, "Left X-")));
+                text.push_str(&format!("D-Pad/Right = {} | {}\n", bind("Pad E", Some("RIGHT")), any(devices, "Left X+")));
+                text.push_str(&format!("Buttons/2 = {}\n", bind("Button A", Some("X"))));
+                text.push_str(&format!("Buttons/1 = {}\n", bind("Button X", Some("Z"))));
+            }
+            _ => {
+                text.push_str("Extension = Nunchuk\n");
+                text.push_str(&format!("Nunchuk/Buttons/C = {}\n", bind("Shoulder L", Some("C"))));
+                text.push_str(&format!("Nunchuk/Buttons/Z = {}\n", bind("Trigger L", Some("LSHIFT"))));
+                text.push_str(&format!("Nunchuk/Stick/Up = {}\n", bind("Left Y+", Some("W"))));
+                text.push_str(&format!("Nunchuk/Stick/Down = {}\n", bind("Left Y-", Some("S"))));
+                text.push_str(&format!("Nunchuk/Stick/Left = {}\n", bind("Left X-", Some("A"))));
+                text.push_str(&format!("Nunchuk/Stick/Right = {}\n", bind("Left X+", Some("D"))));
+                text.push_str("Nunchuk/Stick/Dead Zone = 10.\n");
+            }
+        }
+    }
+    for port in (players.len() + 1)..=PLAYERS {
+        text.push_str(&format!("[Wiimote{port}]\nSource = 0\n"));
+    }
+    text
+}
+
 /// What quits the game: Escape, Home, or Minus and Plus held. Mango watches these two and closes the
 /// game first; this is for a game started by its shortcut. No other key does anything.
 fn hotkeys(players: &[Vec<String>]) -> String {
@@ -198,6 +308,18 @@ fn main_settings(
         "[DSP]\nVolume = {volume}\nAudioStretch = {}\n",
         yes(cfg.audio_stretch),
     ));
+    let wii_lang = match lang.split('-').next().unwrap_or_default() {
+        "ja" => 0,
+        "de" => 2,
+        "fr" => 3,
+        "es" => 4,
+        "it" => 5,
+        "nl" => 6,
+        "ko" => 9,
+        _ => 1,
+    };
+    let wii_ar = u8::from(display.widescreen || cfg.aspect_ratio == "16:9" || cfg.aspect_ratio == "auto");
+    text.push_str(&format!("[SYSCONF]\nIPL.AR = {wii_ar}\nIPL.LNG = {wii_lang}\nIPL.E60 = 1\n"));
     text
 }
 
@@ -306,7 +428,7 @@ pub fn settings_with_options(
     language: &str,
     cfg: &DolphinSettings,
     global: &GlobalGraphicsConfig,
-) -> [(&'static str, String); 5] {
+) -> [(&'static str, String); 6] {
     let players = players(plugged);
     let effective_display = Display {
         fullscreen: match cfg.fullscreen.as_str() {
@@ -326,6 +448,7 @@ pub fn settings_with_options(
         ("Dolphin.ini", main_settings(players.len(), &effective_display, language, cfg)),
         ("GFX.ini", graphics(&effective_display, cfg, global)),
         ("GCPadNew.ini", pads(&players)),
+        ("WiimoteNew.ini", wiimotes(&players, cfg)),
         ("Hotkeys.ini", hotkeys(&players)),
     ]
 }
@@ -336,7 +459,7 @@ pub fn settings(
     display: &Display,
     screen: &Screen,
     language: &str,
-) -> [(&'static str, String); 5] {
+) -> [(&'static str, String); 6] {
     settings_with_options(
         plugged,
         display,
@@ -359,6 +482,16 @@ pub fn launch_args(discs: &[String], user: &Path, saves: &Path) -> Vec<String> {
     };
     args.push("-C".to_string());
     args.push(format!("Dolphin.Core.GCIFolderAPathOverride={}", short.unwrap_or(saves)));
+    for disc in discs {
+        args.push("-e".to_string());
+        args.push(disc.clone());
+    }
+    args
+}
+
+/// The command line of one Wii game: straight on its disc, without Dolphin's main window or GC slot override.
+pub fn wii_launch_args(discs: &[String], user: &Path) -> Vec<String> {
+    let mut args = vec!["-b".to_string(), "-u".to_string(), user.to_string_lossy().into_owned()];
     for disc in discs {
         args.push("-e".to_string());
         args.push(disc.clone());
@@ -461,6 +594,7 @@ mod tests {
             audio_stretch: true,
             volume: 80,
             console_language: "de".into(),
+            wiimote_profile: "classic".into(),
         };
         let files = settings_with_options(&[], &DISPLAY, &Screen::default(), "fr", &custom, &def_global);
         let main = &files[1].1;
@@ -523,5 +657,27 @@ mod tests {
         let args = launch_args(&discs[..1], Path::new("u"), &Path::new("a=b").join("saves").join("gc-gz2p01"));
         let short = Path::new("saves").join("gc-gz2p01");
         assert_eq!(args[4], format!("Dolphin.Core.GCIFolderAPathOverride={}", short.display()));
+    }
+
+    #[test]
+    fn wii_saves_wiimotes_and_launch_args_work_cleanly() {
+        let saves = wii_saves_dir(Path::new(r"C:\dolphin"), "RMGE01");
+        assert!(saves.ends_with(Path::new("Wii").join("title").join("00010000").join("524d4745").join("data")));
+
+        let args = wii_launch_args(&[r"F:\Wii\Galaxy.rvz".into()], Path::new(r"C:\dolphin\user"));
+        assert_eq!(args, ["-b", "-u", r"C:\dolphin\user", "-e", r"F:\Wii\Galaxy.rvz"]);
+
+        let def_global = GlobalGraphicsConfig::default();
+        for (profile, expected_ext) in [("nunchuk", "Nunchuk"), ("classic", "Classic"), ("sideways", "None")] {
+            let cfg = DolphinSettings { wiimote_profile: profile.into(), ..DolphinSettings::default() };
+            let files = settings_with_options(&[pro_controller()], &DISPLAY, &Screen::default(), "fr", &cfg, &def_global);
+            let wiimote = &files.iter().find(|(n, _)| *n == "WiimoteNew.ini").unwrap().1;
+            assert_eq!(line(wiimote, "Wiimote1", "Source"), "1");
+            assert_eq!(line(wiimote, "Wiimote1", "Extension"), expected_ext);
+            assert_eq!(line(wiimote, "Wiimote2", "Source"), "0");
+            if profile == "sideways" {
+                assert_eq!(line(wiimote, "Wiimote1", "Options/Sideways Wii Remote"), "True");
+            }
+        }
     }
 }

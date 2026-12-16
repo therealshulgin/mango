@@ -47,7 +47,7 @@ pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
     match console {
         library::PLATFORM => Some(&engine::GOPHER64),
         "SNES" if cfg!(windows) => Some(&engine::ARES),
-        "GameCube" if cfg!(windows) => Some(&engine::DOLPHIN),
+        "GameCube" | "Wii" if cfg!(windows) => Some(&engine::DOLPHIN),
         "Wii U" if cfg!(windows) => Some(&engine::CEMU),
         "Switch" if cfg!(windows) => Some(&engine::EDEN),
         "Switch 2" if cfg!(windows) => Some(&engine::LICHII),
@@ -100,7 +100,7 @@ pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
                     )
                 }
                 "Wii U" => (None, None, None, None, None, cemu::data_dir(&dir).join("settings.xml")),
-                "GameCube" => (
+                "GameCube" | "Wii" => (
                     None,
                     None,
                     None,
@@ -227,9 +227,11 @@ pub async fn apply_settings_to_installed(
         updated.push(library::WIIU.platform.to_string());
     }
 
-    // GameCube (Dolphin)
+    // GameCube & Wii (Dolphin)
     #[cfg(windows)]
-    if wants(library::GAMECUBE.platform) && engine::is_installed(&engine::DOLPHIN) {
+    if (wants(library::GAMECUBE.platform) || wants(library::WII.platform))
+        && engine::is_installed(&engine::DOLPHIN)
+    {
         let dir = engine::engine_dir(&engine::DOLPHIN);
         let cfg_dir = dolphin::user_dir(&dir).join("Config");
         let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
@@ -243,7 +245,12 @@ pub async fn apply_settings_to_installed(
         ) {
             write_atomic(&cfg_dir.join(name), text.as_bytes())?;
         }
-        updated.push(library::GAMECUBE.platform.to_string());
+        if wants(library::GAMECUBE.platform) {
+            updated.push(library::GAMECUBE.platform.to_string());
+        }
+        if wants(library::WII.platform) {
+            updated.push(library::WII.platform.to_string());
+        }
     }
 
     // N64 (gopher64)
@@ -284,7 +291,7 @@ async fn probe_sdl_pads_if_available() -> Vec<sdl::Pad> {
 /// cannot read a disc, and shows nothing. Cemu asks, which `watch` sees, or crashes.
 #[cfg(windows)]
 pub fn failure(game: &GameEntry, code: Option<i32>) -> Option<String> {
-    let telling = [library::GAMECUBE.platform, library::WIIU.platform];
+    let telling = [library::GAMECUBE.platform, library::WII.platform, library::WIIU.platform];
     let pin = engine_for(&game.platform).filter(|_| telling.contains(&game.platform.as_str()))?;
     (code != Some(0)).then(|| format!("EMU_GAME_FAILED|{}", pin.name))
 }
@@ -429,10 +436,22 @@ pub async fn prepare_launch(
             "game" => &config.language,
             chosen => chosen,
         };
-        if game.platform == library::GAMECUBE.platform {
+        if game.platform == library::GAMECUBE.platform || game.platform == library::WII.platform {
             let dolphin_cfg =
                 dolphin::effective_settings(&config.emulator_settings.dolphin, overrides.as_ref());
-            return prepare_gamecube(app, game, &rom, &display, &screen, language, &dolphin_cfg, graphics).await;
+            let is_wii = game.platform == library::WII.platform;
+            return prepare_dolphin(
+                app,
+                game,
+                &rom,
+                &display,
+                &screen,
+                language,
+                &dolphin_cfg,
+                graphics,
+                is_wii,
+            )
+            .await;
         }
         if game.platform == library::WIIU.platform {
             let cemu_cfg = cemu::effective_settings(&config.emulator_settings.cemu, overrides.as_ref());
@@ -494,10 +513,11 @@ async fn prepare_snes(
     Ok(game)
 }
 
-/// A GameCube game: Dolphin installed, the controllers plugged in now given a port each by their
-/// place, a memory card for this game alone.
+/// A GameCube or Wii game: Dolphin installed, controllers bound by position (GCPad + Wiimote),
+/// per-game GCI memory card for GameCube or Wii NAND title save folder for Wii.
 #[cfg(windows)]
-async fn prepare_gamecube(
+#[allow(clippy::too_many_arguments)]
+async fn prepare_dolphin(
     app: &AppHandle,
     mut game: GameEntry,
     rom: &crate::models::RomRef,
@@ -506,23 +526,35 @@ async fn prepare_gamecube(
     language: &str,
     cfg: &crate::models::DolphinSettings,
     global: &GlobalGraphicsConfig,
+    is_wii: bool,
 ) -> Result<GameEntry, String> {
     let pin = &engine::DOLPHIN;
     check_runtime(pin)?;
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
     let dir = engine::engine_dir(pin);
-    let (user, saves) = (dolphin::user_dir(&dir), dolphin::saves_dir(&dir, &game.id));
+    let user = dolphin::user_dir(&dir);
     let config = user.join("Config");
-    for folder in [&config, &saves] {
-        std::fs::create_dir_all(folder).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", folder.display(), e))?;
-    }
+    std::fs::create_dir_all(&config)
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", config.display(), e))?;
+    let saves = if is_wii {
+        dolphin::wii_saves_dir(&dir, &rom.game_code)
+    } else {
+        let gc_saves = dolphin::saves_dir(&dir, &game.id);
+        std::fs::create_dir_all(&gc_saves)
+            .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", gc_saves.display(), e))?;
+        gc_saves
+    };
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     for (name, text) in dolphin::settings_with_options(&plugged, display, screen, language, cfg, global) {
         write_atomic(&config.join(name), text.as_bytes())?;
     }
     let discs: Vec<String> = std::iter::once(&rom.path).chain(&rom.discs).cloned().collect();
     game.exe_path = exe.to_string_lossy().into_owned();
-    game.launch_args = dolphin::launch_args(&discs, &user, &saves);
+    game.launch_args = if is_wii {
+        dolphin::wii_launch_args(&discs, &user)
+    } else {
+        dolphin::launch_args(&discs, &user, &saves)
+    };
     game.launch_env.clear();
     game.saves_dir = Some(saves.to_string_lossy().into_owned());
     Ok(game)

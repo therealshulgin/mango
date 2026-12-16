@@ -219,7 +219,13 @@ mod tests {
     }
 
     fn disc(id: &str, number: u8, revision: u8) -> Disc {
-        Disc { id: id.into(), number, revision, title: String::new() }
+        Disc {
+            id: id.into(),
+            number,
+            revision,
+            title: String::new(),
+            console: crate::dumps::discs::DiscConsole::GameCube,
+        }
     }
 
     #[test]
