@@ -5,6 +5,10 @@ fn default_language() -> String {
     "fr".to_string()
 }
 
+fn default_library_sort() -> String {
+    "default".to_string()
+}
+
 fn default_game_choice() -> String {
     "game".to_string()
 }
@@ -117,6 +121,9 @@ pub struct MangoConfig {
     pub steamgriddb_api_key: String,
     pub minimize_on_launch: bool,
     pub view_mode: String,
+    /// `"default"` | `"recent"` | `"playtime"` | `"title"`
+    #[serde(default = "default_library_sort")]
+    pub library_sort: String,
     #[serde(default = "default_language")]
     pub language: String,
     #[serde(default)]
@@ -378,6 +385,8 @@ pub struct GameEntry {
     pub last_disc: Option<String>,
     pub manual: bool,
     pub hidden: bool,
+    #[serde(default)]
+    pub favorite: bool,
     #[serde(default = "default_true")]
     pub use_global_graphics: bool,
     /// Cannot be played right now: its drive is unplugged, or its files are missing.

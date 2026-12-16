@@ -12,6 +12,7 @@ export const DEFAULT_CONFIG: MangoConfig = {
   steamgriddb_api_key: "",
   minimize_on_launch: false,
   view_mode: "carousel",
+  library_sort: "default",
   language: "fr",
   global_graphics: { ...DEFAULT_GLOBAL_GRAPHICS },
   emulator_settings: { ...DEFAULT_EMULATOR_SETTINGS },

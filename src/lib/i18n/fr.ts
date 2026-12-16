@@ -28,6 +28,9 @@ export const fr = {
   "home.scanning": "Recherche des jeux...",
   "home.emptySearchTitle": "Aucun jeu trouvé",
   "home.emptyTitle": "Bibliothèque vide",
+  "home.emptyFavoritesTitle": "Aucun favori ici",
+  "home.emptyFavoritesDesc": "Ajoutez une étoile à vos jeux préférés pour les retrouver en un clic.",
+  "home.showAllGames": "Afficher tous les jeux",
   "home.emptySearchDesc": "Essayer un autre mot-clé ou effacer la recherche.",
   "home.emptyDesc":
     "Ajouter un dossier de recomp' existants, ou parcourir le catalogue.",
@@ -37,6 +40,8 @@ export const fr = {
   "home.play": "Lancer",
   "home.stop": "Arrêter",
   "home.dockOptions": "Options & .ini",
+  "home.dockFavoriteAdd": "Ajouter aux favoris",
+  "home.dockFavoriteRemove": "Retirer des favoris",
   "home.dockUpdates": "Mises à jour",
   "home.dockUpdateVer": "MAJ {ver}",
   "home.dockArtwork": "Jaquette & Icône",
@@ -802,6 +807,14 @@ export const fr = {
   "lib.kindAll": "Tous",
   "lib.kindRecomp": "Recomp'",
   "lib.kindEmulated": "Émulation",
+  "lib.favorites": "Favoris",
+  "lib.favoritesFilter": "Afficher uniquement les jeux favoris",
+  "lib.sortPrefix": "Tri : {mode}",
+  "lib.sortDefault": "Par défaut",
+  "lib.sortRecent": "Récents",
+  "lib.sortPlaytime": "Temps de jeu",
+  "lib.sortTitle": "A–Z",
+  "lib.sortCycleHint": "Tri actuel : {current} · Cliquer pour passer à : {next}",
   "cat.unavailableNotFound":
     "Le dépôt de ce projet a été supprimé ou rendu privé : il ne peut plus être installé.",
   "cat.unavailableNoRelease":

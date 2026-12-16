@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUpCircle, FileWarning, Hammer, HardDrive, Play } from "lucide-react";
+import { ArrowUpCircle, FileWarning, Hammer, HardDrive, Play, Star } from "lucide-react";
 import { api, formatPlaytime } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
 import type { GameEntry, UpdateInfo } from "../types/mango";
@@ -186,7 +186,7 @@ export const GameTile: React.FC<GameTileProps> = ({
                     </span>
                   )}
                 </span>
-                {game.installed_version && !updateInfo?.has_update && (
+                {game.installed_version && !updateInfo?.has_update && !game.favorite && (
                   <span className="text-[11px] font-semibold text-white/80 tabular-nums">
                     v{game.installed_version.split("+")[0].replace(/^v/i, "")}
                   </span>
@@ -225,17 +225,33 @@ export const GameTile: React.FC<GameTileProps> = ({
             </>
           )}
 
-          {/* Update available pill */}
-          {updateInfo?.has_update && (
-            <div
-              title={t(lang, "tile.updateTooltip", {
-                ver: updateInfo.latest_version,
-              })}
-              className="absolute top-3 right-3 px-2 py-0.5 rounded-full text-[10px] font-bold text-white flex items-center gap-1 shadow-lg"
-              style={{ background: "var(--danger-solid)" }}
-            >
-              <ArrowUpCircle className="w-3 h-3" />
-              <span>{t(lang, "tile.updatePill")}</span>
+          {/* Top-right badges: favorite star & update pill */}
+          {(game.favorite || updateInfo?.has_update) && (
+            <div className="absolute top-3 right-3 flex items-center gap-1.5 pointer-events-none">
+              {game.favorite && (
+                <div
+                  data-tile-favorite="true"
+                  className="w-6 h-6 rounded-full flex items-center justify-center shadow-lg backdrop-blur-md"
+                  style={{
+                    background: "rgba(0, 0, 0, 0.55)",
+                    color: "#FBBF24",
+                  }}
+                >
+                  <Star className="w-3.5 h-3.5 fill-current" />
+                </div>
+              )}
+              {updateInfo?.has_update && (
+                <div
+                  title={t(lang, "tile.updateTooltip", {
+                    ver: updateInfo.latest_version,
+                  })}
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white flex items-center gap-1 shadow-lg"
+                  style={{ background: "var(--danger-solid)" }}
+                >
+                  <ArrowUpCircle className="w-3 h-3" />
+                  <span>{t(lang, "tile.updatePill")}</span>
+                </div>
+              )}
             </div>
           )}
 

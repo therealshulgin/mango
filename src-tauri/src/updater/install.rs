@@ -182,6 +182,7 @@ pub(super) async fn install_catalog_project_inner(
                 last_disc: None,
                 manual: true,
                 hidden: false,
+                favorite: false,
                 use_global_graphics: true,
                 offline: false,
                 missing_files: false,

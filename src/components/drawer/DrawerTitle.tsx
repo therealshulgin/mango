@@ -1,5 +1,5 @@
 import React from "react";
-import { X } from "lucide-react";
+import { Star, X } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
 import type { GameEntry } from "../../types/mango";
 import { ExperimentalPill } from "../ConsoleMark";
@@ -7,6 +7,7 @@ import { ExperimentalPill } from "../ConsoleMark";
 interface DrawerTitleProps {
   game: GameEntry;
   lang: Lang;
+  onToggleFavorite: () => void;
   onClose: () => void;
 }
 
@@ -14,6 +15,7 @@ interface DrawerTitleProps {
 export const DrawerTitle: React.FC<DrawerTitleProps> = ({
   game,
   lang,
+  onToggleFavorite,
   onClose,
 }) => (
   <div className="flex items-start justify-between gap-3">
@@ -50,14 +52,27 @@ export const DrawerTitle: React.FC<DrawerTitleProps> = ({
         {game.name}
       </h2>
     </div>
-    <button
-      type="button"
-      onClick={onClose}
-      title={t(lang, "common.close")}
-      aria-label={t(lang, "common.close")}
-      className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
-    >
-      <X className="w-4 h-4" />
-    </button>
+    <div className="flex items-center gap-1 shrink-0">
+      <button
+        type="button"
+        onClick={onToggleFavorite}
+        aria-pressed={Boolean(game.favorite)}
+        title={t(lang, game.favorite ? "home.dockFavoriteRemove" : "home.dockFavoriteAdd")}
+        aria-label={t(lang, game.favorite ? "home.dockFavoriteRemove" : "home.dockFavoriteAdd")}
+        className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer transition-colors"
+        style={{ color: game.favorite ? "#FBBF24" : "var(--text-secondary)" }}
+      >
+        <Star className={`w-4 h-4 ${game.favorite ? "fill-current" : ""}`} />
+      </button>
+      <button
+        type="button"
+        onClick={onClose}
+        title={t(lang, "common.close")}
+        aria-label={t(lang, "common.close")}
+        className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
+      >
+        <X className="w-4 h-4" />
+      </button>
+    </div>
   </div>
 );

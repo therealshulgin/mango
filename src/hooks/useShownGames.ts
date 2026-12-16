@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo } from "react";
 import type { GameKind } from "../components/KindFilter";
 import { baseName } from "../lib/api";
 import { gameKey, projectOf } from "../lib/catalogGroups";
+import { sortVisibleGames, type LibrarySortMode } from "../lib/librarySort";
 import {
   PLATFORMS,
   countByPlatform,
@@ -26,6 +27,8 @@ interface UseShownGamesParams {
   libraryPlatform: PlatformFilterValue;
   setLibraryPlatform: React.Dispatch<React.SetStateAction<PlatformFilterValue>>;
   libraryKind: GameKind;
+  favoritesOnly: boolean;
+  sortMode: LibrarySortMode;
   catalogPlatform: PlatformFilterValue;
   setCatalogPlatform: React.Dispatch<React.SetStateAction<PlatformFilterValue>>;
 }
@@ -39,6 +42,8 @@ export function useShownGames({
   libraryPlatform,
   setLibraryPlatform,
   libraryKind,
+  favoritesOnly,
+  sortMode,
   catalogPlatform,
   setCatalogPlatform,
 }: UseShownGamesParams) {
@@ -59,6 +64,13 @@ export function useShownGames({
   // turned emulation on. Its pill and the console tab's filter tell them apart
   const shownGames = useMemo(() => consoleGames.filter(isShown), [consoleGames, isShown]);
   const libraryPlatformCounts = useMemo(() => countByPlatform(shownGames), [shownGames]);
+  const favoriteCount = useMemo(
+    () =>
+      shownGames.filter(
+        (g) => (libraryPlatform === "all" || g.platform === libraryPlatform) && Boolean(g.favorite)
+      ).length,
+    [shownGames, libraryPlatform]
+  );
   const libraryKindCounts = useMemo(() => {
     const ofConsole = shownGames.filter((g) => g.platform === libraryPlatform);
     const emulated = ofConsole.filter((g) => g.adapter === "emulated").length;
@@ -87,11 +99,12 @@ export function useShownGames({
 
   const visibleGames = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return shownGames.filter((g) => {
+    const filtered = shownGames.filter((g) => {
       if (libraryPlatform !== "all" && g.platform !== libraryPlatform) return false;
       if (kindFilterShown && libraryKind !== "all") {
         if ((g.adapter === "emulated") !== (libraryKind === "emulated")) return false;
       }
+      if (favoritesOnly && !g.favorite) return false;
       if (!q) return true;
       return (
         g.name.toLowerCase().includes(q) ||
@@ -99,7 +112,8 @@ export function useShownGames({
         (g.repo?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [shownGames, search, libraryPlatform, kindFilterShown, libraryKind]);
+    return sortVisibleGames(filtered, sortMode);
+  }, [shownGames, search, libraryPlatform, kindFilterShown, libraryKind, favoritesOnly, sortMode]);
 
   // Two installed projects of the same game look alike: label each tile with its project. An
   // emulated game has its pill instead
@@ -120,6 +134,7 @@ export function useShownGames({
     consoleGames,
     unpreparedCount,
     shownGames,
+    favoriteCount,
     libraryPlatformCounts,
     libraryKindCounts,
     kindFilterShown,

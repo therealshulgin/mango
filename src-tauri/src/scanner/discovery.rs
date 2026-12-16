@@ -310,6 +310,7 @@ pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
             kept.last_played = copy.last_played;
         }
         kept.hidden = kept.hidden && copy.hidden;
+        kept.favorite = kept.favorite || copy.favorite;
         let usable = |p: &Option<String>| p.as_deref().is_some_and(|p| Path::new(p).is_file());
         if !usable(&kept.cover_path) && usable(&copy.cover_path) {
             kept.cover_path = copy.cover_path;

@@ -421,6 +421,7 @@ fn entry_at(install: &Path, exe: &Path, manual: bool) -> GameEntry {
         last_disc: None,
         manual,
         hidden: false,
+        favorite: false,
         use_global_graphics: true,
         offline: false,
         missing_files: false,

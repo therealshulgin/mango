@@ -1370,6 +1370,7 @@ mod tests {
             last_disc: None,
             manual: false,
             hidden: false,
+            favorite: false,
             use_global_graphics: true,
             offline: false,
             missing_files: false,

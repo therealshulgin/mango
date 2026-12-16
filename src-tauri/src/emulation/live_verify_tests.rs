@@ -854,6 +854,7 @@ fn live_verify_8_recomp_configs_on_real_copies() {
         last_disc: None,
         manual: false,
         hidden: false,
+        favorite: false,
         use_global_graphics: true,
         offline: false,
         missing_files: false,

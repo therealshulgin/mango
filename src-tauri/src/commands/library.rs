@@ -135,6 +135,7 @@ pub async fn add_manual_game(
         last_disc: None,
         manual: true,
         hidden: false,
+        favorite: false,
         use_global_graphics: true,
         offline: false,
         missing_files: false,
@@ -271,11 +272,31 @@ pub fn update_game_metadata(state: State<AppState>, game: GameEntry) -> Result<V
         slot.accent_color = game.accent_color.trim().to_string();
     }
     slot.hidden = game.hidden;
+    slot.favorite = game.favorite;
     slot.use_global_graphics = game.use_global_graphics;
     slot.manual = true;
     // A program picked by hand may repair a game whose files were missing, or not
     scanner::refresh_presence(slot);
 
+    config::save_library(&lib)?;
+    Ok(lib.clone())
+}
+
+/// Flips a game's favorite star without marking it as manually edited, so future scans keep
+/// updating its name, exe, and version automatically.
+fn flip_favorite(lib: &mut [GameEntry], game_id: &str) -> Result<bool, String> {
+    let slot = lib
+        .iter_mut()
+        .find(|g| g.id == game_id)
+        .ok_or("GAME_NOT_FOUND")?;
+    slot.favorite = !slot.favorite;
+    Ok(slot.favorite)
+}
+
+#[tauri::command]
+pub fn toggle_game_favorite(state: State<AppState>, game_id: String) -> Result<Vec<GameEntry>, String> {
+    let mut lib = lock_recover(&state.library);
+    flip_favorite(&mut lib, &game_id)?;
     config::save_library(&lib)?;
     Ok(lib.clone())
 }
@@ -427,6 +448,33 @@ mod tests {
         assert_eq!(g.last_played, tracked.last_played);
         assert_eq!(g.cover_path, tracked.cover_path);
         assert!(!g.use_global_graphics && g.manual && !g.hidden);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn toggle_favorite_flips_star_without_marking_manual_and_survives_rescan() {
+        let dir = std::env::temp_dir().join(format!("mango-fav-{}", uuid::Uuid::new_v4()));
+        let game_dir = dir.join("Donkey Kong Bananza");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::write(game_dir.join(exe("dkb")), PROGRAM).unwrap();
+        let scan_dirs = vec![dir.to_string_lossy().to_string()];
+
+        let mut lib = scanner::scan_and_merge(&scan_dirs, &[]);
+        assert_eq!(lib.len(), 1);
+        assert!(!lib[0].favorite && !lib[0].manual);
+
+        let id = lib[0].id.clone();
+        assert!(flip_favorite(&mut lib, &id).unwrap());
+        assert!(lib[0].favorite);
+        assert!(!lib[0].manual, "favoriting must not lock automatic scan updates");
+
+        // Rescanning preserves the favorite star
+        let rescanned = scanner::scan_and_merge(&scan_dirs, &lib);
+        assert!(rescanned[0].favorite);
+
+        assert!(!flip_favorite(&mut lib, &id).unwrap());
+        assert!(!lib[0].favorite);
+        assert_eq!(flip_favorite(&mut lib, "missing").unwrap_err(), "GAME_NOT_FOUND");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

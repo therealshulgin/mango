@@ -100,6 +100,8 @@ export const api = {
     invoke<GameEntry[]>("add_manual_game", { req }),
   updateGameMetadata: (game: GameEntry) =>
     invoke<GameEntry[]>("update_game_metadata", { game }),
+  toggleGameFavorite: (gameId: string) =>
+    invoke<GameEntry[]>("toggle_game_favorite", { gameId }),
   removeGame: (gameId: string) => invoke<GameEntry[]>("remove_game", { gameId }),
   restoreRemovedGames: () => invoke<GameEntry[]>("restore_removed_games"),
 

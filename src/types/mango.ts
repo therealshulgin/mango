@@ -70,6 +70,8 @@ export interface MangoConfig {
   steamgriddb_api_key: string;
   minimize_on_launch: boolean;
   view_mode: "carousel" | "grid" | string;
+  /** Library sort order: `"default"` | `"recent"` | `"playtime"` | `"title"`. */
+  library_sort?: "default" | "recent" | "playtime" | "title" | string;
   language: "fr" | "en" | string;
   global_graphics: GlobalGraphicsConfig;
   emulator_settings?: EmulatorSettingsConfig;
@@ -217,6 +219,8 @@ export interface GameEntry {
   prepare_choice?: PrepareChoice | null;
   manual: boolean;
   hidden: boolean;
+  /** Pinned favorite game shown with a gold star badge. */
+  favorite?: boolean;
   use_global_graphics: boolean;
   /** Cannot be played right now: its drive is unplugged, or its files are missing. */
   offline: boolean;

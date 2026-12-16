@@ -30,6 +30,9 @@ export const en: Record<keyof typeof fr, string> = {
   "home.scanning": "Looking for games...",
   "home.emptySearchTitle": "No games found",
   "home.emptyTitle": "The library is empty",
+  "home.emptyFavoritesTitle": "No favorite games here",
+  "home.emptyFavoritesDesc": "Star your favorite games to find them right away.",
+  "home.showAllGames": "Show all games",
   "home.emptySearchDesc": "Try another keyword or clear the search.",
   "home.emptyDesc":
     "Add a folder of existing recomps, or browse the catalog.",
@@ -39,6 +42,8 @@ export const en: Record<keyof typeof fr, string> = {
   "home.play": "Play",
   "home.stop": "Stop",
   "home.dockOptions": "Options & .ini",
+  "home.dockFavoriteAdd": "Add to favorites",
+  "home.dockFavoriteRemove": "Remove from favorites",
   "home.dockUpdates": "Updates",
   "home.dockUpdateVer": "Update {ver}",
   "home.dockArtwork": "Cover & Icon",
@@ -802,6 +807,14 @@ export const en: Record<keyof typeof fr, string> = {
   "lib.kindAll": "All",
   "lib.kindRecomp": "Recomps",
   "lib.kindEmulated": "Emulation",
+  "lib.favorites": "Favorites",
+  "lib.favoritesFilter": "Show favorite games only",
+  "lib.sortPrefix": "Sort: {mode}",
+  "lib.sortDefault": "Default",
+  "lib.sortRecent": "Recent",
+  "lib.sortPlaytime": "Playtime",
+  "lib.sortTitle": "A–Z",
+  "lib.sortCycleHint": "Current sort: {current} · Click to switch to: {next}",
   "cat.unavailableNotFound":
     "This project's repository was deleted or made private: it can no longer be installed.",
   "cat.unavailableNoRelease":

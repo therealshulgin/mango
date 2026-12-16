@@ -8,6 +8,8 @@ import { sounds } from "../../lib/sounds";
 
 interface EmptyLibraryProps {
   search: string;
+  favoritesOnly?: boolean;
+  onClearFavoritesOnly?: () => void;
   /** The disks are being read: the games may be on their way. */
   scanning: boolean;
   lang: Lang;
@@ -18,6 +20,8 @@ interface EmptyLibraryProps {
 
 export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
   search,
+  favoritesOnly = false,
+  onClearFavoritesOnly,
   scanning,
   lang,
   setSettingsTab,
@@ -34,7 +38,7 @@ export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
       draggable={false}
       className="w-20 h-20 object-contain drop-shadow-2xl select-none"
     />
-    {scanning && !search ? (
+    {scanning && !search && !favoritesOnly ? (
       <div
         role="status"
         className="flex items-center gap-2.5 text-sm font-semibold"
@@ -43,6 +47,34 @@ export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
         <Loader2 className="w-4 h-4 animate-spin text-[var(--info)]" />
         {t(lang, "home.scanning")}
       </div>
+    ) : favoritesOnly && !search ? (
+      <>
+        <div className="space-y-1 max-w-md">
+          <h2 className="text-xl font-extrabold">
+            {t(lang, "home.emptyFavoritesTitle")}
+          </h2>
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+            {t(lang, "home.emptyFavoritesDesc")}
+          </p>
+        </div>
+        {onClearFavoritesOnly && (
+          <div className="flex gap-3 mt-2">
+            <button
+              type="button"
+              onClick={() => {
+                sounds.confirm();
+                onClearFavoritesOnly();
+              }}
+              className="px-5 py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer"
+              style={{
+                background: "var(--accent-gradient)",
+              }}
+            >
+              {t(lang, "home.showAllGames")}
+            </button>
+          </div>
+        )}
+      </>
     ) : (
       <>
         <div className="space-y-1 max-w-md">

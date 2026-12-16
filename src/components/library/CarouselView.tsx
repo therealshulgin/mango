@@ -11,6 +11,7 @@ import {
   Settings,
   SlidersHorizontal,
   Square,
+  Star,
 } from "lucide-react";
 import { GameTile } from "../GameTile";
 import { type SettingsTab } from "../SettingsModal";
@@ -40,6 +41,7 @@ interface CarouselViewProps {
   handleReinstall: (game: GameEntry) => Promise<void>;
   setArtworkGameId: React.Dispatch<React.SetStateAction<string | null>>;
   handleCreateShortcut: (game: GameEntry) => Promise<void>;
+  handleToggleFavorite: (game: GameEntry) => Promise<void>;
   showToast: (msg: string) => void;
   setSettingsTab: React.Dispatch<React.SetStateAction<SettingsTab>>;
   setSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -65,6 +67,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
   handleReinstall,
   setArtworkGameId,
   handleCreateShortcut,
+  handleToggleFavorite,
   showToast,
   setSettingsTab,
   setSettingsOpen,
@@ -199,6 +202,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
           {/* Switch circular icon buttons */}
           {[
             {
+              key: "options",
               icon: SlidersHorizontal,
               label: t(lang, "home.dockOptions"),
               color: "var(--info)",
@@ -208,6 +212,19 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
               },
             },
             {
+              key: "favorite",
+              icon: Star,
+              filled: Boolean(focusedGame.favorite),
+              pressed: Boolean(focusedGame.favorite),
+              label: t(
+                lang,
+                focusedGame.favorite ? "home.dockFavoriteRemove" : "home.dockFavoriteAdd"
+              ),
+              color: focusedGame.favorite ? "#FBBF24" : "var(--text-secondary)",
+              onClick: () => handleToggleFavorite(focusedGame),
+            },
+            {
+              key: "updates",
               icon: ArrowUpCircle,
               label: updates[focusedGame.id]?.has_update
                 ? t(lang, "home.dockUpdateVer", {
@@ -228,6 +245,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
               },
             },
             {
+              key: "artwork",
               icon: ImageIcon,
               label: t(lang, "home.dockArtwork"),
               color: "var(--warning)",
@@ -237,12 +255,14 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
               },
             },
             {
+              key: "shortcut",
               icon: MonitorUp,
               label: t(lang, "home.dockShortcut"),
               color: "var(--violet)",
               onClick: () => handleCreateShortcut(focusedGame),
             },
             {
+              key: "folder",
               icon: FolderOpen,
               label: t(lang, "home.dockFolder"),
               color: "var(--text-secondary)",
@@ -252,6 +272,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
                   .catch((e) => showToast(formatBackendError(lang, e))),
             },
             {
+              key: "settings",
               icon: Settings,
               label: t(lang, "home.dockSettings"),
               color: "var(--text-secondary)",
@@ -266,7 +287,9 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
             return (
               <button
                 type="button"
-                key={btn.label}
+                key={btn.key}
+                data-dock-action={btn.key}
+                aria-pressed={btn.pressed}
                 onClick={btn.onClick}
                 title={btn.label}
                 aria-label={btn.label}
@@ -279,7 +302,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
                   color: btn.color,
                 }}
               >
-                <Icon className="w-5 h-5" />
+                <Icon className={`w-5 h-5 ${btn.filled ? "fill-current" : ""}`} />
                 {btn.badge && (
                   <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[var(--danger-solid)] border-2 border-[var(--bg-canvas)]" />
                 )}

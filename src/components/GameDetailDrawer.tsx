@@ -38,6 +38,7 @@ interface GameDetailDrawerProps {
   /** Starts the game on its project's own screen, which Mango otherwise skips. */
   onOpenProjectScreen?: () => void;
   onCreateShortcut: () => void;
+  onToggleFavorite: () => void;
   onRemove: () => Promise<void> | void;
   onSaveMeta: (updated: GameEntry) => Promise<void> | void;
   onToggleGlobalGraphics: (enabled: boolean) => void;
@@ -67,6 +68,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   playHints,
   onOpenProjectScreen,
   onCreateShortcut,
+  onToggleFavorite,
   onRemove,
   onSaveMeta,
   onToggleGlobalGraphics,
@@ -173,7 +175,12 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
             borderBottom: "1px solid var(--border-subtle)",
           }}
         >
-          <DrawerTitle game={game} lang={lang} onClose={onClose} />
+          <DrawerTitle
+            game={game}
+            lang={lang}
+            onToggleFavorite={onToggleFavorite}
+            onClose={onClose}
+          />
 
           {/* Primary Play / Prepare / Update buttons */}
           <DrawerActions

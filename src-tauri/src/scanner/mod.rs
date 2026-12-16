@@ -122,6 +122,7 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
         fresh.playtime_seconds = old.playtime_seconds;
         fresh.last_played = old.last_played;
         fresh.hidden = old.hidden;
+        fresh.favorite = old.favorite;
         fresh.use_global_graphics = old.use_global_graphics;
         fresh.emulator_overrides = old.emulator_overrides;
         // A console nothing tells any more (its project left the catalog) stays the one known

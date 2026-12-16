@@ -167,6 +167,7 @@ pub fn default_config() -> MangoConfig {
         steamgriddb_api_key: String::new(),
         minimize_on_launch: false,
         view_mode: "carousel".to_string(),
+        library_sort: "default".to_string(),
         language: system_language().to_string(),
         global_graphics: GlobalGraphicsConfig::default(),
         emulator_settings: EmulatorSettingsConfig::default(),

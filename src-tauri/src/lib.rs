@@ -158,6 +158,7 @@ pub fn run() {
             commands::library::scan_library,
             commands::library::add_manual_game,
             commands::library::update_game_metadata,
+            commands::library::toggle_game_favorite,
             commands::library::remove_game,
             commands::library::restore_removed_games,
             commands::play::get_running_games,

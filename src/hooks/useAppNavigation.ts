@@ -73,6 +73,7 @@ interface UseAppNavigationParams {
   focusedGame: GameEntry;
   runningIds: Set<string>;
   handleLaunch: (game: GameEntry) => Promise<void>;
+  onToggleFavorite?: (game: GameEntry) => void;
 }
 
 /**
@@ -111,6 +112,7 @@ export function useAppNavigation({
   focusedGame,
   runningIds,
   handleLaunch,
+  onToggleFavorite,
 }: UseAppNavigationParams) {
   const getGridColumns = useCallback(() => {
     const el = gridRef.current;
@@ -427,12 +429,22 @@ export function useAppNavigation({
         ) {
           e.preventDefault();
           handleNavAction("details");
+        } else if (
+          !inCatalog &&
+          !e.repeat &&
+          !onNativeInteractive &&
+          e.key.toLowerCase() === "f" &&
+          focusedGame &&
+          onToggleFavorite
+        ) {
+          e.preventDefault();
+          onToggleFavorite(focusedGame);
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleNavAction, setupOpen, anyModalOpen, activeTab]);
+  }, [handleNavAction, setupOpen, anyModalOpen, activeTab, focusedGame, onToggleFavorite]);
 
   // On the controls of the page, the game chosen shows no ring: only one thing is chosen at a time
   const [onPageControls, setOnPageControls] = useState(false);

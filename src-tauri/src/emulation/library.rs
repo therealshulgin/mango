@@ -555,6 +555,7 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
         last_disc: None,
         manual: false,
         hidden: false,
+        favorite: false,
         use_global_graphics: true,
         offline: false,
         missing_files: false,
@@ -693,7 +694,7 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
         game.offline = !path.exists();
         // Moved, or its folder renamed: the scan at launch comes before the new folder can be given,
         // and the play time went with the game. An untouched one comes back as it was
-        let touched = game.playtime_seconds > 0 || game.manual || game.hidden;
+        let touched = game.playtime_seconds > 0 || game.manual || game.hidden || game.favorite;
         !game.offline || touched || !drive_present(&path)
     });
 }
@@ -706,7 +707,7 @@ fn leave_with_their_folder(library: &mut Vec<GameEntry>, dump_dirs: &[String]) {
             return true;
         };
         let within = |dir: &String| crate::scanner::path_within(Path::new(&rom.path), Path::new(dir));
-        game.playtime_seconds > 0 || game.manual || dump_dirs.iter().any(within)
+        game.playtime_seconds > 0 || game.manual || game.favorite || dump_dirs.iter().any(within)
     });
 }
 

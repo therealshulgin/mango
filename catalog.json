@@ -7224,6 +7224,12 @@
         "Widescreen"
       ],
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Chrono%20Trigger%20(USA).png",
+      "rom": {
+        "name": "Chrono Trigger (USA)",
+        "file": "Chrono Trigger (USA).sfc",
+        "crc32": "2d206bf7",
+        "sha256": "06d1c2b06b716052c5596aaa0c2e5632a027fee1a9a28439e509f813c30829a9"
+      },
       "linux": true
     },
     {

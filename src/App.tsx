@@ -10,6 +10,7 @@ import { EmptyLibrary } from "./components/library/EmptyLibrary";
 import { GridView } from "./components/library/GridView";
 import { PlatformEmpty } from "./components/library/PlatformEmpty";
 import { KindFilter, type GameKind } from "./components/KindFilter";
+import { LibraryToolbar } from "./components/LibraryToolbar";
 import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
 import { RuntimeModal } from "./components/RuntimeModal";
@@ -42,6 +43,7 @@ import { skipsProjectScreen } from "./lib/direct";
 import { isNintendoPad } from "./lib/gamepad";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, localizeCatalogItem, resolveLang, t, type Lang } from "./lib/i18n";
+import { normalizeSortMode, type LibrarySortMode } from "./lib/librarySort";
 import {
   isConsoleShown,
   playHints,
@@ -84,6 +86,7 @@ export default function App() {
   const [libraryPlatform, setLibraryPlatform] = useState<PlatformFilterValue>("all");
   /** Under the N64 filter: recomps, emulated games, or both. */
   const [libraryKind, setLibraryKind] = useState<GameKind>("all");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [catalogPlatform, setCatalogPlatform] = useState<PlatformFilterValue>("all");
   /** Game whose "choose a version" sheet is open (see catalogGroups.gameKey). */
   const [openGameKey, setOpenGameKey] = useState<string | null>(null);
@@ -258,11 +261,14 @@ export default function App() {
     sounds.enabled = config.sounds_enabled;
   }, [config.theme, config.sounds_enabled, lang]);
 
+  const sortMode: LibrarySortMode = normalizeSortMode(config.library_sort);
+
   const {
     consoles,
     consoleGames,
     unpreparedCount,
     shownGames,
+    favoriteCount,
     libraryPlatformCounts,
     libraryKindCounts,
     kindFilterShown,
@@ -278,6 +284,8 @@ export default function App() {
     libraryPlatform,
     setLibraryPlatform,
     libraryKind,
+    favoritesOnly,
+    sortMode,
     catalogPlatform,
     setCatalogPlatform,
   });
@@ -448,6 +456,27 @@ export default function App() {
 
   const pipelineBusy = Boolean(updatingGameId || installingCatalogId);
 
+  const handleToggleFavorite = useCallback(
+    async (game: GameEntry) => {
+      sounds.tick();
+      try {
+        const lib = await api.toggleGameFavorite(game.id);
+        updateLib(lib);
+      } catch (e) {
+        showToast(formatBackendError(lang, e));
+      }
+    },
+    [lang, showToast, updateLib]
+  );
+
+  const handleChangeSortMode = useCallback(
+    (mode: LibrarySortMode) => {
+      setSelectedIdx(0);
+      void persistConfig({ ...configRef.current, library_sort: mode });
+    },
+    [persistConfig]
+  );
+
   const { padName, onPageControls } = useAppNavigation({
     setupOpen: setup.open,
     onSetupBack: setup.back,
@@ -480,6 +509,7 @@ export default function App() {
     focusedGame,
     runningIds,
     handleLaunch,
+    onToggleFavorite: handleToggleFavorite,
   });
 
   const mangoUpdate = useMangoUpdate(configLoaded, config.mango_auto_update ?? true, lang, showToast);
@@ -589,17 +619,30 @@ export default function App() {
               counts={libraryPlatformCounts}
             />
           )}
-          {kindFilterShown && (
-            <KindFilter
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {kindFilterShown && (
+              <KindFilter
+                lang={lang}
+                value={libraryKind}
+                onChange={(value) => {
+                  setLibraryKind(value);
+                  setSelectedIdx(0);
+                }}
+                counts={libraryKindCounts}
+              />
+            )}
+            <LibraryToolbar
               lang={lang}
-              value={libraryKind}
-              onChange={(value) => {
-                setLibraryKind(value);
+              favoritesOnly={favoritesOnly}
+              favoriteCount={favoriteCount}
+              onToggleFavoritesOnly={() => {
+                setFavoritesOnly((prev) => !prev);
                 setSelectedIdx(0);
               }}
-              counts={libraryKindCounts}
+              sortMode={sortMode}
+              onChangeSortMode={handleChangeSortMode}
             />
-          )}
+          </div>
         </div>
       )}
 
@@ -635,7 +678,7 @@ export default function App() {
             }
           }}
         />
-      ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search ? (
+      ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search && !favoritesOnly ? (
         // A console part of the library without any game yet: point to its catalog part
         <PlatformEmpty
           key={libraryPlatform}
@@ -659,6 +702,11 @@ export default function App() {
       ) : visibleGames.length === 0 ? (
         <EmptyLibrary
           search={search}
+          favoritesOnly={favoritesOnly}
+          onClearFavoritesOnly={() => {
+            setFavoritesOnly(false);
+            setSelectedIdx(0);
+          }}
           scanning={scanning}
           lang={lang}
           setSettingsTab={setSettingsTab}
@@ -686,6 +734,7 @@ export default function App() {
           handleReinstall={handleReinstall}
           setArtworkGameId={setArtworkGameId}
           handleCreateShortcut={handleCreateShortcut}
+          handleToggleFavorite={handleToggleFavorite}
           showToast={showToast}
           setSettingsTab={setSettingsTab}
           setSettingsOpen={setSettingsOpen}
@@ -781,6 +830,7 @@ export default function App() {
                 : undefined
             }
             onCreateShortcut={() => handleCreateShortcut(detailGame)}
+            onToggleFavorite={() => handleToggleFavorite(detailGame)}
             onRemove={async () => {
               try {
                 sounds.back();
