@@ -27,7 +27,7 @@ export const HintBar: React.FC<HintBarProps> = ({
   unpreparedCount,
   persistConfig,
 }) => {
-  const keys = padLetters(config.controller_layout, padName);
+  const keys = padLetters(config.controller_layout, padName, config.controller_glyphs);
   const emulatedCount = shownGames.filter((g) => g.adapter === "emulated").length;
   const inCatalog = activeTab === "catalog";
   return (
@@ -112,10 +112,11 @@ export const HintBar: React.FC<HintBarProps> = ({
       )}
       <span className="flex items-center gap-1.5">
         <kbd
+          data-hint-shoulders={keys.style}
           className="px-1.5 py-0.5 rounded-full font-bold"
           style={{ background: "var(--kbd-bg)" }}
         >
-          L / R
+          {keys.prevTab} / {keys.nextTab}
         </kbd>
         {t(lang, inCatalog ? "footer.library" : "footer.catalog")}
       </span>

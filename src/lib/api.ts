@@ -1,7 +1,11 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { homeDir } from "@tauri-apps/api/path";
-import { open as openDialog, type OpenDialogOptions } from "@tauri-apps/plugin-dialog";
+import {
+  open as openDialog,
+  save as saveDialog,
+  type OpenDialogOptions,
+} from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { LINUX } from "./system";
 import type {
@@ -11,6 +15,7 @@ import type {
   AutoFetchResult,
   CatalogItemStatus,
   CatalogResponse,
+  CompletionStatus,
   DiscoveredFolder,
   DumpCandidate,
   DumpFolder,
@@ -29,11 +34,14 @@ import type {
   MangoConfig,
   MangoUpdate,
   ModListResponse,
+  ProfileExportResult,
+  ProfileImportResult,
   ProgressEvent,
   RuntimeDeployResult,
   RuntimeOverview,
   SaveBackupInfo,
   SaveSyncStatus,
+  ScreenshotItem,
   SteamGridAsset,
   SteamGridGame,
   SteamShortcutResult,
@@ -85,6 +93,10 @@ export const api = {
   getConfig: () => invoke<MangoConfig>("get_config"),
   saveConfig: (newConfig: MangoConfig) =>
     invoke<MangoConfig>("save_config", { newConfig }),
+  exportProfile: (destPath: string) =>
+    invoke<ProfileExportResult>("export_profile", { destPath }),
+  importProfile: (srcPath: string) =>
+    invoke<ProfileImportResult>("import_profile", { srcPath }),
 
   getLibrary: () => invoke<GameEntry[]>("get_library"),
   scanLibrary: () => invoke<GameEntry[]>("scan_library"),
@@ -105,6 +117,8 @@ export const api = {
     invoke<GameEntry[]>("update_game_metadata", { game }),
   toggleGameFavorite: (gameId: string) =>
     invoke<GameEntry[]>("toggle_game_favorite", { gameId }),
+  setGameCompletionStatus: (gameId: string, status: CompletionStatus | null) =>
+    invoke<GameEntry[]>("set_game_completion_status", { gameId, status }),
   removeGame: (gameId: string) => invoke<GameEntry[]>("remove_game", { gameId }),
   restoreRemovedGames: () => invoke<GameEntry[]>("restore_removed_games"),
 
@@ -146,6 +160,8 @@ export const api = {
     invoke<void>("write_ini", { path, updates }),
 
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
+  listScreenshots: () => invoke<ScreenshotItem[]>("list_screenshots"),
+  deleteScreenshot: (path: string) => invoke<void>("delete_screenshot", { path }),
   openExternalUrl: async (url: string) => {
     if (!isWebUrl(url)) throw new Error(`Invalid URL: ${url}`);
     await (LINUX ? invoke("open_link", { url }) : openUrl(url));
@@ -317,6 +333,21 @@ export const api = {
       title,
       filters: extensions.length > 0 ? [{ name: title, extensions }] : [],
     }),
+
+  pickSaveFile: async (
+    title: string,
+    defaultName: string,
+    extensions: string[]
+  ): Promise<string | null> => {
+    const base = LINUX ? await homeDir().catch(() => undefined) : undefined;
+    const defaultPath = base ? `${base.replace(/\/+$/, "")}/${defaultName}` : defaultName;
+    const res = await saveDialog({
+      title,
+      defaultPath,
+      filters: extensions.length > 0 ? [{ name: title, extensions }] : [],
+    });
+    return typeof res === "string" ? res : null;
+  },
 
   assetUrl: (filePath?: string | null): string | null => {
     if (!filePath) return null;

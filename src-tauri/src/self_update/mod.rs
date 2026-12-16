@@ -85,6 +85,7 @@ impl Source {
 
     /// A server on this PC is reached directly: no proxy, and no check that its address is public.
     fn client(&self, timeout_secs: Option<u64>) -> Result<reqwest::Client, String> {
+        net::ensure_online()?;
         if !self.local {
             return match timeout_secs {
                 Some(secs) => net::http_client(secs),

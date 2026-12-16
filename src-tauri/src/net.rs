@@ -1,7 +1,28 @@
 use futures_util::StreamExt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+static OFFLINE_MODE: AtomicBool = AtomicBool::new(false);
+
+/// Enables or disables Mango's strict airplane / offline mode (blocks all outbound HTTP).
+pub fn set_offline_mode(offline: bool) {
+    OFFLINE_MODE.store(offline, Ordering::Relaxed);
+}
+
+pub fn is_offline_mode() -> bool {
+    OFFLINE_MODE.load(Ordering::Relaxed)
+}
+
+/// Returns `Err("OFFLINE_MODE")` whenever strict offline mode is active.
+pub fn ensure_online() -> Result<(), String> {
+    if is_offline_mode() {
+        Err("OFFLINE_MODE".into())
+    } else {
+        Ok(())
+    }
+}
 
 pub fn is_disallowed_ip(ip: IpAddr) -> bool {
     match ip {
@@ -106,6 +127,7 @@ pub fn check_https_url(raw: &str) -> Result<reqwest::Url, String> {
 
 /// Validates `https://` syntax and verifies via DNS lookup that no resolved IP is private/local.
 pub async fn validate_public_https_url(raw: &str) -> Result<reqwest::Url, String> {
+    ensure_online()?;
     validate_resolving(raw, !behind_a_proxy()).await
 }
 
@@ -280,6 +302,7 @@ fn redirect_policy() -> reqwest::redirect::Policy {
 
 /// Builds an HTTP client with connect/request timeouts and redirect target validation.
 pub fn http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    ensure_online()?;
     client_builder()
         .timeout(Duration::from_secs(timeout_secs.max(5)))
         .redirect(redirect_policy())
@@ -289,6 +312,7 @@ pub fn http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
 
 /// Same client, but redirects are returned as-is so their target can be read.
 pub fn http_client_no_redirect(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    ensure_online()?;
     client_builder()
         .timeout(Duration::from_secs(timeout_secs.max(5)))
         .redirect(reqwest::redirect::Policy::none())
@@ -299,6 +323,7 @@ pub fn http_client_no_redirect(timeout_secs: u64) -> Result<reqwest::Client, Str
 /// For release downloads: no overall deadline, which cut a big release that was still coming
 /// on a slow line (NET-12), but a connection that stays silent for a minute is dropped.
 pub fn http_client_download() -> Result<reqwest::Client, String> {
+    ensure_online()?;
     client_builder()
         .read_timeout(Duration::from_secs(60))
         .redirect(redirect_policy())

@@ -164,6 +164,7 @@ pub fn default_config() -> MangoConfig {
         theme: "dark".to_string(),
         sounds_enabled: true,
         controller_layout: "auto".to_string(),
+        controller_glyphs: "auto".to_string(),
         steamgriddb_api_key: String::new(),
         minimize_on_launch: false,
         view_mode: "carousel".to_string(),
@@ -186,6 +187,7 @@ pub fn default_config() -> MangoConfig {
         save_sync_dir: None,
         save_sync_auto: false,
         custom_graphics_presets: Vec::new(),
+        offline_mode: false,
     }
 }
 

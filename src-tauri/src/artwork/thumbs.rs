@@ -201,6 +201,7 @@ fn store(dir: &Path, key: &str, thumb: &Thumbnail) {
 
 /// One client for every cover, so that downloads from the same host share their connection.
 fn http_client() -> Result<&'static reqwest::Client, String> {
+    crate::net::ensure_online()?;
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client);

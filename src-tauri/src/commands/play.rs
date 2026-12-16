@@ -191,3 +191,39 @@ pub async fn add_mango_to_steam() -> Result<crate::models::SteamShortcutResult, 
         .await
         .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn list_screenshots(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::screenshots::ScreenshotItem>, String> {
+    let config = lock_recover(&state.config).clone();
+    let library = lock_recover(&state.library).clone();
+    let dirs = crate::screenshots::screenshot_dirs(&config, &library);
+    {
+        use tauri::Manager;
+        let scope = app.asset_protocol_scope();
+        for dir in &dirs {
+            if dir.is_dir() {
+                let _ = scope.allow_directory(dir, true);
+            }
+        }
+    }
+    tokio::task::spawn_blocking(move || crate::screenshots::scan_screenshots(&config, &library))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_screenshot(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
+    let config = lock_recover(&state.config).clone();
+    let library = lock_recover(&state.library).clone();
+    tokio::task::spawn_blocking(move || {
+        crate::screenshots::delete_screenshot_file(&config, &library, &path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

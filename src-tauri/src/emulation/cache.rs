@@ -246,6 +246,7 @@ mod tests {
             manual: false,
             hidden: false,
             favorite: false,
+            completion_status: None,
             use_global_graphics: true,
             offline: false,
             missing_files: false,

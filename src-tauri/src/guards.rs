@@ -182,7 +182,7 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
     if let Some(local) = dirs::data_local_dir() {
         roots.push(local.join("RecompLauncher"));
     }
-    {
+    let cfg_snapshot = {
         let cfg = lock_recover(&state.config);
         if !cfg.default_install_dir.trim().is_empty() {
             roots.push(PathBuf::from(&cfg.default_install_dir));
@@ -192,7 +192,13 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
                 roots.push(PathBuf::from(d));
             }
         }
-    }
+        for d in &cfg.dump_dirs {
+            if !d.trim().is_empty() {
+                roots.push(PathBuf::from(d));
+            }
+        }
+        cfg.clone()
+    };
     {
         let lib = lock_recover(&state.library);
         for g in lib.iter() {
@@ -206,6 +212,7 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
                 }
             }
         }
+        roots.extend(crate::screenshots::screenshot_dirs(&cfg_snapshot, &lib));
     }
 
     // By its name first: to look at a folder of another PC, Windows signs in there
@@ -234,12 +241,15 @@ pub(crate) fn ensure_allowed_image_path(state: &AppState, raw_path: &str) -> Res
     // By its name first, as the library writes it: the disk is read for what is allowed alone, and
     // never with the library held. Two thousand games took seconds, and everything waited
     if folders.is_empty() {
+        let cfg = lock_recover(&state.config).clone();
         let lib = lock_recover(&state.library);
         let key = path_key(raw);
         let is_it = |image: &String| image == raw_path || path_key(Path::new(image)) == key;
         registered = lib.iter().flat_map(|g| [&g.cover_path, &g.icon_path]).flatten().any(is_it);
         let dirs = lib.iter().flat_map(|g| [&g.install_dir, &g.data_dir]).map(Path::new);
         folders.extend(dirs.filter(|dir| path_within(raw, dir)).map(Path::to_path_buf));
+        let shot_dirs = crate::screenshots::screenshot_dirs(&cfg, &lib);
+        folders.extend(shot_dirs.into_iter().filter(|dir| path_within(raw, dir)));
     }
     if !registered && folders.is_empty() {
         return Err("PATH_NOT_ALLOWED".into());

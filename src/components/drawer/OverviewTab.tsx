@@ -1,10 +1,17 @@
 import React, { useEffect, useState } from "react";
-import { Check, Hammer, HardDrive, Layers, Plus, Trash2 } from "lucide-react";
+import { Check, Flag, FolderOpen, Hammer, HardDrive, Layers, Package, Plus, Trash2 } from "lucide-react";
 import { api, formatBytes, formatPlaytime } from "../../lib/api";
-import { formatBackendError, t, type Lang } from "../../lib/i18n";
+import { formatBackendError, t, type Lang, type TranslationKey } from "../../lib/i18n";
+import { COMPLETION_STATUSES, STATUS_COLORS, normalizeCompletionStatus } from "../../lib/libraryStatus";
 import { EMULATION_ENGINES, type Platform } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
-import type { GameCollection, GameEntry, GameStorageInfo, UpdateInfo } from "../../types/mango";
+import type {
+  CompletionStatus,
+  GameCollection,
+  GameEntry,
+  GameStorageInfo,
+  UpdateInfo,
+} from "../../types/mango";
 import { type DrawerTab } from "./DrawerTabs";
 import { MissingFilesCard } from "./MissingFilesCard";
 import { QuickActions } from "./QuickActions";
@@ -28,9 +35,17 @@ interface OverviewTabProps {
   collections?: GameCollection[];
   onToggleCollection?: (collectionId: string) => void;
   onManageCollections?: () => void;
+  onSetCompletionStatus?: (status: CompletionStatus | null) => void;
   onToast: (msg: string) => void;
   setTab: React.Dispatch<React.SetStateAction<DrawerTab>>;
 }
+
+const STATUS_LABELS: Record<CompletionStatus, TranslationKey> = {
+  backlog: "status.backlog",
+  playing: "status.playing",
+  completed: "status.completed",
+  mastered: "status.mastered",
+};
 
 function formatAdapterLabel({ adapter, platform }: GameEntry, lang: Lang): string {
   switch (adapter) {
@@ -57,6 +72,19 @@ function formatAdapterLabel({ adapter, platform }: GameEntry, lang: Lang): strin
   }
 }
 
+function baseNameOf(p: string): string {
+  const parts = p.replace(/\\/g, "/").split("/");
+  return parts[parts.length - 1] || p;
+}
+
+function parentDirOf(p: string): string {
+  const normalized = p.replace(/\\/g, "/");
+  const idx = normalized.lastIndexOf("/");
+  if (idx <= 0) return p;
+  const dir = p.slice(0, idx);
+  return dir.endsWith(":") ? `${dir}\\` : dir;
+}
+
 /**
  * The game sheet's first tab: the recomp of an emulated game, the files to repair or the
  * preparation to run, playtime and adapter, the update status and the quick actions.
@@ -77,9 +105,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   collections = [],
   onToggleCollection,
   onManageCollections,
+  onSetCompletionStatus,
   onToast,
   setTab,
 }) => {
+  const currentStatus = normalizeCompletionStatus(game.completion_status);
   const [storage, setStorage] = useState<GameStorageInfo | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
 
@@ -230,62 +260,152 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       </div>
     </div>
 
-    {/* Grouped Switch updates / DLC summary */}
+    {/* Grouped Switch content: Base title ID, updates & DLC list */}
     {game.rom &&
-      ((game.rom.updates?.length ?? 0) > 0 ||
+      (game.platform === "Switch" ||
+        game.platform === "Switch 2" ||
+        (game.rom.updates?.length ?? 0) > 0 ||
         (game.rom.dlcs?.length ?? 0) > 0 ||
         Boolean(game.rom.patch_version)) && (
         <div
-          className="rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2"
+          data-drawer-switch-content="true"
+          className="rounded-2xl p-3.5 space-y-2.5"
           style={{
             background: "var(--bg-canvas)",
             border: "1px solid var(--border-subtle)",
           }}
         >
-          <span
-            className="text-[11px] font-semibold"
-            style={{ color: "var(--text-muted)" }}
-          >
-            {t(lang, "drawer.switchContent")}
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {game.rom.patch_version && (
-              <span
-                className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold"
-                style={{
-                  background: "rgba(34,197,94,0.14)",
-                  color: "var(--success)",
-                }}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span
+              className="text-[11px] font-semibold flex items-center gap-1.5"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>{t(lang, "drawer.switchContent")}</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {game.rom.game_code && (
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                  style={{
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  {game.rom.game_code}
+                </span>
+              )}
+              {game.rom.patch_version && (
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                  style={{
+                    background: "rgba(34,197,94,0.14)",
+                    color: "var(--success)",
+                  }}
+                >
+                  {game.rom.patch_version}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 text-[11px]">
+            <div
+              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl"
+              style={{ background: "var(--bg-surface)" }}
+            >
+              <div className="min-w-0 flex items-center gap-2">
+                <span
+                  className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase shrink-0"
+                  style={{ background: "rgba(59,130,246,0.16)", color: "var(--info)" }}
+                >
+                  {t(lang, "drawer.switchBase")}
+                </span>
+                <span className="truncate font-semibold" title={game.rom.path}>
+                  {baseNameOf(game.rom.path)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  api
+                    .openFolder(parentDirOf(game.rom!.path))
+                    .catch((e) => onToast(formatBackendError(lang, e)))
+                }
+                title={t(lang, "home.dockFolder")}
+                className="p-1 rounded-lg hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
+                style={{ color: "var(--text-muted)" }}
               >
-                {game.rom.patch_version}
-              </span>
-            )}
-            {(game.rom.updates?.length ?? 0) > 0 && (
-              <span
-                className="px-2 py-0.5 rounded-full text-[11px] font-bold"
-                style={{
-                  background: "var(--bg-surface)",
-                  border: "1px solid var(--border-subtle)",
-                }}
+                <FolderOpen className="w-3 h-3" />
+              </button>
+            </div>
+
+            {(game.rom.updates ?? []).map((updPath) => (
+              <div
+                key={updPath}
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl"
+                style={{ background: "var(--bg-surface)" }}
               >
-                {t(lang, "drawer.switchUpdates", {
-                  count: game.rom.updates!.length,
-                })}
-              </span>
-            )}
-            {(game.rom.dlcs?.length ?? 0) > 0 && (
-              <span
-                className="px-2 py-0.5 rounded-full text-[11px] font-bold"
-                style={{
-                  background: "var(--bg-surface)",
-                  border: "1px solid var(--border-subtle)",
-                }}
+                <div className="min-w-0 flex items-center gap-2">
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase shrink-0"
+                    style={{ background: "rgba(34,197,94,0.16)", color: "var(--success)" }}
+                  >
+                    {t(lang, "drawer.switchUpdateTag")}
+                  </span>
+                  <span className="truncate font-medium" title={updPath}>
+                    {baseNameOf(updPath)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    api
+                      .openFolder(parentDirOf(updPath))
+                      .catch((e) => onToast(formatBackendError(lang, e)))
+                  }
+                  title={t(lang, "home.dockFolder")}
+                  className="p-1 rounded-lg hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  <FolderOpen className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+
+            {(game.rom.dlcs ?? []).map((dlcPath) => (
+              <div
+                key={dlcPath}
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl"
+                style={{ background: "var(--bg-surface)" }}
               >
-                {t(lang, "drawer.switchDlcs", {
-                  count: game.rom.dlcs!.length,
-                })}
-              </span>
-            )}
+                <div className="min-w-0 flex items-center gap-2">
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase shrink-0"
+                    style={{ background: "rgba(168,85,247,0.18)", color: "var(--violet)" }}
+                  >
+                    DLC
+                  </span>
+                  <span className="truncate font-medium" title={dlcPath}>
+                    {baseNameOf(dlcPath)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    api
+                      .openFolder(parentDirOf(dlcPath))
+                      .catch((e) => onToast(formatBackendError(lang, e)))
+                  }
+                  title={t(lang, "home.dockFolder")}
+                  className="p-1 rounded-lg hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  <FolderOpen className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -361,6 +481,64 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
         </div>
       )}
+
+    {/* Per-game local completion status */}
+    {onSetCompletionStatus && (
+      <div
+        data-drawer-progress="true"
+        className="rounded-2xl p-3.5 space-y-2"
+        style={{
+          background: "var(--bg-canvas)",
+          border: "1px solid var(--border-subtle)",
+        }}
+      >
+        <div
+          className="text-[11px] font-semibold flex items-center gap-1.5"
+          style={{ color: "var(--text-muted)" }}
+        >
+          <Flag className="w-3.5 h-3.5" />
+          <span>{t(lang, "status.title")}</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {COMPLETION_STATUSES.map((st) => {
+            const active = currentStatus === st;
+            const accent = STATUS_COLORS[st];
+            return (
+              <button
+                key={st}
+                type="button"
+                data-status-choice={st}
+                aria-pressed={active}
+                onClick={() => {
+                  sounds.tick();
+                  onSetCompletionStatus(active ? null : st);
+                }}
+                className="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                style={
+                  active
+                    ? {
+                        background: `${accent}2b`,
+                        border: `1px solid ${accent}`,
+                        color: "var(--text-primary)",
+                      }
+                    : {
+                        background: "var(--bg-surface)",
+                        border: "1px solid var(--border-subtle)",
+                        color: "var(--text-secondary)",
+                      }
+                }
+              >
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ background: accent }}
+                />
+                <span>{t(lang, STATUS_LABELS[st])}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    )}
 
     {/* Switch-style Groups assignment */}
     {onToggleCollection && (

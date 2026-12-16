@@ -9,6 +9,7 @@ export const DEFAULT_CONFIG: MangoConfig = {
   theme: "dark",
   sounds_enabled: true,
   controller_layout: "auto",
+  controller_glyphs: "auto",
   steamgriddb_api_key: "",
   minimize_on_launch: false,
   view_mode: "carousel",
@@ -27,6 +28,7 @@ export const DEFAULT_CONFIG: MangoConfig = {
   save_sync_dir: null,
   save_sync_auto: false,
   custom_graphics_presets: [],
+  offline_mode: false,
   // Only config.json can tell a first launch
   setup_done: true,
 };

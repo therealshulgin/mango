@@ -21,6 +21,7 @@ pub fn save_config(state: State<AppState>, new_config: MangoConfig) -> Result<Ma
     }
     let mut cfg = lock_recover(&state.config);
     config::save_config(&new_config)?;
+    net::set_offline_mode(new_config.offline_mode);
     *cfg = new_config.clone();
     Ok(new_config)
 }
@@ -136,6 +137,7 @@ pub async fn add_manual_game(
         manual: true,
         hidden: false,
         favorite: false,
+        completion_status: None,
         use_global_graphics: true,
         offline: false,
         missing_files: false,
@@ -273,6 +275,7 @@ pub fn update_game_metadata(state: State<AppState>, game: GameEntry) -> Result<V
     }
     slot.hidden = game.hidden;
     slot.favorite = game.favorite;
+    slot.completion_status = normalize_completion_status(game.completion_status);
     slot.use_global_graphics = game.use_global_graphics;
     slot.manual = true;
     // A program picked by hand may repair a game whose files were missing, or not
@@ -291,6 +294,40 @@ fn flip_favorite(lib: &mut [GameEntry], game_id: &str) -> Result<bool, String> {
         .ok_or("GAME_NOT_FOUND")?;
     slot.favorite = !slot.favorite;
     Ok(slot.favorite)
+}
+
+fn normalize_completion_status(raw: Option<String>) -> Option<String> {
+    let trimmed = raw?.trim().to_ascii_lowercase();
+    match trimmed.as_str() {
+        "backlog" | "playing" | "completed" | "mastered" => Some(trimmed),
+        _ => None,
+    }
+}
+
+fn update_completion_status(
+    lib: &mut [GameEntry],
+    game_id: &str,
+    status: Option<String>,
+) -> Result<Option<String>, String> {
+    let slot = lib
+        .iter_mut()
+        .find(|g| g.id == game_id)
+        .ok_or("GAME_NOT_FOUND")?;
+    let next = normalize_completion_status(status);
+    slot.completion_status = next.clone();
+    Ok(next)
+}
+
+#[tauri::command]
+pub fn set_game_completion_status(
+    state: State<AppState>,
+    game_id: String,
+    status: Option<String>,
+) -> Result<Vec<GameEntry>, String> {
+    let mut lib = lock_recover(&state.library);
+    update_completion_status(&mut lib, &game_id, status)?;
+    config::save_library(&lib)?;
+    Ok(lib.clone())
 }
 
 #[tauri::command]
@@ -356,6 +393,51 @@ pub async fn discover_recomp_folders(
     tokio::task::spawn_blocking(move || scanner::discover_recomp_folders(&existing))
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn export_profile(
+    state: State<'_, AppState>,
+    dest_path: String,
+) -> Result<crate::profile_transfer::ProfileExportResult, String> {
+    let cfg = lock_recover(&state.config).clone();
+    let lib = lock_recover(&state.library).clone();
+    let dest = std::path::PathBuf::from(dest_path);
+    tokio::task::spawn_blocking(move || {
+        crate::profile_transfer::export_profile_to_zip(&cfg, &lib, &dest)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn import_profile(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    src_path: String,
+) -> Result<crate::profile_transfer::ProfileImportResult, String> {
+    let cfg = lock_recover(&state.config).clone();
+    let lib = lock_recover(&state.library).clone();
+    let src = std::path::PathBuf::from(src_path);
+    let result = tokio::task::spawn_blocking(move || {
+        crate::profile_transfer::import_profile_from_zip(&cfg, &lib, &src)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    {
+        let mut cfg_guard = lock_recover(&state.config);
+        config::save_config(&result.config)?;
+        net::set_offline_mode(result.config.offline_mode);
+        *cfg_guard = result.config.clone();
+    }
+    {
+        let mut lib_guard = lock_recover(&state.library);
+        config::save_library(&result.library)?;
+        *lib_guard = result.library.clone();
+    }
+    sync_asset_scope(&app, &result.library);
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -475,6 +557,18 @@ mod tests {
         assert!(!flip_favorite(&mut lib, &id).unwrap());
         assert!(!lib[0].favorite);
         assert_eq!(flip_favorite(&mut lib, "missing").unwrap_err(), "GAME_NOT_FOUND");
+
+        assert_eq!(
+            update_completion_status(&mut lib, &id, Some("playing".into())).unwrap().as_deref(),
+            Some("playing")
+        );
+        assert!(!lib[0].manual);
+        let rescanned = scanner::scan_and_merge(&scan_dirs, &lib);
+        assert_eq!(rescanned[0].completion_status.as_deref(), Some("playing"));
+        assert_eq!(
+            update_completion_status(&mut lib, &id, Some("invalid".into())).unwrap(),
+            None
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

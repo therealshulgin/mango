@@ -10,6 +10,7 @@ interface EmptyLibraryProps {
   search: string;
   favoritesOnly?: boolean;
   collectionFiltered?: boolean;
+  statusFiltered?: boolean;
   onClearFilters?: () => void;
   /** The disks are being read: the games may be on their way. */
   scanning: boolean;
@@ -23,6 +24,7 @@ export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
   search,
   favoritesOnly = false,
   collectionFiltered = false,
+  statusFiltered = false,
   onClearFilters,
   scanning,
   lang,
@@ -40,7 +42,7 @@ export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
       draggable={false}
       className="w-20 h-20 object-contain drop-shadow-2xl select-none"
     />
-    {scanning && !search && !favoritesOnly && !collectionFiltered ? (
+    {scanning && !search && !favoritesOnly && !collectionFiltered && !statusFiltered ? (
       <div
         role="status"
         className="flex items-center gap-2.5 text-sm font-semibold"
@@ -49,14 +51,28 @@ export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
         <Loader2 className="w-4 h-4 animate-spin text-[var(--info)]" />
         {t(lang, "home.scanning")}
       </div>
-    ) : (favoritesOnly || collectionFiltered) && !search ? (
+    ) : (favoritesOnly || collectionFiltered || statusFiltered) && !search ? (
       <>
         <div className="space-y-1 max-w-md">
           <h2 className="text-xl font-extrabold">
-            {t(lang, favoritesOnly ? "home.emptyFavoritesTitle" : "col.emptyCollectionTitle")}
+            {t(
+              lang,
+              favoritesOnly
+                ? "home.emptyFavoritesTitle"
+                : statusFiltered
+                  ? "status.emptyTitle"
+                  : "col.emptyCollectionTitle"
+            )}
           </h2>
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            {t(lang, favoritesOnly ? "home.emptyFavoritesDesc" : "col.emptyCollectionDesc")}
+            {t(
+              lang,
+              favoritesOnly
+                ? "home.emptyFavoritesDesc"
+                : statusFiltered
+                  ? "status.emptyDesc"
+                  : "col.emptyCollectionDesc"
+            )}
           </p>
         </div>
         {onClearFilters && (

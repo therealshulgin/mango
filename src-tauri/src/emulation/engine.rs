@@ -482,6 +482,7 @@ async fn check_github_engine_latest(
     pin: &EnginePin,
     repo: &str,
 ) -> Result<crate::models::LichiiReleaseInfo, String> {
+    crate::net::ensure_online()?;
     let current = installed_version(pin);
     let installed = crate::updater::InstalledRelease {
         version: Some(current.as_str()),

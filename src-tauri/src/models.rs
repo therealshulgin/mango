@@ -9,6 +9,10 @@ fn default_library_sort() -> String {
     "default".to_string()
 }
 
+fn default_controller_glyphs() -> String {
+    "auto".to_string()
+}
+
 fn default_game_choice() -> String {
     "game".to_string()
 }
@@ -118,6 +122,9 @@ pub struct MangoConfig {
     pub theme: String,
     pub sounds_enabled: bool,
     pub controller_layout: String,
+    /// `"auto"` | `"nintendo"` | `"xbox"` | `"playstation"`
+    #[serde(default = "default_controller_glyphs")]
+    pub controller_glyphs: String,
     pub steamgriddb_api_key: String,
     pub minimize_on_launch: bool,
     pub view_mode: String,
@@ -179,6 +186,9 @@ pub struct MangoConfig {
     /// User-saved custom global graphics presets shown alongside built-in presets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_graphics_presets: Vec<CustomGraphicsPreset>,
+    /// Strict airplane / offline mode: blocks 100% of outbound network requests.
+    #[serde(default)]
+    pub offline_mode: bool,
 }
 
 /// User-defined global graphics profile saved in `config.json`.
@@ -429,6 +439,9 @@ pub struct GameEntry {
     pub hidden: bool,
     #[serde(default)]
     pub favorite: bool,
+    /// Optional local completion status: `"backlog"` | `"playing"` | `"completed"` | `"mastered"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_status: Option<String>,
     #[serde(default = "default_true")]
     pub use_global_graphics: bool,
     /// Cannot be played right now: its drive is unplugged, or its files are missing.

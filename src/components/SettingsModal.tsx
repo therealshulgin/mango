@@ -9,6 +9,7 @@ import type {
   GameEntry,
   GlobalGraphicsConfig,
   MangoConfig,
+  ProfileImportResult,
   SystemDiagnostics,
 } from "../types/mango";
 import type { PersistConfig } from "../hooks/useSettingsActions";
@@ -64,6 +65,7 @@ interface SettingsModalProps {
   ) => Promise<void>;
   onToggleGameGlobalGraphics: (gameId: string, enabled: boolean) => Promise<void>;
   onRestoreRemoved: () => void;
+  onProfileImported?: (result: ProfileImportResult) => void;
   onToast: (msg: string) => void;
 }
 
@@ -84,6 +86,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveEmulatorSettings,
   onToggleGameGlobalGraphics,
   onRestoreRemoved,
+  onProfileImported,
   onToast,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -97,7 +100,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     language: resolveLang(config.language),
     catalog_url: config.catalog_url || "",
   });
-  const [opened] = useState(draft);
+  const [opened, setOpened] = useState(draft);
   const savingRef = useRef(false);
 
   const [discovering, setDiscovering] = useState(false);
@@ -340,7 +343,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
 
               {/* Language, Controller & Interface */}
-              <PreferencesSection lang={lang} draft={draft} setDraft={setDraft} onToast={onToast} />
+              <PreferencesSection
+                lang={lang}
+                draft={draft}
+                setDraft={setDraft}
+                onProfileImported={(res) => {
+                  const nextDraft: MangoConfig = {
+                    ...res.config,
+                    scan_dirs: [...res.config.scan_dirs],
+                    dump_dirs: [...(res.config.dump_dirs ?? [])],
+                    language: resolveLang(res.config.language),
+                    catalog_url: res.config.catalog_url || "",
+                  };
+                  setDraft(nextDraft);
+                  setOpened(nextDraft);
+                  onProfileImported?.(res);
+                }}
+                onToast={onToast}
+              />
 
               {/* System / Portable Environment Strip */}
               {sysDiag && <SystemStrip lang={lang} sysDiag={sysDiag} />}

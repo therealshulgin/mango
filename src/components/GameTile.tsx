@@ -1,7 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUpCircle, FileWarning, Hammer, HardDrive, Play, Star } from "lucide-react";
+import {
+  ArrowUpCircle,
+  Bookmark,
+  Check,
+  FileWarning,
+  Hammer,
+  HardDrive,
+  Play,
+  Star,
+  Trophy,
+} from "lucide-react";
 import { api, formatPlaytime } from "../lib/api";
 import { t, type Lang } from "../lib/i18n";
+import { normalizeCompletionStatus, STATUS_COLORS } from "../lib/libraryStatus";
 import type { GameEntry, UpdateInfo } from "../types/mango";
 import { CoverArt } from "./CoverArt";
 
@@ -79,6 +90,7 @@ export const GameTile: React.FC<GameTileProps> = ({
   };
 
   const emulated = game.adapter === "emulated";
+  const status = normalizeCompletionStatus(game.completion_status);
   const showsStatus = running || game.offline || game.needs_prepare;
   const showsPlaytime = focused && !showsStatus;
   const initials = game.name
@@ -225,9 +237,29 @@ export const GameTile: React.FC<GameTileProps> = ({
             </>
           )}
 
-          {/* Top-right badges: favorite star & update pill */}
-          {(game.favorite || updateInfo?.has_update) && (
+          {/* Top-right badges: completion status, favorite star & update pill */}
+          {(status || game.favorite || updateInfo?.has_update) && (
             <div className="absolute top-3 right-3 flex items-center gap-1.5 pointer-events-none">
+              {status && (
+                <div
+                  data-tile-status={status}
+                  className="w-6 h-6 rounded-full flex items-center justify-center shadow-lg backdrop-blur-md"
+                  style={{
+                    background: "rgba(0, 0, 0, 0.55)",
+                    color: STATUS_COLORS[status],
+                  }}
+                >
+                  {status === "mastered" ? (
+                    <Trophy className="w-3.5 h-3.5" />
+                  ) : status === "completed" ? (
+                    <Check className="w-3.5 h-3.5 stroke-[2.8]" />
+                  ) : status === "playing" ? (
+                    <Play className="w-3 h-3 fill-current" />
+                  ) : (
+                    <Bookmark className="w-3.5 h-3.5" />
+                  )}
+                </div>
+              )}
               {game.favorite && (
                 <div
                   data-tile-favorite="true"

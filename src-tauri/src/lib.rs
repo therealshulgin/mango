@@ -24,10 +24,12 @@ mod nup;
 #[cfg(not(windows))]
 #[path = "pads_linux.rs"]
 mod pads;
+mod profile_transfer;
 mod recomp_setup;
 mod runtimes;
 mod save_sync;
 mod scanner;
+mod screenshots;
 mod self_update;
 mod steam_shortcut;
 mod system;
@@ -81,6 +83,7 @@ pub fn run() {
     }
     self_update::clean_up();
     let mut cfg = config::load_config();
+    net::set_offline_mode(cfg.offline_mode);
     // The library as it was left: the window opens at once, and the interface asks for a scan
     // behind it. Disks asleep used to hold the window back for seconds
     let mut library = config::load_library();
@@ -131,6 +134,9 @@ pub fn run() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                if net::is_offline_mode() {
+                    return;
+                }
                 backstage::on_stage().await;
                 emulation::update_engines(&handle, &emulated).await;
             });
@@ -155,12 +161,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::library::get_config,
             commands::library::save_config,
+            commands::library::export_profile,
+            commands::library::import_profile,
             commands::updates::find_dump_candidates,
             commands::library::get_library,
             commands::library::scan_library,
             commands::library::add_manual_game,
             commands::library::update_game_metadata,
             commands::library::toggle_game_favorite,
+            commands::library::set_game_completion_status,
             commands::library::remove_game,
             commands::library::restore_removed_games,
             commands::play::get_running_games,
@@ -205,6 +214,8 @@ pub fn run() {
             commands::settings::set_game_use_global_graphics,
             commands::play::create_shortcut,
             commands::play::add_mango_to_steam,
+            commands::play::list_screenshots,
+            commands::play::delete_screenshot,
             commands::artwork::read_image_data_url,
             commands::saves::list_game_mods,
             commands::saves::set_mod_enabled,

@@ -60,6 +60,8 @@ interface UseAppNavigationParams {
   closeSettings: () => void;
   addOpen: boolean;
   setAddOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  albumOpen: boolean;
+  setAlbumOpen: React.Dispatch<React.SetStateAction<boolean>>;
   activityOpen: boolean;
   setActivityOpen: React.Dispatch<React.SetStateAction<boolean>>;
   collectionsOpen: boolean;
@@ -104,6 +106,8 @@ export function useAppNavigation({
   closeSettings,
   addOpen,
   setAddOpen,
+  albumOpen,
+  setAlbumOpen,
   activityOpen,
   setActivityOpen,
   collectionsOpen,
@@ -200,6 +204,9 @@ export function useAppNavigation({
         } else if (activityOpen) {
           sounds.back();
           setActivityOpen(false);
+        } else if (albumOpen) {
+          sounds.back();
+          setAlbumOpen(false);
         } else if (updatesOpen) {
           sounds.back();
           setUpdatesOpen(false);
@@ -337,6 +344,7 @@ export function useAppNavigation({
       artworkGame,
       detailGame,
       activityOpen,
+      albumOpen,
       updatesOpen,
       settingsOpen,
       closeSettings,
@@ -355,6 +363,7 @@ export function useAppNavigation({
       catalogContainerRef,
       setActiveTab,
       setAddOpen,
+      setAlbumOpen,
       setActivityOpen,
       setCollectionsOpen,
       setArtworkGameId,

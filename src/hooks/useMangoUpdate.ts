@@ -13,6 +13,7 @@ const RELEASE_PAGE = "https://github.com/therealshulgin/mango/releases/latest";
 export function useMangoUpdate(
   configLoaded: boolean,
   auto: boolean,
+  offlineMode: boolean,
   lang: Lang,
   showToast: (msg: string) => void
 ) {
@@ -37,7 +38,7 @@ export function useMangoUpdate(
   );
 
   useEffect(() => {
-    if (!configLoaded || checked.current) return;
+    if (!configLoaded || offlineMode || checked.current) return;
     checked.current = true;
     api
       .checkMangoUpdate()
@@ -46,7 +47,7 @@ export function useMangoUpdate(
         if (found && auto && found.can_install && !found.ready) void install(true);
       })
       .catch(() => {});
-  }, [configLoaded, auto, install]);
+  }, [configLoaded, offlineMode, auto, install]);
 
   const onClick = useCallback(() => {
     if (!update || busy) return;

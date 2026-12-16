@@ -4,7 +4,13 @@ import { isDeliberateConfirm } from "../lib/confirm";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
-import type { EmulatorSettingsConfig, GameCollection, GameEntry, UpdateInfo } from "../types/mango";
+import type {
+  CompletionStatus,
+  EmulatorSettingsConfig,
+  GameCollection,
+  GameEntry,
+  UpdateInfo,
+} from "../types/mango";
 import { GameBackupsTab } from "./GameBackupsTab";
 import { GameDiagnosticsTab } from "./GameDiagnosticsTab";
 import { GameModsTab } from "./GameModsTab";
@@ -39,6 +45,7 @@ interface GameDetailDrawerProps {
   onOpenProjectScreen?: () => void;
   onCreateShortcut: () => void;
   onToggleFavorite: () => void;
+  onSetCompletionStatus?: (status: CompletionStatus | null) => void;
   collections?: GameCollection[];
   onToggleCollection?: (collectionId: string) => void;
   onManageCollections?: () => void;
@@ -72,6 +79,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   onOpenProjectScreen,
   onCreateShortcut,
   onToggleFavorite,
+  onSetCompletionStatus,
   collections,
   onToggleCollection,
   onManageCollections,
@@ -234,6 +242,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
               collections={collections}
               onToggleCollection={onToggleCollection}
               onManageCollections={onManageCollections}
+              onSetCompletionStatus={onSetCompletionStatus}
               onToast={onToast}
               setTab={setTab}
             />

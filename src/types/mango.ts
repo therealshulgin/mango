@@ -84,12 +84,46 @@ export interface SaveSyncStatus {
   local_newer: boolean;
 }
 
+export interface ScreenshotItem {
+  path: string;
+  file_name: string;
+  source: string;
+  platform?: string | null;
+  game_id?: string | null;
+  game_name?: string | null;
+  modified_at?: string | null;
+  modified_unix: number;
+  size_bytes: number;
+}
+
+export interface ProfileExportResult {
+  path: string;
+  collections_count: number;
+  presets_count: number;
+  games_count: number;
+  artworks_count: number;
+  size_bytes: number;
+}
+
+export interface ProfileImportResult {
+  config: MangoConfig;
+  library: GameEntry[];
+  collections_count: number;
+  presets_count: number;
+  matched_games: number;
+  artworks_count: number;
+}
+
+export type CompletionStatus = "backlog" | "playing" | "completed" | "mastered";
+
 export interface MangoConfig {
   scan_dirs: string[];
   default_install_dir: string;
   theme: "dark" | "light" | string;
   sounds_enabled: boolean;
   controller_layout: "auto" | "nintendo" | "xbox" | string;
+  /** Button glyphs shown in UI hints: `"auto"` | `"nintendo"` | `"xbox"` | `"playstation"`. */
+  controller_glyphs?: "auto" | "nintendo" | "xbox" | "playstation" | string;
   steamgriddb_api_key: string;
   minimize_on_launch: boolean;
   view_mode: "carousel" | "grid" | string;
@@ -124,6 +158,8 @@ export interface MangoConfig {
   save_sync_auto?: boolean;
   /** User-saved custom global graphics profiles. */
   custom_graphics_presets?: CustomGraphicsPreset[];
+  /** Strict offline / airplane mode: blocks all outbound network requests. */
+  offline_mode?: boolean;
 }
 
 /** A newer Mango, found at start. */
@@ -252,6 +288,8 @@ export interface GameEntry {
   hidden: boolean;
   /** Pinned favorite game shown with a gold star badge. */
   favorite?: boolean;
+  /** Optional local completion badge (`backlog` | `playing` | `completed` | `mastered`). */
+  completion_status?: CompletionStatus | null;
   use_global_graphics: boolean;
   /** Cannot be played right now: its drive is unplugged, or its files are missing. */
   offline: boolean;

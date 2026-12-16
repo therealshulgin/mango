@@ -72,18 +72,21 @@ export function useAppBootstrap({
         const showCatalog = (catalog: CatalogResponse) => {
           if (!disposed && catalogSeq === catalogSeqRef.current) setCatalogMeta(catalog);
         };
-        api
-          .getCatalog()
-          .then(showCatalog)
-          .then(() => api.fetchCatalog(false))
-          .then(showCatalog)
-          .catch(() => {});
         const [cfg, lib, running] = await Promise.all([
           api.getConfig(),
           api.getLibrary(),
           api.getRunningGames(),
         ]);
         if (disposed) return;
+        const offline = Boolean(cfg.offline_mode);
+        api
+          .getCatalog()
+          .then(showCatalog)
+          .then(() => (offline ? null : api.fetchCatalog(false)))
+          .then((res) => {
+            if (res) showCatalog(res);
+          })
+          .catch(() => {});
         const normalizedCfg: MangoConfig = {
           ...DEFAULT_CONFIG,
           ...cfg,
@@ -121,20 +124,22 @@ export function useAppBootstrap({
           }
         }
 
-        // Silently check updates in the background on startup
-        setCheckingUpdates(true);
-        api
-          .checkAllUpdates()
-          .then((res) => {
-            if (!disposed) setUpdates(res);
-          })
-          .catch(() => {})
-          .finally(() => {
-            if (!disposed) setCheckingUpdates(false);
-          });
+        if (!offline) {
+          // Silently check updates in the background on startup
+          setCheckingUpdates(true);
+          api
+            .checkAllUpdates()
+            .then((res) => {
+              if (!disposed) setUpdates(res);
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (!disposed) setCheckingUpdates(false);
+            });
 
-        // Automatically fetch any missing/unreadable covers using built-in keyless Nintendo eShop (+ SteamGridDB fallback)
-        runAutoFetchArtwork(false, initialLang, true, "auto");
+          // Automatically fetch any missing/unreadable covers using built-in keyless Nintendo eShop (+ SteamGridDB fallback)
+          runAutoFetchArtwork(false, initialLang, true, "auto");
+        }
       } catch (e) {
         if (!disposed) {
           setScanning(false);

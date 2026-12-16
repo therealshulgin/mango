@@ -17,6 +17,9 @@ const ActivityModal = lazy(() =>
 const AddGameModal = lazy(() =>
   import("./components/AddGameModal").then((m) => ({ default: m.AddGameModal }))
 );
+const AlbumModal = lazy(() =>
+  import("./components/AlbumModal").then((m) => ({ default: m.AlbumModal }))
+);
 const ArtworkPickerModal = lazy(() =>
   import("./components/ArtworkPickerModal").then((m) => ({ default: m.ArtworkPickerModal }))
 );
@@ -70,6 +73,7 @@ import { isNintendoPad } from "./lib/gamepad";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import { normalizeSortMode, type LibrarySortMode } from "./lib/librarySort";
+import { pickRandomIndex, type StatusFilterValue } from "./lib/libraryStatus";
 import {
   isConsoleShown,
   playHints,
@@ -80,6 +84,7 @@ import { sounds } from "./lib/sounds";
 import type {
   CatalogItemStatus,
   CatalogResponse,
+  CompletionStatus,
   GameCollection,
   GameEntry,
   MangoConfig,
@@ -113,6 +118,7 @@ export default function App() {
   /** Under the N64 filter: recomps, emulated games, or both. */
   const [libraryKind, setLibraryKind] = useState<GameKind>("all");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<StatusFilterValue>("all");
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [catalogPlatform, setCatalogPlatform] = useState<PlatformFilterValue>("all");
   const [search, setSearch] = useState("");
@@ -163,6 +169,8 @@ export default function App() {
     closeSettings,
     addOpen,
     setAddOpen,
+    albumOpen,
+    setAlbumOpen,
     activityOpen,
     setActivityOpen,
     collectionsOpen,
@@ -204,6 +212,7 @@ export default function App() {
     unpreparedCount,
     shownGames,
     favoriteCount,
+    hasAnyStatus,
     libraryPlatformCounts,
     libraryKindCounts,
     kindFilterShown,
@@ -220,6 +229,7 @@ export default function App() {
     setLibraryPlatform,
     libraryKind,
     favoritesOnly,
+    statusFilter,
     activeCollectionId,
     setActiveCollectionId,
     sortMode,
@@ -416,6 +426,7 @@ export default function App() {
     settingsShown ||
     updatesOpen ||
     addOpen ||
+    albumOpen ||
     activityOpen ||
     collectionsOpen;
 
@@ -433,6 +444,28 @@ export default function App() {
     },
     [lang, showToast, updateLib]
   );
+
+  const handleSetCompletionStatus = useCallback(
+    async (gameId: string, status: CompletionStatus | null) => {
+      try {
+        const lib = await api.setGameCompletionStatus(gameId, status);
+        updateLib(lib);
+      } catch (e) {
+        showToast(formatBackendError(lang, e));
+      }
+    },
+    [lang, showToast, updateLib]
+  );
+
+  const handlePickRandomGame = useCallback(() => {
+    const nextIdx = pickRandomIndex(visibleGames.length, selectedIdx);
+    if (nextIdx < 0) return;
+    setSelectedIdx(nextIdx);
+    const picked = visibleGames[nextIdx];
+    if (picked) {
+      showToast(t(lang, "toast.randomPicked", { name: picked.name }));
+    }
+  }, [visibleGames, selectedIdx, setSelectedIdx, showToast, lang]);
 
   const handleChangeSortMode = useCallback(
     (mode: LibrarySortMode) => {
@@ -481,6 +514,8 @@ export default function App() {
     closeSettings,
     addOpen,
     setAddOpen,
+    albumOpen,
+    setAlbumOpen,
     activityOpen,
     setActivityOpen,
     collectionsOpen,
@@ -500,7 +535,13 @@ export default function App() {
     onToggleFavorite: handleToggleFavorite,
   });
 
-  const mangoUpdate = useMangoUpdate(configLoaded, config.mango_auto_update ?? true, lang, showToast);
+  const mangoUpdate = useMangoUpdate(
+    configLoaded,
+    config.mango_auto_update ?? true,
+    Boolean(config.offline_mode),
+    lang,
+    showToast
+  );
 
   const activeGraphicsCount = useMemo(
     () => countActiveGraphicsOverrides(config.global_graphics),
@@ -573,6 +614,10 @@ export default function App() {
           sounds.confirm();
           setAddOpen(true);
         }}
+        onOpenAlbum={() => {
+          sounds.confirm();
+          setAlbumOpen(true);
+        }}
         onOpenActivity={() => {
           sounds.confirm();
           setActivityOpen(true);
@@ -582,6 +627,7 @@ export default function App() {
           setSettingsTab("general");
           setSettingsOpen(true);
         }}
+        offlineMode={Boolean(config.offline_mode)}
         padName={padName}
         mangoUpdate={mangoUpdate.update}
         mangoUpdateBusy={mangoUpdate.busy}
@@ -633,6 +679,12 @@ export default function App() {
               }}
               sortMode={sortMode}
               onChangeSortMode={handleChangeSortMode}
+              statusFilter={statusFilter}
+              showStatusFilter={hasAnyStatus}
+              onChangeStatusFilter={(next) => {
+                setStatusFilter(next);
+                setSelectedIdx(0);
+              }}
               collections={config.collections ?? []}
               activeCollectionId={activeCollectionId}
               onSelectCollection={(id) => {
@@ -640,6 +692,8 @@ export default function App() {
                 setSelectedIdx(0);
               }}
               onOpenCollections={() => setCollectionsOpen(true)}
+              canPickRandom={visibleGames.length > 1}
+              onPickRandom={handlePickRandomGame}
             />
           </div>
         </div>
@@ -679,7 +733,7 @@ export default function App() {
             }}
           />
         </Suspense>
-      ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search && !favoritesOnly && !activeCollectionId ? (
+      ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search && !favoritesOnly && !activeCollectionId && statusFilter === "all" ? (
         // A console part of the library without any game yet: point to its catalog part
         <PlatformEmpty
           key={libraryPlatform}
@@ -705,9 +759,11 @@ export default function App() {
           search={search}
           favoritesOnly={favoritesOnly}
           collectionFiltered={Boolean(activeCollectionId)}
+          statusFiltered={statusFilter !== "all"}
           onClearFilters={() => {
             setFavoritesOnly(false);
             setActiveCollectionId(null);
+            setStatusFilter("all");
             setSelectedIdx(0);
           }}
           scanning={scanning}
@@ -835,6 +891,9 @@ export default function App() {
             }
             onCreateShortcut={() => handleCreateShortcut(detailGame)}
             onToggleFavorite={() => handleToggleFavorite(detailGame)}
+            onSetCompletionStatus={(status) =>
+              handleSetCompletionStatus(detailGame.id, status)
+            }
             collections={config.collections ?? []}
             onToggleCollection={(colId) => handleToggleGameCollection(colId, detailGame.id)}
             onManageCollections={() => setCollectionsOpen(true)}
@@ -969,6 +1028,11 @@ export default function App() {
               showToast(formatBackendError(lang, e));
             }
           }}
+          onProfileImported={(res) => {
+            configRef.current = res.config;
+            setConfig(res.config);
+            updateLib(res.library);
+          }}
           onToast={showToast}
         />
       )}
@@ -981,6 +1045,17 @@ export default function App() {
             setAddOpen(false);
           }}
           onAdd={handleAddManual}
+        />
+      )}
+
+      {albumOpen && (
+        <AlbumModal
+          lang={lang}
+          onClose={() => {
+            sounds.back();
+            setAlbumOpen(false);
+          }}
+          onToast={showToast}
         />
       )}
 

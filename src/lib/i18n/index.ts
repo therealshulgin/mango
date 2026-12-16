@@ -147,6 +147,8 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   SYNC_DIR_NOT_SET: ["err.syncDirNotSet"],
   SYNC_NO_REMOTE: ["err.syncNoRemote"],
   SYNC_CHECKSUM_MISMATCH: ["err.syncChecksumMismatch"],
+  OFFLINE_MODE: ["err.offlineMode"],
+  PROFILE_INVALID: ["err.profileInvalid"],
   NO_MODS_DIR: ["err.noModsDir"],
   INI_NOT_FOUND: ["err.iniNotFound"],
   MOD_NAME_INVALID: ["err.modNameInvalid"],

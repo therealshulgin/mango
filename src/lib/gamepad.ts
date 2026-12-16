@@ -32,20 +32,52 @@ export function confirmsOnRight(layout: string): boolean {
 
 /** A controller made by Nintendo: its name holds the number of its maker, 057e. */
 export function isNintendoPad(padName: string | null): boolean {
-  return /057e/i.test(padName ?? "");
+  return /057e|pro controller|joy-con|nintendo|switch/i.test(padName ?? "");
+}
+
+/** A Sony PlayStation controller (DualShock / DualSense, USB vendor 054c). */
+export function isPlayStationPad(padName: string | null): boolean {
+  const name = (padName ?? "").trim();
+  if (/xbox|045e/i.test(name)) return false;
+  return /054c|dualsense|dualshock|playstation|\bps4\b|\bps5\b|^wireless controller\b/i.test(
+    name
+  );
+}
+
+export type GlyphStyle = "nintendo" | "xbox" | "playstation";
+
+/** Resolves which button glyphs to show based on user preference or detected controller. */
+export function resolveGlyphStyle(
+  glyphPref: string | null | undefined,
+  padName: string | null
+): GlyphStyle {
+  if (glyphPref === "nintendo" || glyphPref === "xbox" || glyphPref === "playstation") {
+    return glyphPref;
+  }
+  if (isNintendoPad(padName)) return "nintendo";
+  if (isPlayStationPad(padName)) return "playstation";
+  return "xbox";
 }
 
 /**
- * The letters printed on the controller in hand for what its buttons do in Mango: the bottom one
- * is B on a Switch controller and A on the others.
+ * The labels printed on the controller in hand for what its buttons do in Mango:
+ * supports Nintendo (A/B/X/Y, L/R), Xbox (A/B/X/Y, LB/RB), and PlayStation (✕/○/□/△, L1/R1).
  */
-export function padLetters(layout: string, padName: string | null) {
-  const [bottom, right, left, top] = isNintendoPad(padName)
-    ? ["B", "A", "Y", "X"]
-    : ["A", "B", "X", "Y"];
+export function padLetters(
+  layout: string,
+  padName: string | null,
+  glyphPref?: string | null
+) {
+  const style = resolveGlyphStyle(glyphPref, padName);
+  const [bottom, right, left, top, prevTab, nextTab] =
+    style === "nintendo"
+      ? ["B", "A", "Y", "X", "L", "R"]
+      : style === "playstation"
+        ? ["✕", "○", "□", "△", "L1", "R1"]
+        : ["A", "B", "X", "Y", "LB", "RB"];
   return confirmsOnRight(layout)
-    ? { confirm: right, back: bottom, details: top, update: left }
-    : { confirm: bottom, back: right, details: left, update: top };
+    ? { confirm: right, back: bottom, details: top, update: left, prevTab, nextTab, style }
+    : { confirm: bottom, back: right, details: left, update: top, prevTab, nextTab, style };
 }
 
 interface UseGamepadOptions {

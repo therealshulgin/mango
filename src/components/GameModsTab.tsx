@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   ArrowDown,
   ArrowUp,
@@ -8,6 +9,7 @@ import {
   PackagePlus,
   RefreshCw,
   Trash2,
+  Upload,
   Wrench,
 } from "lucide-react";
 import { api, formatBytes } from "../lib/api";
@@ -30,6 +32,7 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
   const [data, setData] = useState<ModListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
   const deleteTimerRef = useRef<number | null>(null);
@@ -60,6 +63,49 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
   useEffect(() => {
     loadMods();
   }, [loadMods]);
+
+  // Native Tauri drag-and-drop: drop a .zip archive or mod folder straight onto the Mods tab
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    getCurrentWebview()
+      .onDragDropEvent(async (event) => {
+        if (disposed) return;
+        const payload = event.payload;
+        if (payload.type === "over" || payload.type === "enter") {
+          setDragging(true);
+        } else if (payload.type === "leave") {
+          setDragging(false);
+        } else if (payload.type === "drop") {
+          setDragging(false);
+          const paths = payload.paths ?? [];
+          if (paths.length === 0) return;
+          setBusy(true);
+          try {
+            let latest: ModListResponse | null = null;
+            for (const p of paths) {
+              latest = await api.installModFromPath(game.id, p);
+            }
+            if (latest) setData(latest);
+            sounds.confirm();
+            onToast(t(lang, "mods.installed"));
+          } catch (e) {
+            onToast(formatBackendError(lang, e));
+          } finally {
+            setBusy(false);
+          }
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [game.id, lang, onToast]);
 
   const handleToggle = async (modName: string, nextEnabled: boolean) => {
     sounds.tick();
@@ -183,8 +229,31 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
     );
   }
 
+  const modeHint = data.uses_ini_order
+    ? t(lang, "mods.modeIni")
+    : game.adapter === "emulated"
+      ? game.platform === "Switch" || game.platform === "Switch 2"
+        ? t(lang, "mods.modeSwitch")
+        : game.platform === "Wii" || game.platform === "GameCube"
+          ? t(lang, "mods.modeDolphin")
+          : game.platform === "Wii U"
+            ? t(lang, "mods.modeCemu")
+            : t(lang, "mods.modeFolder")
+      : t(lang, "mods.modeFolder");
+
   return (
-    <div className="space-y-4">
+    <div
+      className="space-y-4 rounded-2xl transition-all"
+      style={
+        dragging
+          ? {
+              outline: "2px dashed var(--accent-solid)",
+              outlineOffset: "4px",
+              background: "rgba(255, 107, 74, 0.06)",
+            }
+          : undefined
+      }
+    >
       {/* Mode info strip */}
       <div
         className="rounded-2xl px-3.5 py-2.5 text-[11px] flex items-center justify-between gap-2"
@@ -194,9 +263,7 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
           color: "var(--text-secondary)",
         }}
       >
-        <span>
-          {data.uses_ini_order ? t(lang, "mods.modeIni") : t(lang, "mods.modeFolder")}
-        </span>
+        <span>{modeHint}</span>
         <button
           onClick={loadMods}
           disabled={loading || busy}
@@ -206,6 +273,19 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
         </button>
       </div>
+
+      {dragging && (
+        <div
+          className="rounded-2xl px-3.5 py-2.5 text-xs font-bold flex items-center justify-center gap-2"
+          style={{
+            background: "rgba(255, 107, 74, 0.14)",
+            color: "var(--accent-text)",
+          }}
+        >
+          <Upload className="w-4 h-4" />
+          <span>{t(lang, "mods.dropHere")}</span>
+        </div>
+      )}
 
       {/* Action buttons */}
       <div className="flex flex-wrap gap-2">

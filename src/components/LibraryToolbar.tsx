@@ -1,7 +1,12 @@
 import React from "react";
-import { ArrowUpDown, Layers, Star } from "lucide-react";
+import { ArrowUpDown, Dices, Flag, Layers, Star } from "lucide-react";
 import { t, type Lang, type TranslationKey } from "../lib/i18n";
 import { nextSortMode, type LibrarySortMode } from "../lib/librarySort";
+import {
+  nextStatusFilter,
+  STATUS_COLORS,
+  type StatusFilterValue,
+} from "../lib/libraryStatus";
 import { sounds } from "../lib/sounds";
 import type { GameCollection } from "../types/mango";
 
@@ -12,6 +17,14 @@ const SORT_LABELS: Record<LibrarySortMode, TranslationKey> = {
   title: "lib.sortTitle",
 };
 
+const STATUS_FILTER_LABELS: Record<StatusFilterValue, TranslationKey> = {
+  all: "status.all",
+  backlog: "status.backlog",
+  playing: "status.playing",
+  completed: "status.completed",
+  mastered: "status.mastered",
+};
+
 interface LibraryToolbarProps {
   lang: Lang;
   favoritesOnly: boolean;
@@ -19,10 +32,15 @@ interface LibraryToolbarProps {
   onToggleFavoritesOnly: () => void;
   sortMode: LibrarySortMode;
   onChangeSortMode: (mode: LibrarySortMode) => void;
+  statusFilter: StatusFilterValue;
+  showStatusFilter: boolean;
+  onChangeStatusFilter: (next: StatusFilterValue) => void;
   collections: GameCollection[];
   activeCollectionId: string | null;
   onSelectCollection: (id: string | null) => void;
   onOpenCollections: () => void;
+  canPickRandom: boolean;
+  onPickRandom: () => void;
 }
 
 /** Compact, gamepad-friendly Favorites, Sort, and Switch-style Groups controls. */
@@ -33,10 +51,15 @@ export const LibraryToolbar: React.FC<LibraryToolbarProps> = ({
   onToggleFavoritesOnly,
   sortMode,
   onChangeSortMode,
+  statusFilter,
+  showStatusFilter,
+  onChangeStatusFilter,
   collections,
   activeCollectionId,
   onSelectCollection,
   onOpenCollections,
+  canPickRandom,
+  onPickRandom,
 }) => {
   const sortLabel = t(lang, SORT_LABELS[sortMode]);
   const nextMode = nextSortMode(sortMode);
@@ -44,6 +67,8 @@ export const LibraryToolbar: React.FC<LibraryToolbarProps> = ({
     current: sortLabel,
     next: t(lang, SORT_LABELS[nextMode]),
   });
+  const nextStatus = nextStatusFilter(statusFilter);
+  const statusAccent = statusFilter === "all" ? null : STATUS_COLORS[statusFilter];
 
   return (
     <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -109,6 +134,35 @@ export const LibraryToolbar: React.FC<LibraryToolbarProps> = ({
         <span>{t(lang, "lib.sortPrefix", { mode: sortLabel })}</span>
       </button>
 
+      {(showStatusFilter || statusFilter !== "all") && (
+        <button
+          type="button"
+          data-library-status-filter={statusFilter}
+          onClick={() => {
+            sounds.tick();
+            onChangeStatusFilter(nextStatus);
+          }}
+          title={t(lang, "status.filterHint")}
+          className="px-3 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-all flex items-center gap-1.5"
+          style={
+            statusAccent
+              ? {
+                  background: `${statusAccent}2b`,
+                  color: "var(--text-primary)",
+                  border: `1px solid ${statusAccent}`,
+                }
+              : {
+                  background: "var(--bg-surface)",
+                  color: "var(--text-secondary)",
+                  border: "1px solid var(--border-subtle)",
+                }
+          }
+        >
+          <Flag className="w-3 h-3" style={statusAccent ? { color: statusAccent } : undefined} />
+          <span>{t(lang, STATUS_FILTER_LABELS[statusFilter])}</span>
+        </button>
+      )}
+
       {collections.map((col) => {
         const active = activeCollectionId === col.id;
         return (
@@ -167,6 +221,28 @@ export const LibraryToolbar: React.FC<LibraryToolbarProps> = ({
         <Layers className="w-3 h-3" />
         <span>{t(lang, "col.drawerTitle")}</span>
       </button>
+
+      {canPickRandom && (
+        <button
+          type="button"
+          data-library-random="true"
+          onClick={() => {
+            sounds.confirm();
+            onPickRandom();
+          }}
+          title={t(lang, "lib.randomHint")}
+          aria-label={t(lang, "lib.random")}
+          className="px-2.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-all flex items-center gap-1 hover:brightness-110"
+          style={{
+            background: "var(--bg-surface)",
+            color: "var(--text-secondary)",
+            border: "1px solid var(--border-subtle)",
+          }}
+        >
+          <Dices className="w-3 h-3 text-[var(--accent-text)]" />
+          <span>{t(lang, "lib.random")}</span>
+        </button>
+      )}
     </div>
   );
 };

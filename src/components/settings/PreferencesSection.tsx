@@ -1,16 +1,32 @@
 import React, { useEffect, useState } from "react";
-import { Cloud, FolderOpen, Gamepad2, Globe, MonitorUp, X } from "lucide-react";
+import {
+  Cloud,
+  Download,
+  FolderOpen,
+  Gamepad2,
+  Globe,
+  MonitorUp,
+  Package,
+  Upload,
+  WifiOff,
+  X,
+} from "lucide-react";
 import { api } from "../../lib/api";
 import { confirmsOnRight } from "../../lib/gamepad";
 import { formatBackendError, t, type Lang } from "../../lib/i18n";
 import { sounds } from "../../lib/sounds";
 import { LINUX } from "../../lib/system";
-import type { LinuxEnvironment, MangoConfig } from "../../types/mango";
+import type {
+  LinuxEnvironment,
+  MangoConfig,
+  ProfileImportResult,
+} from "../../types/mango";
 
 interface PreferencesSectionProps {
   lang: Lang;
   draft: MangoConfig;
   setDraft: React.Dispatch<React.SetStateAction<MangoConfig>>;
+  onProfileImported?: (result: ProfileImportResult) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -19,10 +35,12 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
   lang,
   draft,
   setDraft,
+  onProfileImported,
   onToast,
 }) => {
   const [linuxEnv, setLinuxEnv] = useState<LinuxEnvironment | null>(null);
   const [addingSteam, setAddingSteam] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
 
   useEffect(() => {
     if (!LINUX) return;
@@ -107,6 +125,43 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
           </button>
         ))}
       </div>
+      <div className="pt-1 space-y-1.5">
+        <div className="text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>
+          {t(lang, "set.controllerGlyphs")}
+        </div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {[
+            { id: "auto", label: "Auto" },
+            { id: "nintendo", label: "Switch" },
+            { id: "xbox", label: "Xbox" },
+            { id: "playstation", label: "PS" },
+          ].map((opt) => {
+            const active = (draft.controller_glyphs || "auto") === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-controller-glyphs={opt.id}
+                onClick={() => {
+                  sounds.tick();
+                  setDraft({ ...draft, controller_glyphs: opt.id });
+                }}
+                className="py-1 px-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition-colors"
+                style={
+                  active
+                    ? { background: "var(--accent-solid)", color: "#fff" }
+                    : {
+                        background: "var(--bg-surface)",
+                        color: "var(--text-secondary)",
+                      }
+                }
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </div>
 
     <div
@@ -167,6 +222,27 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
             setDraft({ ...draft, show_unprepared: e.target.checked })
           }
           className="accent-[#FF6B4A] w-4 h-4"
+        />
+      </label>
+      <label className="sm:col-span-2 flex items-center justify-between gap-3 text-xs font-semibold cursor-pointer pt-1 border-t" style={{ borderColor: "var(--border-subtle)" }}>
+        <span className="flex items-center gap-2 min-w-0">
+          <WifiOff className="w-3.5 h-3.5 shrink-0 text-[var(--warning)]" />
+          <span>
+            <span className="block">{t(lang, "set.offlineMode")}</span>
+            <span className="block text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>
+              {t(lang, "set.offlineModeDesc")}
+            </span>
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          data-settings-offline-mode="true"
+          checked={Boolean(draft.offline_mode)}
+          onChange={(e) => {
+            sounds.tick();
+            setDraft({ ...draft, offline_mode: e.target.checked });
+          }}
+          className="accent-[#FF6B4A] w-4 h-4 shrink-0"
         />
       </label>
       {LINUX && (
@@ -358,6 +434,99 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
           />
         </label>
       )}
+    </div>
+
+    <div
+      className="sm:col-span-2 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3"
+      style={{
+        background: "var(--bg-canvas)",
+        border: "1px solid var(--border-subtle)",
+      }}
+    >
+      <div className="space-y-0.5 min-w-0 flex-1">
+        <div className="text-xs font-bold flex items-center gap-1.5">
+          <Package className="w-4 h-4 text-[var(--success)]" />
+          <span>{t(lang, "set.profileTitle")}</span>
+        </div>
+        <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+          {t(lang, "set.profileDesc")}
+        </div>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          disabled={profileBusy}
+          data-settings-export-profile="true"
+          onClick={async () => {
+            sounds.tick();
+            const dest = await api.pickSaveFile(
+              t(lang, "set.profileExportPick"),
+              "mango-profile.zip",
+              ["zip"]
+            );
+            if (!dest) return;
+            setProfileBusy(true);
+            try {
+              const res = await api.exportProfile(dest);
+              sounds.confirm();
+              onToast?.(
+                t(lang, "toast.profileExported", {
+                  games: res.games_count,
+                  collections: res.collections_count,
+                })
+              );
+            } catch (e) {
+              onToast?.(formatBackendError(lang, e));
+            } finally {
+              setProfileBusy(false);
+            }
+          }}
+          className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          style={{
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border-strong)",
+            color: "var(--text-primary)",
+          }}
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>{t(lang, "set.profileExport")}</span>
+        </button>
+        <button
+          type="button"
+          disabled={profileBusy}
+          data-settings-import-profile="true"
+          onClick={async () => {
+            sounds.tick();
+            const src = await api.pickFile(t(lang, "set.profileImportPick"), ["zip"]);
+            if (!src) return;
+            setProfileBusy(true);
+            try {
+              const res = await api.importProfile(src);
+              sounds.confirm();
+              onProfileImported?.(res);
+              onToast?.(
+                t(lang, "toast.profileImported", {
+                  games: res.matched_games,
+                  collections: res.collections_count,
+                })
+              );
+            } catch (e) {
+              onToast?.(formatBackendError(lang, e));
+            } finally {
+              setProfileBusy(false);
+            }
+          }}
+          className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          style={{
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border-strong)",
+            color: "var(--text-primary)",
+          }}
+        >
+          <Upload className="w-3.5 h-3.5" />
+          <span>{t(lang, "set.profileImport")}</span>
+        </button>
+      </div>
     </div>
   </section>
   );

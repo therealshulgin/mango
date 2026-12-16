@@ -311,6 +311,9 @@ pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
         }
         kept.hidden = kept.hidden && copy.hidden;
         kept.favorite = kept.favorite || copy.favorite;
+        if kept.completion_status.is_none() {
+            kept.completion_status = copy.completion_status;
+        }
         let usable = |p: &Option<String>| p.as_deref().is_some_and(|p| Path::new(p).is_file());
         if !usable(&kept.cover_path) && usable(&copy.cover_path) {
             kept.cover_path = copy.cover_path;

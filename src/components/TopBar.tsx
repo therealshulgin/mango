@@ -5,6 +5,7 @@ import {
   Download,
   Gamepad2,
   Grid2x2,
+  Images,
   LayoutList,
   Moon,
   Plus,
@@ -16,6 +17,7 @@ import {
   Sun,
   Volume2,
   VolumeX,
+  WifiOff,
 } from "lucide-react";
 import { t, type Lang } from "../lib/i18n";
 import type { MangoUpdate } from "../types/mango";
@@ -43,8 +45,10 @@ interface TopBarProps {
   checkingUpdates: boolean;
   updateCount: number;
   onOpenAdd: () => void;
+  onOpenAlbum: () => void;
   onOpenActivity: () => void;
   onOpenSettings: () => void;
+  offlineMode?: boolean;
   padName: string | null;
   /** A newer Mango, found at start. */
   mangoUpdate: MangoUpdate | null;
@@ -72,8 +76,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   checkingUpdates,
   updateCount,
   onOpenAdd,
+  onOpenAlbum,
   onOpenActivity,
   onOpenSettings,
+  offlineMode = false,
   padName,
   mangoUpdate,
   mangoUpdateBusy,
@@ -264,6 +270,21 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
 
             <button
+              onClick={onOpenAlbum}
+              data-open-album="true"
+              title={t(lang, "topbar.albumTitle")}
+              data-nav-label={t(lang, "topbar.albumTitle")}
+              className="relative p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border-subtle)",
+                color: "#38BDF8",
+              }}
+            >
+              <Images className="w-4 h-4" />
+            </button>
+
+            <button
               onClick={onOpenActivity}
               data-open-activity="true"
               title={t(lang, "topbar.activityTitle")}
@@ -401,6 +422,21 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : t(lang, "topbar.mangoUpdate", { version: mangoUpdate.version })}
             </span>
           </button>
+        )}
+
+        {offlineMode && (
+          <div
+            data-topbar-offline="true"
+            title={t(lang, "set.offlineModeDesc")}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold"
+            style={{
+              background: "rgba(245, 158, 11, 0.16)",
+              color: "var(--warning)",
+            }}
+          >
+            <WifiOff className="w-3.5 h-3.5" />
+            <span className="hidden min-[1220px]:inline">{t(lang, "topbar.offline")}</span>
+          </div>
         )}
 
         {padName && (

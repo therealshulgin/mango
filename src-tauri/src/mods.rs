@@ -219,6 +219,65 @@ fn ensure_ini_safe_mod_folder(
     Ok(safe)
 }
 
+fn disabled_mods_dir(game: &GameEntry, mods_dir: &Path) -> PathBuf {
+    // Emulators scan their mod/texture/graphicPack trees recursively, so disabled mods must sit
+    // in a sibling directory outside `mods_dir` to remain completely invisible to the engine.
+    if game.adapter == AdapterKind::Emulated {
+        if let (Some(parent), Some(leaf)) = (mods_dir.parent(), mods_dir.file_name()) {
+            return parent.join(".mango-disabled").join(leaf);
+        }
+    }
+    mods_dir.join(".disabled")
+}
+
+/// Unwraps Atmosphere-packaged Switch mod archives (`atmosphere/contents/<16-hex-id>/{romfs,exefs,cheats}`
+/// or `contents/<16-hex-id>/...`) to the title-id folder so Lichii & Eden load them directly.
+fn unwrap_switch_atmosphere(dir: &Path) -> Option<PathBuf> {
+    let entries: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    if entries.len() != 1 || !entries[0].is_dir() {
+        return None;
+    }
+    let first_name = entries[0].file_name()?.to_str()?.to_ascii_lowercase();
+    let contents_dir = if first_name == "atmosphere" {
+        let sub: Vec<PathBuf> = fs::read_dir(&entries[0])
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        if sub.len() != 1 || !sub[0].is_dir() {
+            return None;
+        }
+        if !sub[0]
+            .file_name()?
+            .to_str()?
+            .eq_ignore_ascii_case("contents")
+        {
+            return None;
+        }
+        sub[0].clone()
+    } else if first_name == "contents" {
+        entries[0].clone()
+    } else {
+        return None;
+    };
+
+    let title_dirs: Vec<PathBuf> = fs::read_dir(&contents_dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    if title_dirs.len() != 1 || !title_dirs[0].is_dir() {
+        return None;
+    }
+    let tid = title_dirs[0].file_name()?.to_str()?;
+    let is_tid = tid.len() == 16 && tid.bytes().all(|b| b.is_ascii_hexdigit());
+    is_tid.then(|| title_dirs[0].clone())
+}
+
 pub fn list_game_mods(game: &GameEntry) -> Result<ModListResponse, String> {
     let Some(mods_dir) = resolve_mods_dir(game) else {
         return Ok(ModListResponse {
@@ -231,7 +290,8 @@ pub fn list_game_mods(game: &GameEntry) -> Result<ModListResponse, String> {
     let ini_spec = ini_mod_spec(game);
     let uses_ini_order = ini_spec.is_some();
 
-    if !mods_dir.is_dir() {
+    let disabled_dir = disabled_mods_dir(game, &mods_dir);
+    if !mods_dir.is_dir() && !disabled_dir.is_dir() {
         return Ok(ModListResponse {
             mods_dir: Some(mods_dir.to_string_lossy().to_string()),
             uses_ini_order,
@@ -315,7 +375,7 @@ pub fn list_game_mods(game: &GameEntry) -> Result<ModListResponse, String> {
             prio += 1;
         }
 
-        let disabled_dir = mods_dir.join(".disabled");
+        let disabled_dir = disabled_mods_dir(game, &mods_dir);
         if disabled_dir.is_dir() {
             for (name, path) in list_subdirs(&disabled_dir) {
                 if active_names_lc.contains(&name.to_lowercase()) {
@@ -372,13 +432,14 @@ pub fn set_mod_enabled(
         ini_editor::write_ini_updates(ini_path, &updates)?;
     } else {
         let active_path = mods_dir.join(mod_name);
-        let disabled_dir = mods_dir.join(".disabled");
+        let disabled_dir = disabled_mods_dir(game, &mods_dir);
         let disabled_path = disabled_dir.join(mod_name);
         if enabled {
             if disabled_path.is_dir() {
                 if active_path.exists() {
                     return Err("MOD_NAME_TAKEN".into());
                 }
+                fs::create_dir_all(&mods_dir).map_err(|e| e.to_string())?;
                 fs::rename(&disabled_path, &active_path)
                     .map_err(|e| format!("MOD_ENABLE_FAILED|{}", e))?;
             }
@@ -435,8 +496,8 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn purge_disabled_duplicate(mods_dir: &Path, mod_name: &str) -> Result<(), String> {
-    delete_mod_dir(&mods_dir.join(".disabled").join(mod_name))
+fn purge_disabled_duplicate(game: &GameEntry, mods_dir: &Path, mod_name: &str) -> Result<(), String> {
+    delete_mod_dir(&disabled_mods_dir(game, mods_dir).join(mod_name))
 }
 
 pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListResponse, String> {
@@ -459,11 +520,13 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
                 }
             }
         }
-        // A folder of this game's own mods (`mods\.disabled\<mod>`, picked to turn it back on)
-        // was deleted below before being copied, and the mod emptied (DATA-06)
-        if let Ok(mods_canon) = mods_dir.canonicalize() {
-            if crate::guards::path_starts_with_ci(&src_canon, &mods_canon) {
-                return Err("MOD_ALREADY_IN_GAME".into());
+        // A folder of this game's own mods (`mods\.disabled\<mod>` or sibling `.mango-disabled`),
+        // picked to turn it back on, must not be deleted before being copied (DATA-06)
+        for owned_root in [mods_dir.clone(), disabled_mods_dir(game, &mods_dir)] {
+            if let Ok(root_canon) = owned_root.canonicalize() {
+                if crate::guards::path_starts_with_ci(&src_canon, &root_canon) {
+                    return Err("MOD_ALREADY_IN_GAME".into());
+                }
             }
         }
         if path_within(&target, source) || path_within(source, &target) {
@@ -478,7 +541,7 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
             let _ = remove_dir_clean(&ready);
         }
         placed?;
-        purge_disabled_duplicate(&mods_dir, &folder_name)?;
+        purge_disabled_duplicate(game, &mods_dir, &folder_name)?;
         return list_game_mods(game);
     }
 
@@ -561,6 +624,16 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
                 .map(|e| e.path())
                 .collect();
 
+            if game.adapter == AdapterKind::Emulated
+                && (game.platform == "Switch" || game.platform == "Switch 2")
+            {
+                if let Some(unwrapped) = unwrap_switch_atmosphere(&tmp_dir) {
+                    let target = mods_dir.join(&stem);
+                    replace_mod(&unwrapped, &target)?;
+                    return purge_disabled_duplicate(game, &mods_dir, &stem);
+                }
+            }
+
             let raw_content_names = ["romfs", "exefs", "cheats", "contents", "atmosphere"];
             if top_entries.len() == 1 && top_entries[0].is_dir() {
                 let raw_inner = top_entries[0]
@@ -572,12 +645,12 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
                         .unwrap_or_else(|_| stem.clone());
                     let target = mods_dir.join(&inner_name);
                     replace_mod(&top_entries[0], &target)?;
-                    return purge_disabled_duplicate(&mods_dir, &inner_name);
+                    return purge_disabled_duplicate(game, &mods_dir, &inner_name);
                 }
             }
 
             replace_mod(&tmp_dir, &mods_dir.join(&stem))?;
-            purge_disabled_duplicate(&mods_dir, &stem)
+            purge_disabled_duplicate(game, &mods_dir, &stem)
         })();
 
         if tmp_dir.exists() {
@@ -595,7 +668,7 @@ pub fn delete_game_mod(game: &GameEntry, mod_name: &str) -> Result<ModListRespon
     let mods_dir = resolve_mods_dir(game).ok_or("NO_MODS_DIR")?;
 
     let active_path = mods_dir.join(mod_name);
-    let disabled_path = mods_dir.join(".disabled").join(mod_name);
+    let disabled_path = disabled_mods_dir(game, &mods_dir).join(mod_name);
     if active_path.is_dir() {
         delete_mod_dir(&active_path)?;
     }
@@ -791,6 +864,65 @@ mod tests {
         let refused = install_mod_from_path(&game, &archive).unwrap_err();
         assert_eq!(refused, "ZIP_TOO_MANY_FILES|25000");
         assert_eq!(fs::read_dir(&mods_dir).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn emulated_mods_toggle_outside_engine_scan_tree_and_unwrap_atmosphere_zips() {
+        let root = temp_root();
+        let mods_dir = root.join("user").join("load").join("010015100B514000");
+        fs::create_dir_all(&mods_dir).unwrap();
+        let game: GameEntry = serde_json::from_value(serde_json::json!({
+            "id": "sw1-010015100b514000", "name": "Super Mario Bros. Wonder", "platform": "Switch",
+            "adapter": "emulated", "install_dir": root, "data_dir": root.join("user"),
+            "exe_path": root.join("eden.exe"), "launch_args": [], "launch_env": {},
+            "mods_dir": mods_dir, "accent_color": "#E60012", "playtime_seconds": 0,
+            "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+        }))
+        .unwrap();
+
+        // Install an Atmosphere-packaged Switch ZIP: atmosphere/contents/<TID>/exefs/60fps.pchtxt
+        let archive = root.join("60fps-mod.zip");
+        {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+            zip.start_file(
+                "atmosphere/contents/010015100B514000/exefs/60fps.pchtxt",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            std::io::Write::write_all(&mut zip, b"@enabled\n0000 0000\n").unwrap();
+            zip.finish().unwrap();
+        }
+
+        let listed = install_mod_from_path(&game, &archive).unwrap();
+        assert_eq!(listed.mods.len(), 1);
+        assert_eq!(listed.mods[0].name, "60fps-mod");
+        assert!(listed.mods[0].enabled);
+        assert!(mods_dir.join("60fps-mod").join("exefs").join("60fps.pchtxt").is_file());
+
+        // Disabling moves the mod OUTSIDE `mods_dir` into sibling `.mango-disabled/<TID>/`
+        let off = set_mod_enabled(&game, "60fps-mod", false).unwrap();
+        assert_eq!(off.mods.len(), 1);
+        assert!(!off.mods[0].enabled);
+        assert_eq!(
+            fs::read_dir(&mods_dir).unwrap().count(),
+            0,
+            "disabled emulator mod must not remain inside the engine's scanned mod directory"
+        );
+        let sibling_disabled = root
+            .join("user")
+            .join("load")
+            .join(".mango-disabled")
+            .join("010015100B514000")
+            .join("60fps-mod");
+        assert!(sibling_disabled.join("exefs").join("60fps.pchtxt").is_file());
+
+        // Re-enabling brings it right back into `mods_dir`
+        let on = set_mod_enabled(&game, "60fps-mod", true).unwrap();
+        assert_eq!(on.mods.len(), 1);
+        assert!(on.mods[0].enabled);
+        assert!(mods_dir.join("60fps-mod").join("exefs").join("60fps.pchtxt").is_file());
+
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -4,6 +4,11 @@ import { baseName } from "../lib/api";
 import { gameKey, projectOf } from "../lib/catalogGroups";
 import { sortVisibleGames, type LibrarySortMode } from "../lib/librarySort";
 import {
+  hasAnyCompletionStatus,
+  normalizeCompletionStatus,
+  type StatusFilterValue,
+} from "../lib/libraryStatus";
+import {
   PLATFORMS,
   countByPlatform,
   isConsoleShown,
@@ -28,6 +33,7 @@ interface UseShownGamesParams {
   setLibraryPlatform: React.Dispatch<React.SetStateAction<PlatformFilterValue>>;
   libraryKind: GameKind;
   favoritesOnly: boolean;
+  statusFilter: StatusFilterValue;
   activeCollectionId: string | null;
   setActiveCollectionId: React.Dispatch<React.SetStateAction<string | null>>;
   sortMode: LibrarySortMode;
@@ -45,6 +51,7 @@ export function useShownGames({
   setLibraryPlatform,
   libraryKind,
   favoritesOnly,
+  statusFilter,
   activeCollectionId,
   setActiveCollectionId,
   sortMode,
@@ -74,6 +81,10 @@ export function useShownGames({
         (g) => (libraryPlatform === "all" || g.platform === libraryPlatform) && Boolean(g.favorite)
       ).length,
     [shownGames, libraryPlatform]
+  );
+  const hasAnyStatus = useMemo(
+    () => hasAnyCompletionStatus(shownGames),
+    [shownGames]
   );
   const libraryKindCounts = useMemo(() => {
     const ofConsole = shownGames.filter((g) => g.platform === libraryPlatform);
@@ -131,6 +142,9 @@ export function useShownGames({
         if ((g.adapter === "emulated") !== (libraryKind === "emulated")) return false;
       }
       if (favoritesOnly && !g.favorite) return false;
+      if (statusFilter !== "all" && normalizeCompletionStatus(g.completion_status) !== statusFilter) {
+        return false;
+      }
       if (activeCollectionIds && !activeCollectionIds.has(g.id)) return false;
       if (!q) return true;
       return (
@@ -147,6 +161,7 @@ export function useShownGames({
     kindFilterShown,
     libraryKind,
     favoritesOnly,
+    statusFilter,
     activeCollectionIds,
     sortMode,
   ]);
@@ -171,6 +186,7 @@ export function useShownGames({
     unpreparedCount,
     shownGames,
     favoriteCount,
+    hasAnyStatus,
     libraryPlatformCounts,
     libraryKindCounts,
     kindFilterShown,
