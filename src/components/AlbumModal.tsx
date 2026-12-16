@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ChevronLeft,
   ChevronRight,
+  Copy,
   FolderOpen,
   Images,
   Loader2,
@@ -104,9 +105,29 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
   const [filter, setFilter] = useState<string>("all");
   const [viewerIdx, setViewerIdx] = useState<number | null>(null);
   const [viewerSrc, setViewerSrc] = useState<string>("");
+  const [copying, setCopying] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const deleteArmedAtRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const dataUrlCacheRef = useRef<Map<string, string>>(new Map());
+
+  const fetchDataUrlCached = useCallback(async (imgPath: string): Promise<string> => {
+    const cache = dataUrlCacheRef.current;
+    const hit = cache.get(imgPath);
+    if (hit) {
+      // Refresh LRU recency
+      cache.delete(imgPath);
+      cache.set(imgPath, hit);
+      return hit;
+    }
+    const url = await api.readImageDataUrl(imgPath);
+    cache.set(imgPath, url);
+    if (cache.size > 24) {
+      const oldest = cache.keys().next().value;
+      if (oldest) cache.delete(oldest);
+    }
+    return url;
+  }, []);
 
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
@@ -177,8 +198,8 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
     },
   });
 
-  // Always load the full-res lightbox via IPC data URL with cancellation: no asset:// 403s
-  // and no stale previous image flashing when stepping quickly or deleting.
+  // Always load the full-res lightbox via IPC data URL with cancellation + ±1 neighbor preload
+  // so stepping through captures feels instantaneous and never triggers asset:// 403s.
   useEffect(() => {
     setConfirmDelete(false);
     if (!activeShot) {
@@ -186,19 +207,63 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
       return;
     }
     let cancelled = false;
-    setViewerSrc("");
-    api
-      .readImageDataUrl(activeShot.path)
-      .then((dataUrl) => {
-        if (!cancelled) setViewerSrc(dataUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setViewerSrc("");
-      });
+    const cached = dataUrlCacheRef.current.get(activeShot.path);
+    if (cached) {
+      setViewerSrc(cached);
+    } else {
+      setViewerSrc("");
+      fetchDataUrlCached(activeShot.path)
+        .then((dataUrl) => {
+          if (!cancelled) setViewerSrc(dataUrl);
+        })
+        .catch(() => {
+          if (!cancelled) setViewerSrc("");
+        });
+    }
+    if (viewerIdx !== null) {
+      const neighbors = [filtered[viewerIdx - 1], filtered[viewerIdx + 1]];
+      for (const n of neighbors) {
+        if (n && !dataUrlCacheRef.current.has(n.path)) {
+          void fetchDataUrlCached(n.path).catch(() => {});
+        }
+      }
+    }
     return () => {
       cancelled = true;
     };
-  }, [activeShot]);
+  }, [activeShot, viewerIdx, filtered, fetchDataUrlCached]);
+
+  const handleCopyActive = async () => {
+    if (!viewerSrc || copying) return;
+    setCopying(true);
+    try {
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("decode failed"));
+        img.src = viewerSrc;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("canvas unavailable");
+      ctx.drawImage(img, 0, 0);
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("png encode failed"))),
+          "image/png"
+        );
+      });
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      sounds.confirm();
+      onToast(t(lang, "album.copied"));
+    } catch {
+      onToast(t(lang, "album.copyFailed"));
+    } finally {
+      setCopying(false);
+    }
+  };
 
   useEffect(() => {
     if (viewerIdx === null) return;
@@ -235,6 +300,7 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
       await api.deleteScreenshot(activeShot.path);
       sounds.back();
       const removedPath = activeShot.path;
+      dataUrlCacheRef.current.delete(removedPath);
       setShots((prev) => prev.filter((s) => s.path !== removedPath));
       setViewerIdx(null);
       onToast(t(lang, "album.deleted"));
@@ -405,6 +471,20 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
                   }}
                 >
                   {t(lang, "album.backToGrid")}
+                </button>
+                <button
+                  type="button"
+                  data-album-copy="true"
+                  disabled={!viewerSrc || copying}
+                  onClick={() => void handleCopyActive()}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  style={{
+                    background: "var(--bg-canvas)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <Copy className="w-3.5 h-3.5 text-[var(--info)]" />
+                  <span>{t(lang, "album.copy")}</span>
                 </button>
                 <button
                   type="button"

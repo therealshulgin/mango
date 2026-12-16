@@ -189,6 +189,18 @@ pub struct MangoConfig {
     /// Strict airplane / offline mode: blocks 100% of outbound network requests.
     #[serde(default)]
     pub offline_mode: bool,
+    /// Per-game Linux / Steam Deck launch tweaks (MangoHud, Gamescope FPS limit).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub linux_game_options: HashMap<String, LinuxGameOptions>,
+}
+
+/// Per-game Linux / Steam Deck launch options stored in `config.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LinuxGameOptions {
+    pub mangohud: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gamescope_fps: Option<u32>,
 }
 
 /// User-defined global graphics profile saved in `config.json`.
@@ -1434,4 +1446,55 @@ pub struct GameStorageInfo {
     pub mods_bytes: u64,
     pub shader_cache_bytes: u64,
     pub shader_cache_paths: Vec<String>,
+}
+
+/// One Cemu Graphic Pack matching a Wii U title's ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CemuGraphicPack {
+    pub filename: String,
+    pub name: String,
+    pub category: String,
+    pub description: String,
+    pub enabled: bool,
+}
+
+/// All Cemu Graphic Packs available for one Wii U title.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CemuGraphicPacksResponse {
+    pub packs_dir: String,
+    pub packs: Vec<CemuGraphicPack>,
+}
+
+/// A Switch 1 / Switch 2 Update or DLC dump whose base game was not found in dump folders.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrphanSwitchAddon {
+    pub platform: String,
+    pub kind: String,
+    pub file_name: String,
+    pub path: String,
+    pub base_title_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_title: Option<String>,
+}
+
+/// One locally recorded play session (100% local in `sessions.json`, no paths stored).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaySession {
+    pub game_id: String,
+    pub game_name: String,
+    pub platform: String,
+    pub started_at: String,
+    pub ended_at: String,
+    pub duration_seconds: u64,
+}
+
+/// Diagnostic result of probing Steam Proton readiness for a Windows-only recomp on Linux.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProtonTestResult {
+    pub ok: bool,
+    pub is_windows_pe: bool,
+    pub runtime_name: Option<String>,
+    pub runtime_path: Option<String>,
+    pub prefix_dir: String,
+    pub detail: String,
 }

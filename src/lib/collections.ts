@@ -75,6 +75,20 @@ export function deleteCollection(
   return existing.filter((c) => c.id !== collectionId);
 }
 
+export function moveCollection(
+  existing: readonly GameCollection[],
+  collectionId: string,
+  delta: -1 | 1
+): GameCollection[] {
+  const idx = existing.findIndex((c) => c.id === collectionId);
+  const target = idx + delta;
+  if (idx < 0 || target < 0 || target >= existing.length) return [...existing];
+  const next = [...existing];
+  const [moved] = next.splice(idx, 1);
+  next.splice(target, 0, moved);
+  return next;
+}
+
 export function toggleGameInCollection(
   existing: readonly GameCollection[],
   collectionId: string,

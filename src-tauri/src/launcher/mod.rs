@@ -117,6 +117,52 @@ pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<Stri
     rom.into_iter().chain(typed).chain(direct).collect()
 }
 
+/// Applies per-game Linux / Steam Deck launch options (`MANGOHUD=1`, optional `gamescope -r <fps>`
+/// wrapper when not already running inside Gamescope).
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn apply_linux_game_options(
+    program: PathBuf,
+    args: Vec<String>,
+    env: &mut HashMap<String, String>,
+    opts: Option<&crate::models::LinuxGameOptions>,
+    gamescope_bin: Option<PathBuf>,
+    already_in_gamescope: bool,
+) -> (PathBuf, Vec<String>) {
+    let Some(opts) = opts else {
+        return (program, args);
+    };
+    if opts.mangohud {
+        env.insert("MANGOHUD".into(), "1".into());
+    }
+    if let Some(fps) = opts.gamescope_fps.filter(|&f| (15..=240).contains(&f)) {
+        if !already_in_gamescope {
+            if let Some(gs) = gamescope_bin {
+                let mut wrapped = vec![
+                    "-r".to_string(),
+                    fps.to_string(),
+                    "--".to_string(),
+                    program.to_string_lossy().into_owned(),
+                ];
+                wrapped.extend(args);
+                return (gs, wrapped);
+            }
+        }
+    }
+    (program, args)
+}
+
+#[cfg(not(windows))]
+fn find_gamescope_bin() -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let cand = dir.join("gamescope");
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
 /// Starts the game's program: it, its number, and whether Windows asked for an administrator.
 async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), String> {
     let exe_path = Path::new(&game.exe_path);
@@ -130,7 +176,8 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
     #[cfg(not(windows))]
     let mut cmd = {
         let cfg = crate::config::load_config();
-        if cfg.use_proton && proton::is_windows_pe(exe_path) {
+        let linux_opts = cfg.linux_game_options.get(&game.id);
+        let (base_prog, base_args, mut env_map) = if cfg.use_proton && proton::is_windows_pe(exe_path) {
             let protons = proton::detect_protons();
             let runtime = proton::pick_runtime(cfg.proton_path.as_deref(), &protons)
                 .ok_or_else(|| format!("EMU_ENGINE_FAILED|Proton"))?;
@@ -138,21 +185,26 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
             let _ = std::fs::create_dir_all(&prefix);
             let launch = proton::build_launch(&runtime, exe_path, &game.launch_args, &prefix);
             system::let_run(&launch.program);
-            let mut c = Command::new(&launch.program);
-            system::own_env(c.as_std_mut());
-            // Apply filtered game env FIRST so Proton's own `STEAM_COMPAT_*` always takes precedence.
-            c.current_dir(work_dir)
-                .args(&launch.args)
-                .envs(&safe_game_env)
-                .envs(&launch.env);
-            c
+            // Filtered game env first so Proton's own `STEAM_COMPAT_*` always takes precedence.
+            let mut merged = safe_game_env;
+            merged.extend(launch.env);
+            (launch.program, launch.args, merged)
         } else {
             system::let_run(exe_path);
-            let mut c = Command::new(exe_path);
-            system::own_env(c.as_std_mut());
-            c.current_dir(work_dir).args(&game.launch_args).envs(&safe_game_env);
-            c
-        }
+            (exe_path.to_path_buf(), game.launch_args.clone(), safe_game_env)
+        };
+        let (final_prog, final_args) = apply_linux_game_options(
+            base_prog,
+            base_args,
+            &mut env_map,
+            linux_opts,
+            find_gamescope_bin(),
+            system::in_gamescope(),
+        );
+        let mut c = Command::new(&final_prog);
+        system::own_env(c.as_std_mut());
+        c.current_dir(work_dir).args(&final_args).envs(&env_map);
+        c
     };
     #[cfg(windows)]
     let mut cmd = {
@@ -286,6 +338,7 @@ pub async fn launch_game_process(
 
     let app_clone = app.clone();
     let gid = game_id.clone();
+    let started_iso = Utc::now().to_rfc3339();
     let noting = tokio::spawn(played::keep_noting(game_id.clone(), Instant::now()));
     tokio::spawn(async move {
         // Before it ends: its number would go to another program
@@ -345,6 +398,17 @@ pub async fn launch_game_process(
             (pt, lp)
         };
         noting.abort();
+        if elapsed >= 10 {
+            let ended_iso = Utc::now().to_rfc3339();
+            let s_gid = gid.clone();
+            let s_name = game.name.clone();
+            let s_plat = game.platform.clone();
+            let s_start = started_iso.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::sessions::record_session(&s_gid, &s_name, &s_plat, &s_start, &ended_iso, elapsed);
+            })
+            .await;
+        }
 
         // Optional BYO auto-push to shared save sync folder when the game closes cleanly
         let sync_target = {
@@ -440,5 +504,39 @@ mod tests {
         assert_eq!(told(&["--game", "bk"], None, &["--game", "bt"]), ["--game", "bk"]);
         // A disc, named first by the catalog, is told to a player who typed the rest
         assert_eq!(told(&["--play"], None, &["--disc=1.iso", "--play"]), ["--play", "--disc=1.iso", "--play"]);
+    }
+
+    #[test]
+    fn linux_game_options_apply_mangohud_and_gamescope_without_double_wrapping() {
+        let opts = crate::models::LinuxGameOptions {
+            mangohud: true,
+            gamescope_fps: Some(40),
+        };
+        let mut env = HashMap::new();
+        let (prog, args) = apply_linux_game_options(
+            PathBuf::from("/games/recomp"),
+            vec!["--play".into()],
+            &mut env,
+            Some(&opts),
+            Some(PathBuf::from("/usr/bin/gamescope")),
+            false,
+        );
+        assert_eq!(prog, PathBuf::from("/usr/bin/gamescope"));
+        assert_eq!(args, vec!["-r", "40", "--", "/games/recomp", "--play"]);
+        assert_eq!(env.get("MANGOHUD").map(String::as_str), Some("1"));
+
+        // Inside SteamOS Game Mode (already running under Gamescope): do not nest gamescope
+        let mut env_nested = HashMap::new();
+        let (prog_nested, args_nested) = apply_linux_game_options(
+            PathBuf::from("/games/recomp"),
+            vec!["--play".into()],
+            &mut env_nested,
+            Some(&opts),
+            Some(PathBuf::from("/usr/bin/gamescope")),
+            true,
+        );
+        assert_eq!(prog_nested, PathBuf::from("/games/recomp"));
+        assert_eq!(args_nested, vec!["--play"]);
+        assert_eq!(env_nested.get("MANGOHUD").map(String::as_str), Some("1"));
     }
 }

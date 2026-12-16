@@ -160,6 +160,13 @@ export interface MangoConfig {
   custom_graphics_presets?: CustomGraphicsPreset[];
   /** Strict offline / airplane mode: blocks all outbound network requests. */
   offline_mode?: boolean;
+  /** Per-game Linux / Steam Deck launch options (MangoHud, Gamescope FPS cap). */
+  linux_game_options?: Record<string, LinuxGameOptions>;
+}
+
+export interface LinuxGameOptions {
+  mangohud: boolean;
+  gamescope_fps?: number | null;
 }
 
 /** A newer Mango, found at start. */
@@ -812,4 +819,44 @@ export interface GameStorageInfo {
   mods_bytes: number;
   shader_cache_bytes: number;
   shader_cache_paths: string[];
+}
+
+export interface CemuGraphicPack {
+  filename: string;
+  name: string;
+  category: string;
+  description: string;
+  enabled: boolean;
+}
+
+export interface CemuGraphicPacksResponse {
+  packs_dir: string;
+  packs: CemuGraphicPack[];
+}
+
+export interface OrphanSwitchAddon {
+  platform: string;
+  kind: "update" | "dlc" | string;
+  file_name: string;
+  path: string;
+  base_title_id: string;
+  known_title?: string | null;
+}
+
+export interface PlaySession {
+  game_id: string;
+  game_name: string;
+  platform: string;
+  started_at: string;
+  ended_at: string;
+  duration_seconds: number;
+}
+
+export interface ProtonTestResult {
+  ok: boolean;
+  is_windows_pe: boolean;
+  runtime_name?: string | null;
+  runtime_path?: string | null;
+  prefix_dir: string;
+  detail: string;
 }

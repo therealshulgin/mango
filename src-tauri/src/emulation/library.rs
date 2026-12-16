@@ -791,6 +791,70 @@ fn drive_present(path: &Path) -> bool {
     path.ancestors().last().is_some_and(|root| root.exists())
 }
 
+/// Scans configured dump folders for Switch 1 / Switch 2 Update or DLC packages whose Base game
+/// Title ID is missing, so Mango can surface a soft, non-blocking warning in Settings -> Emulators.
+pub fn find_orphan_switch_addons(dump_dirs: &[String]) -> Vec<crate::models::OrphanSwitchAddon> {
+    let mut paths = crate::dumps::switch_candidates(dump_dirs);
+    paths.sort();
+
+    let mut present_bases: HashSet<u64> = HashSet::new();
+    let mut addons: Vec<(u8, crate::dumps::SwitchDumpKind, u64, PathBuf)> = Vec::new();
+
+    for path in paths {
+        let Some(info) = crate::dumps::classify_switch_dump(&path) else {
+            continue;
+        };
+        match info.kind {
+            crate::dumps::SwitchDumpKind::Base => {
+                if info.base_id != 0 {
+                    present_bases.insert(info.base_id);
+                }
+            }
+            crate::dumps::SwitchDumpKind::Update | crate::dumps::SwitchDumpKind::Dlc => {
+                if info.base_id != 0 {
+                    addons.push((info.generation, info.kind, info.base_id, path));
+                }
+            }
+        }
+    }
+
+    let mut orphans = Vec::new();
+    for (generation, kind, base_id, path) in addons {
+        if present_bases.contains(&base_id) {
+            continue;
+        }
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        orphans.push(crate::models::OrphanSwitchAddon {
+            platform: if generation == 2 {
+                "Switch 2".into()
+            } else {
+                "Switch".into()
+            },
+            kind: match kind {
+                crate::dumps::SwitchDumpKind::Update => "update".into(),
+                _ => "dlc".into(),
+            },
+            file_name,
+            path: path.to_string_lossy().into_owned(),
+            base_title_id: format!("{base_id:016X}"),
+            known_title: super::switch_ini::known_switch_title(base_id).map(String::from),
+        });
+        if orphans.len() >= 100 {
+            break;
+        }
+    }
+    orphans.sort_by(|a, b| {
+        a.platform
+            .cmp(&b.platform)
+            .then_with(|| a.base_title_id.cmp(&b.base_title_id))
+            .then_with(|| a.file_name.cmp(&b.file_name))
+    });
+    orphans
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1191,5 +1255,31 @@ mod tests {
         let mut library = vec![recomp];
         refresh(&mut library, Vec::new(), "");
         assert_eq!(library.len(), 1);
+    }
+
+    #[test]
+    fn find_orphan_switch_addons_reports_only_addons_missing_their_base() {
+        let dir = std::env::temp_dir().join(format!("mango-sw-orphans-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pfs0 = b"PFS0\0\0\0\0\0\0\0\0\0\0\0\0";
+
+        // BotW has both Base + Update -> NOT orphan
+        std::fs::write(dir.join("BotW [01007EF00011E000][v0].nsp"), pfs0).unwrap();
+        std::fs::write(dir.join("BotW Update [01007EF00011E800][v131072].nsp"), pfs0).unwrap();
+        // Wonder Update + DLC have NO Base -> BOTH reported as orphans
+        std::fs::write(dir.join("Wonder Update [010015100B514800][v65536].nsp"), pfs0).unwrap();
+        std::fs::write(dir.join("Wonder DLC [010015100B515001].nsp"), pfs0).unwrap();
+
+        let orphans = find_orphan_switch_addons(&[dir.to_string_lossy().into_owned()]);
+        assert_eq!(orphans.len(), 2, "got {orphans:?}");
+        assert!(orphans.iter().all(|o| o.base_title_id == "010015100B514000"));
+        assert!(orphans.iter().all(|o| o.platform == "Switch"));
+        assert!(orphans
+            .iter()
+            .all(|o| o.known_title.as_deref() == Some("Super Mario Bros. Wonder")));
+        assert!(orphans.iter().any(|o| o.kind == "update"));
+        assert!(orphans.iter().any(|o| o.kind == "dlc"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

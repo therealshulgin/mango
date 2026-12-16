@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
+import { useVirtualGrid } from "../../hooks/useVirtualGrid";
 import { GameTile } from "../GameTile";
 import { type Lang } from "../../lib/i18n";
 import { sounds } from "../../lib/sounds";
@@ -30,43 +31,96 @@ export const GridView: React.FC<GridViewProps> = ({
   setSelectedIdx,
   handleLaunch,
   setDetailGameId,
-}) => (
-  <main className="flex-1 overflow-y-auto mango-scroll px-8 py-6 relative z-10">
-    <div
-      ref={gridRef}
-      className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5 pb-10"
+}) => {
+  const mainRef = useRef<HTMLElement | null>(null);
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+
+  const virtual = useVirtualGrid({
+    scrollRef: mainRef,
+    gridRef,
+    wrapperRef,
+    itemCount: visibleGames.length,
+    estimatedRowHeight: 260,
+    threshold: 60,
+    overscanRows: 2,
+  });
+
+  // When keyboard or gamepad jumps to an off-screen tile in a virtualized library,
+  // scroll its row into view so the tile mounts immediately.
+  useEffect(() => {
+    if (!virtual.virtualized || selectedIdx < 0) return;
+    if (selectedIdx >= virtual.startIndex && selectedIdx < virtual.endIndex) return;
+    const scroller = mainRef.current;
+    if (!scroller) return;
+    const row = Math.floor(selectedIdx / virtual.columns);
+    const targetTop = Math.max(0, row * virtual.rowHeight - Math.floor(scroller.clientHeight * 0.25));
+    scroller.scrollTo({ top: targetTop, behavior: "auto" });
+  }, [
+    selectedIdx,
+    virtual.virtualized,
+    virtual.startIndex,
+    virtual.endIndex,
+    virtual.columns,
+    virtual.rowHeight,
+  ]);
+
+  const slice = virtual.virtualized
+    ? visibleGames.slice(virtual.startIndex, virtual.endIndex)
+    : visibleGames;
+
+  return (
+    <main
+      ref={mainRef}
+      className="flex-1 overflow-y-auto mango-scroll px-8 py-6 relative z-10"
     >
-      {visibleGames.map((game, idx) => (
+      <div ref={wrapperRef}>
+        {virtual.topSpacerPx > 0 && (
+          <div style={{ height: virtual.topSpacerPx }} aria-hidden="true" />
+        )}
         <div
-          key={game.id}
-          ref={(el) => {
-            tileRefs.current[idx] = el;
-          }}
-          className="scroll-my-[72px]"
+          ref={gridRef}
+          data-virtualized={virtual.virtualized ? "true" : undefined}
+          className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5 pb-10"
         >
-          <GameTile
-            game={game}
-            lang={lang}
-            focused={idx === selectedIdx}
-            running={runningIds.has(game.id)}
-            updateInfo={updates[game.id]}
-            projectLabel={projectLabels.get(game.id)}
-            size="grid"
-            onFocus={() => {
-              if (idx !== selectedIdx) {
-                sounds.tick();
-                setSelectedIdx(idx);
-              }
-            }}
-            onLaunch={() => handleLaunch(game)}
-            onOpenDetails={() => {
-              setSelectedIdx(idx);
-              sounds.confirm();
-              setDetailGameId(game.id);
-            }}
-          />
+          {slice.map((game, offset) => {
+            const idx = virtual.startIndex + offset;
+            return (
+              <div
+                key={game.id}
+                ref={(el) => {
+                  tileRefs.current[idx] = el;
+                }}
+                className="scroll-my-[72px]"
+              >
+                <GameTile
+                  game={game}
+                  lang={lang}
+                  focused={idx === selectedIdx}
+                  running={runningIds.has(game.id)}
+                  updateInfo={updates[game.id]}
+                  projectLabel={projectLabels.get(game.id)}
+                  size="grid"
+                  onFocus={() => {
+                    if (idx !== selectedIdx) {
+                      sounds.tick();
+                      setSelectedIdx(idx);
+                    }
+                  }}
+                  onLaunch={() => handleLaunch(game)}
+                  onOpenDetails={() => {
+                    setSelectedIdx(idx);
+                    sounds.confirm();
+                    setDetailGameId(game.id);
+                  }}
+                />
+              </div>
+            );
+          })}
         </div>
-      ))}
-    </div>
-  </main>
-);
+        {virtual.bottomSpacerPx > 0 && (
+          <div style={{ height: virtual.bottomSpacerPx }} aria-hidden="true" />
+        )}
+      </div>
+    </main>
+  );
+};

@@ -384,6 +384,298 @@ pub fn launch_args(game: &str, fullscreen: bool) -> Vec<String> {
     full.into_iter().chain(["-g".to_string(), game.to_string()]).collect()
 }
 
+fn xml_escape_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\'' => out.push_str("&apos;"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn xml_unescape_attr(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// Extracts the `<GraphicPack>...</GraphicPack>` block (if any) from an existing Cemu `settings.xml`.
+fn extract_graphic_pack_block(xml: &str) -> Option<&str> {
+    let start = xml.find("<GraphicPack>")?;
+    let end_rel = xml[start..].find("</GraphicPack>")?;
+    Some(&xml[start..start + end_rel + "</GraphicPack>".len()])
+}
+
+/// Preserves an existing `<GraphicPack>...</GraphicPack>` section when Mango regenerates Cemu's
+/// `settings.xml` so enabled Wii U Graphic Packs survive launches and emulator setting changes.
+pub fn preserve_graphic_packs(new_xml: String, existing_xml: Option<&str>) -> String {
+    let Some(block) = existing_xml.and_then(extract_graphic_pack_block) else {
+        return new_xml;
+    };
+    if let Some(pos) = new_xml.rfind("</content>") {
+        let mut out = String::with_capacity(new_xml.len() + block.len() + 2);
+        out.push_str(&new_xml[..pos]);
+        out.push_str(block);
+        out.push('\n');
+        out.push_str(&new_xml[pos..]);
+        out
+    } else {
+        new_xml
+    }
+}
+
+fn normalize_pack_key(raw: &str) -> String {
+    raw.trim().replace('\\', "/").to_ascii_lowercase()
+}
+
+/// Parses individual `<Entry filename="...">...</Entry>` or `<Entry filename="..."/>` elements
+/// inside `<GraphicPack>...</GraphicPack>`, returning `(normalized_key, raw_element_xml)` pairs.
+fn parse_graphic_pack_entries(xml: &str) -> Vec<(String, String)> {
+    let Some(block) = extract_graphic_pack_block(xml) else {
+        return Vec::new();
+    };
+    let inner = &block["<GraphicPack>".len()..block.len() - "</GraphicPack>".len()];
+    let mut entries = Vec::new();
+    let mut rest = inner;
+    while let Some(pos) = rest.find("<Entry") {
+        let slice = &rest[pos..];
+        let Some(gt) = slice.find('>') else {
+            break;
+        };
+        let open_tag = &slice[..=gt];
+        let is_self_closing = open_tag.ends_with("/>");
+        let elem_end = if is_self_closing {
+            gt + 1
+        } else if let Some(close_rel) = slice[gt + 1..].find("</Entry>") {
+            gt + 1 + close_rel + "</Entry>".len()
+        } else {
+            break;
+        };
+        let elem = &slice[..elem_end];
+        if let Some(fn_pos) = open_tag.find("filename=\"") {
+            let after = &open_tag[fn_pos + "filename=\"".len()..];
+            if let Some(q_end) = after.find('"') {
+                let raw_name = xml_unescape_attr(&after[..q_end]);
+                entries.push((normalize_pack_key(&raw_name), elem.to_string()));
+            }
+        }
+        rest = &slice[elem_end..];
+    }
+    entries
+}
+
+/// Parses a Cemu Graphic Pack `rules.txt` `[Definition]` header and returns
+/// `Some((name, category_path, description))` when `titleIds` includes `wanted_tid_upper`.
+fn parse_rules_txt(text: &str, wanted_tid_upper: &str) -> Option<(String, String, String)> {
+    let mut in_def = false;
+    let mut matches_title = false;
+    let mut name = String::new();
+    let mut category = String::new();
+    let mut description = String::new();
+
+    for raw_line in text.lines().take(200) {
+        let line = raw_line.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_def = line.eq_ignore_ascii_case("[Definition]");
+            continue;
+        }
+        if !in_def {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim();
+        if key.eq_ignore_ascii_case("titleIds") {
+            for part in val.split(',') {
+                let clean = part
+                    .trim()
+                    .trim_start_matches("0x")
+                    .trim_start_matches("0X")
+                    .to_ascii_uppercase();
+                if clean == wanted_tid_upper {
+                    matches_title = true;
+                }
+            }
+        } else if key.eq_ignore_ascii_case("name") && name.is_empty() {
+            name = val.to_string();
+        } else if key.eq_ignore_ascii_case("path") && category.is_empty() {
+            category = val.to_string();
+        } else if key.eq_ignore_ascii_case("description") && description.is_empty() {
+            description = val.to_string();
+        }
+    }
+    if !matches_title {
+        return None;
+    }
+    if name.is_empty() {
+        name = category
+            .rsplit('/')
+            .next()
+            .unwrap_or("Graphic Pack")
+            .to_string();
+    }
+    Some((name, category, description))
+}
+
+/// Lists all Cemu Graphic Packs under `data_dir/graphicPacks` matching `title_id` (16 hex chars),
+/// annotated with their enabled state from `cfg_dir/settings.xml`.
+pub fn list_graphic_packs_in(
+    cfg_dir: &Path,
+    data_dir: &Path,
+    title_id: &str,
+) -> crate::models::CemuGraphicPacksResponse {
+    let packs_root = data_dir.join("graphicPacks");
+    let wanted = title_id.trim().to_ascii_uppercase();
+    if wanted.len() != 16 || !wanted.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return crate::models::CemuGraphicPacksResponse {
+            packs_dir: packs_root.to_string_lossy().into_owned(),
+            packs: Vec::new(),
+        };
+    }
+
+    let settings_xml = std::fs::read_to_string(cfg_dir.join("settings.xml")).unwrap_or_default();
+    let enabled_keys: std::collections::HashSet<String> = parse_graphic_pack_entries(&settings_xml)
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+
+    let mut packs = Vec::new();
+    if packs_root.is_dir()
+        && !std::fs::symlink_metadata(&packs_root).is_ok_and(|m| m.file_type().is_symlink())
+    {
+        let mut visited = 0usize;
+        for entry in walkdir::WalkDir::new(&packs_root)
+            .max_depth(6)
+            .follow_links(false)
+            .into_iter()
+            .flatten()
+        {
+            visited += 1;
+            if visited > 10_000 {
+                break;
+            }
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            if !entry.file_name().to_string_lossy().eq_ignore_ascii_case("rules.txt") {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.len() > 256 * 1024 {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            let Some((name, category, description)) = parse_rules_txt(&text, &wanted) else {
+                continue;
+            };
+            let Ok(rel) = entry.path().strip_prefix(data_dir) else {
+                continue;
+            };
+            let filename = rel.to_string_lossy().replace('\\', "/");
+            let enabled = enabled_keys.contains(&normalize_pack_key(&filename));
+            packs.push(crate::models::CemuGraphicPack {
+                filename,
+                name,
+                category,
+                description,
+                enabled,
+            });
+        }
+    }
+    packs.sort_by(|a, b| a.category.cmp(&b.category).then_with(|| a.name.cmp(&b.name)));
+    crate::models::CemuGraphicPacksResponse {
+        packs_dir: packs_root.to_string_lossy().into_owned(),
+        packs,
+    }
+}
+
+/// Enables or disables a verified Cemu Graphic Pack for `title_id` inside `cfg_dir/settings.xml`,
+/// preserving all other settings and all other Graphic Pack entries/presets intact.
+pub fn set_graphic_pack_enabled_in(
+    cfg_dir: &Path,
+    data_dir: &Path,
+    title_id: &str,
+    rel_filename: &str,
+    enabled: bool,
+) -> Result<crate::models::CemuGraphicPacksResponse, String> {
+    let current = list_graphic_packs_in(cfg_dir, data_dir, title_id);
+    let wanted_key = normalize_pack_key(rel_filename);
+    let Some(matched) = current
+        .packs
+        .iter()
+        .find(|p| normalize_pack_key(&p.filename) == wanted_key)
+    else {
+        return Err("PATH_NOT_ALLOWED".into());
+    };
+    let canonical_filename = matched.filename.clone();
+
+    let settings_path = cfg_dir.join("settings.xml");
+    let existing = std::fs::read_to_string(&settings_path)
+        .unwrap_or_else(|_| "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n</content>\n".into());
+    let mut entries = parse_graphic_pack_entries(&existing);
+    if enabled {
+        if !entries.iter().any(|(k, _)| *k == wanted_key) {
+            let escaped = xml_escape_attr(&canonical_filename);
+            entries.push((
+                wanted_key,
+                format!("<Entry filename=\"{escaped}\"/>"),
+            ));
+        }
+    } else {
+        entries.retain(|(k, _)| *k != wanted_key);
+    }
+
+    let mut new_block = String::from("<GraphicPack>\n");
+    for (_, elem) in &entries {
+        new_block.push_str("    ");
+        new_block.push_str(elem);
+        new_block.push('\n');
+    }
+    new_block.push_str("</GraphicPack>");
+
+    let updated_xml = if let Some(old_block) = extract_graphic_pack_block(&existing) {
+        let start = existing.find("<GraphicPack>").unwrap();
+        let end = start + old_block.len();
+        let mut out = String::with_capacity(existing.len() + new_block.len());
+        out.push_str(&existing[..start]);
+        out.push_str(&new_block);
+        out.push_str(&existing[end..]);
+        out
+    } else if let Some(pos) = existing.rfind("</content>") {
+        let mut out = String::with_capacity(existing.len() + new_block.len() + 2);
+        out.push_str(&existing[..pos]);
+        out.push_str(&new_block);
+        out.push('\n');
+        out.push_str(&existing[pos..]);
+        out
+    } else {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n{new_block}\n</content>\n"
+        )
+    };
+
+    crate::config::write_atomic(&settings_path, updated_xml.as_bytes())?;
+    Ok(list_graphic_packs_in(cfg_dir, data_dir, title_id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,5 +789,87 @@ mod tests {
         ] {
             assert!(xml.contains(expected), "missing {expected} in {xml}");
         }
+    }
+
+    #[test]
+    fn cemu_graphic_packs_toggle_and_survive_settings_regeneration() {
+        let root = std::env::temp_dir().join(format!("mango-cemu-packs-{}", uuid::Uuid::new_v4()));
+        let cfg_dir = root.join("config");
+        let data_dir = root.join("data");
+        let pack_a = data_dir.join("graphicPacks/downloadedGraphicPacks/BotW/Mods/FPS++");
+        let pack_other = data_dir.join("graphicPacks/downloadedGraphicPacks/Other/Enhancement");
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        std::fs::create_dir_all(&pack_a).unwrap();
+        std::fs::create_dir_all(&pack_other).unwrap();
+
+        std::fs::write(
+            pack_a.join("rules.txt"),
+            "[Definition]\ntitleIds = 00050000101C9400,00050000101C9500\nname = FPS++\npath = The Legend of Zelda: Breath of the Wild/Mods/FPS++\ndescription = Dynamic framerate unlock\n",
+        )
+        .unwrap();
+        std::fs::write(
+            pack_other.join("rules.txt"),
+            "[Definition]\ntitleIds = 000500001010EC00\nname = MK8 Resolution\npath = Mario Kart 8/Graphics/Resolution\n",
+        )
+        .unwrap();
+
+        // Existing settings.xml with a preset-bearing entry for another pack
+        let initial_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n<GraphicPack>\n    <Entry filename=\"graphicPacks/downloadedGraphicPacks/Other/Enhancement/rules.txt\">\n        <Preset><category>Resolution</category><preset>2560x1440</preset></Preset>\n    </Entry>\n</GraphicPack>\n</content>\n";
+        std::fs::write(cfg_dir.join("settings.xml"), initial_xml).unwrap();
+
+        let listed = list_graphic_packs_in(&cfg_dir, &data_dir, "00050000101C9500");
+        assert_eq!(listed.packs.len(), 1);
+        assert_eq!(listed.packs[0].name, "FPS++");
+        assert!(!listed.packs[0].enabled);
+
+        // Traversal / unknown pack is rejected
+        assert_eq!(
+            set_graphic_pack_enabled_in(&cfg_dir, &data_dir, "00050000101C9500", "../../evil.txt", true)
+                .unwrap_err(),
+            "PATH_NOT_ALLOWED"
+        );
+
+        // Enable FPS++ and confirm sibling <Preset> entry stays untouched
+        let enabled = set_graphic_pack_enabled_in(
+            &cfg_dir,
+            &data_dir,
+            "00050000101C9500",
+            &listed.packs[0].filename,
+            true,
+        )
+        .unwrap();
+        assert!(enabled.packs[0].enabled);
+        let xml_after_enable = std::fs::read_to_string(cfg_dir.join("settings.xml")).unwrap();
+        assert!(xml_after_enable.contains("FPS++/rules.txt"));
+        assert!(xml_after_enable.contains("<preset>2560x1440</preset>"));
+
+        // Regenerating settings.xml via preserve_graphic_packs keeps both entries
+        let fresh_xml = settings_with_options(
+            &DISPLAY,
+            &Screen::default(),
+            "en",
+            &CemuSettings::default(),
+            &GlobalGraphicsConfig::default(),
+        );
+        let merged = preserve_graphic_packs(fresh_xml, Some(&xml_after_enable));
+        assert!(merged.contains("FPS++/rules.txt"));
+        assert!(merged.contains("<preset>2560x1440</preset>"));
+
+        // Disabling FPS++ removes only FPS++
+        std::fs::write(cfg_dir.join("settings.xml"), &merged).unwrap();
+        let disabled = set_graphic_pack_enabled_in(
+            &cfg_dir,
+            &data_dir,
+            "00050000101C9500",
+            &listed.packs[0].filename,
+            false,
+        )
+        .unwrap();
+        assert!(!disabled.packs[0].enabled);
+        let xml_after_disable = std::fs::read_to_string(cfg_dir.join("settings.xml")).unwrap();
+        assert!(!xml_after_disable.contains("FPS++/rules.txt"));
+        assert!(xml_after_disable.contains("<preset>2560x1440</preset>"));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

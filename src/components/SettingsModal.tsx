@@ -29,6 +29,7 @@ import { SettingsHeader } from "./settings/SettingsHeader";
 import { SystemStrip } from "./settings/SystemStrip";
 
 export type SettingsTab = "general" | "graphics" | "emulators";
+const SETTINGS_TABS: SettingsTab[] = ["general", "graphics", "emulators"];
 
 /** What the keyboard and the controller ask of the window. */
 export interface SettingsWindow {
@@ -90,9 +91,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToast,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  useDialog(dialogRef);
-
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  useDialog(dialogRef, {
+    onTab: (delta) => {
+      sounds.tick();
+      setActiveTab((prev) => {
+        const idx = SETTINGS_TABS.indexOf(prev);
+        return SETTINGS_TABS[(idx + delta + SETTINGS_TABS.length) % SETTINGS_TABS.length];
+      });
+      return true;
+    },
+  });
   const [draft, setDraft] = useState<MangoConfig>({
     ...config,
     scan_dirs: [...config.scan_dirs],

@@ -41,6 +41,9 @@ const PrepareWizardModal = lazy(() =>
 const RuntimeModal = lazy(() =>
   import("./components/RuntimeModal").then((m) => ({ default: m.RuntimeModal }))
 );
+const SaveSyncPromptModal = lazy(() =>
+  import("./components/SaveSyncPromptModal").then((m) => ({ default: m.SaveSyncPromptModal }))
+);
 const SettingsModal = lazy(() =>
   import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }))
 );
@@ -87,8 +90,10 @@ import type {
   CompletionStatus,
   GameCollection,
   GameEntry,
+  LinuxGameOptions,
   MangoConfig,
   ProgressEvent,
+  SaveSyncStatus,
 } from "./types/mango";
 
 export default function App() {
@@ -133,6 +138,12 @@ export default function App() {
 
   const [progressEv, setProgressEv] = useState<ProgressEvent | null>(null);
   const [progressLogs, setProgressLogs] = useState<string[]>([]);
+  const [syncPrompt, setSyncPrompt] = useState<{
+    game: GameEntry;
+    projectScreen: boolean;
+    status: SaveSyncStatus;
+  } | null>(null);
+  const [syncPromptBusy, setSyncPromptBusy] = useState(false);
 
   const carouselRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -378,6 +389,7 @@ export default function App() {
 
   const {
     handleLaunch,
+    launchNow,
     handleScan,
     handleInstallCatalog,
     handleReinstall,
@@ -409,6 +421,7 @@ export default function App() {
     configRef,
     persistConfig,
     askForRuntime,
+    onSyncPrompt: setSyncPrompt,
   });
 
   useWaiting({ configLoaded, library, handleLaunch, showToast, lang });
@@ -425,6 +438,7 @@ export default function App() {
   const anyModalOpen =
     setup.open ||
     Boolean(runtimeEngine) ||
+    Boolean(syncPrompt) ||
     Boolean(openGroup) ||
     Boolean(detailGame) ||
     Boolean(artworkGame) ||
@@ -496,6 +510,20 @@ export default function App() {
         gameId
       );
       void persistConfig({ ...configRef.current, collections: next });
+    },
+    [persistConfig]
+  );
+
+  const handleChangeLinuxGameOptions = useCallback(
+    (gameId: string, opts: LinuxGameOptions) => {
+      const now = configRef.current;
+      const map = { ...(now.linux_game_options ?? {}) };
+      if (!opts.mangohud && opts.gamescope_fps == null) {
+        delete map[gameId];
+      } else {
+        map[gameId] = opts;
+      }
+      void persistConfig({ ...now, linux_game_options: map });
     },
     [persistConfig]
   );
@@ -965,6 +993,8 @@ export default function App() {
               setSettingsTab("emulators");
               setSettingsOpen(true);
             }}
+            linuxOptions={config.linux_game_options?.[detailGame.id]}
+            onChangeLinuxOptions={(opts) => handleChangeLinuxGameOptions(detailGame.id, opts)}
             onToast={showToast}
           />
         </WindowBoundary>
@@ -1174,6 +1204,37 @@ export default function App() {
 
       {runtimeEngine && (
         <RuntimeModal lang={lang} engine={runtimeEngine} onInstall={installRuntime} onClose={closeRuntime} />
+      )}
+
+      {syncPrompt && (
+        <SaveSyncPromptModal
+          lang={lang}
+          game={syncPrompt.game}
+          status={syncPrompt.status}
+          busy={syncPromptBusy}
+          onPullAndLaunch={async () => {
+            const target = syncPrompt;
+            setSyncPromptBusy(true);
+            try {
+              await api.pullSaveSync(target.game.id);
+              showToast(t(lang, "saves.syncPulled"));
+              setSyncPrompt(null);
+              await launchNow(target.game, target.projectScreen);
+            } catch (e) {
+              showToast(formatBackendError(lang, e));
+            } finally {
+              setSyncPromptBusy(false);
+            }
+          }}
+          onLaunchLocal={() => {
+            const target = syncPrompt;
+            setSyncPrompt(null);
+            void launchNow(target.game, target.projectScreen);
+          }}
+          onCancel={() => {
+            if (!syncPromptBusy) setSyncPrompt(null);
+          }}
+        />
       )}
       </Suspense>
 

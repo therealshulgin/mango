@@ -10,14 +10,16 @@ import type {
   EmulatorSettingsConfig,
   GameCollection,
   GameEntry,
+  LinuxGameOptions,
   UpdateInfo,
 } from "../types/mango";
 import { GameBackupsTab } from "./GameBackupsTab";
+import { GameCemuPacksTab } from "./GameCemuPacksTab";
 import { GameDiagnosticsTab } from "./GameDiagnosticsTab";
 import { GameModsTab } from "./GameModsTab";
 import { AdvancedTab } from "./drawer/AdvancedTab";
 import { DrawerActions } from "./drawer/DrawerActions";
-import { DrawerTabs } from "./drawer/DrawerTabs";
+import { DrawerTabs, visibleDrawerTabs, type DrawerTab } from "./drawer/DrawerTabs";
 import { DrawerTitle } from "./drawer/DrawerTitle";
 import { EmulatorGameTab } from "./drawer/EmulatorGameTab";
 import { IniTab } from "./drawer/IniTab";
@@ -57,6 +59,8 @@ interface GameDetailDrawerProps {
   emulatorSettings: EmulatorSettingsConfig;
   onSaveEmulatorOverrides: (overrides: Record<string, unknown> | null) => Promise<void>;
   onOpenEmulatorSettings: () => void;
+  linuxOptions?: LinuxGameOptions;
+  onChangeLinuxOptions?: (next: LinuxGameOptions) => void;
   onToast: (msg: string) => void;
 }
 
@@ -91,15 +95,30 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   emulatorSettings,
   onSaveEmulatorOverrides,
   onOpenEmulatorSettings,
+  linuxOptions,
+  onChangeLinuxOptions,
   onToast,
 }) => {
   const asideRef = useRef<HTMLElement | null>(null);
-  useDialog(asideRef);
   const emulated = game.adapter === "emulated";
+  const isCemuPacks = emulated && game.platform === "Wii U" && Boolean(game.rom?.game_code);
+  const hasModsOrPacks = Boolean(game.mods_dir) || isCemuPacks;
 
-  const [tab, setTab] = useState<
-    "overview" | "ini" | "mods" | "saves" | "diag" | "paths"
-  >("overview");
+  const [tab, setTab] = useState<DrawerTab>("overview");
+  const availableTabs = visibleDrawerTabs(emulated, hasModsOrPacks, Boolean(game.logs_dir));
+
+  useDialog(asideRef, {
+    onTab: (delta) => {
+      if (availableTabs.length <= 1) return false;
+      sounds.tick();
+      setTab((prev) => {
+        const idx = availableTabs.indexOf(prev);
+        const next = ((idx < 0 ? 0 : idx) + delta + availableTabs.length) % availableTabs.length;
+        return availableTabs[next];
+      });
+      return true;
+    },
+  });
   const [editName, setEditName] = useState(game.name);
   const [editArgs, setEditArgs] = useState(() => formatArgs(game.launch_args));
   const [editRepo, setEditRepo] = useState(game.repo || "");
@@ -217,8 +236,9 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
           <DrawerTabs
             lang={lang}
             emulated={emulated}
-            hasMods={Boolean(game.mods_dir)}
+            hasMods={hasModsOrPacks}
             hasLogs={Boolean(game.logs_dir)}
+            isCemuPacks={isCemuPacks}
             tab={tab}
             setTab={setTab}
           />
@@ -270,9 +290,17 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
               />
             ))}
 
-          {tab === "mods" && (
-            <GameModsTab game={game} lang={lang} onToast={onToast} />
-          )}
+          {tab === "mods" &&
+            (isCemuPacks ? (
+              <GameCemuPacksTab
+                game={game}
+                lang={lang}
+                running={running}
+                onToast={onToast}
+              />
+            ) : (
+              <GameModsTab game={game} lang={lang} onToast={onToast} />
+            ))}
 
           {tab === "saves" && (
             <GameBackupsTab
@@ -300,9 +328,12 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
               editRepo={editRepo}
               setEditRepo={setEditRepo}
               confirmRemove={confirmRemove}
+              linuxOptions={linuxOptions}
+              onChangeLinuxOptions={onChangeLinuxOptions}
               onSaveAdvanced={handleSaveAdvanced}
               onOpenPrepare={onOpenPrepare}
               onRemoveClick={handleRemoveClick}
+              onToast={onToast}
             />
           )}
         </div>

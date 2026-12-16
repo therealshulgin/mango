@@ -1,6 +1,6 @@
 [package]
 name = "mango"
-version = "0.8.0"
+version = "0.8.1"
 license = "MIT"
 description = "Mango — Nintendo Switch & Switch 2 Recomp Library & Updater"
 authors = ["Mango"]

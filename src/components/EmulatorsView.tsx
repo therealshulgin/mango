@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Download,
@@ -8,11 +9,13 @@ import {
   KeyRound,
   Loader2,
   Minus,
+  Package,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
   ShieldAlert,
+  Upload,
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
@@ -39,6 +42,7 @@ import type {
   EmulatorSettingsConfig,
   EmulatorStatus,
   LichiiReleaseInfo,
+  OrphanSwitchAddon,
 } from "../types/mango";
 
 interface EmulatorsViewProps {
@@ -70,6 +74,7 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
       : platforms[0] ?? "N64"
   );
   const [statuses, setStatuses] = useState<EmulatorStatus[]>([]);
+  const [orphanAddons, setOrphanAddons] = useState<OrphanSwitchAddon[]>([]);
   const [engineReleases, setEngineReleases] = useState<
     Partial<Record<Platform, LichiiReleaseInfo>>
   >({});
@@ -106,6 +111,10 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
 
   useEffect(() => {
     loadStatuses();
+    api
+      .listOrphanSwitchAddons()
+      .then(setOrphanAddons)
+      .catch(() => {});
   }, [loadStatuses]);
 
   const commitField = useCallback(
@@ -351,6 +360,45 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
         t(lang, "emu.buildUpdated", {
           engine: "Lichii",
           version: info.latest,
+        })
+      );
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleImportKeys = async () => {
+    sounds.tick();
+    const picked = await api.pickFile(t(lang, "emu.importKeysPick"), ["keys"]);
+    if (!picked) return;
+    setBusyAction("import-keys");
+    try {
+      const refreshed = await api.importSwitchKeys(selected, picked);
+      setStatuses(refreshed);
+      sounds.confirm();
+      onToast(t(lang, "emu.keysImported"));
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleImportFirmware = async () => {
+    sounds.tick();
+    const picked = await api.pickFile(t(lang, "emu.importFirmwarePick"), ["zip"]);
+    if (!picked) return;
+    setBusyAction("import-fw");
+    try {
+      const refreshed = await api.importSwitchFirmware(selected, picked);
+      setStatuses(refreshed);
+      const st = refreshed.find((s) => s.console === selected);
+      sounds.confirm();
+      onToast(
+        t(lang, "emu.firmwareImported", {
+          count: st?.firmware_count ?? 0,
         })
       );
     } catch (e) {
@@ -838,6 +886,50 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
               <button
                 type="button"
                 disabled={busyAction !== null}
+                data-emu-import-keys="true"
+                onClick={() => void handleImportKeys()}
+                className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={
+                  !status.has_keys
+                    ? {
+                        background: "rgba(245,158,11,0.14)",
+                        color: "var(--warning)",
+                        border: "1px solid rgba(245,158,11,0.35)",
+                      }
+                    : {
+                        background: "var(--bg-surface)",
+                        border: "1px solid var(--border-subtle)",
+                      }
+                }
+              >
+                {busyAction === "import-keys" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                <span>{t(lang, "emu.importKeys")}</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                data-emu-import-firmware="true"
+                onClick={() => void handleImportFirmware()}
+                className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                {busyAction === "import-fw" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Package className="w-3.5 h-3.5" />
+                )}
+                <span>{t(lang, "emu.importFirmware")}</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
                 onClick={handleSyncKeys}
                 className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 style={{
@@ -858,9 +950,9 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
                   onClick={() => handleOpenFolder("keys")}
                   className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   style={{
-                    background: "rgba(245,158,11,0.14)",
-                    color: "var(--warning)",
-                    border: "1px solid rgba(245,158,11,0.35)",
+                    background: "var(--bg-surface)",
+                    color: "var(--text-secondary)",
+                    border: "1px solid var(--border-subtle)",
                   }}
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
@@ -909,6 +1001,51 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Soft warning for orphan Switch updates / DLCs whose base game is missing */}
+      {isSwitch &&
+        (() => {
+          const matching = orphanAddons.filter((a) => a.platform === selected);
+          if (matching.length === 0) return null;
+          return (
+            <div
+              data-emu-orphan-addons="true"
+              className="rounded-2xl px-4 py-3 space-y-1.5"
+              style={{
+                background: "rgba(245, 158, 11, 0.09)",
+                border: "1px solid rgba(245, 158, 11, 0.32)",
+              }}
+            >
+              <div className="text-xs font-bold flex items-center gap-1.5 text-[var(--warning)]">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{t(lang, "emu.orphanAddonsTitle", { count: matching.length })}</span>
+              </div>
+              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                {t(lang, "emu.orphanAddonsDesc")}
+              </p>
+              <div className="space-y-1 pt-0.5">
+                {matching.slice(0, 5).map((item) => (
+                  <div
+                    key={item.path}
+                    className="text-[11px] flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl"
+                    style={{ background: "var(--bg-surface)" }}
+                  >
+                    <span className="truncate font-semibold" title={item.file_name}>
+                      {item.known_title || item.file_name}
+                    </span>
+                    <span
+                      className="text-[10px] font-mono shrink-0"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      {item.kind === "update" ? t(lang, "drawer.switchUpdateTag") : "DLC"} ·{" "}
+                      {item.base_title_id}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Optional custom executable picker for Switch 1 (Eden) / Switch 2 (Lichii) */}
       {isSwitch && (

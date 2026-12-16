@@ -31,6 +31,7 @@ mod save_sync;
 mod scanner;
 mod screenshots;
 mod self_update;
+mod sessions;
 mod steam_shortcut;
 mod system;
 mod updater;
@@ -243,12 +244,19 @@ pub fn run() {
             commands::emulation::save_emulator_settings,
             commands::emulation::set_game_emulator_overrides,
             commands::emulation::sync_switch_keys,
+            commands::emulation::import_switch_keys,
+            commands::emulation::import_switch_firmware,
+            commands::emulation::list_cemu_graphic_packs,
+            commands::emulation::set_cemu_graphic_pack_enabled,
+            commands::emulation::list_orphan_switch_addons,
+            commands::emulation::test_proton_launch,
             commands::emulation::check_emulator_update,
             commands::emulation::update_lichii_engine,
             commands::emulation::get_game_storage_info,
             commands::emulation::clear_game_shader_cache,
             commands::emulation::open_emulator_folder,
             commands::emulation::get_linux_environment,
+            commands::library::list_play_sessions,
             commands::self_update::check_mango_update,
             commands::self_update::install_mango_update,
             commands::self_update::restart_mango,

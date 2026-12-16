@@ -9,6 +9,7 @@ import type {
   GameEntry,
   MangoConfig,
   ProgressEvent,
+  SaveSyncStatus,
 } from "../types/mango";
 import { usePreparation, wasStopped, type Preparation } from "./usePreparation";
 import type { AskForRuntime } from "./useRuntime";
@@ -36,6 +37,11 @@ interface UseLibraryActionsParams {
   configRef: React.RefObject<MangoConfig>;
   persistConfig: PersistConfig;
   askForRuntime: AskForRuntime;
+  onSyncPrompt?: (pending: {
+    game: GameEntry;
+    projectScreen: boolean;
+    status: SaveSyncStatus;
+  }) => void;
 }
 
 /**
@@ -63,6 +69,7 @@ export function useLibraryActions({
   configRef,
   persistConfig,
   askForRuntime,
+  onSyncPrompt,
 }: UseLibraryActionsParams) {
   const handleScan = useCallback(async () => {
     sounds.tick();
@@ -80,6 +87,31 @@ export function useLibraryActions({
     }
   }, [configRef, lang, showToast, runAutoFetchArtwork, setScanning, updateLib]);
 
+  const launchNow = useCallback(
+    async (game: GameEntry, projectScreen = false) => {
+      if (runningIds.has(game.id) || launchingRef.current.has(game.id)) {
+        return;
+      }
+      launchingRef.current.add(game.id);
+      sounds.launch();
+      try {
+        await api.launchGame(game.id, projectScreen);
+      } catch (e) {
+        // Once what its emulator lacks is installed, the game starts
+        if (!askForRuntime(e, () => void launchNow(game, projectScreen))) {
+          showToast(formatBackendError(lang, e));
+        }
+      } finally {
+        const timerId = window.setTimeout(() => {
+          launchingRef.current.delete(game.id);
+          launchTimersRef.current.delete(timerId);
+        }, 600);
+        launchTimersRef.current.add(timerId);
+      }
+    },
+    [askForRuntime, lang, launchTimersRef, launchingRef, runningIds, showToast]
+  );
+
   const handleLaunch = useCallback(
     async (game: GameEntry, projectScreen = false) => {
       if (game.missing_files) {
@@ -96,32 +128,28 @@ export function useLibraryActions({
       if (runningIds.has(game.id) || launchingRef.current.has(game.id)) {
         return;
       }
-      launchingRef.current.add(game.id);
-      sounds.launch();
-      try {
-        await api.launchGame(game.id, projectScreen);
-      } catch (e) {
-        // Once what its emulator lacks is installed, the game starts
-        if (!askForRuntime(e, () => void handleLaunch(game, projectScreen))) {
-          showToast(formatBackendError(lang, e));
+      if (
+        onSyncPrompt &&
+        Boolean(configRef.current.save_sync_dir?.trim()) &&
+        Boolean(game.saves_dir)
+      ) {
+        const status = await api.getSaveSyncStatus(game.id).catch(() => null);
+        if (status?.configured && status.remote_exists && status.remote_newer) {
+          sounds.confirm();
+          onSyncPrompt({ game, projectScreen, status });
+          return;
         }
-      } finally {
-        const timerId = window.setTimeout(() => {
-          launchingRef.current.delete(game.id);
-          launchTimersRef.current.delete(timerId);
-        }, 600);
-        launchTimersRef.current.add(timerId);
       }
+      await launchNow(game, projectScreen);
     },
     [
-      askForRuntime,
-      lang,
-      launchTimersRef,
+      configRef,
+      launchNow,
       launchingRef,
+      onSyncPrompt,
       runningIds,
       setDetailGameId,
       setPrepareGameId,
-      showToast,
     ]
   );
 
@@ -498,6 +526,7 @@ export function useLibraryActions({
 
   return {
     handleLaunch,
+    launchNow,
     handleScan,
     handleInstallCatalog,
     handleReinstall,

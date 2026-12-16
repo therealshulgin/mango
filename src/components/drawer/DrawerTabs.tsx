@@ -4,11 +4,28 @@ import { sounds } from "../../lib/sounds";
 
 export type DrawerTab = "overview" | "ini" | "mods" | "saves" | "diag" | "paths";
 
+export function visibleDrawerTabs(
+  emulated: boolean,
+  hasMods: boolean,
+  hasLogs: boolean
+): DrawerTab[] {
+  const all: DrawerTab[] = ["overview", "ini", "mods", "saves", "diag", "paths"];
+  return all.filter((id) => {
+    if (!emulated) return true;
+    if (id === "overview" || id === "ini" || id === "saves" || id === "paths") return true;
+    if (id === "mods") return hasMods;
+    if (id === "diag") return hasLogs;
+    return false;
+  });
+}
+
 interface DrawerTabsProps {
   lang: Lang;
   emulated: boolean;
   hasMods?: boolean;
   hasLogs?: boolean;
+  /** True when the mods tab represents Wii U Cemu Graphic Packs. */
+  isCemuPacks?: boolean;
   tab: DrawerTab;
   setTab: React.Dispatch<React.SetStateAction<DrawerTab>>;
 }
@@ -19,49 +36,42 @@ export const DrawerTabs: React.FC<DrawerTabsProps> = ({
   emulated,
   hasMods = false,
   hasLogs = false,
+  isCemuPacks = false,
   tab,
   setTab,
-}) => (
-  <div className="flex flex-wrap gap-1 mt-4">
-    {[
-      { id: "overview", label: t(lang, "drawer.tabOverview") },
-      { id: "ini", label: t(lang, emulated ? "drawer.tabOptions" : "drawer.tabIni") },
-      { id: "mods", label: t(lang, "drawer.tabMods") },
-      { id: "saves", label: t(lang, "drawer.tabSaves") },
-      { id: "diag", label: t(lang, "drawer.tabDiag") },
-      { id: "paths", label: t(lang, "drawer.tabAdvanced") },
-    ]
-      .filter((tb) => {
-        if (!emulated) return true;
-        if (["overview", "ini", "saves", "paths"].includes(tb.id)) return true;
-        if (tb.id === "mods") return hasMods;
-        if (tb.id === "diag") return hasLogs;
-        return false;
-      })
-      .map((tb) => (
-      <button
-        key={tb.id}
-        onClick={() => {
-          sounds.tick();
-          setTab(
-            tb.id as
-              | "overview"
-              | "ini"
-              | "mods"
-              | "saves"
-              | "diag"
-              | "paths"
-          );
-        }}
-        className="px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer"
-        style={
-          tab === tb.id
-            ? { background: "var(--text-primary)", color: "var(--bg-canvas)" }
-            : { color: "var(--text-secondary)" }
-        }
-      >
-        {tb.label}
-      </button>
-    ))}
-  </div>
-);
+}) => {
+  const allowed = new Set(visibleDrawerTabs(emulated, hasMods, hasLogs));
+  const labels: Record<DrawerTab, string> = {
+    overview: t(lang, "drawer.tabOverview"),
+    ini: t(lang, emulated ? "drawer.tabOptions" : "drawer.tabIni"),
+    mods: t(lang, isCemuPacks ? "drawer.tabGraphicPacks" : "drawer.tabMods"),
+    saves: t(lang, "drawer.tabSaves"),
+    diag: t(lang, "drawer.tabDiag"),
+    paths: t(lang, "drawer.tabAdvanced"),
+  };
+  return (
+    <div className="flex flex-wrap gap-1 mt-4">
+      {(["overview", "ini", "mods", "saves", "diag", "paths"] as DrawerTab[])
+        .filter((id) => allowed.has(id))
+        .map((id) => (
+          <button
+            key={id}
+            type="button"
+            data-drawer-tab={id}
+            onClick={() => {
+              sounds.tick();
+              setTab(id);
+            }}
+            className="px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer"
+            style={
+              tab === id
+                ? { background: "var(--text-primary)", color: "var(--bg-canvas)" }
+                : { color: "var(--text-secondary)" }
+            }
+          >
+            {labels[id]}
+          </button>
+        ))}
+    </div>
+  );
+};

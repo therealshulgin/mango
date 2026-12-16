@@ -1,12 +1,14 @@
 //! The emulators, as the settings and the games ask for them.
 
-use crate::guards::lock_recover;
+use crate::guards::{ensure_game_and_engine_idle, lock_recover};
 use crate::launcher::AppState;
 use crate::models::{
-    EmulatorSettingsConfig, EmulatorStatus, GameEntry, LichiiReleaseInfo, LinuxEnvironment,
+    CemuGraphicPacksResponse, EmulatorSettingsConfig, EmulatorStatus, GameEntry, LichiiReleaseInfo,
+    LinuxEnvironment, OrphanSwitchAddon, ProtonTestResult,
 };
 use crate::{config, emulation};
 use serde_json::Value;
+use std::path::PathBuf;
 use tauri::{AppHandle, State};
 
 /// Installs a console's emulator when the player turns it on, so the first game starts at once.
@@ -211,6 +213,250 @@ pub async fn get_linux_environment() -> Result<LinuxEnvironment, String> {
         in_gamescope: crate::system::in_gamescope(),
         is_steam_deck: crate::system::is_steam_deck(),
         protons: crate::launcher::proton::detect_protons(),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+fn switch_target_user_dir(
+    cfg: &crate::models::MangoConfig,
+    console: &str,
+) -> Result<(PathBuf, Option<PathBuf>), String> {
+    let (primary, sibling) = match console {
+        "Switch 2" => (
+            (
+                "Switch 2",
+                &emulation::engine::LICHII,
+                cfg.emulator_settings.lichii.custom_exe.as_deref(),
+            ),
+            (
+                "Switch",
+                &emulation::engine::EDEN,
+                cfg.emulator_settings.eden.custom_exe.as_deref(),
+            ),
+        ),
+        "Switch" => (
+            (
+                "Switch",
+                &emulation::engine::EDEN,
+                cfg.emulator_settings.eden.custom_exe.as_deref(),
+            ),
+            (
+                "Switch 2",
+                &emulation::engine::LICHII,
+                cfg.emulator_settings.lichii.custom_exe.as_deref(),
+            ),
+        ),
+        _ => return Err(format!("EMU_ENGINE_FAILED|{console}")),
+    };
+    let p_dir = emulation::engine::engine_dir(primary.1);
+    let p_custom = emulation::engine::resolve_custom_exe(primary.2);
+    let p_user = emulation::switch_user_dir(primary.0, p_custom.as_deref(), &p_dir);
+
+    let s_dir = emulation::engine::engine_dir(sibling.1);
+    let s_custom = emulation::engine::resolve_custom_exe(sibling.2);
+    let s_user = (s_custom.is_some() || s_dir.is_dir())
+        .then(|| emulation::switch_user_dir(sibling.0, s_custom.as_deref(), &s_dir));
+    Ok((p_user, s_user))
+}
+
+fn ensure_no_switch_running(state: &AppState) -> Result<(), String> {
+    let switch_ids: Vec<String> = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .filter(|g| {
+                g.adapter == crate::models::AdapterKind::Emulated
+                    && (g.platform == "Switch" || g.platform == "Switch 2")
+            })
+            .map(|g| g.id.clone())
+            .collect()
+    };
+    let running = lock_recover(&state.running);
+    if switch_ids.iter().any(|id| running.contains_key(id)) {
+        return Err("GAME_RUNNING".into());
+    }
+    Ok(())
+}
+
+/// Imports a player-selected `prod.keys` (or `title.keys`) file into the selected Switch emulator
+/// and mirrors it to the sibling Switch engine if installed and missing keys.
+#[tauri::command]
+pub async fn import_switch_keys(
+    state: State<'_, AppState>,
+    console: String,
+    source_path: String,
+) -> Result<Vec<EmulatorStatus>, String> {
+    ensure_no_switch_running(&state)?;
+    let _lock = emulation::ENGINE_LOCK.lock().await;
+    let cfg = lock_recover(&state.config).clone();
+    let (primary_user, sibling_user) = switch_target_user_dir(&cfg, &console)?;
+    let src = PathBuf::from(source_path);
+    tokio::task::spawn_blocking(move || {
+        emulation::switch_ini::import_keys_file(&src, &primary_user)?;
+        if let Some(sib) = sibling_user {
+            if !emulation::switch_ini::has_keys(&sib) {
+                let _ = emulation::switch_ini::import_keys_file(&src, &sib);
+            }
+        }
+        Ok::<Vec<EmulatorStatus>, String>(emulation::list_emulator_statuses())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Imports a Switch firmware `.zip` archive or `.nca` directory into the selected Switch emulator.
+#[tauri::command]
+pub async fn import_switch_firmware(
+    state: State<'_, AppState>,
+    console: String,
+    source_path: String,
+) -> Result<Vec<EmulatorStatus>, String> {
+    ensure_no_switch_running(&state)?;
+    let _lock = emulation::ENGINE_LOCK.lock().await;
+    let cfg = lock_recover(&state.config).clone();
+    let (primary_user, _) = switch_target_user_dir(&cfg, &console)?;
+    let src = PathBuf::from(source_path);
+    tokio::task::spawn_blocking(move || {
+        emulation::switch_ini::import_firmware_source(&src, &primary_user)?;
+        Ok::<Vec<EmulatorStatus>, String>(emulation::list_emulator_statuses())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Lists all Cemu Graphic Packs matching the Wii U game's Title ID.
+#[tauri::command]
+pub async fn list_cemu_graphic_packs(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<CemuGraphicPacksResponse, String> {
+    let title_id = {
+        let lib = lock_recover(&state.library);
+        let game = lib
+            .iter()
+            .find(|g| g.id == game_id)
+            .ok_or("GAME_NOT_FOUND")?;
+        game.rom
+            .as_ref()
+            .map(|r| r.game_code.clone())
+            .filter(|s| !s.is_empty())
+            .ok_or("INVALID_REQUEST")?
+    };
+    tokio::task::spawn_blocking(move || {
+        let (cfg_dir, data_dir) = emulation::cemu_dirs();
+        emulation::cemu::list_graphic_packs_in(&cfg_dir, &data_dir, &title_id)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Toggles one Cemu Graphic Pack inside Cemu's `settings.xml` while the Wii U engine is idle.
+#[tauri::command]
+pub async fn set_cemu_graphic_pack_enabled(
+    state: State<'_, AppState>,
+    game_id: String,
+    filename: String,
+    enabled: bool,
+) -> Result<CemuGraphicPacksResponse, String> {
+    let (game, _guards) = ensure_game_and_engine_idle(&state, &game_id)?;
+    let title_id = game
+        .rom
+        .as_ref()
+        .map(|r| r.game_code.clone())
+        .filter(|s| !s.is_empty())
+        .ok_or("INVALID_REQUEST")?;
+    let _lock = emulation::ENGINE_LOCK.lock().await;
+    tokio::task::spawn_blocking(move || {
+        let (cfg_dir, data_dir) = emulation::cemu_dirs();
+        emulation::cemu::set_graphic_pack_enabled_in(
+            &cfg_dir,
+            &data_dir,
+            &title_id,
+            &filename,
+            enabled,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Scans configured dump folders for Switch 1 / Switch 2 Update or DLC dumps missing their base game.
+#[tauri::command]
+pub async fn list_orphan_switch_addons(
+    state: State<'_, AppState>,
+) -> Result<Vec<OrphanSwitchAddon>, String> {
+    let dump_dirs = lock_recover(&state.config).dump_dirs.clone();
+    tokio::task::spawn_blocking(move || emulation::library::find_orphan_switch_addons(&dump_dirs))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Diagnostic dry-check verifying Proton readiness for a Windows-only recomp on Linux / Steam Deck.
+#[tauri::command]
+pub async fn test_proton_launch(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<ProtonTestResult, String> {
+    let (exe_path, preferred) = {
+        let cfg = lock_recover(&state.config).clone();
+        let lib = lock_recover(&state.library);
+        let game = lib
+            .iter()
+            .find(|g| g.id == game_id)
+            .ok_or("GAME_NOT_FOUND")?;
+        (PathBuf::from(&game.exe_path), cfg.proton_path)
+    };
+    tokio::task::spawn_blocking(move || {
+        let is_pe = crate::launcher::proton::is_windows_pe(&exe_path);
+        let prefix = crate::launcher::proton::prefix_dir(&config::app_data_dir(), &game_id);
+        let protons = crate::launcher::proton::detect_protons();
+        let picked = crate::launcher::proton::pick_runtime(preferred.as_deref(), &protons);
+        if !exe_path.is_file() {
+            return ProtonTestResult {
+                ok: false,
+                is_windows_pe: is_pe,
+                runtime_name: picked.as_ref().map(|r| r.name.clone()),
+                runtime_path: picked.as_ref().map(|r| r.proton_script.clone()),
+                prefix_dir: prefix.to_string_lossy().into_owned(),
+                detail: "executable_missing".into(),
+            };
+        }
+        if !is_pe {
+            return ProtonTestResult {
+                ok: true,
+                is_windows_pe: false,
+                runtime_name: picked.as_ref().map(|r| r.name.clone()),
+                runtime_path: picked.as_ref().map(|r| r.proton_script.clone()),
+                prefix_dir: prefix.to_string_lossy().into_owned(),
+                detail: "native_binary".into(),
+            };
+        }
+        let Some(rt) = picked else {
+            return ProtonTestResult {
+                ok: false,
+                is_windows_pe: true,
+                runtime_name: None,
+                runtime_path: None,
+                prefix_dir: prefix.to_string_lossy().into_owned(),
+                detail: "proton_not_found".into(),
+            };
+        };
+        let script_exists = PathBuf::from(&rt.proton_script).is_file();
+        let prefix_writable = std::fs::create_dir_all(&prefix).is_ok();
+        ProtonTestResult {
+            ok: script_exists && prefix_writable,
+            is_windows_pe: true,
+            runtime_name: Some(rt.name),
+            runtime_path: Some(rt.proton_script),
+            prefix_dir: prefix.to_string_lossy().into_owned(),
+            detail: if !script_exists {
+                "proton_script_missing".into()
+            } else if !prefix_writable {
+                "prefix_not_writable".into()
+            } else {
+                "ready".into()
+            },
+        }
     })
     .await
     .map_err(|e| e.to_string())

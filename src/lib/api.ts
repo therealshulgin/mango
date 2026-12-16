@@ -15,6 +15,7 @@ import type {
   AutoFetchResult,
   CatalogItemStatus,
   CatalogResponse,
+  CemuGraphicPacksResponse,
   CompletionStatus,
   DiscoveredFolder,
   DumpCandidate,
@@ -34,9 +35,12 @@ import type {
   MangoConfig,
   MangoUpdate,
   ModListResponse,
+  OrphanSwitchAddon,
+  PlaySession,
   ProfileExportResult,
   ProfileImportResult,
   ProgressEvent,
+  ProtonTestResult,
   RuntimeDeployResult,
   RuntimeOverview,
   SaveBackupInfo,
@@ -140,6 +144,23 @@ export const api = {
     overrides: Record<string, unknown> | null
   ) => invoke<GameEntry[]>("set_game_emulator_overrides", { gameId, overrides }),
   syncSwitchKeys: () => invoke<EmulatorStatus[]>("sync_switch_keys"),
+  importSwitchKeys: (console: string, sourcePath: string) =>
+    invoke<EmulatorStatus[]>("import_switch_keys", { console, sourcePath }),
+  importSwitchFirmware: (console: string, sourcePath: string) =>
+    invoke<EmulatorStatus[]>("import_switch_firmware", { console, sourcePath }),
+  listCemuGraphicPacks: (gameId: string) =>
+    invoke<CemuGraphicPacksResponse>("list_cemu_graphic_packs", { gameId }),
+  setCemuGraphicPackEnabled: (gameId: string, filename: string, enabled: boolean) =>
+    invoke<CemuGraphicPacksResponse>("set_cemu_graphic_pack_enabled", {
+      gameId,
+      filename,
+      enabled,
+    }),
+  listOrphanSwitchAddons: () =>
+    invoke<OrphanSwitchAddon[]>("list_orphan_switch_addons"),
+  testProtonLaunch: (gameId: string) =>
+    invoke<ProtonTestResult>("test_proton_launch", { gameId }),
+  listPlaySessions: () => invoke<PlaySession[]>("list_play_sessions"),
   checkEmulatorUpdate: (console: string) =>
     invoke<LichiiReleaseInfo>("check_emulator_update", { console }),
   updateLichiiEngine: () => invoke<LichiiReleaseInfo>("update_lichii_engine"),

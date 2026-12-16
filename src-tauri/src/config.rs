@@ -99,6 +99,11 @@ fn library_path() -> PathBuf {
     app_data_dir().join("library.json")
 }
 
+/// Local play session history (100% local, used by the Activity Log period filter & charts).
+pub fn sessions_path() -> PathBuf {
+    app_data_dir().join("sessions.json")
+}
+
 /// Where new recomps go until the player chooses a folder.
 pub fn default_install_dir() -> PathBuf {
     let no_home = if cfg!(windows) { r"C:\" } else { "/" };
@@ -188,6 +193,7 @@ pub fn default_config() -> MangoConfig {
         save_sync_auto: false,
         custom_graphics_presets: Vec::new(),
         offline_mode: false,
+        linux_game_options: std::collections::HashMap::new(),
     }
 }
 

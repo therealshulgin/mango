@@ -282,9 +282,24 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
                     : t(lang, "saves.syncNoRemote")}
             </span>
           </div>
-          {syncStatus.remote_exists && syncStatus.remote_updated_at && (
-            <div className="text-[11px] tabular-nums" style={{ color: "var(--text-muted)" }}>
-              {formatDate(syncStatus.remote_updated_at)} · {formatBytes(syncStatus.remote_size_bytes, lang)}
+          {(syncStatus.remote_updated_at || syncStatus.local_updated_at) && (
+            <div
+              className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] tabular-nums"
+              style={{ color: "var(--text-muted)" }}
+            >
+              {syncStatus.remote_exists && syncStatus.remote_updated_at && (
+                <div>
+                  <span className="font-semibold">{t(lang, "saves.syncRemoteLabel")}: </span>
+                  {formatDate(syncStatus.remote_updated_at)} ·{" "}
+                  {formatBytes(syncStatus.remote_size_bytes, lang)}
+                </div>
+              )}
+              {syncStatus.local_updated_at && (
+                <div>
+                  <span className="font-semibold">{t(lang, "saves.syncLocalLabel")}: </span>
+                  {formatDate(syncStatus.local_updated_at)}
+                </div>
+              )}
             </div>
           )}
           <div className="flex gap-2">

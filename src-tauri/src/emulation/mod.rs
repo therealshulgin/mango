@@ -227,6 +227,23 @@ fn switch_app_name(console: &str) -> &'static str {
 /// Unified Switch `user/` resolver for Lichii & Eden:
 /// - For a local writable non-AppImage `custom_exe`, targets `<custom_dir>/user` (even before the
 ///   folder is created) so portable mode activates on first run and matches `scan_with_roms`.
+/// Resolves Cemu's `(config_dir, data_dir)` on the active OS (portable on Windows, XDG or Flatpak on Linux).
+pub fn cemu_dirs() -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = engine::engine_dir(&engine::CEMU);
+    #[cfg(windows)]
+    {
+        cemu::config_and_data_dirs(&dir, false)
+    }
+    #[cfg(not(windows))]
+    {
+        let is_flatpak = matches!(
+            linux_engines::detect_linux_engine(library::WIIU.platform, None, None),
+            Some(linux_engines::LinuxEngineCommand::Flatpak { .. })
+        );
+        cemu::config_and_data_dirs(&dir, is_flatpak)
+    }
+}
+
 /// - For an AppImage or read-only Linux system binary (`/usr/bin/eden`), targets the real XDG
 ///   application data directory instead of an unused `engines/*/user`.
 /// - Otherwise uses Mango's managed `<engine_dir>/user`.
@@ -418,14 +435,19 @@ pub async fn apply_settings_to_installed(
             cemu::config_and_data_dirs(&dir, is_fp).0
         });
         if let Some(cfg_dir) = cemu_cfg_dir {
-            let xml = cemu::settings_with_options(
-                &display,
-                &screen,
-                language,
-                &config.emulator_settings.cemu,
-                &config.global_graphics,
+            let settings_file = cfg_dir.join("settings.xml");
+            let existing = std::fs::read_to_string(&settings_file).ok();
+            let xml = cemu::preserve_graphic_packs(
+                cemu::settings_with_options(
+                    &display,
+                    &screen,
+                    language,
+                    &config.emulator_settings.cemu,
+                    &config.global_graphics,
+                ),
+                existing.as_deref(),
             );
-            write_atomic(&cfg_dir.join("settings.xml"), xml.as_bytes())?;
+            write_atomic(&settings_file, xml.as_bytes())?;
             updated.push(library::WIIU.platform.to_string());
         }
     }
@@ -829,8 +851,13 @@ async fn prepare_wiiu(
             None => drop(std::fs::remove_file(profiles.join(name))),
         }
     }
-    let xml = cemu::settings_with_options(display, screen, language, cfg, global);
-    write_atomic(&cfg_dir.join("settings.xml"), xml.as_bytes())?;
+    let settings_file = cfg_dir.join("settings.xml");
+    let existing = std::fs::read_to_string(&settings_file).ok();
+    let xml = cemu::preserve_graphic_packs(
+        cemu::settings_with_options(display, screen, language, cfg, global),
+        existing.as_deref(),
+    );
+    write_atomic(&settings_file, xml.as_bytes())?;
     let fullscreen = cemu::is_fullscreen(cfg, display);
     let mut launch_args = prefix_args;
     launch_args.extend(cemu::launch_args(&rom.path, fullscreen));

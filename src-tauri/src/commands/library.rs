@@ -470,6 +470,14 @@ pub async fn import_profile(
     })
 }
 
+/// Returns all locally recorded play sessions from `sessions.json`.
+#[tauri::command]
+pub async fn list_play_sessions() -> Result<Vec<crate::models::PlaySession>, String> {
+    tokio::task::spawn_blocking(crate::sessions::load_sessions)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -999,6 +999,158 @@ fn sync_firmware_from_dump_dirs(dump_dirs: &[String], dest_fw: &Path) {
     }
 }
 
+/// Imports a player-selected `prod.keys` (or `title.keys`) file into `dest_user/keys/`, also
+/// copying a sibling `title.keys` when present next to `prod.keys`. Refuses symlinks and invalid files.
+pub(crate) fn import_keys_file(source: &Path, dest_user: &Path) -> Result<usize, String> {
+    const MAX_KEYS_BYTES: u64 = 1024 * 1024; // 1 MiB
+    let meta = fs::symlink_metadata(source).map_err(|_| "FILE_NOT_FOUND".to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    if meta.len() == 0 || meta.len() > MAX_KEYS_BYTES {
+        return Err("INVALID_REQUEST".into());
+    }
+    let ext_ok = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("keys"));
+    if !ext_ok {
+        return Err("INVALID_REQUEST".into());
+    }
+    let bytes = fs::read(source)
+        .map_err(|e| format!("FILE_READ_FAILED|{}|{e}", source.display()))?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| "INVALID_REQUEST".to_string())?;
+    let looks_valid = text.lines().any(|line| {
+        let trimmed = line.trim();
+        !trimmed.is_empty() && !trimmed.starts_with('#') && trimmed.contains('=')
+    });
+    if !looks_valid {
+        return Err("INVALID_REQUEST".into());
+    }
+
+    let is_title = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("title.keys"));
+    let target_name = if is_title { "title.keys" } else { "prod.keys" };
+    let dst_dir = keys_dir(dest_user);
+    crate::config::write_atomic(&dst_dir.join(target_name), &bytes)?;
+    let mut imported = 1usize;
+
+    if !is_title {
+        if let Some(sibling) = source.parent().map(|p| p.join("title.keys")) {
+            if let Ok(sm) = fs::symlink_metadata(&sibling) {
+                if !sm.file_type().is_symlink() && sm.is_file() && sm.len() > 0 && sm.len() <= MAX_KEYS_BYTES {
+                    if let Ok(title_bytes) = fs::read(&sibling) {
+                        if crate::config::write_atomic(&dst_dir.join("title.keys"), &title_bytes).is_ok() {
+                            imported += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(imported)
+}
+
+/// Imports a Switch firmware `.zip` archive or extracted `.nca` directory into `dest_user`'s
+/// registered firmware folder via atomic staging, returning the number of `.nca` files installed.
+pub(crate) fn import_firmware_source(source: &Path, dest_user: &Path) -> Result<usize, String> {
+    const MAX_FIRMWARE_FILES: usize = 2_000;
+    const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+    let meta = fs::symlink_metadata(source).map_err(|_| "FILE_NOT_FOUND".to_string())?;
+    if meta.file_type().is_symlink() {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+
+    let dest_fw = firmware_dir(dest_user);
+    let parent = dest_fw
+        .parent()
+        .ok_or_else(|| format!("PATH_INVALID|{}", dest_fw.display()))?;
+    fs::create_dir_all(parent)
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", parent.display()))?;
+
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let staging = parent.join(format!(".fw-stage-{nonce}"));
+    fs::create_dir_all(&staging)
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", staging.display()))?;
+
+    let staged_ok = if meta.is_file() {
+        let is_zip = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+        if !is_zip {
+            let _ = fs::remove_dir_all(&staging);
+            return Err("ZIP_INVALID".into());
+        }
+        extract_firmware_zip(source, &staging)
+    } else if meta.is_dir() {
+        let mut total = 0u64;
+        let mut copied = 0usize;
+        let mut ok = true;
+        if let Ok(entries) = fs::read_dir(source) {
+            for entry in entries.flatten() {
+                if copied >= MAX_FIRMWARE_FILES {
+                    ok = false;
+                    break;
+                }
+                let p = entry.path();
+                let Ok(em) = fs::symlink_metadata(&p) else {
+                    continue;
+                };
+                if em.file_type().is_symlink() || !em.is_file() {
+                    continue;
+                }
+                let fname = entry.file_name().to_string_lossy().into_owned();
+                if !is_safe_nca_filename(&fname) {
+                    continue;
+                }
+                if total.saturating_add(em.len()) > MAX_TOTAL_BYTES {
+                    ok = false;
+                    break;
+                }
+                if fs::copy(&p, staging.join(&fname)).is_ok() {
+                    total = total.saturating_add(em.len());
+                    copied += 1;
+                }
+            }
+        }
+        ok && copied >= 20
+    } else {
+        false
+    };
+
+    if !staged_ok {
+        let _ = fs::remove_dir_all(&staging);
+        return Err("INVALID_REQUEST".into());
+    }
+
+    let count = fs::read_dir(&staging)
+        .ok()
+        .map(|entries| entries.flatten().count())
+        .unwrap_or(0);
+    let aside = parent.join(format!(".fw-old-{nonce}"));
+    let had_old = dest_fw.exists();
+    if had_old {
+        if let Err(e) = fs::rename(&dest_fw, &aside) {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(format!("FILE_IN_USE|{}|{e}", dest_fw.display()));
+        }
+    }
+    if let Err(e) = fs::rename(&staging, &dest_fw) {
+        if had_old {
+            let _ = fs::rename(&aside, &dest_fw);
+        }
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!("FILE_WRITE_FAILED|{}|{e}", dest_fw.display()));
+    }
+    if had_old {
+        let _ = fs::remove_dir_all(&aside);
+    }
+    Ok(count)
+}
+
 fn copy_dir_shallow(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)?.flatten() {
@@ -1164,6 +1316,69 @@ mod tests {
         write_game_dirs(&mut ini, &[dumps.to_string_lossy().into_owned()]);
         assert_eq!(ini.get("UI", "Paths\\gamedirs\\size").as_deref(), Some("1"));
         assert_eq!(ini.get("UI", "Paths\\gamedirs\\1\\deep_scan").as_deref(), Some("true"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_keys_and_firmware_validate_and_swap_atomically() {
+        use std::io::Write;
+
+        let root = std::env::temp_dir().join(format!("mango-sw-import-{}", uuid::Uuid::new_v4()));
+        let src_dir = root.join("src");
+        let user_dir = root.join("user");
+        fs::create_dir_all(&src_dir).unwrap();
+
+        // Reject invalid extension & malformed keys
+        let bad_ext = src_dir.join("prod.txt");
+        fs::write(&bad_ext, b"master_key_00 = 00").unwrap();
+        assert_eq!(import_keys_file(&bad_ext, &user_dir).unwrap_err(), "INVALID_REQUEST");
+
+        let bad_body = src_dir.join("empty.keys");
+        fs::write(&bad_body, b"# comment only\n").unwrap();
+        assert_eq!(import_keys_file(&bad_body, &user_dir).unwrap_err(), "INVALID_REQUEST");
+
+        // Valid prod.keys + sibling title.keys both imported
+        let prod = src_dir.join("prod.keys");
+        let title = src_dir.join("title.keys");
+        fs::write(&prod, b"master_key_00 = 11223344\n").unwrap();
+        fs::write(&title, b"010015100b5140000000000000000000 = aabbccdd\n").unwrap();
+        assert_eq!(import_keys_file(&prod, &user_dir).unwrap(), 2);
+        assert!(has_keys(&user_dir));
+        assert!(keys_dir(&user_dir).join("title.keys").is_file());
+
+        // Valid firmware .zip (>= 20 NCAs) installs atomically
+        let good_zip = src_dir.join("Firmware_20.0.1.zip");
+        {
+            let file = fs::File::create(&good_zip).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            for i in 0..24 {
+                zip.start_file(format!("{i:032x}.nca"), opts).unwrap();
+                zip.write_all(b"nca-data").unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        assert_eq!(import_firmware_source(&good_zip, &user_dir).unwrap(), 24);
+        assert_eq!(firmware_count(&user_dir), 24);
+
+        // Invalid firmware .zip (< 20 NCAs) is rejected without clobbering existing firmware
+        let small_zip = src_dir.join("small.zip");
+        {
+            let file = fs::File::create(&small_zip).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            for i in 0..5 {
+                zip.start_file(format!("{i:032x}.nca"), opts).unwrap();
+                zip.write_all(b"nca").unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        assert_eq!(
+            import_firmware_source(&small_zip, &user_dir).unwrap_err(),
+            "INVALID_REQUEST"
+        );
+        assert_eq!(firmware_count(&user_dir), 24, "existing firmware kept intact");
 
         let _ = fs::remove_dir_all(&root);
     }

@@ -1,13 +1,13 @@
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, Clock, Gamepad2, Star, Trophy, X } from "lucide-react";
-import { computeActivityStats } from "../lib/activityStats";
-import { formatPlaytime } from "../lib/api";
+import { computePeriodActivity, type ActivityPeriod } from "../lib/activityStats";
+import { api, formatPlaytime } from "../lib/api";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { PLATFORM_ACCENT } from "../lib/emulators";
-import { t, type Lang } from "../lib/i18n";
+import { t, type Lang, type TranslationKey } from "../lib/i18n";
 import type { Platform } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
-import type { GameEntry } from "../types/mango";
+import type { GameEntry, PlaySession } from "../types/mango";
 
 interface ActivityModalProps {
   lang: Lang;
@@ -16,7 +16,13 @@ interface ActivityModalProps {
   onSelectGame: (gameId: string) => void;
 }
 
-/** Local Nintendo-inspired Activity Log summarizing playtime, top titles, and recent sessions. */
+const PERIODS: readonly { id: ActivityPeriod; labelKey: TranslationKey }[] = [
+  { id: "7d", labelKey: "activity.period7d" },
+  { id: "30d", labelKey: "activity.period30d" },
+  { id: "all", labelKey: "activity.periodAll" },
+];
+
+/** Local Nintendo-inspired Activity Log summarizing playtime, 3DS-style daily charts, and top titles. */
 export const ActivityModal: React.FC<ActivityModalProps> = ({
   lang,
   library,
@@ -24,9 +30,43 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
   onSelectGame,
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  useDialog(panelRef);
+  const [period, setPeriod] = useState<ActivityPeriod>("all");
+  const [sessions, setSessions] = useState<PlaySession[]>([]);
 
-  const stats = useMemo(() => computeActivityStats(library), [library]);
+  useDialog(panelRef, {
+    onTab: (delta) => {
+      sounds.tick();
+      setPeriod((prev) => {
+        const idx = PERIODS.findIndex((p) => p.id === prev);
+        return PERIODS[(idx + delta + PERIODS.length) % PERIODS.length].id;
+      });
+      return true;
+    },
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listPlaySessions()
+      .then((list) => {
+        if (!cancelled) setSessions(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const stats = useMemo(
+    () => computePeriodActivity(library, sessions, period, lang),
+    [library, sessions, period, lang]
+  );
+
+  const libraryIds = useMemo(() => new Set(library.map((g) => g.id)), [library]);
+  const maxBucketSeconds = useMemo(
+    () => Math.max(0, ...stats.buckets.map((b) => b.seconds)),
+    [stats.buckets]
+  );
 
   const formatDate = (iso?: string | null) => {
     if (!iso) return "";
@@ -51,7 +91,7 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
         data-activity-modal="true"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[720px] max-h-[85vh] rounded-[28px] flex flex-col overflow-hidden shadow-2xl animate-fade-up"
+        className="w-full max-w-[740px] max-h-[86vh] rounded-[28px] flex flex-col overflow-hidden shadow-2xl animate-fade-up"
         style={{
           background: "var(--bg-surface)",
           border: "1px solid var(--border-strong)",
@@ -59,7 +99,7 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
       >
         {/* Header */}
         <div
-          className="px-6 py-4 flex items-center justify-between gap-3 shrink-0"
+          className="px-6 py-4 flex flex-wrap items-center justify-between gap-3 shrink-0"
           style={{ borderBottom: "1px solid var(--border-subtle)" }}
         >
           <div className="flex items-center gap-2.5">
@@ -78,14 +118,48 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t(lang, "common.close")}
-            className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-2">
+            <div
+              className="flex items-center gap-1 p-1 rounded-full"
+              style={{
+                background: "var(--bg-canvas)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              {PERIODS.map((p) => {
+                const active = period === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    data-activity-period={p.id}
+                    aria-pressed={active}
+                    onClick={() => {
+                      sounds.tick();
+                      setPeriod(p.id);
+                    }}
+                    className="px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-all"
+                    style={
+                      active
+                        ? { background: "var(--accent-solid)", color: "#fff" }
+                        : { color: "var(--text-secondary)" }
+                    }
+                  >
+                    {t(lang, p.labelKey)}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t(lang, "common.close")}
+              className="p-2 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -140,6 +214,69 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
               );
             })}
           </div>
+
+          {/* 3DS / Wii U style Playtime Timeline Chart */}
+          {(period !== "all" || maxBucketSeconds > 0) && (
+            <div
+              data-activity-chart="true"
+              className="rounded-2xl p-4 space-y-3"
+              style={{
+                background: "var(--bg-canvas)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold">{t(lang, "activity.timeline")}</span>
+                <span
+                  className="text-[11px] font-semibold tabular-nums"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  {t(lang, "activity.sessionsCount", { count: stats.sessionCount })}
+                </span>
+              </div>
+              {maxBucketSeconds === 0 ? (
+                <p className="text-xs py-3 text-center" style={{ color: "var(--text-muted)" }}>
+                  {t(lang, "activity.noPeriodSessions")}
+                </p>
+              ) : (
+                <div className="flex items-end gap-1.5 h-24 pt-2">
+                  {stats.buckets.map((b, i) => {
+                    const pct =
+                      b.seconds > 0
+                        ? Math.max(10, Math.round((b.seconds / maxBucketSeconds) * 100))
+                        : 3;
+                    const showLabel =
+                      stats.buckets.length <= 7 || i === 0 || i === stats.buckets.length - 1 || i % 5 === 0;
+                    return (
+                      <div
+                        key={b.key}
+                        className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0"
+                        title={`${b.label} · ${formatPlaytime(b.seconds, lang)}`}
+                      >
+                        <div className="w-full flex-1 flex items-end">
+                          <div
+                            className="w-full rounded-t-md transition-all"
+                            style={{
+                              height: `${pct}%`,
+                              background:
+                                b.seconds > 0 ? "var(--accent-gradient)" : "var(--border-subtle)",
+                              opacity: b.seconds > 0 ? 1 : 0.4,
+                            }}
+                          />
+                        </div>
+                        <span
+                          className="text-[9px] font-semibold truncate max-w-full"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {showLabel ? b.label : "\u00A0"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Per-console breakdown */}
           {stats.byPlatform.length > 0 && (
@@ -214,11 +351,12 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
                     <button
                       key={g.id}
                       type="button"
+                      disabled={!libraryIds.has(g.id)}
                       onClick={() => {
                         sounds.confirm();
                         onSelectGame(g.id);
                       }}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left cursor-pointer hover:bg-[var(--hover-bg)] transition-colors"
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left cursor-pointer hover:bg-[var(--hover-bg)] transition-colors disabled:opacity-70 disabled:cursor-default"
                     >
                       <span className="min-w-0 flex items-center gap-2">
                         <span
@@ -233,7 +371,7 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
                         className="text-[11px] font-semibold tabular-nums shrink-0"
                         style={{ color: "var(--accent-text)" }}
                       >
-                        {formatPlaytime(g.playtime_seconds, lang)}
+                        {formatPlaytime(g.seconds, lang)}
                       </span>
                     </button>
                   ))}
@@ -259,18 +397,19 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
                     <button
                       key={g.id}
                       type="button"
+                      disabled={!libraryIds.has(g.id)}
                       onClick={() => {
                         sounds.confirm();
                         onSelectGame(g.id);
                       }}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left cursor-pointer hover:bg-[var(--hover-bg)] transition-colors"
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left cursor-pointer hover:bg-[var(--hover-bg)] transition-colors disabled:opacity-70 disabled:cursor-default"
                     >
                       <span className="text-xs font-bold truncate">{g.name}</span>
                       <span
                         className="text-[11px] font-semibold tabular-nums shrink-0"
                         style={{ color: "var(--text-muted)" }}
                       >
-                        {formatDate(g.last_played)}
+                        {formatDate(g.lastPlayed)}
                       </span>
                     </button>
                   ))}

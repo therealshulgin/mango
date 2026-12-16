@@ -1,10 +1,25 @@
-import type { GameEntry } from "../types/mango";
+import type { GameEntry, PlaySession } from "../types/mango";
+
+export type ActivityPeriod = "7d" | "30d" | "all";
 
 export interface PlatformActivity {
   platform: string;
   seconds: number;
   count: number;
   share: number;
+}
+
+export interface ActivityBucket {
+  key: string;
+  label: string;
+  seconds: number;
+}
+
+export interface ActivityGameRow {
+  id: string;
+  name: string;
+  seconds: number;
+  lastPlayed?: string | null;
 }
 
 export interface ActivityStats {
@@ -17,6 +32,20 @@ export interface ActivityStats {
   byPlatform: PlatformActivity[];
   topGames: GameEntry[];
   recentGames: GameEntry[];
+}
+
+export interface PeriodActivityStats {
+  totalSeconds: number;
+  totalGames: number;
+  playedGames: number;
+  favoriteCount: number;
+  recompCount: number;
+  emulatedCount: number;
+  sessionCount: number;
+  byPlatform: PlatformActivity[];
+  topGames: ActivityGameRow[];
+  recentGames: ActivityGameRow[];
+  buckets: ActivityBucket[];
 }
 
 /** Computes 100% local Switch/3DS-style Activity Log metrics from library entries. */
@@ -75,5 +104,158 @@ export function computeActivityStats(games: readonly GameEntry[]): ActivityStats
     byPlatform,
     topGames,
     recentGames,
+  };
+}
+
+function localDayKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function localMonthKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+/**
+ * Computes Activity Log metrics for `period` (`7d`, `30d`, or `all`), combining `library`
+ * historical totals with 100% local `sessions.json` entries for daily/monthly 3DS-style charts.
+ */
+export function computePeriodActivity(
+  games: readonly GameEntry[],
+  sessions: readonly PlaySession[],
+  period: ActivityPeriod,
+  locale: "fr" | "en" = "fr",
+  now: Date = new Date()
+): PeriodActivityStats {
+  const base = computeActivityStats(games);
+  const loc = locale === "en" ? "en-US" : "fr-FR";
+
+  if (period === "all") {
+    // Build 6 monthly buckets from recorded sessions (trailing 6 months)
+    const monthTotals = new Map<string, number>();
+    for (const s of sessions) {
+      const d = new Date(s.ended_at || s.started_at);
+      if (Number.isNaN(d.getTime())) continue;
+      const k = localMonthKey(d);
+      monthTotals.set(k, (monthTotals.get(k) ?? 0) + s.duration_seconds);
+    }
+    const buckets: ActivityBucket[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = localMonthKey(d);
+      buckets.push({
+        key,
+        label: d.toLocaleDateString(loc, { month: "short" }),
+        seconds: monthTotals.get(key) ?? 0,
+      });
+    }
+    return {
+      totalSeconds: base.totalSeconds,
+      totalGames: base.totalGames,
+      playedGames: base.playedGames,
+      favoriteCount: base.favoriteCount,
+      recompCount: base.recompCount,
+      emulatedCount: base.emulatedCount,
+      sessionCount: sessions.length,
+      byPlatform: base.byPlatform,
+      topGames: base.topGames.map((g) => ({
+        id: g.id,
+        name: g.name,
+        seconds: g.playtime_seconds,
+        lastPlayed: g.last_played,
+      })),
+      recentGames: base.recentGames.map((g) => ({
+        id: g.id,
+        name: g.name,
+        seconds: g.playtime_seconds,
+        lastPlayed: g.last_played,
+      })),
+      buckets,
+    };
+  }
+
+  const days = period === "7d" ? 7 : 30;
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const cutoff = new Date(startOfToday.getTime() - (days - 1) * 86_400_000);
+
+  const dayTotals = new Map<string, number>();
+  const platformMap = new Map<string, { seconds: number; games: Set<string> }>();
+  const byGame = new Map<string, { id: string; name: string; seconds: number; lastPlayed: string }>();
+  const filteredSessions: PlaySession[] = [];
+  let totalSeconds = 0;
+
+  for (const s of sessions) {
+    const d = new Date(s.ended_at || s.started_at);
+    if (Number.isNaN(d.getTime()) || d.getTime() < cutoff.getTime()) continue;
+    filteredSessions.push(s);
+    totalSeconds += s.duration_seconds;
+    const dk = localDayKey(d);
+    dayTotals.set(dk, (dayTotals.get(dk) ?? 0) + s.duration_seconds);
+
+    const pEntry = platformMap.get(s.platform) ?? { seconds: 0, games: new Set<string>() };
+    pEntry.seconds += s.duration_seconds;
+    pEntry.games.add(s.game_id);
+    platformMap.set(s.platform, pEntry);
+
+    const gEntry = byGame.get(s.game_id) ?? {
+      id: s.game_id,
+      name: s.game_name,
+      seconds: 0,
+      lastPlayed: s.ended_at || s.started_at,
+    };
+    gEntry.seconds += s.duration_seconds;
+    const stamp = s.ended_at || s.started_at;
+    if (stamp > gEntry.lastPlayed) gEntry.lastPlayed = stamp;
+    byGame.set(s.game_id, gEntry);
+  }
+
+  const buckets: ActivityBucket[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(startOfToday.getTime() - i * 86_400_000);
+    const key = localDayKey(d);
+    const label =
+      days === 7
+        ? d.toLocaleDateString(loc, { weekday: "short" })
+        : d.toLocaleDateString(loc, { day: "numeric", month: "short" });
+    buckets.push({
+      key,
+      label,
+      seconds: dayTotals.get(key) ?? 0,
+    });
+  }
+
+  const byPlatform: PlatformActivity[] = [...platformMap.entries()]
+    .map(([platform, { seconds, games: gSet }]) => ({
+      platform,
+      seconds,
+      count: gSet.size,
+      share: totalSeconds > 0 ? seconds / totalSeconds : 0,
+    }))
+    .sort((a, b) => b.seconds - a.seconds || b.count - a.count || a.platform.localeCompare(b.platform));
+
+  const topGames: ActivityGameRow[] = [...byGame.values()]
+    .sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name))
+    .slice(0, 6);
+
+  const recentGames: ActivityGameRow[] = [...byGame.values()]
+    .sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))
+    .slice(0, 6);
+
+  return {
+    totalSeconds,
+    totalGames: base.totalGames,
+    playedGames: byGame.size,
+    favoriteCount: base.favoriteCount,
+    recompCount: base.recompCount,
+    emulatedCount: base.emulatedCount,
+    sessionCount: filteredSessions.length,
+    byPlatform,
+    topGames,
+    recentGames,
+    buckets,
   };
 }
