@@ -141,6 +141,192 @@ try {
   exit 1223
 }"#;
 
+/// Static runner executed INSIDE the elevated PowerShell session when stopping an elevated game
+/// gracefully (R2-EXEC-07): sends `WM_CLOSE` to visible non-console windows of the game and its
+/// children, waits up to `$GraceMs` for the process to flush its save and exit, and only forces
+/// termination if no window could be asked or the grace period expires.
+const PS_ELEVATED_CLOSE_RUNNER: &str = r#"param([uint32]$TargetPid, [int]$GraceMs)
+$ErrorActionPreference = 'Stop'
+$proc = $null
+try {
+  $proc = [System.Diagnostics.Process]::GetProcessById([int]$TargetPid)
+} catch [System.ArgumentException] {
+  exit 0
+}
+$code = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class MangoElevatedClose {
+    private const uint TH32CS_SNAPPROCESS = 0x00000002;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const uint WM_CLOSE = 0x0010;
+    private static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr(-1);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PROCESSENTRY32W {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILETIME {
+        public uint dwLowDateTime;
+        public uint dwHighDateTime;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool Process32FirstW(IntPtr snapshot, ref PROCESSENTRY32W entry);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool Process32NextW(IntPtr snapshot, ref PROCESSENTRY32W entry);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetProcessTimes(IntPtr h, out FILETIME created, out FILETIME exited, out FILETIME kernel, out FILETIME user);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr h);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(IntPtr hWnd, StringBuilder buf, int maxCount);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    private static ulong StartedAt(uint pid) {
+        IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (h == IntPtr.Zero) return 0;
+        try {
+            FILETIME c, e, k, u;
+            if (!GetProcessTimes(h, out c, out e, out k, out u)) return 0;
+            return ((ulong)c.dwHighDateTime << 32) | (ulong)c.dwLowDateTime;
+        } finally {
+            CloseHandle(h);
+        }
+    }
+
+    private static HashSet<uint> WithChildren(uint root) {
+        var parents = new List<KeyValuePair<uint, uint>>();
+        IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap != INVALID_HANDLE_VALUE) {
+            try {
+                var entry = new PROCESSENTRY32W();
+                entry.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
+                if (Process32FirstW(snap, ref entry)) {
+                    do {
+                        parents.Add(new KeyValuePair<uint, uint>(entry.th32ProcessID, entry.th32ParentProcessID));
+                    } while (Process32NextW(snap, ref entry));
+                }
+            } finally {
+                CloseHandle(snap);
+            }
+        }
+        var tree = new HashSet<uint>();
+        tree.Add(root);
+        var stack = new Stack<uint>();
+        stack.Push(root);
+        while (stack.Count > 0) {
+            uint parent = stack.Pop();
+            ulong born = StartedAt(parent);
+            if (born == 0) continue;
+            foreach (var pair in parents) {
+                if (pair.Value == parent) {
+                    ulong childBorn = StartedAt(pair.Key);
+                    if (childBorn >= born && tree.Add(pair.Key)) {
+                        stack.Push(pair.Key);
+                    }
+                }
+            }
+        }
+        return tree;
+    }
+
+    public static bool AskToClose(uint root) {
+        var tree = WithChildren(root);
+        bool asked = false;
+        EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+            uint owner = 0;
+            GetWindowThreadProcessId(hWnd, out owner);
+            if (tree.Contains(owner) && IsWindowVisible(hWnd)) {
+                var cls = new StringBuilder(64);
+                int len = GetClassNameW(hWnd, cls, cls.Capacity);
+                if (len <= 0 || cls.ToString() != "ConsoleWindowClass") {
+                    if (PostMessageW(hWnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero)) {
+                        asked = true;
+                    }
+                }
+            }
+            return true;
+        }, IntPtr.Zero);
+        return asked;
+    }
+}
+'@
+Add-Type -TypeDefinition $code
+$asked = [MangoElevatedClose]::AskToClose($TargetPid)
+if ($asked -and $GraceMs -gt 0) {
+  if ($proc.WaitForExit($GraceMs)) {
+    exit 0
+  }
+}
+if ($proc.HasExited) {
+  exit 0
+}
+$p = Start-Process -FilePath "$env:SystemRoot\System32\taskkill.exe" -ArgumentList "/PID $TargetPid /T /F" -WindowStyle Hidden -Wait -PassThru
+if ($p -and $p.ExitCode -ne 0 -and $p.ExitCode -ne 128) {
+  exit $p.ExitCode
+}
+"#;
+
+/// Static outer script that elevates `PS_ELEVATED_CLOSE_RUNNER` with a single UAC prompt.
+const PS_ELEVATED_CLOSE_OUTER: &str = r#"$ErrorActionPreference = 'Stop'
+try {
+  $p = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $env:MANGO_CLOSE_ARGS -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+  if ($p -and $p.ExitCode -ne 0) {
+    exit $p.ExitCode
+  }
+} catch {
+  $native = 0
+  if ($_.Exception.InnerException -and ($_.Exception.InnerException -is [System.ComponentModel.Win32Exception])) {
+    $native = $_.Exception.InnerException.NativeErrorCode
+  } elseif ($_.Exception -is [System.ComponentModel.Win32Exception]) {
+    $native = $_.Exception.NativeErrorCode
+  }
+  [Console]::Error.WriteLine($_.Exception.Message)
+  if ($native -eq 1223) { exit 1223 }
+  exit 1
+} finally {
+  Remove-Item -LiteralPath $env:MANGO_RUNNER_FILE -Force -ErrorAction SilentlyContinue
+}"#;
+
 /// The error Windows gives for a program that asks for an administrator.
 pub(super) const NEEDS_ELEVATION: i32 = 740;
 
@@ -289,6 +475,59 @@ pub(super) async fn spawn_elevated(
     }
 }
 
+/// Asks an elevated game's windows to close cleanly through a single UAC prompt, waits up to
+/// `grace` for it to write its save and exit, and only forces termination if it stays alive.
+pub(super) async fn close_elevated(
+    state: &AppState,
+    game_id: &str,
+    pid: u32,
+    grace: Duration,
+) -> Result<(), String> {
+    let dir = app_data_dir();
+    let _ = fs::create_dir_all(&dir);
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let runner_path = dir.join(format!(".uac-close-{}.ps1", nonce));
+    fs::write(&runner_path, PS_ELEVATED_CLOSE_RUNNER).map_err(|e| format!("STOP_FAILED|{}", e))?;
+    let _guard = TempFilesGuard(vec![runner_path.clone()]);
+
+    let grace_ms = grace.as_millis().min(i32::MAX as u128) as i32;
+    let close_args = one_line(&[
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-ExecutionPolicy".into(),
+        "Bypass".into(),
+        "-WindowStyle".into(),
+        "Hidden".into(),
+        "-File".into(),
+        runner_path.to_string_lossy().to_string(),
+        pid.to_string(),
+        grace_ms.to_string(),
+    ]);
+
+    let mut ps = Command::new(tool("powershell.exe"));
+    ps.kill_on_drop(true)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            PS_ELEVATED_CLOSE_OUTER,
+        ])
+        .env("MANGO_CLOSE_ARGS", &close_args)
+        .env("MANGO_RUNNER_FILE", runner_path.as_os_str())
+        .creation_flags(0x08000000);
+
+    let out = ps.output().await.map_err(|e| format!("STOP_FAILED|{}", e))?;
+    if out.status.success() || !lock_recover(&state.running).contains_key(game_id) {
+        return Ok(());
+    }
+    if out.status.code() == Some(1223) {
+        return Err("UAC_CANCELLED".into());
+    }
+    Err(stop_failure(&out.stderr))
+}
+
 /// Ends a game started as administrator, through another prompt.
 pub(super) async fn kill_elevated(state: &AppState, game_id: &str, pid: u32) -> Result<(), String> {
     let mut ps = Command::new(tool("powershell.exe"));
@@ -381,5 +620,80 @@ mod tests {
             "pid {pid:?}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    #[test]
+    fn elevated_close_lets_a_windowed_game_write_its_save_and_kills_windowless_processes() {
+        let root = std::env::temp_dir().join(format!("mango-elev-close-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let runner_path = root.join("close.ps1");
+        fs::write(&runner_path, PS_ELEVATED_CLOSE_RUNNER).unwrap();
+
+        // 1. A windowed process that writes a save file 400 ms after receiving WM_CLOSE
+        let ready = root.join("ready.txt");
+        let saved = root.join("saved.txt");
+        let fake_game_script = format!(
+            r#"Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object System.Windows.Forms.Form
+$f.Width = 120; $f.Height = 80; $f.ShowInTaskbar = $false; $f.Opacity = 0
+$f.Add_Shown({{ [System.IO.File]::WriteAllText('{}', 'ok') }})
+$f.Add_FormClosing({{ Start-Sleep -Milliseconds 400; [System.IO.File]::WriteAllText('{}', 'saved') }})
+[System.Windows.Forms.Application]::Run($f)"#,
+            ready.display(),
+            saved.display()
+        );
+        let game_ps1 = root.join("fake-game.ps1");
+        fs::write(&game_ps1, fake_game_script).unwrap();
+        let mut fake_game = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&game_ps1)
+            .creation_flags(0x08000000)
+            .spawn()
+            .unwrap();
+
+        // Wait up to 8 s for the test form to show
+        let mut shown = false;
+        for _ in 0..80 {
+            if ready.is_file() {
+                shown = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(shown, "test window did not open");
+
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&runner_path)
+            .arg(fake_game.id().to_string())
+            .arg("6000")
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        let _ = fake_game.wait();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            fs::read_to_string(&saved).ok().as_deref(),
+            Some("saved"),
+            "elevated close must send WM_CLOSE and let the game flush its save"
+        );
+
+        // 2. A windowless process gets force-killed cleanly
+        let mut bg = std::process::Command::new("cmd.exe")
+            .args(["/C", "ping -n 30 127.0.0.1 >NUL"])
+            .creation_flags(0x08000000)
+            .spawn()
+            .unwrap();
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&runner_path)
+            .arg(bg.id().to_string())
+            .arg("2000")
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        let _ = bg.wait();
+        let _ = fs::remove_dir_all(&root);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 }

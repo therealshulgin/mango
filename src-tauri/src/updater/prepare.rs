@@ -514,7 +514,7 @@ pub(super) async fn run_prepare_wizard_inner(
     .await?;
 
     let fresh = release_scan(&install_dir).unwrap_or_else(|| game.clone());
-    let mut updated = persist_merged_game(app, fresh, &game, game.installed_version.as_deref(), false)?;
+    let mut updated = persist_merged_game(app, fresh, &game, game.installed_version.as_deref(), None, false)?;
     // Prepared for this release: only a new one will ask for it again
     {
         let state = app.state::<AppState>();

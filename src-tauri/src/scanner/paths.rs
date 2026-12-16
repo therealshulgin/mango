@@ -280,3 +280,58 @@ pub(super) fn resolve_conditional_path(
             .map(|p| p.to_string_lossy().to_string())
     })
 }
+
+/// Further save folders or files declared in the manifest's `saves` list that sit right beside
+/// `primary` in the same parent folder (e.g. Savage Wind's `save-profiles` and `save_profile.txt`
+/// alongside `save`). Alternative locations in other roots (portable vs `%LOCALAPPDATA%`) are
+/// never mixed in.
+pub(super) fn resolve_sibling_saves(
+    list: &[Value],
+    install: &Path,
+    data: &Path,
+    owner: Option<&str>,
+    primary: &str,
+) -> Vec<String> {
+    let primary_path = Path::new(primary);
+    let Some(primary_parent) = primary_path.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return Vec::new();
+    };
+    let parent_key = path_key(primary_parent);
+    let mut seen = HashSet::from([path_key(primary_path)]);
+    let mut extras = Vec::new();
+    for item in list {
+        let candidate = if let Some(s) = item.as_str() {
+            resolve_manifest_path(s, install, data, owner)
+        } else if let Some(obj) = item.as_object() {
+            let cond_ok = match obj.get("if").and_then(|v| v.as_str()) {
+                Some(cond) => resolve_manifest_path(cond, install, data, owner)
+                    .map(|p| p.exists())
+                    .unwrap_or(false),
+                None => true,
+            };
+            if cond_ok {
+                obj.get("path")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| resolve_manifest_path(s, install, data, owner))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let Some(p) = candidate else {
+            continue;
+        };
+        let same_parent = p
+            .parent()
+            .is_some_and(|par| path_key(par) == parent_key);
+        if same_parent
+            && !path_within(&p, primary_path)
+            && !path_within(primary_path, &p)
+            && seen.insert(path_key(&p))
+        {
+            extras.push(p.to_string_lossy().into_owned());
+        }
+    }
+    extras
+}

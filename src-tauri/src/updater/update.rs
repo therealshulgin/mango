@@ -25,7 +25,12 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
 
     emit_progress(app, &game.id, &game.name, "check", 0.02, ProgressText::key("progress.checkRelease"), None, false);
 
-    let info = fetch_latest_release(repo, game.installed_version.as_deref()).await?;
+    let installed = InstalledRelease {
+        version: game.installed_version.as_deref(),
+        tag: game.installed_release_tag.as_deref(),
+        released_at: game.installed_release_at.as_deref(),
+    };
+    let info = fetch_latest_release_for(repo, &installed).await?;
     let download_url = info
         .download_url
         .clone()
@@ -152,7 +157,15 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         &info.latest_version,
         renamed_program,
     );
-    let updated = persist_merged_game(app, fresh, &game, Some(&info.latest_version), replaced)?;
+    let release_at = (!info.published_at.is_empty()).then_some(info.published_at.as_str());
+    let updated = persist_merged_game(
+        app,
+        fresh,
+        &game,
+        Some(&info.latest_version),
+        Some((&info.latest_version, release_at)),
+        replaced,
+    )?;
 
     emit_progress(
         app,

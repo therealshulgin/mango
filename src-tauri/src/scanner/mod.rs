@@ -70,6 +70,9 @@ fn project_icon(game: &GameEntry, cover: &str) -> bool {
 pub(crate) fn completed(mut game: GameEntry) -> GameEntry {
     let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
     if let Some(saves) = item.as_ref().and_then(|item| crate::recomp_setup::known_saves(&game, item)) {
+        if game.saves_dir.as_deref() != Some(saves.as_str()) {
+            game.extra_saves_paths.clear();
+        }
         game.saves_dir = Some(saves);
     }
     if item.is_some_and(|item| item.disc.is_some()) {
@@ -88,8 +91,14 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
     if let Some(old) = prev {
         // Known from its release's tag when its files do not tell it: without it, the update to
         // the version already there came back at every launch
+        let version_unchanged =
+            fresh.installed_version.is_none() || fresh.installed_version == old.installed_version;
         if fresh.installed_version.is_none() {
             fresh.installed_version = old.installed_version.clone();
+        }
+        if fresh.installed_release_tag.is_none() && version_unchanged {
+            fresh.installed_release_tag = old.installed_release_tag.clone();
+            fresh.installed_release_at = old.installed_release_at.clone();
         }
         // A preparation builds the game for one release: a new release has to be prepared again
         // before it plays. Entries from before this field count as prepared for their version.

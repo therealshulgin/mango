@@ -118,6 +118,75 @@ fn has_any_files(dir: &Path) -> bool {
     })
 }
 
+/// Every save root of `game`: its primary `saves_dir`, followed by any sibling save folders or
+/// files declared beside it in the same parent folder (e.g. Savage Wind's `save-profiles` and
+/// `save_profile.txt`).
+fn save_roots(game: &GameEntry, saves_dir: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![saves_dir.to_path_buf()];
+    if game.extra_saves_paths.is_empty() {
+        return roots;
+    }
+    let Some(parent) = saves_dir.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return roots;
+    };
+    let parent_key = crate::scanner::path_key(parent);
+    let mut seen = std::collections::HashSet::from([crate::scanner::path_key(saves_dir)]);
+    for raw in &game.extra_saves_paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(trimmed);
+        let same_parent = path
+            .parent()
+            .is_some_and(|p| crate::scanner::path_key(p) == parent_key);
+        if same_parent && path.file_name().is_some() && seen.insert(crate::scanner::path_key(&path)) {
+            roots.push(path);
+        }
+    }
+    roots
+}
+
+fn has_any_in_roots(roots: &[PathBuf]) -> bool {
+    roots.iter().any(|root| {
+        if fs::symlink_metadata(root).is_ok_and(|m| !m.file_type().is_symlink() && m.is_file()) {
+            return true;
+        }
+        has_any_files(root)
+    })
+}
+
+/// Lists every entry across multiple sibling save roots, prefixed by each root's folder/file name
+/// so the archive mirrors their layout inside the game folder (`save/...`, `save-profiles/...`,
+/// `save_profile.txt`).
+fn multi_backup_entries(roots: &[PathBuf]) -> Result<Vec<BackupEntry>, String> {
+    let mut all = Vec::new();
+    for root in roots {
+        let Ok(meta) = fs::symlink_metadata(root) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let Some(root_name) = root.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        if meta.is_file() {
+            all.push(BackupEntry {
+                path: root.clone(),
+                name: root_name,
+                folder: false,
+            });
+        } else if meta.is_dir() {
+            for mut entry in backup_entries(root, None)? {
+                entry.name = format!("{}/{}", root_name, entry.name);
+                all.push(entry);
+            }
+        }
+    }
+    Ok(all)
+}
+
 /// What a backup of `saves_dir` holds: an emulated game's own files (`rom_files`), or the whole
 /// folder, its empty folders included. One it cannot read is an error, never left out.
 fn backup_entries(saves_dir: &Path, rom_files: Option<&[PathBuf]>) -> Result<Vec<BackupEntry>, String> {
@@ -267,8 +336,14 @@ fn create_backup_within(
     let saves_dir = Path::new(saves_str);
 
     let rom_files = rom_hash(game)?.map(|hash| rom_save_files(saves_dir, &hash));
+    let roots = if rom_files.is_none() {
+        save_roots(game, saves_dir)
+    } else {
+        vec![saves_dir.to_path_buf()]
+    };
     let empty = match &rom_files {
         Some(files) => files.is_empty(),
+        None if roots.len() > 1 => !has_any_in_roots(&roots),
         None => !has_any_files(saves_dir),
     };
     if empty {
@@ -276,7 +351,11 @@ fn create_backup_within(
     }
     // Listed before anything is written. A folder that cannot be read stops the backup: it was
     // left out, and the backup said it was made
-    let entries = backup_entries(saves_dir, rom_files.as_deref())?;
+    let entries = if rom_files.is_none() && roots.len() > 1 {
+        multi_backup_entries(&roots)?
+    } else {
+        backup_entries(saves_dir, rom_files.as_deref())?
+    };
     if entries.len() > limits.files {
         return Err(format!("BACKUP_TOO_MANY_FILES|{}", limits.files));
     }
@@ -443,15 +522,29 @@ pub fn restore_save_backup(
         return Err(e);
     }
 
+    let roots = save_roots(game, saves_dir);
+
     // 2. Mandatory pre-restore snapshot: abort immediately if current saves cannot be backed up safely
-    if has_any_files(saves_dir) {
+    let has_current = if roots.len() > 1 {
+        has_any_in_roots(&roots)
+    } else {
+        has_any_files(saves_dir)
+    };
+    if has_current {
         if let Err(e) = create_save_backup(game, Some("pre-restore"), true) {
             remove_dir_clean(&staging_dir);
             return Err(format!("RESTORE_SAFETY_BACKUP_FAILED|{}", e));
         }
     }
 
-    // 3. Atomic directory swap with automatic rollback if anything fails
+    // 3. Atomic swap with automatic rollback if anything fails. Multi-root backups hold each root
+    // under its own folder/file name; older single-folder backups still restore directly into
+    // `saves_dir`.
+    if roots.len() > 1 && is_multi_root_staging(&staging_dir, &roots) {
+        restore_multi_roots(&staging_dir, saves_parent, &saves_name, &nonce, &roots)?;
+        return Ok(list_save_backups(game));
+    }
+
     if saves_dir.exists() {
         let old_dir = saves_parent.join(format!(".{}.restore-old-{}", saves_name, nonce));
         if let Err(e) = retrying(|| fs::rename(saves_dir, &old_dir)) {
@@ -470,6 +563,100 @@ pub fn restore_save_backup(
     }
 
     Ok(list_save_backups(game))
+}
+
+fn root_name_key(name: &std::ffi::OsStr) -> String {
+    let text = name.to_string_lossy();
+    if cfg!(windows) {
+        text.to_lowercase()
+    } else {
+        text.into_owned()
+    }
+}
+
+/// True when `staging_dir` is a multi-root backup: non-empty and every top-level entry names one
+/// of `roots`. An older flat backup (e.g. `slot0.sav` at root) returns `false` and restores straight
+/// into `saves_dir`.
+fn is_multi_root_staging(staging_dir: &Path, roots: &[PathBuf]) -> bool {
+    let known: std::collections::HashSet<String> = roots
+        .iter()
+        .filter_map(|r| r.file_name().map(root_name_key))
+        .collect();
+    let Ok(entries) = fs::read_dir(staging_dir) else {
+        return false;
+    };
+    let mut count = 0usize;
+    for entry in entries.flatten() {
+        count += 1;
+        if !known.contains(&root_name_key(&entry.file_name())) {
+            return false;
+        }
+    }
+    count > 0
+}
+
+/// Atomically swaps every root in `roots` with its staged counterpart: all of them, or none.
+fn restore_multi_roots(
+    staging_dir: &Path,
+    saves_parent: &Path,
+    saves_name: &str,
+    nonce: &str,
+    roots: &[PathBuf],
+) -> Result<(), String> {
+    let aside_dir = saves_parent.join(format!(".{}.restore-old-{}", saves_name, nonce));
+    if let Err(e) = fs::create_dir(&aside_dir) {
+        remove_dir_clean(staging_dir);
+        return Err(format!("SAVES_RESTORE_FAILED|{}", e));
+    }
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let rollback = |moved: &[(PathBuf, PathBuf)]| {
+        for (was, is) in moved.iter().rev() {
+            let _ = retrying(|| fs::rename(is, was));
+        }
+        let _ = fs::remove_dir(&aside_dir);
+        remove_dir_clean(staging_dir);
+    };
+
+    for root in roots {
+        if !root.exists() {
+            continue;
+        }
+        let Some(name) = root.file_name() else {
+            continue;
+        };
+        let dest = aside_dir.join(name);
+        if let Err(e) = retrying(|| fs::rename(root, &dest)) {
+            rollback(&moved);
+            return Err(format!("SAVES_IN_USE|{}", e));
+        }
+        moved.push((root.clone(), dest));
+    }
+
+    let staged_map: std::collections::HashMap<String, PathBuf> = fs::read_dir(staging_dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| (root_name_key(&e.file_name()), e.path()))
+        .collect();
+
+    for root in roots {
+        let Some(name) = root.file_name() else {
+            continue;
+        };
+        let Some(staged) = staged_map.get(&root_name_key(name)) else {
+            continue;
+        };
+        if let Err(e) = retrying(|| fs::rename(staged, root)) {
+            rollback(&moved);
+            return Err(format!("SAVES_RESTORE_FAILED|{}", e));
+        }
+        moved.push((staged.clone(), root.clone()));
+    }
+
+    remove_dir_clean(&aside_dir);
+    remove_dir_clean(staging_dir);
+    Ok(())
 }
 
 /// Restores an emulated game's saves in the emulator's shared folder: only the files of its own
@@ -828,5 +1015,88 @@ mod tests {
         let game = emulated(Path::new(r"C:\saves"), None);
         let err = rom_hash(&game).unwrap_err();
         assert!(err.starts_with("EMU_ROM_MISSING|"), "{err}");
+    }
+
+    #[test]
+    fn multi_folder_saves_like_savage_wind_are_backed_up_and_restored_atomically() {
+        // R2-DATA-03: Savage Wind declares save, save-profiles and save_profile.txt beside each other
+        let root = std::env::temp_dir().join(format!("mango-multi-saves-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("Savage Wind");
+        let put = |rel: &str, text: &str| {
+            let p = game_dir.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, text).unwrap();
+        };
+        let exe_name = crate::system::test_kit::exe("savagewind");
+        put(&exe_name, std::str::from_utf8(crate::system::test_kit::PROGRAM).unwrap_or("MZ"));
+        put("save/slot0.sav", "default-v1");
+        put("save-profiles/Lea/slot0.sav", "lea-120h");
+        put("save_profile.txt", "Lea");
+        put(
+            "recomplauncher.json",
+            &serde_json::json!({
+                "format": 1,
+                "repo": "Revivedx/SavageWindRecomp",
+                "start": { "program": [exe_name] },
+                "saves": ["{install}/save", "{install}/save-profiles", "{install}/save_profile.txt"]
+            })
+            .to_string(),
+        );
+
+        let entry = crate::scanner::scan_single_folder(&game_dir).unwrap();
+        assert_eq!(entry.saves_dir.as_deref(), Some(game_dir.join("save").to_string_lossy().as_ref()));
+        assert_eq!(entry.extra_saves_paths.len(), 2);
+
+        let made = create_save_backup(&entry, Some("before-ganon"), false).unwrap();
+        let archive = zip::ZipArchive::new(fs::File::open(&made.path).unwrap()).unwrap();
+        let mut names: Vec<String> = archive.file_names().map(String::from).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["save-profiles/Lea/slot0.sav", "save/slot0.sav", "save_profile.txt"]
+        );
+        drop(archive);
+
+        // Mutate all three locations, then restore atomically
+        put("save/slot0.sav", "default-v2");
+        put("save-profiles/Lea/slot0.sav", "lea-corrupted");
+        put("save_profile.txt", "Default");
+
+        // Rollback check on Windows: if one extra save file is held open, nothing changes
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(game_dir.join("save-profiles/Lea/slot0.sav"))
+                .unwrap();
+            let err = restore_save_backup(&entry, Path::new(&made.path)).unwrap_err();
+            assert!(err.starts_with("SAVES_IN_USE|"), "{err}");
+            drop(held);
+            assert_eq!(fs::read_to_string(game_dir.join("save/slot0.sav")).unwrap(), "default-v2");
+            assert_eq!(fs::read_to_string(game_dir.join("save-profiles/Lea/slot0.sav")).unwrap(), "lea-corrupted");
+            assert_eq!(fs::read_to_string(game_dir.join("save_profile.txt")).unwrap(), "Default");
+        }
+
+        restore_save_backup(&entry, Path::new(&made.path)).unwrap();
+        assert_eq!(fs::read_to_string(game_dir.join("save/slot0.sav")).unwrap(), "default-v1");
+        assert_eq!(fs::read_to_string(game_dir.join("save-profiles/Lea/slot0.sav")).unwrap(), "lea-120h");
+        assert_eq!(fs::read_to_string(game_dir.join("save_profile.txt")).unwrap(), "Lea");
+
+        // Older flat backup (pre-0.7.7) still restores cleanly into `save/` without touching siblings
+        let legacy_zip = game_backups_dir(&entry.id).join("20261201-000000-000_manual_legacy.zip");
+        {
+            let mut zw = zip::ZipWriter::new(fs::File::create(&legacy_zip).unwrap());
+            zw.start_file("slot0.sav", SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut zw, b"legacy-flat").unwrap();
+            zw.finish().unwrap();
+        }
+        restore_save_backup(&entry, &legacy_zip).unwrap();
+        assert_eq!(fs::read_to_string(game_dir.join("save/slot0.sav")).unwrap(), "legacy-flat");
+        assert_eq!(fs::read_to_string(game_dir.join("save-profiles/Lea/slot0.sav")).unwrap(), "lea-120h");
+
+        let _ = fs::remove_dir_all(game_backups_dir(&entry.id));
+        let _ = fs::remove_dir_all(&root);
     }
 }

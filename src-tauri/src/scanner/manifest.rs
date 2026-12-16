@@ -386,15 +386,21 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     // their repository is called (TurokRecompiled.exe, n64hub/turok-recomp): taken once it is there,
     // and for the saves alone, which Mango only copies, and puts back when asked
     let program = exe_path.as_deref().or(declared_start.as_deref()).and_then(Path::file_stem);
-    let saves_in = |list: &Vec<Value>| {
+    let saves_in = |list: &Vec<Value>| -> Option<(String, Vec<String>)> {
         let place = |owner: Option<&str>| resolve_conditional_path(list, dir, &data_dir, owner, true);
         let there = |p: &String| Path::new(p).is_dir();
-        place(repo.as_deref())
+        let (primary, owner) = place(repo.as_deref())
             .filter(there)
-            .or_else(|| place(program.and_then(|s| s.to_str())).filter(there))
-            .or_else(|| place(repo.as_deref()))
+            .map(|p| (p, repo.as_deref()))
+            .or_else(|| {
+                let prog = program.and_then(|s| s.to_str());
+                place(prog).filter(there).map(|p| (p, prog))
+            })
+            .or_else(|| place(repo.as_deref()).map(|p| (p, repo.as_deref())))?;
+        let extras = resolve_sibling_saves(list, dir, &data_dir, owner, &primary);
+        Some((primary, extras))
     };
-    let saves_dir = manifest
+    let (saves_dir, extra_saves_paths) = manifest
         .get("saves")
         .and_then(|v| v.as_array())
         .and_then(saves_in)
@@ -404,7 +410,9 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                 .and_then(|f| f.get("saves"))
                 .and_then(|v| v.as_array())
                 .and_then(saves_in)
-        });
+        })
+        .map(|(primary, extras)| (Some(primary), extras))
+        .unwrap_or((None, Vec::new()));
 
     // Installing, disabling or deleting a mod moves whole folders: only ever inside the game folder
     let mods_dir = manifest
@@ -710,9 +718,12 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         launch_env,
         repo,
         installed_version,
+        installed_release_tag: None,
+        installed_release_at: None,
         game_version,
         ini_path,
         saves_dir,
+        extra_saves_paths,
         mods_dir,
         logs_dir,
         cover_path,

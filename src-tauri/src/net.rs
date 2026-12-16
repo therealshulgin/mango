@@ -106,6 +106,11 @@ pub fn check_https_url(raw: &str) -> Result<reqwest::Url, String> {
 
 /// Validates `https://` syntax and verifies via DNS lookup that no resolved IP is private/local.
 pub async fn validate_public_https_url(raw: &str) -> Result<reqwest::Url, String> {
+    validate_resolving(raw, !behind_a_proxy()).await
+}
+
+/// Without `resolving` the name here: a proxy does, and this PC's DNS may not know it at all.
+async fn validate_resolving(raw: &str, resolving: bool) -> Result<reqwest::Url, String> {
     let parsed = check_https_url(raw)?;
     let host = parsed
         .host_str()
@@ -116,6 +121,9 @@ pub async fn validate_public_https_url(raw: &str) -> Result<reqwest::Url, String
         if is_disallowed_ip(ip) {
             return Err(format!("URL_NOT_PUBLIC|{}", host));
         }
+        return Ok(parsed);
+    }
+    if !resolving {
         return Ok(parsed);
     }
     let port = parsed.port_or_known_default().unwrap_or(443);
@@ -163,12 +171,81 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
     }
 }
 
-/// A proxy set in the environment resolves the names itself, and may well be on this PC or the
-/// local network: the resolver above would only see the proxy, and refuse it.
+/// A proxy resolves the names itself, and may well be on this PC or the local network: the
+/// resolver above would only see the proxy, and refuse it.
+fn behind_a_proxy() -> bool {
+    proxy_in_environment() || windows_proxy().is_some()
+}
+
+/// Read by reqwest itself.
 fn proxy_in_environment() -> bool {
     ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
         .iter()
         .any(|key| std::env::var_os(key).is_some_and(|v| !v.to_string_lossy().trim().is_empty()))
+}
+
+/// The proxy set in Windows, which the browsers of this PC go through: Mango is alone offline
+/// without it where a company, a school or Clash put one there.
+#[cfg(windows)]
+fn windows_proxy() -> Option<String> {
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    };
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings");
+    let read = |name: &str, kind: u32, into: *mut u16, length: usize| {
+        let mut bytes = (length * 2) as u32;
+        // SAFETY: both names end with a zero, and `into` has room for `length` units of 2 bytes
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                wide(name).as_ptr(),
+                kind,
+                std::ptr::null_mut(),
+                into.cast(),
+                &mut bytes,
+            )
+        };
+        status == 0
+    };
+    let (mut enabled, mut server) = ([0u16; 2], [0u16; 1024]);
+    if !read("ProxyEnable", RRF_RT_REG_DWORD, enabled.as_mut_ptr(), 2) || enabled == [0, 0] {
+        return None;
+    }
+    read("ProxyServer", RRF_RT_REG_SZ, server.as_mut_ptr(), server.len()).then_some(())?;
+    let end = server.iter().position(|&unit| unit == 0).unwrap_or(server.len());
+    https_proxy_in(&String::from_utf16_lossy(&server[..end]))
+}
+
+#[cfg(not(windows))]
+fn windows_proxy() -> Option<String> {
+    None
+}
+
+/// The proxy of https addresses in what Windows keeps: `host:port`, or one for each protocol,
+/// `http=host:port;https=host:port`. A SOCKS one is left out, as reqwest is built without it.
+#[cfg(windows)]
+fn https_proxy_in(setting: &str) -> Option<String> {
+    let server = match setting.contains('=') {
+        true => setting
+            .split([';', ' '])
+            .map(str::trim)
+            .find_map(|one| {
+                let (scheme, addr) = one.split_once('=')?;
+                scheme.eq_ignore_ascii_case("https").then_some(addr.trim())
+            })?,
+        false => setting.trim(),
+    };
+    if server.is_empty() {
+        return None;
+    }
+    let address = match server.contains("://") {
+        true => server.to_string(),
+        false => format!("http://{server}"),
+    };
+    let url = reqwest::Url::parse(&address).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.has_host()).then_some(address)
 }
 
 fn client_builder() -> reqwest::ClientBuilder {
@@ -179,9 +256,11 @@ fn client_builder() -> reqwest::ClientBuilder {
         ))
         .connect_timeout(Duration::from_secs(10));
     if proxy_in_environment() {
-        builder
-    } else {
-        builder.dns_resolver(Arc::new(PublicOnlyResolver))
+        return builder;
+    }
+    match windows_proxy().and_then(|address| reqwest::Proxy::all(address).ok()) {
+        Some(proxy) => builder.proxy(proxy),
+        None => builder.dns_resolver(Arc::new(PublicOnlyResolver)),
     }
 }
 
@@ -301,8 +380,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn behind_a_proxy_names_are_left_to_it() {
+        // A company's DNS may know its own names only (`.invalid` is known to none): nothing could
+        // be read, though the proxy was ready to
+        let url = "https://github.invalid/o/r/releases/latest";
+        assert_eq!(validate_resolving(url, false).await.unwrap().as_str(), url);
+        for refused in ["https://192.168.1.1/", "https://localhost/", "http://github.com/"] {
+            assert!(validate_resolving(refused, false).await.is_err(), "{refused}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_proxy_set_in_windows_is_read_as_windows_writes_it() {
+        let read = |setting: &str| https_proxy_in(setting);
+        for clash in [
+            "127.0.0.1:7890",
+            "http://127.0.0.1:7890",
+            "http=127.0.0.1:1;https=127.0.0.1:7890",
+            "HTTP=127.0.0.1:1; HTTPS=127.0.0.1:7890",
+        ] {
+            assert_eq!(read(clash).as_deref(), Some("http://127.0.0.1:7890"), "{clash}");
+        }
+        assert_eq!(
+            read("proxy.company.local:8080").as_deref(),
+            Some("http://proxy.company.local:8080")
+        );
+        for none in ["", "http=127.0.0.1:7890", "socks=127.0.0.1:1080", "socks5://127.0.0.1:1080"] {
+            assert_eq!(read(none), None, "{none}");
+        }
+    }
+
+    #[tokio::test]
     async fn every_client_refuses_a_name_that_leads_to_this_pc() {
-        if proxy_in_environment() {
+        if behind_a_proxy() {
             return; // the proxy resolves the names
         }
         for client in [

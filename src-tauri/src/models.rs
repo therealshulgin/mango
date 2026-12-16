@@ -311,9 +311,22 @@ pub struct GameEntry {
     pub launch_env: HashMap<String, String>,
     pub repo: Option<String>,
     pub installed_version: Option<String>,
+    /// The release tag Mango last installed or updated to, so hotfix tags (`v0.2.5b` when
+    /// `VERSION` omits the letter) are never offered again once installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_release_tag: Option<String>,
+    /// When the installed release's build was published or updated (RFC 3339), so fixed rolling
+    /// tags (`rolling`, `ci-dev-build`) detect newer builds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_release_at: Option<String>,
     pub game_version: Option<String>,
     pub ini_path: Option<String>,
     pub saves_dir: Option<String>,
+    /// Further save folders or files the manifest lists beside `saves_dir` (e.g. profile folders
+    /// and active-profile markers like Savage Wind's `save-profiles` and `save_profile.txt`),
+    /// backed up and restored atomically alongside `saves_dir`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_saves_paths: Vec<String>,
     pub mods_dir: Option<String>,
     pub logs_dir: Option<String>,
     pub cover_path: Option<String>,

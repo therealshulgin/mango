@@ -178,9 +178,12 @@ export interface GameEntry {
   launch_env: Record<string, string>;
   repo?: string | null;
   installed_version?: string | null;
+  installed_release_tag?: string | null;
+  installed_release_at?: string | null;
   game_version?: string | null;
   ini_path?: string | null;
   saves_dir?: string | null;
+  extra_saves_paths?: string[];
   mods_dir?: string | null;
   logs_dir?: string | null;
   cover_path?: string | null;

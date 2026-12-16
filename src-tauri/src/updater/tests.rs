@@ -515,13 +515,62 @@ fn the_tenth_beta_comes_after_the_ninth() {
         ("v0.1.1-alpha.69", "v0.1.1-alpha.70"),
         ("v1.0-rc1", "v1.0"),
         ("v1.0-beta", "v1.0-beta2"),
+        ("v0.2.5", "v0.2.5b"),                         // Racing 8 DX: hotfix letter
+        ("1.0.2", "1.0.2b"),                           // Project Midas: hotfix letter
+        ("v0.2.5a", "v0.2.5b"),
+        ("v0.2.5b", "v0.2.6"),
     ] {
         assert!(is_newer(Some(cur), next), "{cur} -> {next}");
         assert!(!is_newer(Some(next), cur), "{next} -> {cur}");
         assert!(!is_newer(Some(next), next), "{next}");
     }
-    // Files that leave out the letter of their tag: not offered again and again
-    assert!(!is_newer(Some("0.2.5"), "v0.2.5b"));
+    // Once v0.2.5b is installed, a VERSION file that left out the letter is not offered again
+    let installed_hotfix = InstalledRelease {
+        version: Some("0.2.5"),
+        tag: Some("v0.2.5b"),
+        released_at: None,
+    };
+    assert!(!is_newer_release(&installed_hotfix, "v0.2.5b", None));
+    assert!(is_newer_release(&installed_hotfix, "v0.2.5c", None));
+    assert!(is_newer_release(&installed_hotfix, "v0.2.6", None));
+    // External update to 0.2.6 supersedes an older recorded tag
+    let external = InstalledRelease {
+        version: Some("0.2.6"),
+        tag: Some("v0.2.5b"),
+        released_at: None,
+    };
+    assert!(!is_newer_release(&external, "v0.2.6", None));
+    assert!(is_newer_release(&external, "v0.2.6b", None));
+}
+
+#[test]
+fn commit_hash_and_rolling_tags_detect_updates() {
+    // R2-NET-07: SSBU Recomp commit-hash tags must never compare hex substrings as decimal numbers
+    let ssbu = [
+        "350fcf9", "400f369", "532188d", "571986c", "753633f", "b6f59c8", "b473552", "cd4a024",
+        "d3aa4c9", "daa0938", "1234567",
+    ]
+    .map(|h| format!("runtime-{h}"));
+    for (i, cur) in ssbu.iter().enumerate() {
+        assert!(!has_version_number(cur), "{cur} is a commit hash, not a version");
+        assert!(!is_newer(Some(cur), cur), "{cur} == {cur}");
+        for next in &ssbu[i + 1..] {
+            assert!(is_newer(Some(cur), next), "{cur} -> {next}");
+        }
+    }
+
+    // Fixed rolling tags (`rolling`, `ci-dev-build`): detected by release / asset timestamp
+    for tag in ["rolling", "ci-dev-build"] {
+        assert!(!has_version_number(tag), "{tag}");
+        let installed = InstalledRelease {
+            version: Some(tag),
+            tag: Some(tag),
+            released_at: Some("2026-12-01T10:00:00Z"),
+        };
+        assert!(!is_newer_release(&installed, tag, Some("2026-12-01T10:00:00Z")));
+        assert!(!is_newer_release(&installed, tag, Some("2026-11-30T23:59:59Z")));
+        assert!(is_newer_release(&installed, tag, Some("2026-12-02T00:00:00Z")));
+    }
 }
 
 #[test]
@@ -597,9 +646,11 @@ fn the_files_of_a_release_are_read_on_its_public_page() {
     assert_eq!(assets.len(), 5);
     assert_eq!(assets[2]["name"], "HeyListen-v0.4.4-Windows-x64.zip");
     assert_eq!(assets[2]["size"], 466 * 1_048_576);
+    assert_eq!(assets[2]["updated_at"], "2026-11-29T20:23:17Z");
     assert_eq!(assets[3]["size"], 160 * 1024);
     let picked = pick_asset_for(Os::Windows, &assets, true, false).expect("the Windows build");
     assert_eq!(picked.name, "HeyListen-v0.4.4-Windows-x64.zip");
+    assert_eq!(picked.updated_at.as_deref(), Some("2026-11-29T20:23:17Z"));
     assert_eq!(
         picked.url,
         "https://github.com/Sacrappy/HeyListen/releases/download/v0.4.4/HeyListen-v0.4.4-Windows-x64.zip"

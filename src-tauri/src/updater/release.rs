@@ -59,33 +59,72 @@ pub(super) fn parse_and_validate_repo(repo: &str) -> Result<ReleaseEndpoints, St
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ParsedVersion {
     nums: Vec<u64>,
+    /// Optional single-letter hotfix suffix on the last dotted segment (`0.2.5b` -> 2), 0 when none.
+    letter: u8,
     pre: Option<String>,
 }
 
+/// True when the characters before the first ASCII digit look like a version prefix (`""`, `"v"`,
+/// `"r"`, `"release-"`, `"totk-v"`, `"build_"`), and not the hex head of a commit hash
+/// (`"runtime-b473552"`, `"runtime-daa0938"`).
+fn is_version_prefix(prefix: &str) -> bool {
+    if prefix.is_empty() {
+        return true;
+    }
+    let bytes = prefix.as_bytes();
+    let last = *bytes.last().unwrap();
+    if matches!(last, b'-' | b'_' | b'/' | b' ') {
+        return true;
+    }
+    if matches!(last, b'v' | b'V' | b'r' | b'R') {
+        return bytes.len() == 1 || !bytes[bytes.len() - 2].is_ascii_alphanumeric();
+    }
+    false
+}
+
 pub(super) fn parse_version(raw: &str) -> Option<ParsedVersion> {
-    let mut s = raw.trim();
+    let s = raw.trim();
     if s.is_empty() || s.eq_ignore_ascii_case("unknown") {
         return None;
     }
-    // Strip leading prefix like `v`, `V`, `release-`, `totk-v`, `r` up to the first ASCII digit
-    if let Some(first_digit) = s.find(|c: char| c.is_ascii_digit()) {
-        s = &s[first_digit..];
-    } else {
+    let first_digit = s.find(|c: char| c.is_ascii_digit())?;
+    let prefix = &s[..first_digit];
+    if !is_version_prefix(prefix) {
         return None;
     }
+    let tail = &s[first_digit..];
     // Strip `+build` metadata or trailing description after whitespace
-    let without_build = s.split(['+', ' ']).next().unwrap_or(s);
+    let without_build = tail.split(['+', ' ']).next().unwrap_or(tail);
     let (core_raw, dash_pre) = match without_build.split_once('-') {
         Some((c, p)) => (c, Some(p)),
         None => (without_build, None),
     };
 
     let mut nums = Vec::new();
+    let mut letter: u8 = 0;
     let mut inline_pre: Option<String> = None;
     let segments: Vec<&str> = core_raw.split('.').collect();
+    // A 7-digit bare integer after `-` (no dots, no `v`/`r`) can be an all-decimal short commit SHA
+    if segments.len() == 1 && core_raw.len() == 7 && prefix.ends_with('-') {
+        return None;
+    }
     for (idx, seg) in segments.iter().enumerate() {
         if let Ok(n) = seg.parse::<u64>() {
             nums.push(n);
+        } else if idx + 1 == segments.len() && !nums.is_empty() {
+            let bytes = seg.as_bytes();
+            if bytes.len() >= 2 && bytes.last().is_some_and(u8::is_ascii_alphabetic) {
+                if let Ok(n) = seg[..bytes.len() - 1].parse::<u64>() {
+                    nums.push(n);
+                    letter = bytes[bytes.len() - 1].to_ascii_lowercase() - b'a' + 1;
+                    break;
+                }
+            }
+            inline_pre = Some(match dash_pre {
+                Some(dp) if !dp.is_empty() => format!("{}-{}", seg, dp),
+                _ => (*seg).to_string(),
+            });
+            break;
         } else {
             let rest = segments[idx..].join(".");
             inline_pre = Some(match dash_pre {
@@ -103,7 +142,12 @@ pub(super) fn parse_version(raw: &str) -> Option<ParsedVersion> {
         .map(|p| p.trim().to_string())
         .filter(|p| !p.is_empty());
 
-    Some(ParsedVersion { nums, pre })
+    Some(ParsedVersion { nums, letter, pre })
+}
+
+/// True when `tag` carries a version number (not a rolling or commit-hash tag).
+pub(crate) fn has_version_number(tag: &str) -> bool {
+    parse_version(tag).is_some()
 }
 
 /// The words and the numbers of a prerelease, apart: `beta10` comes after `beta9`.
@@ -169,13 +213,88 @@ pub(crate) fn is_newer(current: Option<&str>, latest: &str) -> bool {
         }
     }
 
-    // Same numeric core: a final release (`pre == None`) is newer than any pre-release (`Some(...)`)
+    if lv.letter != cv.letter {
+        return lv.letter > cv.letter;
+    }
+
+    // Same numeric core and hotfix letter: a final release (`pre == None`) is newer than any pre-release (`Some(...)`)
     match (&cv.pre, &lv.pre) {
         (Some(_), None) => true,
         (None, Some(_)) => false,
         (Some(cp), Some(lp)) => compare_prerelease(cp, lp) == std::cmp::Ordering::Less,
         (None, None) => false,
     }
+}
+
+/// What Mango knows of the release currently installed for a game.
+#[derive(Debug, Clone, Default)]
+pub struct InstalledRelease<'a> {
+    pub version: Option<&'a str>,
+    pub tag: Option<&'a str>,
+    pub released_at: Option<&'a str>,
+}
+
+fn parse_rfc3339_ts(raw: Option<&str>) -> Option<i64> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.timestamp())
+}
+
+/// The newest RFC 3339 timestamp among two candidates: for rolling tags, an asset's `updated_at`
+/// advances on each CI upload even when the release's `published_at` stays fixed.
+pub(super) fn newest_timestamp(a: Option<&str>, b: Option<&str>) -> String {
+    match (parse_rfc3339_ts(a), parse_rfc3339_ts(b)) {
+        (Some(ta), Some(tb)) => if ta >= tb { a.unwrap() } else { b.unwrap() }.trim().to_string(),
+        (Some(_), None) => a.unwrap().trim().to_string(),
+        (None, Some(_)) => b.unwrap().trim().to_string(),
+        (None, None) => a.or(b).unwrap_or("").trim().to_string(),
+    }
+}
+
+/// Whether `latest_tag` (published/updated at `latest_at`) is newer than `installed`.
+/// Uses the recorded release tag so a `VERSION` file omitting a hotfix letter (`0.2.5` vs
+/// `v0.2.5b`) never re-offers an already installed release, and compares timestamps for fixed
+/// rolling tags (`rolling`, `ci-dev-build`).
+pub(crate) fn is_newer_release(
+    installed: &InstalledRelease<'_>,
+    latest_tag: &str,
+    latest_at: Option<&str>,
+) -> bool {
+    let lat_trimmed = latest_tag.trim();
+    if lat_trimmed.is_empty() || lat_trimmed.eq_ignore_ascii_case("unknown") {
+        return false;
+    }
+    let cur_ver = installed.version.map(str::trim).filter(|s| !s.is_empty());
+    let cur_tag = installed.tag.map(str::trim).filter(|s| !s.is_empty());
+
+    let external_update = match (cur_tag, cur_ver) {
+        (Some(tag), Some(ver))
+            if parse_version(tag).is_some() && parse_version(ver).is_some() =>
+        {
+            is_newer(Some(tag), ver)
+        }
+        _ => false,
+    };
+    let effective_ver = if external_update {
+        cur_ver
+    } else {
+        cur_tag.or(cur_ver)
+    };
+
+    if is_newer(effective_ver, lat_trimmed) {
+        return true;
+    }
+
+    if !external_update && parse_version(lat_trimmed).is_none() {
+        if let (Some(inst_ts), Some(lat_ts)) = (
+            parse_rfc3339_ts(installed.released_at),
+            parse_rfc3339_ts(latest_at),
+        ) {
+            return lat_ts > inst_ts;
+        }
+    }
+    false
 }
 
 /// What the update check reports for a game already on the latest stable release, known from
@@ -203,6 +322,7 @@ pub(crate) fn up_to_date_info(
 pub(crate) struct ReleaseAsset {
     pub(crate) url: String,
     pub(crate) name: String,
+    pub(crate) updated_at: Option<String>,
 }
 
 /// The words of a file's name, in lowercase: `Game-linux-x64.zip` is `game`, `linux`, `x64`, `zip`.
@@ -365,7 +485,13 @@ pub(crate) fn pick_asset_for(
         let plainness = if whole { -(name.len() as i64) } else { 0 };
         let rank = (score, plainness, size);
         if best.as_ref().is_none_or(|(best, _)| rank > *best) {
-            best = Some((rank, ReleaseAsset { url: url.to_string(), name }));
+            let updated_at = a
+                .get("updated_at")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+            best = Some((rank, ReleaseAsset { url: url.to_string(), name, updated_at }));
         }
     }
     best.map(|(_, asset)| asset)
@@ -454,9 +580,24 @@ pub async fn fetch_latest_release(
     repo: &str,
     current_version: Option<&str>,
 ) -> Result<UpdateInfo, String> {
+    fetch_latest_release_for(
+        repo,
+        &InstalledRelease {
+            version: current_version,
+            tag: None,
+            released_at: None,
+        },
+    )
+    .await
+}
+
+pub async fn fetch_latest_release_for(
+    repo: &str,
+    installed: &InstalledRelease<'_>,
+) -> Result<UpdateInfo, String> {
     let endpoints = parse_and_validate_repo(repo)?;
     if !repo.trim().starts_with("forgejo:") {
-        if let Some(info) = release_from_pages(repo, current_version).await {
+        if let Some(info) = release_from_pages(repo, installed).await {
             return Ok(info);
         }
     }
@@ -505,11 +646,10 @@ pub async fn fetch_latest_release(
         .chars()
         .take(200)
         .collect();
-    let published_at = ["published_at", "created_at"]
+    let release_date = ["published_at", "created_at"]
         .iter()
-        .find_map(|k| json.get(*k).and_then(|v| v.as_str()))
-        .unwrap_or("")
-        .to_string();
+        .find_map(|k| json.get(*k).and_then(|v| v.as_str()));
+    let published_at = newest_timestamp(asset.updated_at.as_deref(), release_date);
     let release_url = json
         .get("html_url")
         .and_then(|v| v.as_str())
@@ -521,10 +661,14 @@ pub async fn fetch_latest_release(
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    let has_update = is_newer(current_version, &tag);
+    let has_update = is_newer_release(
+        installed,
+        &tag,
+        (!published_at.is_empty()).then_some(published_at.as_str()),
+    );
 
     Ok(UpdateInfo {
-        current_version: current_version.map(|s| s.to_string()),
+        current_version: installed.version.map(|s| s.to_string()),
         latest_version: tag,
         release_name,
         published_at,

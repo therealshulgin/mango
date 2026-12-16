@@ -155,9 +155,12 @@ pub(super) async fn install_catalog_project_inner(
                 launch_env: HashMap::new(),
                 repo: Some(item.repo.clone()),
                 installed_version: Some(info.latest_version.clone()),
+                installed_release_tag: Some(info.latest_version.clone()),
+                installed_release_at: (!info.published_at.is_empty()).then(|| info.published_at.clone()),
                 game_version: None,
                 ini_path: None,
                 saves_dir: None,
+                extra_saves_paths: Vec::new(),
                 mods_dir: None,
                 logs_dir: None,
                 cover_path: None,
@@ -189,6 +192,10 @@ pub(super) async fn install_catalog_project_inner(
     };
     if entry.installed_version.is_none() {
         entry.installed_version = Some(info.latest_version.clone());
+    }
+    entry.installed_release_tag = Some(info.latest_version.clone());
+    if !info.published_at.is_empty() {
+        entry.installed_release_at = Some(info.published_at.clone());
     }
     // Updates come from the catalog's repository, whatever the release's manifest names: that
     // only says which project the files are for (NET-09)

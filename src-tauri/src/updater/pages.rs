@@ -62,10 +62,17 @@ pub(crate) fn parse_expanded_assets(html: &str) -> Vec<Value> {
                     Some((n * mult) as u64)
                 })
                 .unwrap_or(0);
+            let updated_at = block
+                .split_once("<relative-time")
+                .and_then(|(_, rest)| rest.split_once("datetime=\""))
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .map(|(dt, _)| dt.trim().to_string())
+                .filter(|dt| !dt.is_empty());
             Some(serde_json::json!({
                 "name": name,
                 "size": size,
                 "browser_download_url": format!("https://github.com{}", href),
+                "updated_at": updated_at,
             }))
         })
         .collect()
@@ -93,14 +100,32 @@ async fn asset_on_page(
 /// find it: its latest stable release when it has a build for this system, else the newest recent
 /// release that has one. `None` for a Forgejo project, and whenever the pages do not tell
 /// (unreachable, changed, no such build among the recent releases): the API decides then.
-pub(crate) async fn release_from_pages(repo: &str, current_version: Option<&str>) -> Option<UpdateInfo> {
-    release_on_pages(Os::HERE, repo, current_version).await
+pub(crate) async fn release_from_pages(repo: &str, installed: &InstalledRelease<'_>) -> Option<UpdateInfo> {
+    release_on_pages_for(Os::HERE, repo, installed).await
 }
 
+#[cfg(test)]
 pub(crate) async fn release_on_pages(
     os: Os,
     repo: &str,
     current_version: Option<&str>,
+) -> Option<UpdateInfo> {
+    release_on_pages_for(
+        os,
+        repo,
+        &InstalledRelease {
+            version: current_version,
+            tag: None,
+            released_at: None,
+        },
+    )
+    .await
+}
+
+pub(crate) async fn release_on_pages_for(
+    os: Os,
+    repo: &str,
+    installed: &InstalledRelease<'_>,
 ) -> Option<UpdateInfo> {
     let (owner, name) = repo.trim().split_once('/')?;
     if !valid_repo_segment(owner) || !valid_repo_segment(name) {
@@ -145,19 +170,28 @@ pub(crate) async fn release_on_pages(
     }
 
     // A release found in the feed has its title and date there. The latest stable release is
-    // known from a redirect and its files page, which give neither: its tag stands for both.
+    // known from a redirect and its files page, which carries each asset's upload timestamp.
     let found = |tag: &str, asset: ReleaseAsset, prerelease: bool, feed: Option<&FeedRelease>| {
+        let published_at = newest_timestamp(
+            asset.updated_at.as_deref(),
+            feed.and_then(|r| r.date.as_deref()),
+        );
+        let has_update = is_newer_release(
+            installed,
+            tag,
+            (!published_at.is_empty()).then_some(published_at.as_str()),
+        );
         UpdateInfo {
-            current_version: current_version.map(String::from),
+            current_version: installed.version.map(String::from),
             latest_version: tag.to_string(),
             release_name: feed
                 .and_then(|r| r.title.clone())
                 .unwrap_or_else(|| tag.to_string()),
-            published_at: feed.and_then(|r| r.date.clone()).unwrap_or_default(),
+            published_at,
             release_url: format!("{}/releases/tag/{}", base, encode_tag(tag)),
             download_url: Some(asset.url),
             asset_name: Some(asset.name),
-            has_update: is_newer(current_version, tag),
+            has_update,
             prerelease,
         }
     };

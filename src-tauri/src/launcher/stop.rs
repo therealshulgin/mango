@@ -52,7 +52,7 @@ pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), Str
         let mut running = lock_recover(&state.running);
         running.get_mut(game_id).map(|r| {
             let asked = r.asked_to_close;
-            if r.pid != 0 && !r.elevated && asked.is_none() {
+            if r.pid != 0 && asked.is_none() {
                 r.asked_to_close = Some(Instant::now());
             }
             (r.pid, r.elevated, asked)
@@ -68,8 +68,26 @@ pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), Str
         return Ok(());
     }
 
+    // Started as administrator: UIPI blocks an unelevated `WM_CLOSE`, so an elevated helper asks
+    // the game's windows to close first and waits for it to write its save before forcing (R2-EXEC-07).
+    // A second Stop after `FORCE_AFTER` forces immediately.
+    #[cfg(windows)]
+    if elevated {
+        let res = if asked.is_none() {
+            super::elevated::close_elevated(&state, game_id, pid, grace_of(&state, game_id)).await
+        } else {
+            super::elevated::kill_elevated(&state, game_id, pid).await
+        };
+        if asked.is_none() && res.as_ref().is_err_and(|e| e == "UAC_CANCELLED") {
+            if let Some(r) = lock_recover(&state.running).get_mut(game_id) {
+                r.asked_to_close = None;
+            }
+        }
+        return res;
+    }
+
     // 1. Asked as by its own cross, so that it writes its save and its settings
-    if !elevated && asked.is_none() && crate::close::ask_to_close(pid) {
+    if asked.is_none() && crate::close::ask_to_close(pid) {
         let until = Instant::now() + grace_of(&state, game_id);
         while Instant::now() < until {
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -83,12 +101,6 @@ pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), Str
     let forced = force_to_close(pid).await;
     if forced.is_ok() || !lock_recover(&state.running).contains_key(game_id) {
         return Ok(());
-    }
-
-    // 3. Started as administrator, it has to be stopped as one
-    #[cfg(windows)]
-    if elevated {
-        return super::elevated::kill_elevated(&state, game_id, pid).await;
     }
     forced
 }

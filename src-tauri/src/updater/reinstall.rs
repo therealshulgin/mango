@@ -94,7 +94,15 @@ pub(super) async fn reinstall_game_inner(
             kept
         }
     };
-    let reinstalled = persist_merged_game(app, fresh, &game, Some(&version), false)?;
+    let release_at = (!release.info.published_at.is_empty()).then_some(release.info.published_at.as_str());
+    let reinstalled = persist_merged_game(
+        app,
+        fresh,
+        &game,
+        Some(&version),
+        Some((&version, release_at)),
+        false,
+    )?;
 
     emit_progress(
         app,

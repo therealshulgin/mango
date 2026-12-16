@@ -70,9 +70,9 @@ pub(crate) use self::prepare::waits_for_files;
 pub use self::again::{prepare_again, with_last_files};
 pub use self::builder::{holds_mango_open, is_preparing, keep_preparing, stop_all, stop_preparing};
 pub use self::reinstall::reinstall_game;
-pub use self::release::fetch_latest_release;
+pub use self::release::{fetch_latest_release, fetch_latest_release_for, InstalledRelease};
 pub use self::update::run_game_update;
-pub(crate) use self::release::is_newer;
+pub(crate) use self::release::{has_version_number, is_newer_release};
 #[cfg(test)]
 pub(crate) use self::pages::release_on_pages;
 #[cfg(test)]
@@ -224,6 +224,7 @@ fn persist_merged_game(
     fresh: GameEntry,
     fallback_prev: &GameEntry,
     fallback_version: Option<&str>,
+    installed_release: Option<(&str, Option<&str>)>,
     replaced: bool,
 ) -> Result<GameEntry, String> {
     let state = app.state::<AppState>();
@@ -239,6 +240,13 @@ fn persist_merged_game(
         if let Some(v) = fallback_version {
             merged.installed_version = Some(v.to_string());
         }
+    }
+    if let Some((tag, at)) = installed_release {
+        merged.installed_release_tag = Some(tag.to_string());
+        merged.installed_release_at = at
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
     }
     refresh_presence(&mut merged);
 
