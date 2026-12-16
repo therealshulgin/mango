@@ -1370,3 +1370,13 @@ pub struct SteamShortcutResult {
     pub app_id: u32,
     pub steam_root: String,
 }
+
+/// Disk footprint breakdown for one library entry (game/ROM, saves, mods, and shader cache).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameStorageInfo {
+    pub game_bytes: u64,
+    pub saves_bytes: u64,
+    pub mods_bytes: u64,
+    pub shader_cache_bytes: u64,
+    pub shader_cache_paths: Vec<String>,
+}

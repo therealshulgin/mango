@@ -21,6 +21,7 @@ import type {
   GameGraphicsPreview,
   GameLogsResponse,
   GameStatusEvent,
+  GameStorageInfo,
   GlobalGraphicsConfig,
   InstallDrive,
   LichiiReleaseInfo,
@@ -125,7 +126,13 @@ export const api = {
   ) => invoke<GameEntry[]>("set_game_emulator_overrides", { gameId, overrides }),
   syncSwitchKeys: () => invoke<EmulatorStatus[]>("sync_switch_keys"),
   checkLichiiUpdate: () => invoke<LichiiReleaseInfo>("check_lichii_update"),
+  checkEmulatorUpdate: (console: string) =>
+    invoke<LichiiReleaseInfo>("check_emulator_update", { console }),
   updateLichiiEngine: () => invoke<LichiiReleaseInfo>("update_lichii_engine"),
+  getGameStorageInfo: (gameId: string) =>
+    invoke<GameStorageInfo>("get_game_storage_info", { gameId }),
+  clearGameShaderCache: (gameId: string) =>
+    invoke<number>("clear_game_shader_cache", { gameId }),
   openEmulatorFolder: (console: string, kind: "keys" | "firmware" | "user") =>
     invoke<void>("open_emulator_folder", { console, kind }),
   getLinuxEnvironment: () => invoke<LinuxEnvironment>("get_linux_environment"),

@@ -9,6 +9,7 @@
 //! files were tampered with in May 2026.
 
 pub mod ares;
+pub mod cache;
 pub mod cemu;
 pub mod controllers;
 pub mod dolphin;

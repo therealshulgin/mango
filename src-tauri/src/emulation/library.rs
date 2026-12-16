@@ -241,7 +241,12 @@ fn read_switch2(path: &Path) -> Option<RomId> {
 pub struct EngineFiles {
     data_dir: Option<PathBuf>,
     saves_dir: Option<PathBuf>,
+    mods_dir: Option<PathBuf>,
     launch_args: Vec<String>,
+}
+
+fn is_switch_title_id(code: &str) -> bool {
+    code.len() == 16 && code.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// gopher64 keeps every ROM's saves in one folder of its own, next to its exe.
@@ -250,6 +255,7 @@ fn n64_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     EngineFiles {
         saves_dir: data.as_ref().map(|d| d.join("data").join("saves")),
         data_dir: data,
+        mods_dir: None,
         launch_args: gopher64::launch_args(&found.path.to_string_lossy(), true),
     }
 }
@@ -263,54 +269,77 @@ fn snes_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
         launch_args: ares::launch_args(&rom, &settings, &saves.clone().unwrap_or_default(), true),
         saves_dir: saves,
+        mods_dir: None,
     }
 }
 
-/// Dolphin gets each GameCube game's own memory card, and its discs in their order.
+/// Dolphin gets each GameCube game's own memory card, HD texture pack folder, and its discs in order.
 fn gamecube_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     let user = dir.map(dolphin::user_dir).unwrap_or_default();
     let saves = dir.map(|d| dolphin::saves_dir(d, &found.rom.id));
+    let mods = dir.and_then(|d| {
+        let code = found.rom.game_code.trim();
+        (!code.is_empty()).then(|| dolphin::user_dir(d).join("Load").join("Textures").join(code))
+    });
     let discs: Vec<String> = [&found.path].into_iter().chain(&found.discs).map(|p| p.to_string_lossy().into_owned()).collect();
     EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
         launch_args: dolphin::launch_args(&discs, &user, &saves.clone().unwrap_or_default()),
         saves_dir: saves,
+        mods_dir: mods,
     }
 }
 
-/// Dolphin stores Wii saves inside its portable Wii NAND (`user/Wii/title/00010000/<hex4>/data`).
+/// Dolphin stores Wii saves inside its portable Wii NAND (`user/Wii/title/00010000/<hex4>/data`)
+/// and HD texture packs under `user/Load/Textures/<GAME_ID>`.
 fn wii_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     let user = dir.map(dolphin::user_dir).unwrap_or_default();
     let saves = dir.map(|d| dolphin::wii_saves_dir(d, &found.rom.game_code));
+    let mods = dir.and_then(|d| {
+        let code = found.rom.game_code.trim();
+        (!code.is_empty()).then(|| dolphin::user_dir(d).join("Load").join("Textures").join(code))
+    });
     let discs: Vec<String> = [&found.path].into_iter().chain(&found.discs).map(|p| p.to_string_lossy().into_owned()).collect();
     EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
         launch_args: dolphin::wii_launch_args(&discs, &user),
         saves_dir: saves,
+        mods_dir: mods,
     }
 }
 
-/// Cemu keeps the saves of every game in the console's storage, a folder each.
+/// Cemu keeps per-game saves in MLC storage and Graphic Packs in `graphicPacks/`.
 fn wiiu_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
         saves_dir: dir.map(|d| cemu::saves_dir(d, &found.rom.game_code)),
+        mods_dir: dir.map(|d| d.join("graphicPacks")),
         launch_args: cemu::launch_args(&found.path.to_string_lossy(), true),
     }
 }
 
 fn switch1_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    let mods = dir.and_then(|d| {
+        let code = found.rom.game_code.trim();
+        is_switch_title_id(code).then(|| eden::user_dir(d).join("load").join(code.to_ascii_uppercase()))
+    });
     EngineFiles {
         data_dir: dir.map(eden::user_dir),
         saves_dir: dir.map(|d| eden::saves_dir(d, &found.rom.game_code)),
+        mods_dir: mods,
         launch_args: eden::launch_args(&found.path.to_string_lossy(), true),
     }
 }
 
 fn switch2_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    let mods = dir.and_then(|d| {
+        let code = found.rom.game_code.trim();
+        is_switch_title_id(code).then(|| lichii::user_dir(d).join("load").join(code.to_ascii_uppercase()))
+    });
     EngineFiles {
         data_dir: dir.map(lichii::user_dir),
         saves_dir: dir.map(|d| lichii::saves_dir(d, &found.rom.game_code)),
+        mods_dir: mods,
         launch_args: lichii::launch_args(&found.path.to_string_lossy(), true),
     }
 }
@@ -534,7 +563,7 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
         ini_path: None,
         saves_dir: files.saves_dir.map(text),
         extra_saves_paths: Vec::new(),
-        mods_dir: None,
+        mods_dir: files.mods_dir.map(text),
         logs_dir: None,
         cover_path: None,
         icon_path: None,

@@ -999,4 +999,12 @@ export const fr = {
   "set.addToSteam": "Ajouter Mango à Steam",
   "toast.addedToSteam": "Mango ajouté à Steam ({count} profil) · redémarrez Steam pour le voir.",
   "toast.addedToSteamMany": "Mango ajouté à Steam ({count} profils) · redémarrez Steam pour le voir.",
+  "drawer.storageTitle": "Espace disque & cache shaders",
+  "drawer.storageGame": "Jeu / ROM",
+  "drawer.storageSaves": "Sauvegardes",
+  "drawer.storageMods": "Mods / Packs",
+  "drawer.storageShaders": "Cache shaders",
+  "drawer.clearShaderCache": "Vider le cache",
+  "drawer.shaderCacheCleared": "Cache shaders vidé ({size} libérés).",
+  "emu.upstreamNewer": "v{version} dispo (GitHub)",
 } as const;

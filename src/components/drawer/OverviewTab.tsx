@@ -1,9 +1,10 @@
-import React from "react";
-import { Hammer } from "lucide-react";
-import { formatPlaytime } from "../../lib/api";
-import { t, type Lang } from "../../lib/i18n";
+import React, { useEffect, useState } from "react";
+import { Hammer, HardDrive, Trash2 } from "lucide-react";
+import { api, formatBytes, formatPlaytime } from "../../lib/api";
+import { formatBackendError, t, type Lang } from "../../lib/i18n";
 import { EMULATION_ENGINES, type Platform } from "../../lib/platforms";
-import type { GameEntry, UpdateInfo } from "../../types/mango";
+import { sounds } from "../../lib/sounds";
+import type { GameEntry, GameStorageInfo, UpdateInfo } from "../../types/mango";
 import { type DrawerTab } from "./DrawerTabs";
 import { MissingFilesCard } from "./MissingFilesCard";
 import { QuickActions } from "./QuickActions";
@@ -72,7 +73,44 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onCreateShortcut,
   onToast,
   setTab,
-}) => (
+}) => {
+  const [storage, setStorage] = useState<GameStorageInfo | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setStorage(null);
+    api
+      .getGameStorageInfo(game.id)
+      .then((info) => {
+        if (!cancelled) setStorage(info);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [game.id]);
+
+  const handleClearShaderCache = async () => {
+    sounds.tick();
+    setClearingCache(true);
+    try {
+      const freed = await api.clearGameShaderCache(game.id);
+      onToast(
+        t(lang, "drawer.shaderCacheCleared", {
+          size: formatBytes(freed, lang),
+        })
+      );
+      const refreshed = await api.getGameStorageInfo(game.id);
+      setStorage(refreshed);
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setClearingCache(false);
+    }
+  };
+
+  return (
   <>
     {recompName && onOpenRecomp && (
       <button
@@ -257,6 +295,67 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       />
     )}
 
+    {/* Storage breakdown & shader cache purge */}
+    {storage &&
+      (storage.game_bytes > 0 ||
+        storage.saves_bytes > 0 ||
+        storage.mods_bytes > 0 ||
+        storage.shader_cache_bytes > 0) && (
+        <div
+          data-drawer-storage="true"
+          className="rounded-2xl p-3.5 space-y-2.5"
+          style={{
+            background: "var(--bg-canvas)",
+            border: "1px solid var(--border-subtle)",
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="text-[11px] font-semibold flex items-center gap-1.5"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <HardDrive className="w-3.5 h-3.5" />
+              <span>{t(lang, "drawer.storageTitle")}</span>
+            </span>
+            {storage.shader_cache_bytes > 0 && (
+              <button
+                type="button"
+                disabled={clearingCache}
+                data-clear-shader-cache="true"
+                onClick={handleClearShaderCache}
+                className="px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                  color: "var(--warning)",
+                }}
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>{t(lang, "drawer.clearShaderCache")}</span>
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span style={{ color: "var(--text-muted)" }}>{t(lang, "drawer.storageGame")}</span>
+              <span className="font-semibold tabular-nums">{formatBytes(storage.game_bytes, lang)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span style={{ color: "var(--text-muted)" }}>{t(lang, "drawer.storageSaves")}</span>
+              <span className="font-semibold tabular-nums">{formatBytes(storage.saves_bytes, lang)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span style={{ color: "var(--text-muted)" }}>{t(lang, "drawer.storageMods")}</span>
+              <span className="font-semibold tabular-nums">{formatBytes(storage.mods_bytes, lang)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span style={{ color: "var(--text-muted)" }}>{t(lang, "drawer.storageShaders")}</span>
+              <span className="font-semibold tabular-nums">{formatBytes(storage.shader_cache_bytes, lang)}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
     {/* Quick Actions */}
     <QuickActions
       game={game}
@@ -267,4 +366,5 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       setTab={setTab}
     />
   </>
-);
+  );
+};

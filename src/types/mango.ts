@@ -736,3 +736,11 @@ export interface SteamShortcutResult {
   app_id: number;
   steam_root: string;
 }
+
+export interface GameStorageInfo {
+  game_bytes: number;
+  saves_bytes: number;
+  mods_bytes: number;
+  shader_cache_bytes: number;
+  shader_cache_paths: string[];
+}

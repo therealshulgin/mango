@@ -463,19 +463,40 @@ async fn install_from(
 
 /// Checks `zortos293/Lichii` public GitHub releases (no API quota) for a newer Lichii build.
 pub async fn check_lichii_latest() -> Result<crate::models::LichiiReleaseInfo, String> {
-    let current = installed_version(&LICHII);
+    check_github_engine_latest(&LICHII, LICHII_REPO).await
+}
+
+/// Checks public GitHub releases (no API quota) for supported emulator engines.
+pub async fn check_engine_latest(console: &str) -> Result<crate::models::LichiiReleaseInfo, String> {
+    let (pin, repo) = match console {
+        "Switch 2" => (&LICHII, LICHII_REPO),
+        "Wii U" => (&CEMU, "cemu-project/Cemu"),
+        "N64" => (&GOPHER64, "gopher64/gopher64"),
+        "SNES" => (&ARES, "ares-emulator/ares"),
+        _ => return Err(format!("EMU_ENGINE_FAILED|{console}")),
+    };
+    check_github_engine_latest(pin, repo).await
+}
+
+async fn check_github_engine_latest(
+    pin: &EnginePin,
+    repo: &str,
+) -> Result<crate::models::LichiiReleaseInfo, String> {
+    let current = installed_version(pin);
     let installed = crate::updater::InstalledRelease {
         version: Some(current.as_str()),
         tag: Some(current.as_str()),
         released_at: None,
     };
-    let info = crate::updater::pages::release_from_pages(LICHII_REPO, &installed)
+    let info = crate::updater::pages::release_from_pages(repo, &installed)
         .await
-        .ok_or_else(|| format!("NETWORK_FAILED|{LICHII_REPO}"))?;
+        .ok_or_else(|| format!("NETWORK_FAILED|{repo}"))?;
+    let clean = |s: &str| s.trim().trim_start_matches(['v', 'V']).to_ascii_lowercase();
+    let same = clean(&current) == clean(&info.latest_version);
     Ok(crate::models::LichiiReleaseInfo {
         current,
         latest: info.latest_version,
-        has_update: info.has_update,
+        has_update: info.has_update && !same,
         release_url: info.release_url,
         asset_name: info.asset_name,
         download_url: info.download_url,

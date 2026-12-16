@@ -123,6 +123,51 @@ pub async fn check_lichii_update() -> Result<LichiiReleaseInfo, String> {
     emulation::engine::check_lichii_latest().await
 }
 
+/// Checks public upstream GitHub releases for any GitHub-hosted emulator (`Switch 2`, `Wii U`, `N64`, `SNES`).
+#[tauri::command]
+pub async fn check_emulator_update(console: String) -> Result<LichiiReleaseInfo, String> {
+    emulation::engine::check_engine_latest(&console).await
+}
+
+/// Returns per-game disk footprint (game/ROM, saves, mods, and shader cache).
+#[tauri::command]
+pub async fn get_game_storage_info(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<crate::models::GameStorageInfo, String> {
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("GAME_NOT_FOUND")?
+    };
+    tokio::task::spawn_blocking(move || emulation::cache::inspect_game_storage(&game))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Purges only the per-game shader cache files/folders for `game_id` (refused while running).
+#[tauri::command]
+pub async fn clear_game_shader_cache(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<u64, String> {
+    if lock_recover(&state.running).contains_key(&game_id) {
+        return Err("GAME_RUNNING".into());
+    }
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("GAME_NOT_FOUND")?
+    };
+    tokio::task::spawn_blocking(move || emulation::cache::clear_shader_cache(&game))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Downloads and installs the latest Lichii build from GitHub, preserving `user/` saves/keys/firmware.
 #[tauri::command]
 pub async fn update_lichii_engine(app: AppHandle) -> Result<LichiiReleaseInfo, String> {

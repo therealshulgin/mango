@@ -999,4 +999,12 @@ export const en: Record<keyof typeof fr, string> = {
   "set.addToSteam": "Add Mango to Steam",
   "toast.addedToSteam": "Mango added to Steam ({count} profile) · restart Steam to see it.",
   "toast.addedToSteamMany": "Mango added to Steam ({count} profiles) · restart Steam to see it.",
+  "drawer.storageTitle": "Storage & Shader Cache",
+  "drawer.storageGame": "Game / ROM",
+  "drawer.storageSaves": "Saves",
+  "drawer.storageMods": "Mods / Packs",
+  "drawer.storageShaders": "Shader cache",
+  "drawer.clearShaderCache": "Clear cache",
+  "drawer.shaderCacheCleared": "Shader cache cleared ({size} freed).",
+  "emu.upstreamNewer": "v{version} available (GitHub)",
 };

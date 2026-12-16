@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Download,
+  ExternalLink,
   FolderOpen,
   KeyRound,
   Loader2,
@@ -69,7 +70,9 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
       : platforms[0] ?? "N64"
   );
   const [statuses, setStatuses] = useState<EmulatorStatus[]>([]);
-  const [lichiiRelease, setLichiiRelease] = useState<LichiiReleaseInfo | null>(null);
+  const [engineReleases, setEngineReleases] = useState<
+    Partial<Record<Platform, LichiiReleaseInfo>>
+  >({});
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -165,16 +168,24 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
     }
   };
 
-  const handleCheckLichii = async () => {
+  const canCheckRelease =
+    selected === "Switch 2" ||
+    selected === "Wii U" ||
+    selected === "N64" ||
+    selected === "SNES";
+  const selectedRelease = engineReleases[selected] ?? null;
+
+  const handleCheckEngineUpdate = async () => {
     sounds.tick();
-    setBusyAction("check-lichii");
+    setBusyAction("check-engine");
+    const engineName = EMULATION_ENGINES[selected] ?? selected;
     try {
-      const info = await api.checkLichiiUpdate();
-      setLichiiRelease(info);
+      const info = await api.checkEmulatorUpdate(selected);
+      setEngineReleases((prev) => ({ ...prev, [selected]: info }));
       if (!info.has_update) {
         onToast(
           t(lang, "emu.buildUpToDate", {
-            engine: "Lichii",
+            engine: engineName,
             version: info.current,
           })
         );
@@ -191,7 +202,7 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
     setBusyAction("update-lichii");
     try {
       const info = await api.updateLichiiEngine();
-      setLichiiRelease(info);
+      setEngineReleases((prev) => ({ ...prev, "Switch 2": info }));
       loadStatuses();
       await onSaveSettings(normalized, "Switch 2");
       onToast(
@@ -611,36 +622,58 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
               <span>{t(lang, "emu.installEngine")}</span>
             </button>
           )}
-          {selected === "Switch 2" && status?.installed && !status.custom_exe && (
-            lichiiRelease?.has_update ? (
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={handleUpdateLichii}
-                className="px-3.5 py-2 rounded-2xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                style={{ background: "var(--accent-gradient)" }}
-              >
-                {busyAction === "update-lichii" ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {t(lang, "emu.updateBuild", { version: lichiiRelease.latest })}
-                </span>
-              </button>
+          {canCheckRelease && status?.installed && !status.custom_exe && (
+            selectedRelease?.has_update ? (
+              selected === "Switch 2" ? (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={handleUpdateLichii}
+                  className="px-3.5 py-2 rounded-2xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  style={{ background: "var(--accent-gradient)" }}
+                >
+                  {busyAction === "update-lichii" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {t(lang, "emu.updateBuild", { version: selectedRelease.latest })}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    api
+                      .openExternalUrl(selectedRelease.release_url)
+                      .catch((e) => onToast(formatBackendError(lang, e)))
+                  }
+                  className="px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  style={{
+                    background: "rgba(245,158,11,0.16)",
+                    border: "1px solid rgba(245,158,11,0.45)",
+                    color: "var(--warning)",
+                  }}
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>
+                    {t(lang, "emu.upstreamNewer", { version: selectedRelease.latest })}
+                  </span>
+                </button>
+              )
             ) : (
               <button
                 type="button"
                 disabled={busyAction !== null}
-                onClick={handleCheckLichii}
+                onClick={handleCheckEngineUpdate}
                 className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 style={{
                   background: "var(--bg-surface)",
                   border: "1px solid var(--border-subtle)",
                 }}
               >
-                {busyAction === "check-lichii" ? (
+                {busyAction === "check-engine" ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <RefreshCw className="w-3.5 h-3.5" />
