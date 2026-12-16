@@ -8,7 +8,7 @@
 
 Everything in one place: a fast, lightweight library, settings manager & updater for static Nintendo Switch, Switch 2, Nintendo 64 and Super Nintendo PC recompilations and emulation.
 
-[![Version](https://img.shields.io/badge/version-0.7.8-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Version](https://img.shields.io/badge/version-0.8.0-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20beta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
 [![License](https://img.shields.io/badge/license-MIT-22C58B?style=for-the-badge)](LICENSE)
@@ -35,7 +35,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ### Console-Inspired Library & Multi-Drive Discovery
 - **Only the Consoles You Play** - The Switch and the Switch 2 by default. The Nintendo 64 and the Super Nintendo, their recomps and their emulation, are turned on in **Consoles**, in the settings, as are the GameCube, Wii and Wii U (experimental). Any console can be turned off.
-- **Switch 2 Carousel, Grid, Favorites & Gamepad Sorting** - Dark & Light themes, optional Switch UI sound effects, keyboard and controller navigation, per-game favorite stars with quick filtering (`F` or star button), gamepad-friendly sorting (**Default / Recent / Playtime / A–Z**), and instant **English / French** switching.
+- **Switch 2 Carousel, Grid, Favorites, Groups & Activity Log** - Dark & Light themes, optional Switch UI sound effects, keyboard and controller navigation, per-game favorite stars (`Y` / `F`), Switch-style custom **Groups**, gamepad-friendly sorting (**Default / Recent / Playtime / A–Z**), a local **Activity Log**, and instant **English / French** switching.
 - **Guided First Launch** - Three screens get Mango ready: the install folder, with the room left on each drive, your dump folders, and the recomps already installed. Mango finds the last two on your drives, and a controller is enough to go through.
 - **Universal Recursive Scanner** - Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
 - **Unplugged Drives & Broken Games** - Games stored on external SSDs stay in your library with a **Drive unplugged** badge until the drive is reconnected. A game whose files went missing while its drive is plugged in (deleted, or quarantined by an antivirus) shows **Files missing** instead, and a **Reinstall** button puts the same recomp back into its folder, keeping its play time, cover and saves.
@@ -44,12 +44,12 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ### Global Graphics, Presets & DLSS / FSR 4 Runtime Vault
 - **Global Overrides ("Let game decide" vs "Override")** - Set display mode, resolution, aspect ratio, FPS cap, V-Sync, HDR10, upscaler (DLSS / FSR 3.1 / FSR 4), DLSS Preset (`K / J / M / L / E`), Frame Generation, Low Latency (Reflex / Anti-Lag 2), FPS overlay, anisotropic filtering, **game language, button prompts, and audio channels** once and apply them across all compatible recomps automatically on launch - or exclude specific games individually.
-- **1-Click Presets** - Instantly switch between *4K DLSS Quality*, *1440p 120 FPS*, *Handheld 40 FPS*, or *Let games decide*.
+- **1-Click & Custom Presets** - Instantly switch between *4K DLSS Quality*, *1440p 120 FPS*, *Handheld 40 FPS*, or *Let games decide*, or save your own custom profiles (e.g. *4K OLED HDR*).
 - **DLSS & FSR 4 Runtime Vault** - Harvest your newest `nvngx_dlss.dll`, `nvngx_dlssg.dll`, and AMD FSR 4 DLLs from installed games (or import local `.dll` files), inspect exact PE versions, and deploy them across your entire library in one click.
 
 ### Built-in Mod Manager & Save Backups
-- **Per-Game Mod Manager** - Toggle mods on/off, adjust load order priority (synced directly with `totk.ini` and `dkb.ini`, or `.disabled/` folders for other recomps), and install new mods from `.zip` archives or folders.
-- **Save Backups & Auto-Protection** - Create timestamped `.zip` save snapshots with custom notes, restore safely in one click (automatically creates a `pre-restore` snapshot first), and rely on **automatic `pre-update` backups** before every update pipeline.
+- **Per-Game Mod Manager & Shader Cache Purge** - Toggle mods on/off, adjust load order priority (synced directly with `totk.ini` and `dkb.ini`, or `.disabled/` folders for other recomps and emulated Switch `romfs`/`exefs`, Dolphin HD texture packs, and Cemu Graphic Packs), inspect per-game storage usage, and purge per-game shader caches in one click.
+- **Save Backups, Auto-Protection & Shared-Folder Sync** - Create timestamped `.zip` save snapshots with custom notes, restore safely in one click (automatically creates a `pre-restore` snapshot first), rely on **automatic `pre-update` backups**, and optionally sync saves across Windows PC & Steam Deck via your own Syncthing, OneDrive, Google Drive, or NAS folder (SHA-256 verified, 100% local).
 
 ### Emulated Nintendo 64 & Super Nintendo Games
 - **One switch** - Turn on the Nintendo 64's **Emulation** in **Consoles**, in the settings: the N64 ROMs of your dump folders join the library with clean titles and their original boxes, and Mango installs the **gopher64** emulator for you. It downloads a pinned, tested version from gopher64's official releases, checks its SHA-256 and its code signature, and keeps it in its own portable folder. Saves from a gopher64 you used before are copied over.
@@ -95,7 +95,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ### Linux & Steam Deck (Beta)
 
-Mango ships as a Linux AppImage (`Mango-x86_64.AppImage`) right alongside `Mango.exe` in every unified **[Release](https://github.com/therealshulgin/mango/releases/latest)**. Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from the same releases from then on. It automatically detects installed **Steam Proton / GE-Proton** runtimes (with isolated per-game prefixes) to run Windows-only recomps on Linux and Steam Deck, adapts to **Gamescope / Game Mode**, supports the **`-` + `+`** in-game quit combo via Linux evdev, and detects local/Flatpak emulators. The DLSS / FSR DLL vault remains Windows-only.
+Mango ships as a Linux AppImage (`Mango-x86_64.AppImage`) right alongside `Mango.exe` in every unified **[Release](https://github.com/therealshulgin/mango/releases/latest)** (automatically smoke-tested in CI on Ubuntu & Arch). Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from the same releases from then on. It automatically detects installed **Steam Proton / GE-Proton** runtimes (with isolated per-game prefixes) to run Windows-only recomps on Linux and Steam Deck, adapts to **Gamescope / Game Mode**, adds itself to Steam (`shortcuts.vdf`) in one click, supports the **`-` + `+`** in-game quit combo via Linux evdev, and detects local/Flatpak emulators. The DLSS / FSR DLL vault remains Windows-only.
 
 ---
 

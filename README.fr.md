@@ -8,7 +8,7 @@
 
 Tout au même endroit : une bibliothèque rapide et légère, avec réglages, mods et mises à jour, pour vos recompilations PC statiques de jeux Nintendo Switch, Switch 2, Nintendo 64 et Super Nintendo, et pour l'émulation.
 
-[![Version](https://img.shields.io/badge/version-0.7.8-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Version](https://img.shields.io/badge/version-0.8.0-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Plateforme](https://img.shields.io/badge/plateforme-Windows%20%7C%20Linux%20b%C3%AAta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
 [![Licence](https://img.shields.io/badge/licence-MIT-22C58B?style=for-the-badge)](LICENSE)
@@ -35,7 +35,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ### Bibliothèque Console & Détection Multi-Disques
 - **Seulement les consoles que vous jouez** - La Switch et la Switch 2 par défaut. La Nintendo 64 et la Super Nintendo, leurs recomp' et leur émulation, s'activent dans **Consoles**, dans les paramètres, tout comme la GameCube, la Wii et la Wii U (expérimentales). Chaque console peut se désactiver.
-- **Carrousel Switch 2, Vue Grille, Favoris & Tri Manette** - Thèmes sombre et clair, sons d'interface Switch désactivables, navigation clavier et manette, étoiles de favoris par jeu avec filtre dédié (`F` ou bouton étoile), tri compatible manette (**Par défaut / Récents / Temps de jeu / A–Z**) et interface bilingue **Français / Anglais**.
+- **Carrousel Switch 2, Grille, Favoris, Groupes & Journal d'activité** - Thèmes sombre et clair, sons d'interface Switch désactivables, navigation clavier et manette, étoiles de favoris (`Y` / `F`), **Groupes** personnalisés façon Switch, tri compatible manette (**Par défaut / Récents / Temps de jeu / A–Z**), **Journal d'activité** local et interface bilingue **Français / Anglais**.
 - **Premier lancement guidé** - Trois écrans préparent Mango : le dossier d'installation, avec la place libre sur chaque disque, vos dossiers de dumps et les recomp' déjà installés. Mango trouve ces deux derniers sur vos disques, et une manette suffit pour tout parcourir.
 - **Scanner récursif universel** - Ajoutez un ou plusieurs dossiers sur n'importe quel disque (ou cliquez sur **Détecter sur les disques**) : Mango repère automatiquement vos recomp', leurs versions, exécutables, sauvegardes, mods et fichiers `.ini`.
 - **Disques externes & jeux cassés** - Les jeux sur SSD débranché restent affichés avec un badge **Disque débranché** jusqu'au prochain branchement. Un jeu dont les fichiers ont disparu alors que son disque est branché (supprimés, ou mis en quarantaine par l'antivirus) affiche **Fichiers manquants**, et un bouton **Réinstaller** remet la même recomp' dans son dossier, avec son temps de jeu, sa jaquette et ses sauvegardes.
@@ -44,12 +44,12 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ### Graphismes Globaux, Préréglages & Coffre DLSS / FSR 4
 - **Réglages globaux (« Laisser le jeu » ou « Écrase »)** - Choisissez mode d'affichage, résolution, format d'image, limite FPS, V-Sync, HDR10, upscaler (DLSS / FSR 3.1 / FSR 4), **Preset DLSS (`K / J / M / L / E`)**, Frame Generation, faible latence (Reflex / Anti-Lag 2), compteur FPS, filtrage anisotrope, **langue des jeux, icônes de boutons et sortie audio** : Mango les applique automatiquement au lancement (avec exclusion possible jeu par jeu).
-- **Préréglages en 1 clic** - Passez instantanément en *4K Qualité DLSS*, *1440p 120 FPS*, *Handheld 40 FPS* ou *Laisser aux jeux*.
+- **Préréglages 1 clic & personnalisés** - Passez instantanément en *4K Qualité DLSS*, *1440p 120 FPS*, *Handheld 40 FPS* ou *Laisser aux jeux*, ou enregistrez vos propres profils (ex. *TV OLED 4K HDR*).
 - **Coffre Runtimes DLSS & FSR 4** - Récupérez vos DLL les plus récentes (`nvngx_dlss.dll`, `nvngx_dlssg.dll`, AMD FSR 4) depuis vos jeux installés ou importez un `.dll` local, vérifiez leur version exacte et déployez-les sur toute votre bibliothèque en 1 clic.
 
 ### Gestionnaire de Mods & Sauvegardes automatiques
-- **Gestionnaire de Mods (par jeu)** - Activez/désactivez chaque mod en un clic, réordonnez la priorité de chargement (synchronisée directement avec `totk.ini` et `dkb.ini`, ou via `.disabled/` pour les autres recomp'), et installez vos mods depuis un `.zip` ou un dossier.
-- **Sauvegardes & Protection auto** - Créez des instantanés `.zip` horodatés avec note libre, restaurez en 1 clic en toute sécurité (backup `pre-restore` automatique), et profitez d'un **backup `pre-update` automatique** avant chaque mise à jour.
+- **Gestionnaire de Mods & Purge Cache Shaders** - Activez/désactivez chaque mod en un clic, réordonnez la priorité (synchronisée avec `totk.ini`/`dkb.ini` ou via `.disabled/` pour les autres recomp' ainsi que les mods Switch `romfs`/`exefs`, textures HD Dolphin et Graphic Packs Cemu), consultez l'espace disque et videz le cache shaders d'un jeu en 1 clic.
+- **Sauvegardes, Protection auto & Synchro dossier partagé** - Créez des instantanés `.zip` horodatés, restaurez en toute sécurité (backup `pre-restore` automatique), profitez du **backup `pre-update`**, et synchronisez optionnellement vos sauvegardes entre PC Windows et Steam Deck via votre dossier Syncthing, OneDrive, Google Drive ou NAS (vérifié SHA-256, 100 % local).
 
 ### Jeux Nintendo 64 & Super Nintendo émulés
 - **Un seul interrupteur** - Activez l'**Émulation** de la Nintendo 64 dans **Consoles**, dans les paramètres : les ROM N64 de vos dossiers de dumps rejoignent la bibliothèque, avec des titres propres et leurs boîtes d'origine, et Mango installe l'émulateur **gopher64** pour vous. Il télécharge une version épinglée et testée depuis les releases officielles de gopher64, vérifie son empreinte SHA-256 et sa signature, et la range dans son propre dossier portable. Les sauvegardes d'un gopher64 déjà utilisé sont recopiées.
@@ -95,7 +95,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ### Linux & Steam Deck (bêta)
 
-Mango est fourni en AppImage Linux (`Mango-x86_64.AppImage`) directement aux côtés de `Mango.exe` dans chaque **[Release unifiée](https://github.com/therealshulgin/mango/releases/latest)**. Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule depuis ces mêmes releases. Elle détecte automatiquement **Steam Proton / GE-Proton** (avec préfixes isolés par jeu) pour lancer les recomp' Windows-only sur Linux et Steam Deck, s'adapte à **Gamescope / Mode Jeu**, gère le combo **`-` + `+`** pour quitter un jeu via evdev, et détecte les émulateurs locaux ou Flatpak. Le coffre DLSS / FSR reste réservé à Windows.
+Mango est fourni en AppImage Linux (`Mango-x86_64.AppImage`) directement aux côtés de `Mango.exe` dans chaque **[Release unifiée](https://github.com/therealshulgin/mango/releases/latest)** (testée automatiquement en CI sous Ubuntu & Arch). Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule depuis ces mêmes releases. Elle détecte automatiquement **Steam Proton / GE-Proton** (avec préfixes isolés par jeu) pour lancer les recomp' Windows-only sur Linux et Steam Deck, s'adapte à **Gamescope / Mode Jeu**, s'ajoute à Steam (`shortcuts.vdf`) en 1 clic, gère le combo **`-` + `+`** pour quitter un jeu via evdev, et détecte les émulateurs locaux ou Flatpak. Le coffre DLSS / FSR reste réservé à Windows.
 
 ---
 

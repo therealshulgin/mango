@@ -696,6 +696,7 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
                 prev.install_dir = fresh.install_dir.clone();
                 prev.data_dir = fresh.data_dir.clone();
                 prev.saves_dir = fresh.saves_dir.clone();
+                prev.mods_dir = fresh.mods_dir.clone();
                 prev.exe_path = fresh.exe_path.clone();
                 prev.launch_args = fresh.launch_args.clone();
                 prev.offline = false;
@@ -1111,6 +1112,33 @@ mod tests {
         assert_eq!(library[0].platform, "Wii");
         assert_eq!(library[0].name, "Super Mario Galaxy");
         assert!(library[0].saves_dir.as_deref().unwrap().contains("524d4745"));
+        assert!(library[0].mods_dir.as_deref().unwrap().contains("RMGE01"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refresh_backfills_mods_dir_on_existing_emulated_entry() {
+        let dir = std::env::temp_dir().join(format!("mango-sw1-mods-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let nsp = dir.join("Super Mario Bros Wonder [010015100B514000][v0].nsp");
+        std::fs::write(&nsp, b"PFS0\0\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+
+        let found = find_roms(&SWITCH, &[dir.to_string_lossy().into_owned()], &[]);
+        assert_eq!(found.len(), 1);
+        let eden_exe = native(r"C:\engines\eden\eden.exe");
+
+        // Simulate an entry saved by 0.7.8 (before 0.8.0 added mods_dir)
+        let mut legacy = entry(&SWITCH, &found[0], &eden_exe);
+        legacy.mods_dir = None;
+        let mut library = vec![legacy];
+
+        refresh_console(&mut library, &SWITCH, found, &eden_exe);
+        assert_eq!(library.len(), 1);
+        let mods = library[0].mods_dir.as_deref().unwrap_or("");
+        assert!(
+            mods.contains("010015100B514000"),
+            "expected mods_dir to be backfilled for existing entry, got: {mods:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
