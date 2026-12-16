@@ -24,6 +24,7 @@ import type {
   GlobalGraphicsConfig,
   InstallDrive,
   LichiiReleaseInfo,
+  LinuxEnvironment,
   MangoConfig,
   MangoUpdate,
   ModListResponse,
@@ -124,6 +125,7 @@ export const api = {
   updateLichiiEngine: () => invoke<LichiiReleaseInfo>("update_lichii_engine"),
   openEmulatorFolder: (console: string, kind: "keys" | "firmware" | "user") =>
     invoke<void>("open_emulator_folder", { console, kind }),
+  getLinuxEnvironment: () => invoke<LinuxEnvironment>("get_linux_environment"),
   /** Installs the Visual C++ runtime an emulator needs: Windows asks the player first. */
   installVcredist: (engine: string) => invoke<void>("install_vcredist", { engine }),
   stopGame: (gameId: string) => invoke<void>("stop_game", { gameId }),

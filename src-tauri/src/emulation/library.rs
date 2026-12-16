@@ -89,11 +89,12 @@ pub const SWITCH2: Console = Console {
     files: switch2_files,
 };
 
-/// The consoles this system has an engine for.
+/// The consoles this system has an engine for (SNES/ares remains Windows-only until upstream
+/// publishes official Linux builds).
 pub const CONSOLES: &[&Console] = if cfg!(windows) {
     &[&SWITCH2, &SWITCH, &WIIU, &WII, &GAMECUBE, &N64, &SNES]
 } else {
-    &[&N64]
+    &[&SWITCH2, &SWITCH, &WIIU, &WII, &GAMECUBE, &N64]
 };
 
 /// What the library takes from a ROM's header.

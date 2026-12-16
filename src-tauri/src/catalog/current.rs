@@ -113,17 +113,36 @@ fn presented_anew(known: &CatalogItem, item: CatalogItem) -> CatalogItem {
     }
 }
 
-/// The projects to choose from on `os`. On Linux, those that publish a build for it, and those of
-/// the player's own catalog, whatever it says of them.
+/// The projects to choose from on `os`. On Linux, projects with a Linux build and added catalog
+/// items are always shown; when `use_proton` is true (and a Proton runtime is available), Windows
+/// projects are offered as well.
+pub(super) fn offered_on_with_proton(
+    os: Os,
+    use_proton: bool,
+    catalog: &CatalogResponse,
+) -> CatalogResponse {
+    let here = |item: &CatalogItem| {
+        os == Os::Windows || use_proton || item.linux == Some(true) || item.added
+    };
+    CatalogResponse {
+        items: catalog.items.iter().filter(|i| here(i)).cloned().collect(),
+        ..catalog.clone()
+    }
+}
+
+/// The projects to choose from on `os` natively (without Proton).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn offered_on(os: Os, catalog: &CatalogResponse) -> CatalogResponse {
-    let here = |item: &CatalogItem| os == Os::Windows || item.linux == Some(true) || item.added;
-    CatalogResponse { items: catalog.items.iter().filter(|i| here(i)).cloned().collect(), ..catalog.clone() }
+    offered_on_with_proton(os, false, catalog)
 }
 
 /// The catalog as the interface shows it on this system. The whole of it stays `current`: a game
 /// is known by it even where its project could not be installed.
 pub fn offered() -> CatalogResponse {
-    offered_on(Os::HERE, &current())
+    let use_proton = Os::HERE == Os::Linux
+        && crate::config::load_config().use_proton
+        && !crate::launcher::proton::detect_protons().is_empty();
+    offered_on_with_proton(Os::HERE, use_proton, &current())
 }
 
 /// A catalog the player added, on top of Mango's: it may present a project anew and bring others,

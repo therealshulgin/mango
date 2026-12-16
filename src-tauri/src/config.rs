@@ -179,6 +179,8 @@ pub fn default_config() -> MangoConfig {
         direct_play: true,
         setup_done: false,
         mango_auto_update: true,
+        use_proton: true,
+        proton_path: None,
     }
 }
 

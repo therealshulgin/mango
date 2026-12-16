@@ -26,10 +26,10 @@ export const FIRST_CONSOLES: Platform[] = ["Switch", "Switch 2"];
 const EXPERIMENTAL: string[] = ["Wii U", "Wii", "GameCube"];
 export const isExperimental = (platform: string) => EXPERIMENTAL.includes(platform);
 
-/** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, the N64 alone
- * (`emulation` in the backend says why). */
+/** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, SNES (ares)
+ * stays Windows-only until upstream publishes official Linux builds. */
 export const EMULATED_PLATFORMS: Platform[] = LINUX
-  ? ["N64"]
+  ? ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64"]
   : ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64", "SNES"];
 
 /** The engine Mango installs for each console it emulates, credited in the settings. */
@@ -46,8 +46,7 @@ export const EMULATION_ENGINES: Partial<Record<Platform, string>> = {
 /** What a controller does in a game beyond the game's own buttons: the texts to show. */
 export function playHints(game: GameEntry, nintendoPad: boolean): TranslationKey[] {
   if (game.adapter !== "emulated") {
-    // On Linux, Mango does not listen to the controllers during a recomp
-    if (LINUX || game.needs_prepare) return [];
+    if (game.needs_prepare) return [];
     return [nintendoPad ? "drawer.holdNintendo" : "drawer.holdOther"];
   }
   const hints: TranslationKey[] = [nintendoPad ? "drawer.quitNintendo" : "drawer.quitOther"];

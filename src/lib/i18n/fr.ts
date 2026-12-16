@@ -976,4 +976,7 @@ export const fr = {
   "emu.wiimoteNunchuk": "Wiimote + Nunchuk",
   "emu.wiimoteClassic": "Manette Classique",
   "emu.wiimoteSideways": "Wiimote à l'horizontale",
+  "set.useProton": "Lancer les recomp' Windows via Steam Proton",
+  "set.protonDetected": "Proton prêt : {name} ({count} détecté(s))",
+  "set.protonNone": "Aucun runtime Steam Proton détecté pour l'instant.",
 } as const;

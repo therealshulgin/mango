@@ -154,6 +154,12 @@ pub struct MangoConfig {
     /// A newer Mango is put in place as soon as it is found, and starts at the next launch.
     #[serde(default = "default_true")]
     pub mango_auto_update: bool,
+    /// On Linux / Steam Deck: run Windows-only recomps through Steam Proton automatically.
+    #[serde(default = "default_true")]
+    pub use_proton: bool,
+    /// On Linux / Steam Deck: optional explicit Proton runtime name or path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proton_path: Option<String>,
 }
 
 impl Default for MangoConfig {
@@ -1338,4 +1344,12 @@ pub struct LichiiReleaseInfo {
     pub release_url: String,
     pub asset_name: Option<String>,
     pub download_url: Option<String>,
+}
+
+/// Linux / Steam Deck runtime environment summary (Proton tools + Gamescope detection).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinuxEnvironment {
+    pub in_gamescope: bool,
+    pub is_steam_deck: bool,
+    pub protons: Vec<crate::launcher::proton::ProtonRuntime>,
 }

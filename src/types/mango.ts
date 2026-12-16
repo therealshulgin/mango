@@ -87,6 +87,10 @@ export interface MangoConfig {
   setup_done: boolean;
   /** A newer Mango is put in place as soon as it is found, and starts at the next launch. */
   mango_auto_update: boolean;
+  /** On Linux / Steam Deck: run Windows-only recomps through Steam Proton. */
+  use_proton?: boolean;
+  /** On Linux / Steam Deck: optional explicit Proton runtime name or path. */
+  proton_path?: string | null;
 }
 
 /** A newer Mango, found at start. */
@@ -708,4 +712,17 @@ export interface LichiiReleaseInfo {
   release_url: string;
   asset_name?: string | null;
   download_url?: string | null;
+}
+
+export interface ProtonRuntime {
+  name: string;
+  proton_script: string;
+  steam_root: string;
+  kind: string;
+}
+
+export interface LinuxEnvironment {
+  in_gamescope: boolean;
+  is_steam_deck: boolean;
+  protons: ProtonRuntime[];
 }

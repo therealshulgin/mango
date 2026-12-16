@@ -8,6 +8,7 @@ mod heir;
 #[path = "output_linux.rs"]
 pub mod output;
 pub mod played;
+pub mod proton;
 mod stop;
 
 pub use self::stop::stop_game_process;
@@ -120,10 +121,40 @@ pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<Stri
 async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), String> {
     let exe_path = Path::new(&game.exe_path);
     let work_dir = how.folder.as_deref().unwrap_or_else(|| resolve_working_directory(exe_path, game));
-    system::let_run(exe_path);
-    let mut cmd = Command::new(exe_path);
-    system::own_env(cmd.as_std_mut());
-    cmd.current_dir(work_dir).args(&game.launch_args).envs(&game.launch_env);
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let cfg = crate::config::load_config();
+        if cfg.use_proton && proton::is_windows_pe(exe_path) {
+            let protons = proton::detect_protons();
+            let runtime = proton::pick_runtime(cfg.proton_path.as_deref(), &protons)
+                .ok_or_else(|| format!("EMU_ENGINE_FAILED|Proton"))?;
+            let prefix = proton::prefix_dir(&crate::config::app_data_dir(), &game.id);
+            let _ = std::fs::create_dir_all(&prefix);
+            let launch = proton::build_launch(&runtime, exe_path, &game.launch_args, &prefix);
+            system::let_run(&launch.program);
+            let mut c = Command::new(&launch.program);
+            system::own_env(c.as_std_mut());
+            c.current_dir(work_dir)
+                .args(&launch.args)
+                .envs(&launch.env)
+                .envs(&game.launch_env);
+            c
+        } else {
+            system::let_run(exe_path);
+            let mut c = Command::new(exe_path);
+            system::own_env(c.as_std_mut());
+            c.current_dir(work_dir).args(&game.launch_args).envs(&game.launch_env);
+            c
+        }
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        system::let_run(exe_path);
+        let mut c = Command::new(exe_path);
+        system::own_env(c.as_std_mut());
+        c.current_dir(work_dir).args(&game.launch_args).envs(&game.launch_env);
+        c
+    };
     #[cfg(windows)]
     if how.hide_console || exe_path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")) {
         cmd.creation_flags(0x08000000);
@@ -238,7 +269,8 @@ pub async fn launch_game_process(
         },
     );
 
-    let minimize = how.minimize;
+    // Never minimize Mango under SteamOS Gamescope Game Mode (compositor manages surfaces directly)
+    let minimize = how.minimize && !system::in_gamescope();
     if minimize {
         if let Some(win) = app.get_webview_window("main") {
             let _ = win.minimize();

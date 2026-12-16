@@ -228,6 +228,7 @@ pub fn run() {
             commands::emulation::check_lichii_update,
             commands::emulation::update_lichii_engine,
             commands::emulation::open_emulator_folder,
+            commands::emulation::get_linux_environment,
             commands::self_update::check_mango_update,
             commands::self_update::install_mango_update,
             commands::self_update::restart_mango,

@@ -1,0 +1,209 @@
+//! Linux system & Flatpak emulator resolution for consoles whose upstream builds ship via
+//! Flathub or distro packages (Dolphin for GameCube/Wii, Cemu for Wii U) or custom AppImages
+//! (Eden for Switch 1, Lichii for Switch 2).
+//!
+//! Security note: Cemu 2.6's GitHub Linux AppImage assets were tampered with in May 2026; on Linux
+//! Mango therefore never auto-downloads that archive and instead drives the official Flathub
+//! Flatpak (`info.cemu.Cemu`) or a system-installed Cemu binary.
+
+#![cfg_attr(windows, allow(dead_code))]
+
+use std::path::{Path, PathBuf};
+
+/// How a Linux emulator binary is invoked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinuxEngineCommand {
+    /// Direct binary or AppImage path.
+    Binary(PathBuf),
+    /// Official Flathub Flatpak (`flatpak run --branch=stable <app_id> ...`).
+    Flatpak { flatpak_bin: PathBuf, app_id: &'static str },
+}
+
+impl LinuxEngineCommand {
+    /// Executable path + prefix arguments placed before the emulator's own CLI flags.
+    pub fn split(&self) -> (String, Vec<String>) {
+        match self {
+            Self::Binary(path) => (path.to_string_lossy().into_owned(), Vec::new()),
+            Self::Flatpak { flatpak_bin, app_id } => (
+                flatpak_bin.to_string_lossy().into_owned(),
+                vec!["run".into(), "--branch=stable".into(), (*app_id).into()],
+            ),
+        }
+    }
+
+    pub fn display_source(&self) -> String {
+        match self {
+            Self::Binary(path) => path.to_string_lossy().into_owned(),
+            Self::Flatpak { app_id, .. } => format!("flatpak:{app_id}"),
+        }
+    }
+}
+
+/// Official Flathub Flatpak app ID for a console's emulator, if one exists.
+pub fn flatpak_id_for(console: &str) -> Option<&'static str> {
+    match console {
+        "GameCube" | "Wii" => Some("org.DolphinEmu.dolphin-emu"),
+        "Wii U" => Some("info.cemu.Cemu"),
+        _ => None,
+    }
+}
+
+/// Candidate PATH executable names for a console's emulator on Linux.
+pub fn system_binary_names(console: &str) -> &'static [&'static str] {
+    match console {
+        "GameCube" | "Wii" => &["dolphin-emu", "dolphin-emu-nogui"],
+        "Wii U" => &["Cemu", "cemu"],
+        "Switch" => &["eden", "Eden.AppImage"],
+        "Switch 2" => &["lichii", "Lichii.AppImage"],
+        _ => &[],
+    }
+}
+
+/// Pure resolver choosing the Linux command for `console`:
+/// 1. Validated custom executable (when provided)
+/// 2. Managed binary inside Mango's `engines/<id>/` folder
+/// 3. System binary found in `path_dirs`
+/// 4. Official Flathub Flatpak when `flatpak_bin` is present and `installed_flatpaks` includes it
+pub fn resolve_linux_engine(
+    console: &str,
+    custom_exe: Option<&Path>,
+    managed_exe: Option<&Path>,
+    path_dirs: &[PathBuf],
+    flatpak_bin: Option<&Path>,
+    installed_flatpaks: &[String],
+) -> Option<LinuxEngineCommand> {
+    if let Some(custom) = custom_exe.filter(|p| p.is_file()) {
+        return Some(LinuxEngineCommand::Binary(custom.to_path_buf()));
+    }
+    if let Some(managed) = managed_exe.filter(|p| p.is_file()) {
+        return Some(LinuxEngineCommand::Binary(managed.to_path_buf()));
+    }
+    for name in system_binary_names(console) {
+        for dir in path_dirs {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(LinuxEngineCommand::Binary(candidate));
+            }
+        }
+    }
+    if let (Some(fp), Some(app_id)) = (flatpak_bin.filter(|p| p.is_file()), flatpak_id_for(console)) {
+        if installed_flatpaks.iter().any(|id| id == app_id) {
+            return Some(LinuxEngineCommand::Flatpak {
+                flatpak_bin: fp.to_path_buf(),
+                app_id,
+            });
+        }
+    }
+    None
+}
+
+/// Resolves a console's Linux emulator against the live host `PATH` and Flatpak installation.
+#[cfg(not(windows))]
+pub fn detect_linux_engine(
+    console: &str,
+    custom_exe: Option<&Path>,
+    managed_exe: Option<&Path>,
+) -> Option<LinuxEngineCommand> {
+    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    let flatpak_bin = path_dirs
+        .iter()
+        .map(|d| d.join("flatpak"))
+        .find(|p| p.is_file());
+    let installed_flatpaks = flatpak_bin
+        .as_deref()
+        .map(list_installed_flatpaks)
+        .unwrap_or_default();
+    resolve_linux_engine(
+        console,
+        custom_exe,
+        managed_exe,
+        &path_dirs,
+        flatpak_bin.as_deref(),
+        &installed_flatpaks,
+    )
+}
+
+#[cfg(not(windows))]
+fn list_installed_flatpaks(flatpak_bin: &Path) -> Vec<String> {
+    let mut cmd = std::process::Command::new(flatpak_bin);
+    cmd.args(["list", "--app", "--columns=application"]);
+    crate::system::own_env(&mut cmd);
+    let Ok(out) = cmd.output() else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn resolves_custom_managed_system_and_flatpak_engines_in_order() {
+        let root = std::env::temp_dir().join(format!("mango-linemu-{}", uuid::Uuid::new_v4()));
+        let bin_dir = root.join("bin");
+        let custom = root.join("custom-lichii");
+        let managed = root.join("managed-lichii");
+        let flatpak = bin_dir.join("flatpak");
+        let dolphin = bin_dir.join("dolphin-emu");
+        fs::create_dir_all(&bin_dir).unwrap();
+        for f in [&custom, &managed, &flatpak, &dolphin] {
+            fs::write(f, b"bin").unwrap();
+        }
+
+        // Custom wins over managed
+        let cmd = resolve_linux_engine(
+            "Switch 2",
+            Some(&custom),
+            Some(&managed),
+            &[bin_dir.clone()],
+            Some(&flatpak),
+            &[],
+        );
+        assert_eq!(cmd, Some(LinuxEngineCommand::Binary(custom.clone())));
+
+        // System binary for GameCube / Wii
+        let cmd = resolve_linux_engine(
+            "Wii",
+            None,
+            None,
+            &[bin_dir.clone()],
+            Some(&flatpak),
+            &["org.DolphinEmu.dolphin-emu".into()],
+        );
+        assert_eq!(cmd, Some(LinuxEngineCommand::Binary(dolphin.clone())));
+
+        // Flatpak fallback for Wii U (Cemu) when no system binary exists
+        let cmd = resolve_linux_engine(
+            "Wii U",
+            None,
+            None,
+            &[bin_dir.clone()],
+            Some(&flatpak),
+            &["info.cemu.Cemu".into()],
+        );
+        assert_eq!(
+            cmd,
+            Some(LinuxEngineCommand::Flatpak {
+                flatpak_bin: flatpak.clone(),
+                app_id: "info.cemu.Cemu",
+            })
+        );
+        let (prog, prefix) = cmd.unwrap().split();
+        assert_eq!(prog, flatpak.to_string_lossy());
+        assert_eq!(prefix, ["run", "--branch=stable", "info.cemu.Cemu"]);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}

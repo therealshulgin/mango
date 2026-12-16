@@ -199,6 +199,58 @@ pub fn plugged() -> Vec<Controller> {
     xbox.map(Controller::Xbox).chain(hid).collect()
 }
 
+/// Parses Linux `/proc/bus/input/devices` entries having a joystick handler (`js<N>`) into
+/// Mango's `Controller` list so Dolphin, Cemu, Eden, and Lichii receive controller bindings on Linux.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn parse_proc_input_devices(text: &str) -> Vec<Controller> {
+    let mut out = Vec::new();
+    let mut xbox_slot = 0u32;
+    for block in text.split("\n\n") {
+        let mut vendor: Option<u16> = None;
+        let mut product: Option<u16> = None;
+        let mut version: u16 = 0;
+        let mut label = String::new();
+        let mut has_js = false;
+        for line in block.lines() {
+            if let Some(rest) = line.strip_prefix("I:") {
+                for part in rest.split_whitespace() {
+                    if let Some(hex) = part.strip_prefix("Vendor=") {
+                        vendor = u16::from_str_radix(hex, 16).ok();
+                    } else if let Some(hex) = part.strip_prefix("Product=") {
+                        product = u16::from_str_radix(hex, 16).ok();
+                    } else if let Some(hex) = part.strip_prefix("Version=") {
+                        version = u16::from_str_radix(hex, 16).unwrap_or(0);
+                    }
+                }
+            } else if let Some(rest) = line.strip_prefix("N: Name=") {
+                label = rest.trim().trim_matches('"').to_string();
+            } else if let Some(rest) = line.strip_prefix("H: Handlers=") {
+                has_js = rest
+                    .split_whitespace()
+                    .any(|h| h.strip_prefix("js").is_some_and(|n| n.parse::<u32>().is_ok()));
+            }
+        }
+        if !has_js {
+            continue;
+        }
+        if let (Some(v), Some(p)) = (vendor, product) {
+            if matches!(v, NINTENDO | SONY) {
+                out.push(Controller::Hid(Hid { vendor: v, product: p, version, label }));
+            } else {
+                out.push(Controller::Xbox(xbox_slot));
+                xbox_slot += 1;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(not(windows))]
+pub fn plugged() -> Vec<Controller> {
+    let text = std::fs::read_to_string("/proc/bus/input/devices").unwrap_or_default();
+    parse_proc_input_devices(&text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +270,25 @@ mod tests {
             [Named::Xbox(0), Named::Sdl(SWITCH_PRO), Named::Sdl(DUALSENSE), Named::Sdl(SWITCH_PRO)]
         );
         assert!(named(&[keyboard.clone()]).is_empty() && identified(&[keyboard]).is_empty());
+    }
+
+    #[test]
+    fn linux_proc_input_devices_are_parsed_into_controllers() {
+        let sample = "\
+I: Bus=0003 Vendor=057e Product=2009 Version=0210\n\
+N: Name=\"Nintendo Co., Ltd. Pro Controller\"\n\
+H: Handlers=event12 js0\n\
+\n\
+I: Bus=0003 Vendor=045e Product=02ea Version=0301\n\
+N: Name=\"Microsoft X-Box One S pad\"\n\
+H: Handlers=event13 js1\n\
+\n\
+I: Bus=0003 Vendor=046d Product=c52b Version=0111\n\
+N: Name=\"Logitech Keyboard\"\n\
+H: Handlers=sysrq kbd event2\n";
+        let pads = parse_proc_input_devices(sample);
+        assert_eq!(pads.len(), 2);
+        assert_eq!(named(&pads), [Named::Sdl(SWITCH_PRO), Named::Xbox(0)]);
     }
 
     #[test]

@@ -2,7 +2,9 @@
 
 use crate::guards::lock_recover;
 use crate::launcher::AppState;
-use crate::models::{EmulatorSettingsConfig, EmulatorStatus, GameEntry, LichiiReleaseInfo};
+use crate::models::{
+    EmulatorSettingsConfig, EmulatorStatus, GameEntry, LichiiReleaseInfo, LinuxEnvironment,
+};
 use crate::{config, emulation};
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -10,13 +12,20 @@ use tauri::{AppHandle, State};
 /// Installs a console's emulator when the player turns it on, so the first game starts at once.
 #[tauri::command]
 pub async fn install_emulation_engine(app: AppHandle, console: String) -> Result<(), String> {
+    #[cfg(not(windows))]
+    if console == "Switch 2" {
+        emulation::engine::update_lichii_latest(&app).await?;
+        return Ok(());
+    }
     let pin = emulation::engine_for(&console).ok_or_else(|| format!("EMU_ENGINE_FAILED|{console}"))?;
     let progress = format!("engine-{}", pin.id);
     emulation::install_engine(&app, &progress, pin.name, pin).await?;
     emulation::check_runtime(pin)?;
     // It may be made for a more recent Linux than this one: said now, not at the first game
     #[cfg(not(windows))]
-    emulation::gopher64::list_controllers(&emulation::engine::exe_path(pin)).await?;
+    if console == "N64" {
+        emulation::gopher64::list_controllers(&emulation::engine::exe_path(pin)).await?;
+    }
     Ok(())
 }
 
@@ -151,4 +160,16 @@ pub fn open_emulator_folder(
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", target.display(), e))?;
     crate::system::open_folder(&target)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", target.display(), e))
+}
+
+/// Reports Linux/Steam Deck session state (Gamescope, Steam Deck, installed Steam Proton tools).
+#[tauri::command]
+pub async fn get_linux_environment() -> Result<LinuxEnvironment, String> {
+    tokio::task::spawn_blocking(|| LinuxEnvironment {
+        in_gamescope: crate::system::in_gamescope(),
+        is_steam_deck: crate::system::is_steam_deck(),
+        protons: crate::launcher::proton::detect_protons(),
+    })
+    .await
+    .map_err(|e| e.to_string())
 }

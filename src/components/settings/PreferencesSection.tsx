@@ -1,9 +1,11 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Gamepad2, Globe } from "lucide-react";
+import { api } from "../../lib/api";
 import { confirmsOnRight } from "../../lib/gamepad";
 import { t, type Lang } from "../../lib/i18n";
 import { sounds } from "../../lib/sounds";
-import type { MangoConfig } from "../../types/mango";
+import { LINUX } from "../../lib/system";
+import type { LinuxEnvironment, MangoConfig } from "../../types/mango";
 
 interface PreferencesSectionProps {
   lang: Lang;
@@ -16,7 +18,18 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
   lang,
   draft,
   setDraft,
-}) => (
+}) => {
+  const [linuxEnv, setLinuxEnv] = useState<LinuxEnvironment | null>(null);
+
+  useEffect(() => {
+    if (!LINUX) return;
+    api
+      .getLinuxEnvironment()
+      .then(setLinuxEnv)
+      .catch(() => {});
+  }, []);
+
+  return (
   <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
     <div
       className="rounded-2xl p-4 space-y-2.5"
@@ -153,6 +166,76 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
           className="accent-[#FF6B4A] w-4 h-4"
         />
       </label>
+      {LINUX && (
+        <div
+          className="sm:col-span-2 pt-2 border-t space-y-2"
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+            <span>{t(lang, "set.useProton")}</span>
+            <input
+              type="checkbox"
+              checked={draft.use_proton ?? true}
+              onChange={(e) =>
+                setDraft({ ...draft, use_proton: e.target.checked })
+              }
+              className="accent-[#FF6B4A] w-4 h-4"
+            />
+          </label>
+          {linuxEnv && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
+              <span>
+                {linuxEnv.protons.length > 0
+                  ? t(lang, "set.protonDetected", {
+                      name: draft.proton_path || linuxEnv.protons[0].name,
+                      count: linuxEnv.protons.length,
+                    })
+                  : t(lang, "set.protonNone")}
+              </span>
+              {linuxEnv.in_gamescope && (
+                <span
+                  className="px-2 py-0.5 rounded-full font-bold"
+                  style={{ background: "rgba(34,197,94,0.14)", color: "var(--success)" }}
+                >
+                  Gamescope · Steam Deck
+                </span>
+              )}
+            </div>
+          )}
+          {linuxEnv && linuxEnv.protons.length > 1 && (draft.use_proton ?? true) && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setDraft({ ...draft, proton_path: null })}
+                className="px-2.5 py-1 rounded-xl text-[11px] font-semibold cursor-pointer"
+                style={
+                  !draft.proton_path
+                    ? { background: "var(--accent-solid)", color: "#fff" }
+                    : { background: "var(--bg-surface)", color: "var(--text-secondary)" }
+                }
+              >
+                Auto
+              </button>
+              {linuxEnv.protons.slice(0, 6).map((rt) => (
+                <button
+                  key={rt.proton_script}
+                  type="button"
+                  onClick={() => setDraft({ ...draft, proton_path: rt.name })}
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-semibold cursor-pointer"
+                  style={
+                    draft.proton_path === rt.name
+                      ? { background: "var(--accent-solid)", color: "#fff" }
+                      : { background: "var(--bg-surface)", color: "var(--text-secondary)" }
+                  }
+                >
+                  {rt.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   </section>
-);
+  );
+};

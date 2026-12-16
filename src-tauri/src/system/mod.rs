@@ -44,3 +44,96 @@ pub(crate) mod test_kit {
 impl Os {
     pub(crate) const HERE: Os = if cfg!(windows) { Os::Windows } else { Os::Linux };
 }
+
+/// Returns `true` when `vars` describe a SteamOS / Gamescope Game Mode session (where minimizing
+/// the launcher window breaks compositor focus handoff).
+pub(crate) fn is_gamescope_env(vars: &[(String, String)]) -> bool {
+    vars.iter().any(|(k, v)| {
+        (k == "GAMESCOPE_WAYLAND_DISPLAY" && !v.trim().is_empty())
+            || (k == "XDG_CURRENT_DESKTOP" && v.to_ascii_lowercase().contains("gamescope"))
+            || (k == "SteamGamepadUI" && v.trim() == "1")
+    })
+}
+
+/// Returns `true` when running on a Steam Deck (either Game Mode or Desktop Mode).
+pub(crate) fn is_steam_deck_env(vars: &[(String, String)]) -> bool {
+    is_gamescope_env(vars)
+        || vars
+            .iter()
+            .any(|(k, v)| (k == "SteamDeck" && v.trim() == "1") || (k == "STEAMOS" && v.trim() == "1"))
+}
+
+pub(crate) fn in_gamescope() -> bool {
+    let vars: Vec<(String, String)> = std::env::vars().collect();
+    is_gamescope_env(&vars)
+}
+
+pub(crate) fn is_steam_deck() -> bool {
+    let vars: Vec<(String, String)> = std::env::vars().collect();
+    is_steam_deck_env(&vars)
+}
+
+/// Cross-platform hold-duration state machine for `-` + `+` / Select + Start quit combos.
+#[derive(Debug, Default)]
+pub(crate) struct QuitHold {
+    since: Option<std::time::Instant>,
+    fired: bool,
+}
+
+impl QuitHold {
+    /// Advances the timer. Fires once when `both` remains true continuously for `threshold`,
+    /// resetting once both buttons are released.
+    pub(crate) fn tick(
+        &mut self,
+        both: bool,
+        now: std::time::Instant,
+        threshold: std::time::Duration,
+    ) -> bool {
+        if !both {
+            self.since = None;
+            self.fired = false;
+            return false;
+        }
+        if self.fired {
+            return false;
+        }
+        let started = *self.since.get_or_insert(now);
+        if now.duration_since(started) >= threshold {
+            self.fired = true;
+            return true;
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod gamescope_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn gamescope_and_steam_deck_environments_are_detected() {
+        assert!(!is_gamescope_env(&[]));
+        assert!(is_gamescope_env(&[("GAMESCOPE_WAYLAND_DISPLAY".into(), "gamescope-0".into())]));
+        assert!(is_gamescope_env(&[("XDG_CURRENT_DESKTOP".into(), "gamescope".into())]));
+        assert!(is_gamescope_env(&[("SteamGamepadUI".into(), "1".into())]));
+        assert!(is_steam_deck_env(&[("SteamDeck".into(), "1".into())]));
+        assert!(!is_gamescope_env(&[("SteamDeck".into(), "1".into())]));
+    }
+
+    #[test]
+    fn quit_hold_fires_once_after_threshold_and_resets_on_release() {
+        let mut hold = QuitHold::default();
+        let t0 = Instant::now();
+        let th = Duration::from_millis(600);
+        assert!(!hold.tick(true, t0, th));
+        assert!(!hold.tick(true, t0 + Duration::from_millis(400), th));
+        assert!(hold.tick(true, t0 + Duration::from_millis(650), th));
+        // Still held: never fires a second time
+        assert!(!hold.tick(true, t0 + Duration::from_millis(1200), th));
+        // Released then held again: fires again
+        assert!(!hold.tick(false, t0 + Duration::from_millis(1300), th));
+        assert!(!hold.tick(true, t0 + Duration::from_millis(1400), th));
+        assert!(hold.tick(true, t0 + Duration::from_millis(2050), th));
+    }
+}

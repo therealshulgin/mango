@@ -752,3 +752,23 @@ fn a_status_checked_in_the_future_is_checked_again() {
     assert!(!is_fresh(&status(Utc::now() - chrono::Duration::hours(13))));
     assert!(!is_fresh(&status(Utc::now() + chrono::Duration::days(30))));
 }
+
+#[test]
+fn linux_with_proton_offers_windows_projects() {
+    let mut win_only = project("win-only", "owner/win", "Win");
+    win_only.linux = Some(false);
+    let mut lin = project("lin-ok", "owner/lin", "Lin");
+    lin.linux = Some(true);
+    let resp = CatalogResponse {
+        items: vec![win_only, lin],
+        source: "builtin".into(),
+        updated_at: None,
+        warning: None,
+    };
+    let native_only = offered_on_with_proton(crate::system::Os::Linux, false, &resp);
+    assert_eq!(native_only.items.len(), 1);
+    assert_eq!(native_only.items[0].id, "lin-ok");
+
+    let with_proton = offered_on_with_proton(crate::system::Os::Linux, true, &resp);
+    assert_eq!(with_proton.items.len(), 2);
+}

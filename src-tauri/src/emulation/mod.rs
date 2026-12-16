@@ -19,6 +19,7 @@ pub mod gopher64;
 mod hid;
 pub mod library;
 pub mod lichii;
+pub mod linux_engines;
 #[cfg(all(test, windows))]
 mod live_verify_tests;
 #[cfg(windows)]
@@ -42,15 +43,15 @@ use tauri::{AppHandle, Manager};
 /// One engine operation at a time: installing it, or getting it ready for a game.
 static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// The engine Mango installs for a console it emulates.
+/// The engine Mango installs or drives for a console it emulates.
 pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
     match console {
         library::PLATFORM => Some(&engine::GOPHER64),
         "SNES" if cfg!(windows) => Some(&engine::ARES),
-        "GameCube" | "Wii" if cfg!(windows) => Some(&engine::DOLPHIN),
-        "Wii U" if cfg!(windows) => Some(&engine::CEMU),
-        "Switch" if cfg!(windows) => Some(&engine::EDEN),
-        "Switch 2" if cfg!(windows) => Some(&engine::LICHII),
+        "GameCube" | "Wii" => Some(&engine::DOLPHIN),
+        "Wii U" => Some(&engine::CEMU),
+        "Switch" => Some(&engine::EDEN),
+        "Switch 2" => Some(&engine::LICHII),
         _ => None,
     }
 }
@@ -69,11 +70,36 @@ pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
             "Switch" => engine::resolve_custom_exe(cfg.emulator_settings.eden.custom_exe.as_deref()),
             _ => None,
         };
-        let installed = custom.is_some() || engine::is_installed(pin);
-        let version = if custom.is_some() {
-            "custom".to_string()
+        #[cfg(windows)]
+        let (installed, version) = {
+            let inst = custom.is_some() || engine::is_installed(pin);
+            let ver = if custom.is_some() {
+                "custom".to_string()
+            } else {
+                engine::installed_version(pin)
+            };
+            (inst, ver)
+        };
+        #[cfg(not(windows))]
+        let (installed, version) = if console.platform == library::PLATFORM {
+            (engine::is_installed(pin), engine::installed_version(pin))
         } else {
-            engine::installed_version(pin)
+            let managed = engine::is_installed(pin).then(|| engine::exe_path(pin));
+            match linux_engines::detect_linux_engine(
+                console.platform,
+                custom.as_deref(),
+                managed.as_deref(),
+            ) {
+                Some(linux_engines::LinuxEngineCommand::Flatpak { .. }) => (true, "Flatpak".to_string()),
+                Some(linux_engines::LinuxEngineCommand::Binary(_)) if custom.is_some() => {
+                    (true, "custom".to_string())
+                }
+                Some(linux_engines::LinuxEngineCommand::Binary(_)) if managed.is_some() => {
+                    (true, engine::installed_version(pin))
+                }
+                Some(linux_engines::LinuxEngineCommand::Binary(_)) => (true, "system".to_string()),
+                None => (false, engine::installed_version(pin)),
+            }
         };
         let (has_keys, has_firmware, keys_dir, firmware_dir, firmware_count, cfg_path) =
             match console.platform {
@@ -160,11 +186,10 @@ pub async fn apply_settings_to_installed(
     let wants = |c: &str| target_console.is_none_or(|t| t == c);
 
     // Switch 2 (Lichii)
-    #[cfg(windows)]
     if wants(library::SWITCH2.platform) {
         let custom = engine::resolve_custom_exe(config.emulator_settings.lichii.custom_exe.as_deref());
-        if custom.is_some() || engine::is_installed(&engine::LICHII) {
-            let dir = engine::engine_dir(&engine::LICHII);
+        let dir = engine::engine_dir(&engine::LICHII);
+        if custom.is_some() || engine::is_installed(&engine::LICHII) || dir.is_dir() {
             let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
             switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
             let cfg_file = user.join("config").join("qt-config.ini");
@@ -186,11 +211,10 @@ pub async fn apply_settings_to_installed(
     }
 
     // Switch 1 (Eden)
-    #[cfg(windows)]
     if wants(library::SWITCH.platform) {
         let custom = engine::resolve_custom_exe(config.emulator_settings.eden.custom_exe.as_deref());
-        if custom.is_some() || engine::is_installed(&engine::EDEN) {
-            let dir = engine::engine_dir(&engine::EDEN);
+        let dir = engine::engine_dir(&engine::EDEN);
+        if custom.is_some() || engine::is_installed(&engine::EDEN) || dir.is_dir() {
             let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
             switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
             let cfg_file = user.join("config").join("qt-config.ini");
@@ -212,44 +236,44 @@ pub async fn apply_settings_to_installed(
     }
 
     // Wii U (Cemu)
-    #[cfg(windows)]
-    if wants(library::WIIU.platform) && engine::is_installed(&engine::CEMU) {
+    if wants(library::WIIU.platform) {
         let dir = engine::engine_dir(&engine::CEMU);
-        let data = cemu::data_dir(&dir);
-        let xml = cemu::settings_with_options(
-            &display,
-            &screen,
-            language,
-            &config.emulator_settings.cemu,
-            &config.global_graphics,
-        );
-        write_atomic(&data.join("settings.xml"), xml.as_bytes())?;
-        updated.push(library::WIIU.platform.to_string());
+        if engine::is_installed(&engine::CEMU) || (cfg!(not(windows)) && dir.is_dir()) {
+            let data = cemu::data_dir(&dir);
+            let xml = cemu::settings_with_options(
+                &display,
+                &screen,
+                language,
+                &config.emulator_settings.cemu,
+                &config.global_graphics,
+            );
+            write_atomic(&data.join("settings.xml"), xml.as_bytes())?;
+            updated.push(library::WIIU.platform.to_string());
+        }
     }
 
     // GameCube & Wii (Dolphin)
-    #[cfg(windows)]
-    if (wants(library::GAMECUBE.platform) || wants(library::WII.platform))
-        && engine::is_installed(&engine::DOLPHIN)
-    {
+    if wants(library::GAMECUBE.platform) || wants(library::WII.platform) {
         let dir = engine::engine_dir(&engine::DOLPHIN);
-        let cfg_dir = dolphin::user_dir(&dir).join("Config");
-        let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
-        for (name, text) in dolphin::settings_with_options(
-            &plugged,
-            &display,
-            &screen,
-            language,
-            &config.emulator_settings.dolphin,
-            &config.global_graphics,
-        ) {
-            write_atomic(&cfg_dir.join(name), text.as_bytes())?;
-        }
-        if wants(library::GAMECUBE.platform) {
-            updated.push(library::GAMECUBE.platform.to_string());
-        }
-        if wants(library::WII.platform) {
-            updated.push(library::WII.platform.to_string());
+        if engine::is_installed(&engine::DOLPHIN) || (cfg!(not(windows)) && dir.is_dir()) {
+            let cfg_dir = dolphin::user_dir(&dir).join("Config");
+            let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+            for (name, text) in dolphin::settings_with_options(
+                &plugged,
+                &display,
+                &screen,
+                language,
+                &config.emulator_settings.dolphin,
+                &config.global_graphics,
+            ) {
+                write_atomic(&cfg_dir.join(name), text.as_bytes())?;
+            }
+            if wants(library::GAMECUBE.platform) {
+                updated.push(library::GAMECUBE.platform.to_string());
+            }
+            if wants(library::WII.platform) {
+                updated.push(library::WII.platform.to_string());
+            }
         }
     }
 
@@ -430,42 +454,39 @@ pub async fn prepare_launch(
         let ares_cfg = ares::effective_settings(&config.emulator_settings.ares, overrides.as_ref());
         return prepare_snes(app, game, &rom.path, &ares_cfg, &display).await;
     }
-    #[cfg(windows)]
-    {
-        let language = match graphics.game_language.as_str() {
-            "game" => &config.language,
-            chosen => chosen,
-        };
-        if game.platform == library::GAMECUBE.platform || game.platform == library::WII.platform {
-            let dolphin_cfg =
-                dolphin::effective_settings(&config.emulator_settings.dolphin, overrides.as_ref());
-            let is_wii = game.platform == library::WII.platform;
-            return prepare_dolphin(
-                app,
-                game,
-                &rom,
-                &display,
-                &screen,
-                language,
-                &dolphin_cfg,
-                graphics,
-                is_wii,
-            )
-            .await;
-        }
-        if game.platform == library::WIIU.platform {
-            let cemu_cfg = cemu::effective_settings(&config.emulator_settings.cemu, overrides.as_ref());
-            return prepare_wiiu(app, game, &rom, &display, &screen, language, &cemu_cfg, graphics).await;
-        }
-        if game.platform == library::SWITCH.platform {
-            let eden_cfg = eden::effective_settings(&config.emulator_settings.eden, overrides.as_ref());
-            return prepare_switch(app, game, &rom, config, &eden_cfg, graphics).await;
-        }
-        if game.platform == library::SWITCH2.platform {
-            let lichii_cfg =
-                lichii::effective_settings(&config.emulator_settings.lichii, overrides.as_ref());
-            return prepare_switch2(app, game, &rom, config, &lichii_cfg, graphics).await;
-        }
+    let language = match graphics.game_language.as_str() {
+        "game" => &config.language,
+        chosen => chosen,
+    };
+    if game.platform == library::GAMECUBE.platform || game.platform == library::WII.platform {
+        let dolphin_cfg =
+            dolphin::effective_settings(&config.emulator_settings.dolphin, overrides.as_ref());
+        let is_wii = game.platform == library::WII.platform;
+        return prepare_dolphin(
+            app,
+            game,
+            &rom,
+            &display,
+            &screen,
+            language,
+            &dolphin_cfg,
+            graphics,
+            is_wii,
+        )
+        .await;
+    }
+    if game.platform == library::WIIU.platform {
+        let cemu_cfg = cemu::effective_settings(&config.emulator_settings.cemu, overrides.as_ref());
+        return prepare_wiiu(app, game, &rom, &display, &screen, language, &cemu_cfg, graphics).await;
+    }
+    if game.platform == library::SWITCH.platform {
+        let eden_cfg = eden::effective_settings(&config.emulator_settings.eden, overrides.as_ref());
+        return prepare_switch(app, game, &rom, config, &eden_cfg, graphics).await;
+    }
+    if game.platform == library::SWITCH2.platform {
+        let lichii_cfg =
+            lichii::effective_settings(&config.emulator_settings.lichii, overrides.as_ref());
+        return prepare_switch2(app, game, &rom, config, &lichii_cfg, graphics).await;
     }
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
 
@@ -513,9 +534,8 @@ async fn prepare_snes(
     Ok(game)
 }
 
-/// A GameCube or Wii game: Dolphin installed, controllers bound by position (GCPad + Wiimote),
-/// per-game GCI memory card for GameCube or Wii NAND title save folder for Wii.
-#[cfg(windows)]
+/// A GameCube or Wii game: Dolphin installed (managed on Windows, system/Flatpak on Linux),
+/// controllers bound by position (GCPad + Wiimote), per-game saves.
 #[allow(clippy::too_many_arguments)]
 async fn prepare_dolphin(
     app: &AppHandle,
@@ -529,8 +549,19 @@ async fn prepare_dolphin(
     is_wii: bool,
 ) -> Result<GameEntry, String> {
     let pin = &engine::DOLPHIN;
-    check_runtime(pin)?;
-    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    #[cfg(windows)]
+    let (exe_str, prefix_args) = {
+        check_runtime(pin)?;
+        let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+        (exe.to_string_lossy().into_owned(), Vec::<String>::new())
+    };
+    #[cfg(not(windows))]
+    let (exe_str, prefix_args) = {
+        let _ = app;
+        let cmd = linux_engines::detect_linux_engine(&game.platform, None, None)
+            .ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", pin.name))?;
+        cmd.split()
+    };
     let dir = engine::engine_dir(pin);
     let user = dolphin::user_dir(&dir);
     let config = user.join("Config");
@@ -549,20 +580,22 @@ async fn prepare_dolphin(
         write_atomic(&config.join(name), text.as_bytes())?;
     }
     let discs: Vec<String> = std::iter::once(&rom.path).chain(&rom.discs).cloned().collect();
-    game.exe_path = exe.to_string_lossy().into_owned();
-    game.launch_args = if is_wii {
+    let mut launch_args = prefix_args;
+    launch_args.extend(if is_wii {
         dolphin::wii_launch_args(&discs, &user)
     } else {
         dolphin::launch_args(&discs, &user, &saves)
-    };
+    });
+    game.exe_path = exe_str;
+    game.launch_args = launch_args;
     game.launch_env.clear();
     game.saves_dir = Some(saves.to_string_lossy().into_owned());
     Ok(game)
 }
 
-/// A Wii U game: Cemu installed, the GamePad and the other controllers given to those plugged in now, by
-/// their place.
-#[cfg(windows)]
+/// A Wii U game: Cemu installed (managed on Windows, system/Flathub Flatpak on Linux), controllers
+/// bound by position.
+#[allow(clippy::too_many_arguments)]
 async fn prepare_wiiu(
     app: &AppHandle,
     mut game: GameEntry,
@@ -574,7 +607,18 @@ async fn prepare_wiiu(
     global: &GlobalGraphicsConfig,
 ) -> Result<GameEntry, String> {
     let pin = &engine::CEMU;
-    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    #[cfg(windows)]
+    let (exe_str, prefix_args) = {
+        let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+        (exe.to_string_lossy().into_owned(), Vec::<String>::new())
+    };
+    #[cfg(not(windows))]
+    let (exe_str, prefix_args) = {
+        let _ = app;
+        let cmd = linux_engines::detect_linux_engine(&game.platform, None, None)
+            .ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", pin.name))?;
+        cmd.split()
+    };
     let dir = engine::engine_dir(pin);
     let data = cemu::data_dir(&dir);
     let profiles = data.join("controllerProfiles");
@@ -590,8 +634,10 @@ async fn prepare_wiiu(
     let xml = cemu::settings_with_options(display, screen, language, cfg, global);
     write_atomic(&data.join("settings.xml"), xml.as_bytes())?;
     let fullscreen = cemu::is_fullscreen(cfg, display);
-    game.exe_path = exe.to_string_lossy().into_owned();
-    game.launch_args = cemu::launch_args(&rom.path, fullscreen);
+    let mut launch_args = prefix_args;
+    launch_args.extend(cemu::launch_args(&rom.path, fullscreen));
+    game.exe_path = exe_str;
+    game.launch_args = launch_args;
     game.launch_env.clear();
     game.saves_dir = Some(cemu::saves_dir(&dir, &rom.game_code).to_string_lossy().into_owned());
     Ok(game)
@@ -599,7 +645,6 @@ async fn prepare_wiiu(
 
 /// A Switch 1 game: Eden installed in portable `user/` mode, keys/firmware synced, controllers
 /// bound and all Mango settings written to `qt-config.ini`.
-#[cfg(windows)]
 async fn prepare_switch(
     app: &AppHandle,
     mut game: GameEntry,
@@ -610,9 +655,19 @@ async fn prepare_switch(
 ) -> Result<GameEntry, String> {
     let pin = &engine::EDEN;
     let custom = engine::resolve_custom_exe(cfg.custom_exe.as_deref());
+    #[cfg(windows)]
     let exe = match &custom {
         Some(path) => path.clone(),
         None => engine::ensure_installed(app, &game.id, &game.name, pin).await?,
+    };
+    #[cfg(not(windows))]
+    let exe = {
+        let _ = app;
+        let managed = engine::is_installed(pin).then(|| engine::exe_path(pin));
+        match linux_engines::detect_linux_engine("Switch", custom.as_deref(), managed.as_deref()) {
+            Some(linux_engines::LinuxEngineCommand::Binary(p)) => p,
+            _ => return Err(format!("EMU_ENGINE_FAILED|{}", pin.name)),
+        }
     };
     let dir = engine::engine_dir(pin);
     let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
@@ -649,7 +704,6 @@ async fn prepare_switch(
 
 /// A Switch 2 game: Lichii installed in portable `user/` mode, keys/firmware synced, controllers
 /// bound, all Mango settings written to `qt-config.ini`, and NX2 switches passed via env.
-#[cfg(windows)]
 async fn prepare_switch2(
     app: &AppHandle,
     mut game: GameEntry,
@@ -660,9 +714,22 @@ async fn prepare_switch2(
 ) -> Result<GameEntry, String> {
     let pin = &engine::LICHII;
     let custom = engine::resolve_custom_exe(cfg.custom_exe.as_deref());
+    #[cfg(windows)]
     let exe = match &custom {
         Some(path) => path.clone(),
         None => engine::ensure_installed(app, &game.id, &game.name, pin).await?,
+    };
+    #[cfg(not(windows))]
+    let exe = {
+        let managed = engine::is_installed(pin).then(|| engine::exe_path(pin));
+        match linux_engines::detect_linux_engine("Switch 2", custom.as_deref(), managed.as_deref()) {
+            Some(linux_engines::LinuxEngineCommand::Binary(p)) => p,
+            _ => {
+                // Attempt to fetch Lichii's latest Linux build from GitHub automatically
+                engine::update_lichii_latest(app).await?;
+                engine::exe_path(pin)
+            }
+        }
     };
     let dir = engine::engine_dir(pin);
     let user = custom_or_managed_switch_user(custom.as_deref(), &dir);

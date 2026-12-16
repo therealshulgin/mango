@@ -976,4 +976,7 @@ export const en: Record<keyof typeof fr, string> = {
   "emu.wiimoteNunchuk": "Wiimote + Nunchuk",
   "emu.wiimoteClassic": "Classic Controller",
   "emu.wiimoteSideways": "Sideways Wiimote",
+  "set.useProton": "Run Windows-only recomps with Steam Proton",
+  "set.protonDetected": "Proton ready: {name} ({count} found)",
+  "set.protonNone": "No Steam Proton runtime detected yet.",
 };

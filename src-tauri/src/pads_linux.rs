@@ -273,20 +273,26 @@ fn wait(devices: &[Device], bell: Option<&File>, limit: Duration) {
     }
 }
 
-/// Tells the page (`pad`) what the controller in hand does, as long as Mango is in front.
+/// Tells the page (`pad`) what the controller in hand does while Mango is in front, and watches
+/// `-` + `+` (Select + Start) while a game runs in the background (desktop Linux & Steam Deck
+/// Gamescope) to close the active game gracefully.
 pub fn watch(app: AppHandle) {
+    use tauri::Manager;
     std::thread::spawn(move || {
         let mut devices: Vec<Device> = Vec::new();
         // The controller in hand, by the path of its device
         let mut hand: Option<PathBuf> = None;
         let mut told: Option<Pad> = None;
+        let mut quit_hold = crate::system::QuitHold::default();
         let (mut scanned, mut repeated) = (None::<Instant>, Instant::now());
         loop {
             if scanned.is_none_or(|at| at.elapsed() >= RESCAN) {
                 look_for(&mut devices, Path::new("/dev/input"));
                 scanned = Some(Instant::now());
             }
-            wait(&devices, BELL.get_or_init(new_bell).as_ref(), Duration::from_millis(500));
+            let in_front = IN_FRONT.load(Ordering::Relaxed);
+            let poll_ms = if in_front { 500 } else { 100 };
+            wait(&devices, BELL.get_or_init(new_bell).as_ref(), Duration::from_millis(poll_ms));
             let mut touched = None;
             devices.retain_mut(|device| match device.read() {
                 Some(changed) => {
@@ -303,9 +309,28 @@ pub fn watch(app: AppHandle) {
             if held.is_none() || touched.is_some() && left_alone {
                 hand = touched.or_else(|| devices.first().map(|d| d.path.clone()));
             }
-            if !IN_FRONT.load(Ordering::Relaxed) {
+            if !in_front {
+                // Bit 8 = Select/Minus, Bit 9 = Start/Plus
+                const QUIT_MASK: u32 = (1 << 8) | (1 << 9);
+                let both_held = devices
+                    .iter()
+                    .any(|d| (d.state.pad.buttons & QUIT_MASK) == QUIT_MASK);
+                if quit_hold.tick(both_held, Instant::now(), Duration::from_millis(600)) {
+                    let running_id = {
+                        let state = app.state::<crate::launcher::AppState>();
+                        let map = crate::guards::lock_recover(&state.running);
+                        map.keys().next().cloned()
+                    };
+                    if let Some(gid) = running_id {
+                        let app_handle = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = crate::launcher::stop_game_process(&app_handle, &gid).await;
+                        });
+                    }
+                }
                 continue;
             }
+            let _ = quit_hold.tick(false, Instant::now(), Duration::from_millis(600));
             let now = hand.as_ref().and_then(|path| devices.iter().find(|d| d.path == *path)).map(|d| d.state.pad.clone());
             if now != told || now.is_some() && repeated.elapsed() >= REPEAT {
                 let _ = app.emit("pad", &now);
