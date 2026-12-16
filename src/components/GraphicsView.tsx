@@ -33,7 +33,6 @@ interface GraphicsViewProps {
   dlss5Status?: Dlss5Status | null;
   dlss5BusyAction?: Dlss5BusyAction;
   onRefreshDlss5?: () => void;
-  onDownloadDlss5?: () => void;
   onImportDlss5File?: () => void;
   onImportDlss5Folder?: () => void;
   onClearDlss5?: () => void;
@@ -53,7 +52,6 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
   dlss5Status,
   dlss5BusyAction = null,
   onRefreshDlss5,
-  onDownloadDlss5,
   onImportDlss5File,
   onImportDlss5Folder,
   onClearDlss5,
@@ -498,12 +496,11 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
       )}
 
       {/* Community DLSS 5 Vault Card for Vulkan Emulators (Windows only) */}
-      {!LINUX && dlss5Status?.supported && onDownloadDlss5 && onImportDlss5File && onImportDlss5Folder && onClearDlss5 && (
+      {!LINUX && dlss5Status?.supported && onImportDlss5File && onImportDlss5Folder && onClearDlss5 && (
         <Dlss5VaultCard
           lang={lang}
           status={dlss5Status}
           busyAction={dlss5BusyAction}
-          onDownloadOpenSource={onDownloadDlss5}
           onImportFile={onImportDlss5File}
           onImportFolder={onImportDlss5Folder}
           onClear={onClearDlss5}

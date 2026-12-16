@@ -191,7 +191,6 @@ export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]
   DLSS5_INCOMPLETE: ["err.dlss5Incomplete"],
   DLSS5_NO_FILES_FOUND: ["err.dlss5NoFilesFound"],
   DLSS5_RESHADE_NOT_ADDON: ["err.dlss5ReshadeNotAddon"],
-  DLSS5_DOWNLOAD_FAILED: ["err.dlss5DownloadFailed", "detail"],
   DLSS5_INVALID_ARCHIVE: ["err.dlss5InvalidArchive", "detail"],
   INI_REFUSED: ["err.iniRefused", "path"],
   INI_LINE_BREAK: ["err.iniLineBreak"],

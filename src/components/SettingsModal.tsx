@@ -189,17 +189,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     [lang, onToast]
   );
 
-  const handleDownloadDlss5 = useCallback(() => {
-    void runDlss5Mutation("download", async () => {
-      const res = await api.downloadDlss5OpenSource();
-      if (!mountedRef.current) return;
-      dlss5SeqRef.current += 1;
-      setDlss5Status(res.status);
-      sounds.confirm();
-      onToast(t(lang, "dlss5.downloadedToast", { count: res.imported_files.length }));
-    });
-  }, [lang, onToast, runDlss5Mutation]);
-
   const handleImportDlss5File = useCallback(() => {
     void runDlss5Mutation("file", async () => {
       const picked = await api.pickFile(t(lang, "dlss5.pickFile"), [
@@ -423,7 +412,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               dlss5Status={dlss5Status}
               dlss5BusyAction={dlss5BusyAction}
               onRefreshDlss5={refreshDlss5}
-              onDownloadDlss5={handleDownloadDlss5}
               onImportDlss5File={handleImportDlss5File}
               onImportDlss5Folder={handleImportDlss5Folder}
               onClearDlss5={handleClearDlss5}

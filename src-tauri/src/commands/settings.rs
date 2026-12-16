@@ -122,11 +122,6 @@ pub async fn import_dlss5_path(path: String) -> Result<Dlss5ImportResult, String
 }
 
 #[tauri::command]
-pub async fn download_dlss5_open_source() -> Result<Dlss5ImportResult, String> {
-    enhancements::dlss5::download_open_source_components().await
-}
-
-#[tauri::command]
 pub async fn clear_dlss5_vault(state: State<'_, AppState>) -> Result<Dlss5Status, String> {
     let emu_running = {
         let running = lock_recover(&state.running);

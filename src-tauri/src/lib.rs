@@ -205,7 +205,6 @@ pub fn run() {
             commands::settings::deploy_runtimes_all,
             commands::settings::inspect_dlss5,
             commands::settings::import_dlss5_path,
-            commands::settings::download_dlss5_open_source,
             commands::settings::clear_dlss5_vault,
             commands::diagnostics::get_system_diagnostics,
             commands::diagnostics::read_game_logs,

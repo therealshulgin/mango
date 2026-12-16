@@ -1,13 +1,8 @@
 //! Community DLSS 5 vault and isolated per-launch Vulkan injector for emulators.
 //!
 //! Security & licensing boundaries:
-//! - Strictly BYO for proprietary NVIDIA NGX DLLs (`nvngx_dlss*.dll`), ReShade Add-on, and
-//!   Deep Fried Chicken binaries: Mango never bundles or fetches proprietary binaries.
-//! - Assisted download is restricted exclusively to the two public open-source GitHub
-//!   repositories (`jlrouzies-fr/DLSS5-Feeder` and `umar-afzaal/LumeniteFX`) via Mango's
-//!   SSRF-hardened `net` layer (blocked under strict offline mode) with scoped extraction
-//!   (`ImportScope::FeederOnly` / `ImportScope::ShadersOnly`) so upstream repos can never
-//!   overwrite BYO binaries in the vault.
+//! - Strictly BYO: the player brings every file (NVIDIA NGX DLLs, ReShade Add-on, Deep Fried
+//!   Chicken, DLSS5-Feeder, shaders). Mango never bundles nor downloads any of them.
 //! - Every imported `.dll` / `.addon64` is verified as a 64-bit PE binary (`AMD64`).
 //!   Unsigned community-patched `nvngx_dlssnr.dll` (RTX 20/30/40) is accepted with explicit
 //!   `nvidia_signed: Some(false)` telemetry instead of silently failing.
@@ -19,20 +14,17 @@ use crate::config::{app_data_dir, dlss5_dir, runtimes_dir, write_atomic};
 use crate::guards::{is_device_name, retrying, stays_in_root_on_disk};
 use crate::models::{Dlss5ComponentStatus, Dlss5ImportResult, Dlss5Status};
 use crate::runtimes::{read_pe_file_version, signer_subject};
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use tokio::io::AsyncWriteExt;
 use walkdir::WalkDir;
 
 const MAX_ZIP_ENTRIES: usize = 4096;
 const MAX_SINGLE_FILE_BYTES: u64 = 192 * 1024 * 1024;
 const MAX_TOTAL_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_CFG_BYTES: u64 = 1024 * 1024;
-const MAX_DOWNLOAD_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_WALK_DEPTH: usize = 8;
 
 const RESHADE_DLL: &str = "ReShade64.dll";
@@ -68,24 +60,9 @@ EffectSearchPaths=.\\reshade-shaders\\Shaders\\**\r\n\
 TextureSearchPaths=.\\reshade-shaders\\Textures\\**\r\n\
 PresetPath=.\\ReShadePreset.ini\r\n";
 
-const FEEDER_RELEASES_API: &str =
-    "https://api.github.com/repos/jlrouzies-fr/DLSS5-Feeder/releases?per_page=8";
-const LUMENITE_ARCHIVE_URL: &str =
-    "https://github.com/umar-afzaal/LumeniteFX/archive/HEAD.zip";
-
 const SHADER_ALLOWED_EXTS: &[&str] = &[
     "fx", "fxh", "png", "jpg", "jpeg", "dds", "bmp", "tga", "lut",
 ];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ImportScope {
-    /// Local user import (folder, `.zip`, `ReShade_Setup_*_Addon.exe`, or single file).
-    All,
-    /// Open-source `DLSS5-Feeder` release: only `dlss5-feed.addon64`, `dlss5-feed.cfg`, and shaders.
-    FeederOnly,
-    /// Open-source `LumeniteFX` archive: strictly shader/texture files, never executables or DLLs.
-    ShadersOnly,
-}
 
 /// Crash-safe session record persisted before staging DLSS 5 into an emulator folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -434,19 +411,6 @@ enum TargetSlot {
     Shader(PathBuf),
 }
 
-fn slot_allowed_in_scope(slot: &TargetSlot, scope: ImportScope) -> bool {
-    match scope {
-        ImportScope::All => true,
-        ImportScope::FeederOnly => matches!(
-            slot,
-            TargetSlot::Pe64("feeder/dlss5-feed.addon64")
-                | TargetSlot::Cfg("feeder/dlss5-feed.cfg")
-                | TargetSlot::Shader(_)
-        ),
-        ImportScope::ShadersOnly => matches!(slot, TargetSlot::Shader(_)),
-    }
-}
-
 fn sanitize_relative_segments(parts: &[String]) -> Option<PathBuf> {
     if parts.is_empty() || parts.len() > 12 {
         return None;
@@ -467,7 +431,7 @@ fn sanitize_relative_segments(parts: &[String]) -> Option<PathBuf> {
     Some(out)
 }
 
-fn classify_rel_path(rel_path: &Path, scope: ImportScope) -> Option<TargetSlot> {
+fn classify_rel_path(rel_path: &Path) -> Option<TargetSlot> {
     let fname = rel_path.file_name()?.to_str()?;
     let low = fname.to_ascii_lowercase();
     let direct = match low.as_str() {
@@ -485,8 +449,8 @@ fn classify_rel_path(rel_path: &Path, scope: ImportScope) -> Option<TargetSlot> 
         "nvngx_dlssg.dll" => Some(TargetSlot::Pe64("ngx/nvngx_dlssg.dll")),
         _ => None,
     };
-    if let Some(slot) = direct {
-        return slot_allowed_in_scope(&slot, scope).then_some(slot);
+    if direct.is_some() {
+        return direct;
     }
 
     let ext = rel_path.extension()?.to_str()?.to_ascii_lowercase();
@@ -519,14 +483,14 @@ fn classify_rel_path(rel_path: &Path, scope: ImportScope) -> Option<TargetSlot> 
         if tail.len() >= 2 {
             let safe = sanitize_relative_segments(&tail)?;
             let slot = TargetSlot::Shader(Path::new("shaders").join(safe));
-            return slot_allowed_in_scope(&slot, scope).then_some(slot);
+            return Some(slot);
         }
     }
 
     if matches!(ext.as_str(), "fx" | "fxh") {
         let safe = sanitize_relative_segments(&["Shaders".to_string(), fname.to_string()])?;
         let slot = TargetSlot::Shader(Path::new("shaders").join(safe));
-        return slot_allowed_in_scope(&slot, scope).then_some(slot);
+        return Some(slot);
     }
 
     None
@@ -580,7 +544,6 @@ fn install_candidate_file(
 fn import_zip_file_into(
     zip_path: &Path,
     vault: &Path,
-    scope: ImportScope,
     total_budget: &mut u64,
     imported: &mut BTreeSet<String>,
 ) -> Result<(), String> {
@@ -621,7 +584,7 @@ fn import_zip_file_into(
         let Some(enclosed) = entry.enclosed_name() else {
             continue;
         };
-        let Some(slot) = classify_rel_path(&enclosed, scope) else {
+        let Some(slot) = classify_rel_path(&enclosed) else {
             continue;
         };
         if entry.size() > MAX_SINGLE_FILE_BYTES {
@@ -666,11 +629,10 @@ fn is_non_addon_reshade_setup(fname_lc: &str) -> bool {
 }
 
 /// Imports DLSS 5 components from a folder, `.zip`, `ReShade_Setup_*_Addon.exe`, or single file.
-pub(crate) fn import_from_path_scoped(
+pub(crate) fn import_from_path_into(
     source: &Path,
     vault: &Path,
     rt_dir: &Path,
-    scope: ImportScope,
 ) -> Result<Dlss5ImportResult, String> {
     if !source.exists() {
         return Err("DLSS5_NO_FILES_FOUND".into());
@@ -699,10 +661,10 @@ pub(crate) fn import_from_path_scoped(
                 .map(str::to_ascii_lowercase)
                 .unwrap_or_default();
             if ext == "zip" {
-                let _ = import_zip_file_into(p, vault, scope, &mut total_budget, &mut imported);
+                let _ = import_zip_file_into(p, vault, &mut total_budget, &mut imported);
                 continue;
             }
-            if ext == "exe" && scope == ImportScope::All {
+            if ext == "exe" {
                 let fname_lc = p
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -713,12 +675,12 @@ pub(crate) fn import_from_path_scoped(
                     continue;
                 }
                 if fname_lc.contains("reshade") && fname_lc.contains("addon") {
-                    let _ = import_zip_file_into(p, vault, scope, &mut total_budget, &mut imported);
+                    let _ = import_zip_file_into(p, vault, &mut total_budget, &mut imported);
                 }
                 continue;
             }
             if let Ok(rel) = p.strip_prefix(source) {
-                if let Some(slot) = classify_rel_path(rel, scope) {
+                if let Some(slot) = classify_rel_path(rel) {
                     install_candidate_file(p, slot, vault, &mut imported)?;
                 }
             }
@@ -735,14 +697,14 @@ pub(crate) fn import_from_path_scoped(
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
 
-        if ext == "exe" && scope == ImportScope::All {
+        if ext == "exe" {
             if is_non_addon_reshade_setup(&fname_lc) {
                 return Err("DLSS5_RESHADE_NOT_ADDON".into());
             }
-            import_zip_file_into(source, vault, scope, &mut total_budget, &mut imported)?;
+            import_zip_file_into(source, vault, &mut total_budget, &mut imported)?;
         } else if ext == "zip" {
-            import_zip_file_into(source, vault, scope, &mut total_budget, &mut imported)?;
-        } else if let Some(slot) = classify_rel_path(source, scope) {
+            import_zip_file_into(source, vault, &mut total_budget, &mut imported)?;
+        } else if let Some(slot) = classify_rel_path(source) {
             install_candidate_file(source, slot, vault, &mut imported)?;
         }
     }
@@ -760,15 +722,6 @@ pub(crate) fn import_from_path_scoped(
     })
 }
 
-#[cfg(test)]
-pub fn import_from_path_into(
-    source: &Path,
-    vault: &Path,
-    rt_dir: &Path,
-) -> Result<Dlss5ImportResult, String> {
-    import_from_path_scoped(source, vault, rt_dir, ImportScope::All)
-}
-
 pub fn import_from_path(source: &Path) -> Result<Dlss5ImportResult, String> {
     if cfg!(not(windows)) {
         return Err("DLSS5_UNSUPPORTED_OS".into());
@@ -776,222 +729,7 @@ pub fn import_from_path(source: &Path) -> Result<Dlss5ImportResult, String> {
     if crate::emulation::switch_ini::is_unc_path(source) {
         return Err("PATH_NOT_ALLOWED".into());
     }
-    import_from_path_scoped(source, &dlss5_dir(), &runtimes_dir(), ImportScope::All)
-}
-
-fn is_github_asset_url(raw: &str) -> bool {
-    let Ok(url) = crate::net::check_https_url(raw) else {
-        return false;
-    };
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    let host_lc = host.trim_end_matches('.').to_ascii_lowercase();
-    host_lc == "github.com" || host_lc.ends_with(".githubusercontent.com")
-}
-
-fn map_github_http_error(resp: &reqwest::Response) -> String {
-    let status = resp.status().as_u16();
-    let remaining = resp
-        .headers()
-        .get("x-ratelimit-remaining")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim);
-    if status == 429 || (status == 403 && remaining == Some("0")) {
-        let mins = resp
-            .headers()
-            .get("x-ratelimit-reset")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok())
-            .and_then(|reset| {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .ok()?
-                    .as_secs();
-                Some(reset.saturating_sub(now).div_ceil(60).max(1))
-            })
-            .unwrap_or(60);
-        return format!("GITHUB_RATE_LIMIT|{mins}");
-    }
-    format!("DLSS5_DOWNLOAD_FAILED|HTTP {status}")
-}
-
-async fn stream_download_to_temp(
-    client: &reqwest::Client,
-    url: &str,
-    suffix: &str,
-) -> Result<TempPathGuard, String> {
-    crate::net::validate_public_https_url(url).await?;
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("DLSS5_DOWNLOAD_FAILED|{e}"))?;
-    if !resp.status().is_success() {
-        return Err(map_github_http_error(&resp));
-    }
-    if let Some(len) = resp.content_length() {
-        if len > MAX_DOWNLOAD_BYTES {
-            return Err("RESPONSE_TOO_LARGE".into());
-        }
-    }
-
-    let tmp_path = std::env::temp_dir().join(format!(
-        "mango-dlss5-{}{}",
-        uuid::Uuid::new_v4().simple(),
-        suffix
-    ));
-    let guard = TempPathGuard(tmp_path.clone());
-    let mut file = tokio::fs::File::create(&tmp_path)
-        .await
-        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", tmp_path.display(), e))?;
-    let mut stream = resp.bytes_stream();
-    let mut total = 0u64;
-    while let Some(chunk) = stream.next().await {
-        let bytes = chunk.map_err(|e| format!("DLSS5_DOWNLOAD_FAILED|{e}"))?;
-        total = total.saturating_add(bytes.len() as u64);
-        if total > MAX_DOWNLOAD_BYTES {
-            return Err("RESPONSE_TOO_LARGE".into());
-        }
-        file.write_all(&bytes)
-            .await
-            .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", tmp_path.display(), e))?;
-    }
-    file.flush()
-        .await
-        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", tmp_path.display(), e))?;
-    Ok(guard)
-}
-
-#[derive(Deserialize)]
-struct GhRelease {
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    assets: Vec<GhAsset>,
-}
-
-#[derive(Deserialize)]
-struct GhAsset {
-    name: String,
-    browser_download_url: String,
-}
-
-fn is_non_x64_or_source_zip(name_lc: &str) -> bool {
-    name_lc.contains("x86")
-        || name_lc.contains("win32")
-        || name_lc.contains("32bit")
-        || name_lc.contains("source")
-        || name_lc.contains("src")
-}
-
-fn pick_feeder_asset(releases: &[GhRelease]) -> Option<(&str, &str)> {
-    for rel in releases.iter().filter(|r| !r.draft) {
-        if let Some(a) = rel.assets.iter().find(|a| {
-            let low = a.name.to_ascii_lowercase();
-            low.ends_with(".zip")
-                && !is_non_x64_or_source_zip(&low)
-                && is_github_asset_url(&a.browser_download_url)
-        }) {
-            return Some((&a.name, &a.browser_download_url));
-        }
-        if let Some(a) = rel.assets.iter().find(|a| {
-            a.name.eq_ignore_ascii_case(FEEDER_ADDON)
-                && is_github_asset_url(&a.browser_download_url)
-        }) {
-            return Some((&a.name, &a.browser_download_url));
-        }
-    }
-    None
-}
-
-/// Downloads the two public open-source GitHub bricks (`DLSS5-Feeder` and `LumeniteFX`)
-/// directly into Mango's DLSS 5 vault with strict supply-chain scoping (`FeederOnly` / `ShadersOnly`).
-pub async fn download_open_source_components() -> Result<Dlss5ImportResult, String> {
-    if cfg!(not(windows)) {
-        return Err("DLSS5_UNSUPPORTED_OS".into());
-    }
-    crate::net::ensure_online()?;
-
-    let api_client = crate::net::http_client(30)?;
-    let dl_client = crate::net::http_client_download()?;
-    let vault = dlss5_dir();
-    let rt_dir = runtimes_dir();
-
-    // 1. Fetch DLSS5-Feeder latest release asset (before taking ENGINE_LOCK)
-    crate::net::validate_public_https_url(FEEDER_RELEASES_API).await?;
-    let resp = api_client
-        .get(FEEDER_RELEASES_API)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| format!("DLSS5_DOWNLOAD_FAILED|{e}"))?;
-    if !resp.status().is_success() {
-        return Err(map_github_http_error(&resp));
-    }
-    let body = crate::net::read_body_limited(resp, 2 * 1024 * 1024).await?;
-    let releases: Vec<GhRelease> =
-        serde_json::from_slice(&body).map_err(|e| format!("DLSS5_DOWNLOAD_FAILED|{e}"))?;
-    let (feeder_name, feeder_url) = pick_feeder_asset(&releases)
-        .ok_or_else(|| "DLSS5_DOWNLOAD_FAILED|DLSS5-Feeder".to_string())?;
-    let feeder_suffix = if feeder_name.to_ascii_lowercase().ends_with(".zip") {
-        ".zip"
-    } else {
-        "-dlss5-feed.addon64"
-    };
-    let feeder_tmp = stream_download_to_temp(&dl_client, feeder_url, feeder_suffix).await?;
-
-    // 2. Fetch LumeniteFX HEAD archive directly (no GitHub REST API rate-limit consumption)
-    let lumenite_tmp = stream_download_to_temp(&dl_client, LUMENITE_ARCHIVE_URL, ".zip").await?;
-
-    let feeder_is_bare = feeder_suffix != ".zip";
-    let vault_clone = vault.clone();
-    let rt_clone = rt_dir.clone();
-
-    let _engine = crate::emulation::ENGINE_LOCK.lock().await;
-    tokio::task::spawn_blocking(move || -> Result<Dlss5ImportResult, String> {
-        let _feeder_guard = feeder_tmp;
-        let _lumenite_guard = lumenite_tmp;
-        let mut all_imported = BTreeSet::new();
-
-        if feeder_is_bare {
-            if !is_valid_pe64_file(&_feeder_guard.0) {
-                return Err("DLSS5_DOWNLOAD_FAILED|dlss5-feed.addon64".into());
-            }
-            copy_file_atomic(&_feeder_guard.0, &vault_clone.join("feeder").join(FEEDER_ADDON))?;
-            all_imported.insert(FEEDER_ADDON.to_string());
-        } else {
-            let r = import_from_path_scoped(
-                &_feeder_guard.0,
-                &vault_clone,
-                &rt_clone,
-                ImportScope::FeederOnly,
-            )?;
-            if !r
-                .imported_files
-                .iter()
-                .any(|f| f.eq_ignore_ascii_case(FEEDER_ADDON))
-            {
-                return Err("DLSS5_DOWNLOAD_FAILED|dlss5-feed.addon64".into());
-            }
-            all_imported.extend(r.imported_files);
-        }
-
-        let r2 = import_from_path_scoped(
-            &_lumenite_guard.0,
-            &vault_clone,
-            &rt_clone,
-            ImportScope::ShadersOnly,
-        )?;
-        all_imported.extend(r2.imported_files);
-
-        Ok(Dlss5ImportResult {
-            imported_files: all_imported.into_iter().collect(),
-            status: inspect_status_in(&vault_clone, &rt_clone),
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    import_from_path_into(source, &dlss5_dir(), &runtimes_dir())
 }
 
 /// Removes all imported DLSS 5 binaries and shaders from the vault while keeping saved user profiles.
@@ -1650,53 +1388,6 @@ mod tests {
     }
 
     #[test]
-    fn scoped_imports_prevent_supply_chain_overwrite_of_byo_binaries() {
-        let root = std::env::temp_dir().join(format!("mango-dlss5-scope-{}", uuid::Uuid::new_v4()));
-        let vault = root.join("vault");
-        let rt = root.join("rt");
-        fs::create_dir_all(&root).unwrap();
-
-        let pe = fake_pe64();
-        let poisoned_shaders = root.join("lumenite.zip");
-        write_zip(
-            &poisoned_shaders,
-            &[
-                ("LumeniteFX/Shaders/lumenite_Kernel.fx", b"// ok"),
-                ("LumeniteFX/ReShade64.dll", &pe),
-                ("LumeniteFX/nvngx_dlss.dll", &pe),
-                ("LumeniteFX/deep-fried-chicken.addon64", &pe),
-            ],
-        );
-        let res =
-            import_from_path_scoped(&poisoned_shaders, &vault, &rt, ImportScope::ShadersOnly)
-                .unwrap();
-        assert!(res.status.shaders.present);
-        assert!(!vault.join("reshade/ReShade64.dll").exists());
-        assert!(!vault.join("ngx/nvngx_dlss.dll").exists());
-        assert!(!vault.join("dfc/deep-fried-chicken.addon64").exists());
-
-        // Feeder-only scope accepts dlss5-feed.addon64 + dlss5-feed.cfg + shaders, rejects ReShade64.dll
-        let poisoned_feeder = root.join("feeder.zip");
-        write_zip(
-            &poisoned_feeder,
-            &[
-                ("dlss5-feed.addon64", &pe),
-                ("dlss5-feed.cfg", b"mode=1\n"),
-                ("Shaders/DLSS5_Feed.fx", b"// feed"),
-                ("ReShade64.dll", &pe),
-            ],
-        );
-        let res2 =
-            import_from_path_scoped(&poisoned_feeder, &vault, &rt, ImportScope::FeederOnly)
-                .unwrap();
-        assert!(res2.status.feeder.present);
-        assert!(vault.join("feeder/dlss5-feed.cfg").is_file());
-        assert!(!vault.join("reshade/ReShade64.dll").exists());
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
     fn feeder_shader_alone_does_not_mark_lumenite_present_and_has_vault_files_ignores_runtimes() {
         let root = std::env::temp_dir().join(format!("mango-dlss5-fp-{}", uuid::Uuid::new_v4()));
         let vault = root.join("vault");
@@ -1902,56 +1593,10 @@ mod tests {
     }
 
     #[test]
-    fn picks_feeder_zip_from_github_only_and_skips_drafts_and_32bit() {
-        let releases = vec![
-            GhRelease {
-                draft: true,
-                assets: vec![GhAsset {
-                    name: "draft.zip".into(),
-                    browser_download_url:
-                        "https://github.com/jlrouzies-fr/DLSS5-Feeder/releases/download/v0.1/draft.zip"
-                            .into(),
-                }],
-            },
-            GhRelease {
-                draft: false,
-                assets: vec![
-                    GhAsset {
-                        name: "evil.zip".into(),
-                        browser_download_url: "https://evil.example.com/evil.zip".into(),
-                    },
-                    GhAsset {
-                        name: "DLSS5-Feeder-x86.zip".into(),
-                        browser_download_url:
-                            "https://github.com/jlrouzies-fr/DLSS5-Feeder/releases/download/v0.2/DLSS5-Feeder-x86.zip"
-                                .into(),
-                    },
-                    GhAsset {
-                        name: "dlss5-feed.addon64".into(),
-                        browser_download_url:
-                            "https://github.com/jlrouzies-fr/DLSS5-Feeder/releases/download/v0.2/dlss5-feed.addon64"
-                                .into(),
-                    },
-                    GhAsset {
-                        name: "DLSS5-Feeder-v0.2.zip".into(),
-                        browser_download_url:
-                            "https://objects.githubusercontent.com/dlss5/DLSS5-Feeder-v0.2.zip"
-                                .into(),
-                    },
-                ],
-            },
-        ];
-        let picked = pick_feeder_asset(&releases).expect("should pick valid GitHub x64 zip");
-        assert_eq!(picked.0, "DLSS5-Feeder-v0.2.zip");
-        assert!(!is_github_asset_url("https://evil.example.com/a.zip"));
-        assert!(!is_github_asset_url("http://github.com/a.zip"));
-    }
-
-    #[test]
     fn rposition_maps_nested_textures_under_parent_shaders_folder_cleanly() {
         let p = Path::new(r"C:\Games\Shaders\LumeniteFX\Textures\lut.png");
         assert_eq!(
-            classify_rel_path(p, ImportScope::All),
+            classify_rel_path(p),
             Some(TargetSlot::Shader(PathBuf::from("shaders/Textures/lut.png")))
         );
     }

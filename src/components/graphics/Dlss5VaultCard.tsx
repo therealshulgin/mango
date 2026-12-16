@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
-  Download,
   ExternalLink,
   FolderInput,
   FolderOpen,
@@ -17,13 +16,12 @@ import { formatBackendError, t, type Lang } from "../../lib/i18n";
 import { sounds } from "../../lib/sounds";
 import type { Dlss5Status } from "../../types/mango";
 
-export type Dlss5BusyAction = "download" | "file" | "folder" | "clear" | null;
+export type Dlss5BusyAction = "file" | "folder" | "clear" | null;
 
 interface Dlss5VaultCardProps {
   lang: Lang;
   status: Dlss5Status;
   busyAction: Dlss5BusyAction;
-  onDownloadOpenSource: () => void;
   onImportFile: () => void;
   onImportFolder: () => void;
   onClear: () => void;
@@ -41,7 +39,6 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
   lang,
   status,
   busyAction,
-  onDownloadOpenSource,
   onImportFile,
   onImportFolder,
   onClear,
@@ -253,22 +250,6 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onDownloadOpenSource}
-            disabled={busy}
-            data-dlss5-download="true"
-            className="px-3.5 py-2 rounded-2xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer hover:brightness-110 disabled:opacity-40"
-            style={{ background: "var(--info-gradient)" }}
-          >
-            {busyAction === "download" ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Download className="w-3.5 h-3.5" />
-            )}
-            <span>{t(lang, "dlss5.downloadOpenSource")}</span>
-          </button>
-
           <button
             type="button"
             onClick={onImportFile}
