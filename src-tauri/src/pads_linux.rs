@@ -290,9 +290,12 @@ pub fn watch(app: AppHandle) {
                 look_for(&mut devices, Path::new("/dev/input"));
                 scanned = Some(Instant::now());
             }
-            let in_front = IN_FRONT.load(Ordering::Relaxed);
-            let poll_ms = if in_front { 500 } else { 100 };
+            // Behind a game, the controller is watched more often, for minus and plus held together
+            let poll_ms = if IN_FRONT.load(Ordering::Relaxed) { 500 } else { 100 };
             wait(&devices, BELL.get_or_init(new_bell).as_ref(), Duration::from_millis(poll_ms));
+            // Read once the wait is over: the bell that ended it may say Mango is back, and the page is
+            // told at once what is held now (taken before the wait, it waited half a second more)
+            let in_front = IN_FRONT.load(Ordering::Relaxed);
             let mut touched = None;
             devices.retain_mut(|device| match device.read() {
                 Some(changed) => {
