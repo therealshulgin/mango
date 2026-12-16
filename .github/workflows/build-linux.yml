@@ -1,0 +1,114 @@
+# Builds Mango-x86_64.AppImage on Ubuntu 22.04 (glibc 2.35 baseline) and uploads it as a workflow
+# artifact. Run manually before publishing a unified Windows + Linux release: download the artifact,
+# sign mango-update-linux.json offline with the release key, and attach both files alongside
+# Mango.exe and mango-update.json on the same GitHub release.
+name: Build Linux AppImage
+
+on:
+  workflow_dispatch:
+
+# Nothing here writes to the repository, and no signing key ever touches GitHub
+permissions:
+  contents: read
+
+concurrency:
+  group: build-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  APPIMAGE_EXTRACT_AND_RUN: 1
+
+jobs:
+  appimage:
+    name: Build Mango-x86_64.AppImage
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build and AppImage dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            patchelf \
+            file \
+            xdg-utils \
+            libgstreamer1.0-0 \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good
+
+      - name: Frontend dependencies, lint and build
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
+      - name: Rust version
+        id: rust
+        run: echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: cargo-linux-appimage-${{ steps.rust.outputs.version }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      - name: Build and repack Mango-x86_64.AppImage
+        run: |
+          # Keep only the audio-only GStreamer plugins needed for UI sounds (no video codecs)
+          plugins="$RUNNER_TEMP/gst-plugins"
+          rm -rf "$plugins"
+          mkdir -p "$plugins"
+          for p in coreelements app audioconvert audioresample audiorate audiomixer autodetect pulseaudio volume typefindfunctions playback; do
+            cp "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgst$p.so" "$plugins/"
+          done
+          export GSTREAMER_PLUGINS_DIR="$plugins"
+
+          # Shorten build paths embedded by rustc so no runner path leaks into the binary
+          sep=$'\x1f'
+          rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=home${sep}--remap-path-prefix=$PWD=mango${sep}--remap-path-prefix=$rustup_home=rust${sep}--remap-path-prefix=$cargo_home=cargo${sep}--remap-path-prefix=$cargo_home/registry/src=crates"
+
+          out="src-tauri/target/release/bundle/appimage"
+          rm -rf "$out"
+          npx tauri build --bundles appimage
+
+          cd "$out"
+          # The player's graphics driver must use the Wayland server library from their own system
+          rm -f Mango.AppDir/usr/lib/libwayland-server.so.*
+          shopt -s nullglob
+          tools=(tools/linuxdeploy-plugin-appimage*.AppImage "${XDG_CACHE_HOME:-$HOME/.cache}"/tauri/linuxdeploy-plugin-appimage*.AppImage)
+          tool="${tools[0]:-}"
+          if [ -z "$tool" ]; then
+            echo "linuxdeploy-plugin-appimage not found" >&2
+            exit 1
+          fi
+          rm -f Mango-x86_64.AppImage
+          ARCH=x86_64 LDAI_OUTPUT=Mango-x86_64.AppImage OUTPUT=Mango-x86_64.AppImage "$tool" --appdir Mango.AppDir
+          chmod +x Mango-x86_64.AppImage
+          ./Mango-x86_64.AppImage --version
+          ls -lh Mango-x86_64.AppImage
+          sha256sum Mango-x86_64.AppImage
+
+      - name: Upload Mango-x86_64.AppImage artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Mango-x86_64.AppImage
+          path: src-tauri/target/release/bundle/appimage/Mango-x86_64.AppImage
+          retention-days: 14
+          if-no-files-found: error

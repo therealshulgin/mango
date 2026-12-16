@@ -161,15 +161,29 @@ fn only_a_server_on_this_pc_replaces_github() {
     }
 }
 
-/// Where each system reads its releases.
+/// Where each system reads its unified release assets.
 const MANIFEST_PATH: &str = match cfg!(windows) {
     true => "/latest/download/mango-update.json",
-    false => "/download/linux-beta/mango-update-linux.json",
+    false => "/latest/download/mango-update-linux.json",
 };
 const FILE_PATH: &str = match cfg!(windows) {
     true => "/download/v99.0.0/Mango.exe",
-    false => "/download/linux-beta/Mango-x86_64.AppImage",
+    false => "/download/v99.0.0/Mango-x86_64.AppImage",
 };
+
+#[test]
+fn unified_release_urls_match_platform_assets() {
+    let source = Source { base: RELEASES.to_string(), local: false };
+    assert_eq!(source.manifest_url(), format!("{RELEASES}{MANIFEST_PATH}"));
+    assert_eq!(
+        source.file_url(Version::parse("99.0.0").unwrap()),
+        format!("{RELEASES}{FILE_PATH}")
+    );
+    assert!(!source.manifest_url().contains("linux-beta"));
+    assert!(!source.file_url(Version::parse("0.7.7").unwrap()).contains("linux-beta"));
+    // Existing Linux beta installs upgrade cleanly to the unified stable version
+    assert!(Version::parse("0.7.6-beta.1").unwrap() < Version::parse("0.7.7").unwrap());
+}
 
 #[tokio::test]
 async fn a_newer_release_is_downloaded_checked_and_put_in_place() {

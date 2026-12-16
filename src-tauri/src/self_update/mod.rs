@@ -1,10 +1,10 @@
-//! Mango's own updates. Each release publishes `Mango.exe` and `mango-update.json`, whose
-//! signature by the release key covers the exe's version, size and SHA-256. Mango reads the latest
-//! one at start; a newer version is downloaded beside its exe, checked, then put in its place. It
-//! starts at the next launch, or at once through `restart`.
+//! Mango's own updates. Each unified release publishes `Mango.exe` + `mango-update.json` for
+//! Windows, and `Mango-x86_64.AppImage` + `mango-update-linux.json` for Linux. Each manifest's
+//! signature by the release key covers its platform header, version, size and SHA-256. Mango reads
+//! the latest one at start; a newer version is downloaded beside its executable (or AppImage),
+//! checked, then put in its place. It starts at the next launch, or at once through `restart`.
 //!
-//! The Linux beta does the same with its AppImage, from a release of its own whose files each new
-//! beta replaces. A Mango installed another way is updated that way.
+//! On Linux, a Mango installed another way than its AppImage is updated that way.
 
 mod manifest;
 mod swap;
@@ -32,9 +32,6 @@ const FILE_ASSET: &str = "Mango.exe";
 const MANIFEST_ASSET: &str = "mango-update-linux.json";
 #[cfg(not(windows))]
 const FILE_ASSET: &str = "Mango-x86_64.AppImage";
-/// The tag of the Linux beta's release.
-#[cfg(not(windows))]
-const BETA: &str = "linux-beta";
 /// A manifest is a few hundred bytes.
 const MAX_MANIFEST: usize = 16 * 1024;
 /// Given to the Mango a restart starts, with the process id of the one that leaves.
@@ -78,24 +75,12 @@ impl Source {
         }
     }
 
-    #[cfg(windows)]
     fn manifest_url(&self) -> String {
         format!("{}/latest/download/{MANIFEST_ASSET}", self.base)
     }
 
-    #[cfg(windows)]
     fn file_url(&self, version: Version) -> String {
         format!("{}/download/v{version}/{FILE_ASSET}", self.base)
-    }
-
-    #[cfg(not(windows))]
-    fn manifest_url(&self) -> String {
-        format!("{}/download/{BETA}/{MANIFEST_ASSET}", self.base)
-    }
-
-    #[cfg(not(windows))]
-    fn file_url(&self, _version: Version) -> String {
-        format!("{}/download/{BETA}/{FILE_ASSET}", self.base)
     }
 
     /// A server on this PC is reached directly: no proxy, and no check that its address is public.

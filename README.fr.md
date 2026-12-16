@@ -82,7 +82,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ## Démarrage rapide
 
-1. **Téléchargez** la dernière version de `Mango.exe` dans [Releases](https://github.com/therealshulgin/mango/releases) (ou [compilez depuis les sources](#compiler-depuis-les-sources)).
+1. **Téléchargez** la dernière version de `Mango.exe` (ou `Mango-x86_64.AppImage` sous Linux) dans [Releases](https://github.com/therealshulgin/mango/releases/latest) (ou [compilez depuis les sources](#compiler-depuis-les-sources)).
 2. **Lancez `Mango.exe`**. La première fois, trois écrans préparent tout :
    - le **dossier d'installation** des recomp' du catalogue, avec la place libre sur chaque disque ;
    - vos **dossiers de dumps**, trouvés sur vos disques, et les interrupteurs **Jeux N64 émulés** et **Jeux SNES émulés** pour jouer à leurs ROM ;
@@ -95,7 +95,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ### Linux (bêta)
 
-Mango existe aussi en AppImage, à part de la version Windows : la **[bêta Linux](https://github.com/therealshulgin/mango/releases/tag/linux-beta)**. Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule. Elle propose les 224 projets du catalogue qui publient une version Linux, et les jeux N64 émulés. Les autres jeux émulés et le coffre DLSS / FSR sont réservés à Windows.
+Mango est aussi fourni en AppImage Linux (`Mango-x86_64.AppImage`) directement aux côtés de `Mango.exe` dans chaque **[Release](https://github.com/therealshulgin/mango/releases/latest)**. Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule depuis ces mêmes releases. Elle propose les 224 projets du catalogue qui publient une version Linux, et les jeux N64 émulés. Les autres jeux émulés et le coffre DLSS / FSR sont réservés à Windows.
 
 ---
 

@@ -82,7 +82,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ## Quick Start
 
-1. **Download** the latest `Mango.exe` from [Releases](https://github.com/therealshulgin/mango/releases) (or [build from source](#building-from-source)).
+1. **Download** the latest `Mango.exe` (or `Mango-x86_64.AppImage` on Linux) from [Releases](https://github.com/therealshulgin/mango/releases/latest) (or [build from source](#building-from-source)).
 2. **Launch `Mango.exe`**. The first time, three screens get everything ready:
    - the **install folder** for the recomps of the catalog, with the room left on each drive;
    - your **dump folders**, found on your drives, and the **Emulated N64 games** and **Emulated SNES games** switches to play their ROMs;
@@ -95,7 +95,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ### Linux (Beta)
 
-Mango also comes as an AppImage, apart from the Windows version: the **[Linux beta](https://github.com/therealshulgin/mango/releases/tag/linux-beta)**. Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from then on. It offers the 224 projects of the catalog that publish a Linux build, and emulated N64 games. The other emulated games and the DLSS / FSR vault are for Windows only.
+Mango also ships as a Linux AppImage (`Mango-x86_64.AppImage`) right alongside `Mango.exe` in every **[Release](https://github.com/therealshulgin/mango/releases/latest)**. Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from the same releases from then on. It offers the 224 projects of the catalog that publish a Linux build, and emulated N64 games. The other emulated games and the DLSS / FSR vault are for Windows only.
 
 ---
 
