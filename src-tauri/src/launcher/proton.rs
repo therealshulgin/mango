@@ -4,6 +4,8 @@
 //! All discovery, version ranking, PE detection, and command-building logic is cross-platform so
 //! it is unit-tested on both Windows and Linux CI runners.
 
+#![cfg_attr(windows, allow(dead_code))]
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File};

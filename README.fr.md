@@ -8,7 +8,7 @@
 
 Tout au même endroit : une bibliothèque rapide et légère, avec réglages, mods et mises à jour, pour vos recompilations PC statiques de jeux Nintendo Switch, Switch 2, Nintendo 64 et Super Nintendo, et pour l'émulation.
 
-[![Version](https://img.shields.io/badge/version-0.7.7-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Version](https://img.shields.io/badge/version-0.7.8-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Plateforme](https://img.shields.io/badge/plateforme-Windows%20%7C%20Linux%20b%C3%AAta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
 [![Licence](https://img.shields.io/badge/licence-MIT-22C58B?style=for-the-badge)](LICENSE)
@@ -34,8 +34,8 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 ## Fonctionnalités
 
 ### Bibliothèque Console & Détection Multi-Disques
-- **Seulement les consoles que vous jouez** - La Switch et la Switch 2 par défaut. La Nintendo 64 et la Super Nintendo, leurs recomp' et leur émulation, s'activent dans **Consoles**, dans les paramètres, tout comme la GameCube et la Wii U, toutes deux expérimentales. Chaque console peut se désactiver.
-- **Carrousel Switch 2 & Vue Grille** - Thèmes sombre et clair, sons d'interface Switch désactivables, navigation clavier et manette, interface bilingue **Français / Anglais**.
+- **Seulement les consoles que vous jouez** - La Switch et la Switch 2 par défaut. La Nintendo 64 et la Super Nintendo, leurs recomp' et leur émulation, s'activent dans **Consoles**, dans les paramètres, tout comme la GameCube, la Wii et la Wii U (expérimentales). Chaque console peut se désactiver.
+- **Carrousel Switch 2, Vue Grille, Favoris & Tri Manette** - Thèmes sombre et clair, sons d'interface Switch désactivables, navigation clavier et manette, étoiles de favoris par jeu avec filtre dédié (`F` ou bouton étoile), tri compatible manette (**Par défaut / Récents / Temps de jeu / A–Z**) et interface bilingue **Français / Anglais**.
 - **Premier lancement guidé** - Trois écrans préparent Mango : le dossier d'installation, avec la place libre sur chaque disque, vos dossiers de dumps et les recomp' déjà installés. Mango trouve ces deux derniers sur vos disques, et une manette suffit pour tout parcourir.
 - **Scanner récursif universel** - Ajoutez un ou plusieurs dossiers sur n'importe quel disque (ou cliquez sur **Détecter sur les disques**) : Mango repère automatiquement vos recomp', leurs versions, exécutables, sauvegardes, mods et fichiers `.ini`.
 - **Disques externes & jeux cassés** - Les jeux sur SSD débranché restent affichés avec un badge **Disque débranché** jusqu'au prochain branchement. Un jeu dont les fichiers ont disparu alors que son disque est branché (supprimés, ou mis en quarantaine par l'antivirus) affiche **Fichiers manquants**, et un bouton **Réinstaller** remet la même recomp' dans son dossier, avec son temps de jeu, sa jaquette et ses sauvegardes.
@@ -59,11 +59,11 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 - **Sauvegardes par jeu** - Les sauvegardes d'un jeu émulé ne contiennent que les siennes, jamais celles des autres ROM rangées à côté.
 - Un seul émulateur par console, choisi par Mango : ni plugins, ni réglages par jeu. Mango ne fournit aucune ROM : utilisez les dumps de vos propres cartouches.
 
-### GameCube & Wii U (expérimental)
+### GameCube, Wii & Wii U (expérimental)
 - **Éteintes par défaut** - Leurs recomp' et leur émulation ont chacune leur interrupteur dans **Consoles**, dans les paramètres, avec une pastille **Expérimental** : elles fonctionnent, mais sur moins de jeux essayés que les autres consoles.
 - **Les recomp' GameCube sur votre propre disque** - Onze projets, dont *Twilight Princess*, *Super Smash Bros. Melee*, *Luigi's Mansion* et *Paper Mario : La Porte millénaire*. Mango trouve le bon disque dans vos dossiers de dumps par son code de jeu, quel que soit son nom de fichier, dit lequel il faut quand il manque, et lance le jeu dessus. Deux d'entre elles, *Pikmin* et *Skies of Arcadia*, demandent le disque sur leur propre écran.
 - **Les recomp' Wii U construites depuis votre copie** - *The Wind Waker HD* et *New Super Mario Bros. U*, à partir d'une archive `.wua` ou d'un jeu extrait. L'assistant se remplit tout seul et suit la construction, puis le jeu s'ouvre en plein écran, dans votre langue.
-- **Émulées de la même façon** - Les disques GameCube (`.iso`, `.gcm`, `.rvz`, `.wia`, `.gcz`, `.ciso`) et les jeux Wii U (`.wua` ou extraits) de vos dossiers de dumps rejoignent la bibliothèque. Mango installe **Dolphin** et **Cemu** pour eux : une version épinglée de chacun depuis son site officiel, vérifiée par son empreinte SHA-256, dans son propre dossier, à part d'un Dolphin ou d'un Cemu déjà installé, et jamais montrée.
+- **Émulées de la même façon** - Les disques GameCube (`.iso`, `.gcm`, `.rvz`, `.wia`, `.gcz`, `.ciso`), **les disques Wii** (`.iso`, `.wbfs`, `.rvz`, `.wia`, `.gcz`, `.ciso`, avec profils Wiimote + Nunchuk, Manette Classique ou Horizontale et sauvegardes NAND par jeu) et les jeux Wii U (`.wua` ou extraits) de vos dossiers de dumps rejoignent la bibliothèque. Mango installe **Dolphin** et **Cemu** pour eux (ainsi qu'**Eden** et **Lichii** pour Switch 1 & 2, en regroupant proprement les mises à jour et DLC sur le jeu de base avec des réglages d'émulateurs unifiés).
 - **Les manettes par position** - Le bouton du bas valide, et les autres sont à la place qu'ils ont sur la manette d'origine. L'écran du GamePad de la Wii U s'affiche avec le bouton Capture, pour les jeux qui en ont besoin.
 
 ### Assistant de préparation, Centre de MAJ & Catalogue
@@ -93,9 +93,9 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 > **Astuce - Mode Portable :** Créez un fichier vide nommé `portable.txt` dans le même dossier que `Mango.exe`. Mango stockera automatiquement toutes ses données dans `./data/`.
 
-### Linux (bêta)
+### Linux & Steam Deck (bêta)
 
-Mango est aussi fourni en AppImage Linux (`Mango-x86_64.AppImage`) directement aux côtés de `Mango.exe` dans chaque **[Release](https://github.com/therealshulgin/mango/releases/latest)**. Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule depuis ces mêmes releases. Elle propose les 224 projets du catalogue qui publient une version Linux, et les jeux N64 émulés. Les autres jeux émulés et le coffre DLSS / FSR sont réservés à Windows.
+Mango est fourni en AppImage Linux (`Mango-x86_64.AppImage`) directement aux côtés de `Mango.exe` dans chaque **[Release unifiée](https://github.com/therealshulgin/mango/releases/latest)**. Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule depuis ces mêmes releases. Elle détecte automatiquement **Steam Proton / GE-Proton** (avec préfixes isolés par jeu) pour lancer les recomp' Windows-only sur Linux et Steam Deck, s'adapte à **Gamescope / Mode Jeu**, gère le combo **`-` + `+`** pour quitter un jeu via evdev, et détecte les émulateurs locaux ou Flatpak. Le coffre DLSS / FSR reste réservé à Windows.
 
 ---
 

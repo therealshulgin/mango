@@ -8,7 +8,7 @@
 
 Everything in one place: a fast, lightweight library, settings manager & updater for static Nintendo Switch, Switch 2, Nintendo 64 and Super Nintendo PC recompilations and emulation.
 
-[![Version](https://img.shields.io/badge/version-0.7.7-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Version](https://img.shields.io/badge/version-0.7.8-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20beta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
 [![License](https://img.shields.io/badge/license-MIT-22C58B?style=for-the-badge)](LICENSE)
@@ -34,8 +34,8 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ## Features
 
 ### Console-Inspired Library & Multi-Drive Discovery
-- **Only the Consoles You Play** - The Switch and the Switch 2 by default. The Nintendo 64 and the Super Nintendo, their recomps and their emulation, are turned on in **Consoles**, in the settings, as are the GameCube and the Wii U, both experimental. Any console can be turned off.
-- **Switch 2 Carousel & Grid View** - Dark & Light themes, optional Switch UI sound effects, keyboard and controller navigation, and instant **English / French** switching.
+- **Only the Consoles You Play** - The Switch and the Switch 2 by default. The Nintendo 64 and the Super Nintendo, their recomps and their emulation, are turned on in **Consoles**, in the settings, as are the GameCube, Wii and Wii U (experimental). Any console can be turned off.
+- **Switch 2 Carousel, Grid, Favorites & Gamepad Sorting** - Dark & Light themes, optional Switch UI sound effects, keyboard and controller navigation, per-game favorite stars with quick filtering (`F` or star button), gamepad-friendly sorting (**Default / Recent / Playtime / A–Z**), and instant **English / French** switching.
 - **Guided First Launch** - Three screens get Mango ready: the install folder, with the room left on each drive, your dump folders, and the recomps already installed. Mango finds the last two on your drives, and a controller is enough to go through.
 - **Universal Recursive Scanner** - Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
 - **Unplugged Drives & Broken Games** - Games stored on external SSDs stay in your library with a **Drive unplugged** badge until the drive is reconnected. A game whose files went missing while its drive is plugged in (deleted, or quarantined by an antivirus) shows **Files missing** instead, and a **Reinstall** button puts the same recomp back into its folder, keeping its play time, cover and saves.
@@ -59,11 +59,11 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 - **Per-game saves** - An emulated game's backups hold its own saves only, never the other ROMs' saves next to them.
 - One emulator per console, chosen by Mango: no plugins, no per-game tweaking. Mango provides no ROMs: use dumps of your own cartridges.
 
-### GameCube & Wii U (Experimental)
+### GameCube, Wii & Wii U (Experimental)
 - **Off until you turn them on** - Their recomps and their emulation each have a switch in **Consoles**, in the settings, with an **Experimental** pill: they work, on fewer games tried than the other consoles.
 - **GameCube recomps on your own disc** - Eleven projects, among them *Twilight Princess*, *Super Smash Bros. Melee*, *Luigi's Mansion* and *Paper Mario: The Thousand-Year Door*. Mango finds the right disc in your dump folders by its game code, whatever its file name, says which one a project wants when it is missing, and starts the game on it. Two of them, *Pikmin* and *Skies of Arcadia*, ask for the disc on their own screen.
 - **Wii U recomps built from your own copy** - *The Wind Waker HD* and *New Super Mario Bros. U*, from a `.wua` archive or an extracted game. The wizard fills itself in and follows the build, then the game opens in full screen, in your language.
-- **Emulated the same way** - The GameCube discs (`.iso`, `.gcm`, `.rvz`, `.wia`, `.gcz`, `.ciso`) and the Wii U games (`.wua` or extracted) of your dump folders join the library. Mango installs **Dolphin** and **Cemu** for them: a pinned version of each from its official site, checked by its SHA-256, in a folder of its own, apart from a Dolphin or a Cemu of yours, and never shown.
+- **Emulated the same way** - GameCube discs (`.iso`, `.gcm`, `.rvz`, `.wia`, `.gcz`, `.ciso`), **Wii discs** (`.iso`, `.wbfs`, `.rvz`, `.wia`, `.gcz`, `.ciso`, with selectable Wiimote + Nunchuk, Classic Controller or Sideways profiles and per-game NAND saves), and Wii U games (`.wua` or extracted) from your dump folders join the library. Mango installs **Dolphin** and **Cemu** for them (and **Eden** / **Lichii** for Switch 1 & 2, grouping updates and DLC cleanly onto their base game with unified in-app emulator settings).
 - **Controllers by place** - The bottom button confirms and the others sit where they are on the original controller. The Wii U GamePad's screen shows up with the Capture button, for the games that need it.
 
 ### Prepare Wizard, Updates Center & Catalog
@@ -93,9 +93,9 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 > **Tip - Portable Mode:** Create an empty file named `portable.txt` in the same folder as `Mango.exe`. Mango will automatically store all settings, artwork, runtimes, and save backups inside `./data/`.
 
-### Linux (Beta)
+### Linux & Steam Deck (Beta)
 
-Mango also ships as a Linux AppImage (`Mango-x86_64.AppImage`) right alongside `Mango.exe` in every **[Release](https://github.com/therealshulgin/mango/releases/latest)**. Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from the same releases from then on. It offers the 224 projects of the catalog that publish a Linux build, and emulated N64 games. The other emulated games and the DLSS / FSR vault are for Windows only.
+Mango ships as a Linux AppImage (`Mango-x86_64.AppImage`) right alongside `Mango.exe` in every unified **[Release](https://github.com/therealshulgin/mango/releases/latest)**. Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from the same releases from then on. It automatically detects installed **Steam Proton / GE-Proton** runtimes (with isolated per-game prefixes) to run Windows-only recomps on Linux and Steam Deck, adapts to **Gamescope / Game Mode**, supports the **`-` + `+`** in-game quit combo via Linux evdev, and detects local/Flatpak emulators. The DLSS / FSR DLL vault remains Windows-only.
 
 ---
 

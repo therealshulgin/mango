@@ -24,6 +24,7 @@ pub fn user_dir(engine_dir: &Path) -> PathBuf {
     engine_dir.join("user")
 }
 
+#[cfg(test)]
 pub fn config_path(engine_dir: &Path) -> PathBuf {
     user_dir(engine_dir).join("config").join("qt-config.ini")
 }

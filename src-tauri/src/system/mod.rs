@@ -74,12 +74,14 @@ pub(crate) fn is_steam_deck() -> bool {
 }
 
 /// Cross-platform hold-duration state machine for `-` + `+` / Select + Start quit combos.
+#[cfg_attr(windows, allow(dead_code))]
 #[derive(Debug, Default)]
 pub(crate) struct QuitHold {
     since: Option<std::time::Instant>,
     fired: bool,
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 impl QuitHold {
     /// Advances the timer. Fires once when `both` remains true continuously for `threshold`,
     /// resetting once both buttons are released.
