@@ -34,6 +34,17 @@ async fn lock_switch_engines_idle<'a>(
 #[tauri::command]
 pub async fn install_emulation_engine(app: AppHandle, console: String) -> Result<(), String> {
     let pin = emulation::engine_for(&console).ok_or_else(|| format!("EMU_ENGINE_FAILED|{console}"))?;
+    // Under Linux only gopher64 is Mango's own: the other emulators are the player's (Flatpak, AppImage or
+    // their own program), found as a game starts. Their pins are Windows builds, never downloaded there
+    #[cfg(not(windows))]
+    if console != emulation::library::PLATFORM {
+        let found = tokio::task::spawn_blocking(emulation::list_emulator_statuses)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .any(|s| s.console == console && s.installed);
+        return if found { Ok(()) } else { Err(format!("EMU_LINUX_OWN|{}", pin.name)) };
+    }
     let progress = format!("engine-{}", pin.id);
     emulation::install_engine(&app, &progress, pin.name, pin).await?;
     emulation::check_runtime(pin)?;

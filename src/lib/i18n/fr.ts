@@ -643,6 +643,7 @@ export const fr = {
   "err.emuEngineFailed": "Le moteur d'émulation ne répond pas ({detail}).",
   "err.emuGameFailed": "{engine} n'a pas pu lancer ce jeu.",
   "err.emuVcredist": "{engine} a besoin de Microsoft Visual C++.",
+  "err.emuLinuxOwn": "Sous Linux, {engine} s'installe à part (Flatpak ou AppImage), puis Mango le trouve.",
   "err.emuSwitchKeys": "{engine} a besoin des clés de la console (prod.keys), à importer dans Paramètres > Émulateurs.",
   "err.emuVcredistRefused": "Microsoft Visual C++ n'a pas été installé : autorisation refusée.",
   "err.emuVcredistFailed": "Microsoft Visual C++ n'a pas pu être installé ({detail}).",

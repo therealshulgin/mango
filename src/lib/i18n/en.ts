@@ -643,6 +643,7 @@ export const en: Record<keyof typeof fr, string> = {
   "err.emuEngineFailed": "The emulation engine is not responding ({detail}).",
   "err.emuGameFailed": "{engine} could not start this game.",
   "err.emuVcredist": "{engine} needs Microsoft Visual C++.",
+  "err.emuLinuxOwn": "On Linux, {engine} is installed on its own (Flatpak or AppImage), then Mango finds it.",
   "err.emuSwitchKeys": "{engine} needs the console's keys (prod.keys): import them in Settings > Emulators.",
   "err.emuVcredistRefused": "Microsoft Visual C++ was not installed: permission denied.",
   "err.emuVcredistFailed": "Microsoft Visual C++ could not be installed ({detail}).",
