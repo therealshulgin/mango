@@ -182,6 +182,7 @@ pub fn default_config() -> MangoConfig {
         mango_auto_update: true,
         use_proton: true,
         proton_path: None,
+        collections: Vec::new(),
     }
 }
 

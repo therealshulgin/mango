@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { Hammer, HardDrive, Trash2 } from "lucide-react";
+import { Check, Hammer, HardDrive, Layers, Plus, Trash2 } from "lucide-react";
 import { api, formatBytes, formatPlaytime } from "../../lib/api";
 import { formatBackendError, t, type Lang } from "../../lib/i18n";
 import { EMULATION_ENGINES, type Platform } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
-import type { GameEntry, GameStorageInfo, UpdateInfo } from "../../types/mango";
+import type { GameCollection, GameEntry, GameStorageInfo, UpdateInfo } from "../../types/mango";
 import { type DrawerTab } from "./DrawerTabs";
 import { MissingFilesCard } from "./MissingFilesCard";
 import { QuickActions } from "./QuickActions";
@@ -25,6 +25,9 @@ interface OverviewTabProps {
   onRunUpdate: () => void;
   onOpenArtwork: () => void;
   onCreateShortcut: () => void;
+  collections?: GameCollection[];
+  onToggleCollection?: (collectionId: string) => void;
+  onManageCollections?: () => void;
   onToast: (msg: string) => void;
   setTab: React.Dispatch<React.SetStateAction<DrawerTab>>;
 }
@@ -71,6 +74,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onRunUpdate,
   onOpenArtwork,
   onCreateShortcut,
+  collections = [],
+  onToggleCollection,
+  onManageCollections,
   onToast,
   setTab,
 }) => {
@@ -355,6 +361,79 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
         </div>
       )}
+
+    {/* Switch-style Groups assignment */}
+    {onToggleCollection && (
+      <div
+        className="rounded-2xl p-3.5 space-y-2"
+        style={{
+          background: "var(--bg-canvas)",
+          border: "1px solid var(--border-subtle)",
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className="text-[11px] font-semibold flex items-center gap-1.5"
+            style={{ color: "var(--text-muted)" }}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>{t(lang, "col.drawerTitle")}</span>
+          </span>
+          {onManageCollections && (
+            <button
+              type="button"
+              onClick={() => {
+                sounds.confirm();
+                onManageCollections();
+              }}
+              className="text-[11px] font-bold flex items-center gap-1 cursor-pointer text-[var(--accent-text)]"
+            >
+              <Plus className="w-3 h-3" />
+              <span>{t(lang, "col.manage")}</span>
+            </button>
+          )}
+        </div>
+        {collections.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {collections.map((col) => {
+              const inCol = col.game_ids.includes(game.id);
+              return (
+                <button
+                  key={col.id}
+                  type="button"
+                  aria-pressed={inCol}
+                  onClick={() => {
+                    sounds.tick();
+                    onToggleCollection(col.id);
+                  }}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                  style={
+                    inCol
+                      ? {
+                          background: `${col.color}2b`,
+                          border: `1px solid ${col.color}`,
+                          color: "var(--text-primary)",
+                        }
+                      : {
+                          background: "var(--bg-surface)",
+                          border: "1px solid var(--border-subtle)",
+                          color: "var(--text-secondary)",
+                        }
+                  }
+                >
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ background: col.color }}
+                  />
+                  <span>{col.name}</span>
+                  {inCol && <Check className="w-3 h-3" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    )}
 
     {/* Quick Actions */}
     <QuickActions

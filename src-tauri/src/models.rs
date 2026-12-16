@@ -167,6 +167,19 @@ pub struct MangoConfig {
     /// On Linux / Steam Deck: optional explicit Proton runtime name or path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proton_path: Option<String>,
+    /// Switch-style user-defined game groups / collections.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collections: Vec<GameCollection>,
+}
+
+/// One Switch-style custom library group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameCollection {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    #[serde(default)]
+    pub game_ids: Vec<String>,
 }
 
 impl Default for MangoConfig {

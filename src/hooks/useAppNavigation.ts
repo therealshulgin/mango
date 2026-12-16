@@ -60,6 +60,10 @@ interface UseAppNavigationParams {
   closeSettings: () => void;
   addOpen: boolean;
   setAddOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  activityOpen: boolean;
+  setActivityOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  collectionsOpen: boolean;
+  setCollectionsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   anyModalOpen: boolean;
   setActiveTab: React.Dispatch<React.SetStateAction<MainTab>>;
   activeTab: MainTab;
@@ -100,6 +104,10 @@ export function useAppNavigation({
   closeSettings,
   addOpen,
   setAddOpen,
+  activityOpen,
+  setActivityOpen,
+  collectionsOpen,
+  setCollectionsOpen,
   anyModalOpen,
   setActiveTab,
   activeTab,
@@ -180,12 +188,18 @@ export function useAppNavigation({
         } else if (openGroup) {
           sounds.back();
           setOpenGameKey(null);
+        } else if (collectionsOpen) {
+          sounds.back();
+          setCollectionsOpen(false);
         } else if (artworkGame) {
           sounds.back();
           setArtworkGameId(null);
         } else if (detailGame) {
           sounds.back();
           setDetailGameId(null);
+        } else if (activityOpen) {
+          sounds.back();
+          setActivityOpen(false);
         } else if (updatesOpen) {
           sounds.back();
           setUpdatesOpen(false);
@@ -305,6 +319,8 @@ export function useAppNavigation({
       } else if (action === "details" && focusedGame) {
         sounds.confirm();
         setDetailGameId(focusedGame.id);
+      } else if (action === "update" && focusedGame && onToggleFavorite) {
+        onToggleFavorite(focusedGame);
       } else if (action === "update") {
         sounds.confirm();
         setUpdatesOpen(true);
@@ -317,8 +333,10 @@ export function useAppNavigation({
       closeRuntime,
       openGroup,
       prepareGame,
+      collectionsOpen,
       artworkGame,
       detailGame,
+      activityOpen,
       updatesOpen,
       settingsOpen,
       closeSettings,
@@ -333,9 +351,12 @@ export function useAppNavigation({
       focusedGame,
       runningIds,
       handleLaunch,
+      onToggleFavorite,
       catalogContainerRef,
       setActiveTab,
       setAddOpen,
+      setActivityOpen,
+      setCollectionsOpen,
       setArtworkGameId,
       setDetailGameId,
       setOpenGameKey,

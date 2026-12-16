@@ -99,6 +99,17 @@ export const HintBar: React.FC<HintBarProps> = ({
         </kbd>
         {t(lang, inCatalog ? "footer.details" : "footer.options")}
       </span>
+      {!inCatalog && (
+        <span className="hidden min-[1140px]:flex items-center gap-1.5">
+          <kbd
+            className="px-1.5 py-0.5 rounded-full font-bold"
+            style={{ background: "var(--kbd-bg)" }}
+          >
+            {t(lang, "footer.keyFavorite", { button: keys.update })}
+          </kbd>
+          {t(lang, "footer.favorite")}
+        </span>
+      )}
       <span className="flex items-center gap-1.5">
         <kbd
           className="px-1.5 py-0.5 rounded-full font-bold"

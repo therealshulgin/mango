@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import {
+  BarChart3,
   Download,
   Gamepad2,
   Grid2x2,
@@ -42,6 +43,7 @@ interface TopBarProps {
   checkingUpdates: boolean;
   updateCount: number;
   onOpenAdd: () => void;
+  onOpenActivity: () => void;
   onOpenSettings: () => void;
   padName: string | null;
   /** A newer Mango, found at start. */
@@ -70,6 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   checkingUpdates,
   updateCount,
   onOpenAdd,
+  onOpenActivity,
   onOpenSettings,
   padName,
   mangoUpdate,
@@ -258,6 +261,21 @@ export const TopBar: React.FC<TopBarProps> = ({
               }}
             >
               <Plus className="w-4 h-4" />
+            </button>
+
+            <button
+              onClick={onOpenActivity}
+              data-open-activity="true"
+              title={t(lang, "topbar.activityTitle")}
+              data-nav-label={t(lang, "topbar.activityTitle")}
+              className="relative p-2 rounded-full transition-all cursor-pointer hover:brightness-110"
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <BarChart3 className="w-4 h-4" />
             </button>
           </>
         )}

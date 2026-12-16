@@ -9,7 +9,8 @@ import { sounds } from "../../lib/sounds";
 interface EmptyLibraryProps {
   search: string;
   favoritesOnly?: boolean;
-  onClearFavoritesOnly?: () => void;
+  collectionFiltered?: boolean;
+  onClearFilters?: () => void;
   /** The disks are being read: the games may be on their way. */
   scanning: boolean;
   lang: Lang;
@@ -21,7 +22,8 @@ interface EmptyLibraryProps {
 export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
   search,
   favoritesOnly = false,
-  onClearFavoritesOnly,
+  collectionFiltered = false,
+  onClearFilters,
   scanning,
   lang,
   setSettingsTab,
@@ -38,7 +40,7 @@ export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
       draggable={false}
       className="w-20 h-20 object-contain drop-shadow-2xl select-none"
     />
-    {scanning && !search && !favoritesOnly ? (
+    {scanning && !search && !favoritesOnly && !collectionFiltered ? (
       <div
         role="status"
         className="flex items-center gap-2.5 text-sm font-semibold"
@@ -47,23 +49,23 @@ export const EmptyLibrary: React.FC<EmptyLibraryProps> = ({
         <Loader2 className="w-4 h-4 animate-spin text-[var(--info)]" />
         {t(lang, "home.scanning")}
       </div>
-    ) : favoritesOnly && !search ? (
+    ) : (favoritesOnly || collectionFiltered) && !search ? (
       <>
         <div className="space-y-1 max-w-md">
           <h2 className="text-xl font-extrabold">
-            {t(lang, "home.emptyFavoritesTitle")}
+            {t(lang, favoritesOnly ? "home.emptyFavoritesTitle" : "col.emptyCollectionTitle")}
           </h2>
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            {t(lang, "home.emptyFavoritesDesc")}
+            {t(lang, favoritesOnly ? "home.emptyFavoritesDesc" : "col.emptyCollectionDesc")}
           </p>
         </div>
-        {onClearFavoritesOnly && (
+        {onClearFilters && (
           <div className="flex gap-3 mt-2">
             <button
               type="button"
               onClick={() => {
                 sounds.confirm();
-                onClearFavoritesOnly();
+                onClearFilters();
               }}
               className="px-5 py-2.5 rounded-2xl text-sm font-bold text-white cursor-pointer"
               style={{

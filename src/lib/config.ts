@@ -23,6 +23,7 @@ export const DEFAULT_CONFIG: MangoConfig = {
   recomp_consoles: ["Switch", "Switch 2"],
   emulated_consoles: [],
   mango_auto_update: true,
+  collections: [],
   // Only config.json can tell a first launch
   setup_done: true,
 };

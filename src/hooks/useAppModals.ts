@@ -36,6 +36,8 @@ export function useAppModals({
     Platform | undefined
   >(undefined);
   const [addOpen, setAddOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
   const settingsRef = useRef<SettingsWindow | null>(null);
   const closeSettings = useCallback(() => settingsRef.current?.close(), []);
 
@@ -123,5 +125,9 @@ export function useAppModals({
     closeSettings,
     addOpen,
     setAddOpen,
+    activityOpen,
+    setActivityOpen,
+    collectionsOpen,
+    setCollectionsOpen,
   };
 }

@@ -61,6 +61,13 @@ export interface ApplyGraphicsResult {
   errors: string[];
 }
 
+export interface GameCollection {
+  id: string;
+  name: string;
+  color: string;
+  game_ids: string[];
+}
+
 export interface MangoConfig {
   scan_dirs: string[];
   default_install_dir: string;
@@ -93,6 +100,8 @@ export interface MangoConfig {
   use_proton?: boolean;
   /** On Linux / Steam Deck: optional explicit Proton runtime name or path. */
   proton_path?: string | null;
+  /** Switch-style custom library collections / groups. */
+  collections?: GameCollection[];
 }
 
 /** A newer Mango, found at start. */

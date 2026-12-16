@@ -28,6 +28,8 @@ interface UseShownGamesParams {
   setLibraryPlatform: React.Dispatch<React.SetStateAction<PlatformFilterValue>>;
   libraryKind: GameKind;
   favoritesOnly: boolean;
+  activeCollectionId: string | null;
+  setActiveCollectionId: React.Dispatch<React.SetStateAction<string | null>>;
   sortMode: LibrarySortMode;
   catalogPlatform: PlatformFilterValue;
   setCatalogPlatform: React.Dispatch<React.SetStateAction<PlatformFilterValue>>;
@@ -43,6 +45,8 @@ export function useShownGames({
   setLibraryPlatform,
   libraryKind,
   favoritesOnly,
+  activeCollectionId,
+  setActiveCollectionId,
   sortMode,
   catalogPlatform,
   setCatalogPlatform,
@@ -91,11 +95,33 @@ export function useShownGames({
     () => PLATFORMS.filter((p) => recompConsoles(config).includes(p)),
     [config]
   );
-  // A console turned off takes its tab with it
+  // A console turned off takes its tab with it; a deleted collection clears its filter
   useEffect(() => {
     if (libraryPlatform !== "all" && !consoles.includes(libraryPlatform)) setLibraryPlatform("all");
     if (catalogPlatform !== "all" && !catalogConsoles.includes(catalogPlatform)) setCatalogPlatform("all");
-  }, [consoles, catalogConsoles, libraryPlatform, catalogPlatform, setLibraryPlatform, setCatalogPlatform]);
+    if (
+      activeCollectionId &&
+      !(config.collections ?? []).some((c) => c.id === activeCollectionId)
+    ) {
+      setActiveCollectionId(null);
+    }
+  }, [
+    consoles,
+    catalogConsoles,
+    libraryPlatform,
+    catalogPlatform,
+    setLibraryPlatform,
+    setCatalogPlatform,
+    activeCollectionId,
+    config.collections,
+    setActiveCollectionId,
+  ]);
+
+  const activeCollectionIds = useMemo(() => {
+    if (!activeCollectionId) return null;
+    const col = (config.collections ?? []).find((c) => c.id === activeCollectionId);
+    return col ? new Set(col.game_ids) : null;
+  }, [activeCollectionId, config.collections]);
 
   const visibleGames = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -105,6 +131,7 @@ export function useShownGames({
         if ((g.adapter === "emulated") !== (libraryKind === "emulated")) return false;
       }
       if (favoritesOnly && !g.favorite) return false;
+      if (activeCollectionIds && !activeCollectionIds.has(g.id)) return false;
       if (!q) return true;
       return (
         g.name.toLowerCase().includes(q) ||
@@ -113,7 +140,16 @@ export function useShownGames({
       );
     });
     return sortVisibleGames(filtered, sortMode);
-  }, [shownGames, search, libraryPlatform, kindFilterShown, libraryKind, favoritesOnly, sortMode]);
+  }, [
+    shownGames,
+    search,
+    libraryPlatform,
+    kindFilterShown,
+    libraryKind,
+    favoritesOnly,
+    activeCollectionIds,
+    sortMode,
+  ]);
 
   // Two installed projects of the same game look alike: label each tile with its project. An
   // emulated game has its pill instead

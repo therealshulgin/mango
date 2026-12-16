@@ -4,7 +4,7 @@ import { isDeliberateConfirm } from "../lib/confirm";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
-import type { EmulatorSettingsConfig, GameEntry, UpdateInfo } from "../types/mango";
+import type { EmulatorSettingsConfig, GameCollection, GameEntry, UpdateInfo } from "../types/mango";
 import { GameBackupsTab } from "./GameBackupsTab";
 import { GameDiagnosticsTab } from "./GameDiagnosticsTab";
 import { GameModsTab } from "./GameModsTab";
@@ -39,6 +39,9 @@ interface GameDetailDrawerProps {
   onOpenProjectScreen?: () => void;
   onCreateShortcut: () => void;
   onToggleFavorite: () => void;
+  collections?: GameCollection[];
+  onToggleCollection?: (collectionId: string) => void;
+  onManageCollections?: () => void;
   onRemove: () => Promise<void> | void;
   onSaveMeta: (updated: GameEntry) => Promise<void> | void;
   onToggleGlobalGraphics: (enabled: boolean) => void;
@@ -69,6 +72,9 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   onOpenProjectScreen,
   onCreateShortcut,
   onToggleFavorite,
+  collections,
+  onToggleCollection,
+  onManageCollections,
   onRemove,
   onSaveMeta,
   onToggleGlobalGraphics,
@@ -225,6 +231,9 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
               onRunUpdate={onRunUpdate}
               onOpenArtwork={onOpenArtwork}
               onCreateShortcut={onCreateShortcut}
+              collections={collections}
+              onToggleCollection={onToggleCollection}
+              onManageCollections={onManageCollections}
               onToast={onToast}
               setTab={setTab}
             />

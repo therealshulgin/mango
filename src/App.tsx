@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { ActivityModal } from "./components/ActivityModal";
 import { AddGameModal } from "./components/AddGameModal";
 import { ArtworkPickerModal } from "./components/ArtworkPickerModal";
 import { CatalogGameSheet } from "./components/CatalogGameSheet";
 import { CatalogView } from "./components/CatalogView";
+import { CollectionsModal } from "./components/CollectionsModal";
 import { GameDetailDrawer } from "./components/GameDetailDrawer";
 import { HintBar } from "./components/HintBar";
 import { CarouselView } from "./components/library/CarouselView";
@@ -35,6 +37,7 @@ import { useUpdates } from "./hooks/useUpdates";
 import { useWaiting } from "./hooks/useWaiting";
 import { api, isWebUrl } from "./lib/api";
 import { gameKey, installedGame } from "./lib/catalogGroups";
+import { toggleGameInCollection } from "./lib/collections";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { mergeEmulatorSettings } from "./lib/emulators";
 import { skipsProjectScreen } from "./lib/direct";
@@ -52,6 +55,7 @@ import { sounds } from "./lib/sounds";
 import type {
   CatalogItemStatus,
   CatalogResponse,
+  GameCollection,
   GameEntry,
   MangoConfig,
   ProgressEvent,
@@ -84,6 +88,7 @@ export default function App() {
   /** Under the N64 filter: recomps, emulated games, or both. */
   const [libraryKind, setLibraryKind] = useState<GameKind>("all");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [catalogPlatform, setCatalogPlatform] = useState<PlatformFilterValue>("all");
   const [search, setSearch] = useState("");
 
@@ -133,6 +138,10 @@ export default function App() {
     closeSettings,
     addOpen,
     setAddOpen,
+    activityOpen,
+    setActivityOpen,
+    collectionsOpen,
+    setCollectionsOpen,
   } = useAppModals({
     library,
     catalog,
@@ -186,6 +195,8 @@ export default function App() {
     setLibraryPlatform,
     libraryKind,
     favoritesOnly,
+    activeCollectionId,
+    setActiveCollectionId,
     sortMode,
     catalogPlatform,
     setCatalogPlatform,
@@ -379,7 +390,9 @@ export default function App() {
     Boolean(prepareGame) ||
     settingsShown ||
     updatesOpen ||
-    addOpen;
+    addOpen ||
+    activityOpen ||
+    collectionsOpen;
 
   const pipelineBusy = Boolean(updatingGameId || installingCatalogId);
 
@@ -404,6 +417,25 @@ export default function App() {
     [persistConfig, setSelectedIdx]
   );
 
+  const handleSaveCollections = useCallback(
+    (next: GameCollection[]) => {
+      void persistConfig({ ...configRef.current, collections: next });
+    },
+    [persistConfig]
+  );
+
+  const handleToggleGameCollection = useCallback(
+    (collectionId: string, gameId: string) => {
+      const next = toggleGameInCollection(
+        configRef.current.collections ?? [],
+        collectionId,
+        gameId
+      );
+      void persistConfig({ ...configRef.current, collections: next });
+    },
+    [persistConfig]
+  );
+
   const { padName, onPageControls } = useAppNavigation({
     setupOpen: setup.open,
     onSetupBack: setup.back,
@@ -424,6 +456,10 @@ export default function App() {
     closeSettings,
     addOpen,
     setAddOpen,
+    activityOpen,
+    setActivityOpen,
+    collectionsOpen,
+    setCollectionsOpen,
     anyModalOpen,
     setActiveTab,
     activeTab,
@@ -512,6 +548,10 @@ export default function App() {
           sounds.confirm();
           setAddOpen(true);
         }}
+        onOpenActivity={() => {
+          sounds.confirm();
+          setActivityOpen(true);
+        }}
         onOpenSettings={() => {
           sounds.confirm();
           setSettingsTab("general");
@@ -568,6 +608,13 @@ export default function App() {
               }}
               sortMode={sortMode}
               onChangeSortMode={handleChangeSortMode}
+              collections={config.collections ?? []}
+              activeCollectionId={activeCollectionId}
+              onSelectCollection={(id) => {
+                setActiveCollectionId(id);
+                setSelectedIdx(0);
+              }}
+              onOpenCollections={() => setCollectionsOpen(true)}
             />
           </div>
         </div>
@@ -605,7 +652,7 @@ export default function App() {
             }
           }}
         />
-      ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search && !favoritesOnly ? (
+      ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search && !favoritesOnly && !activeCollectionId ? (
         // A console part of the library without any game yet: point to its catalog part
         <PlatformEmpty
           key={libraryPlatform}
@@ -630,8 +677,10 @@ export default function App() {
         <EmptyLibrary
           search={search}
           favoritesOnly={favoritesOnly}
-          onClearFavoritesOnly={() => {
+          collectionFiltered={Boolean(activeCollectionId)}
+          onClearFilters={() => {
             setFavoritesOnly(false);
+            setActiveCollectionId(null);
             setSelectedIdx(0);
           }}
           scanning={scanning}
@@ -758,6 +807,9 @@ export default function App() {
             }
             onCreateShortcut={() => handleCreateShortcut(detailGame)}
             onToggleFavorite={() => handleToggleFavorite(detailGame)}
+            collections={config.collections ?? []}
+            onToggleCollection={(colId) => handleToggleGameCollection(colId, detailGame.id)}
+            onManageCollections={() => setCollectionsOpen(true)}
             onRemove={async () => {
               try {
                 sounds.back();
@@ -901,6 +953,33 @@ export default function App() {
             setAddOpen(false);
           }}
           onAdd={handleAddManual}
+        />
+      )}
+
+      {activityOpen && (
+        <ActivityModal
+          lang={lang}
+          library={consoleGames}
+          onClose={() => {
+            sounds.back();
+            setActivityOpen(false);
+          }}
+          onSelectGame={(gameId) => {
+            setActivityOpen(false);
+            setDetailGameId(gameId);
+          }}
+        />
+      )}
+
+      {collectionsOpen && (
+        <CollectionsModal
+          lang={lang}
+          collections={config.collections ?? []}
+          onSave={handleSaveCollections}
+          onClose={() => {
+            sounds.back();
+            setCollectionsOpen(false);
+          }}
         />
       )}
 
