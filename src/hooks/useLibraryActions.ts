@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useRef } from "react";
 import { api, baseName, samePath } from "../lib/api";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { isConsoleShown } from "../lib/platforms";
@@ -114,6 +114,8 @@ export function useLibraryActions({
     [askForRuntime, lang, launchTimersRef, launchingRef, runningIds, showToast]
   );
 
+  const syncCheckRef = useRef<Set<string>>(new Set());
+
   const handleLaunch = useCallback(
     async (game: GameEntry, projectScreen = false, session?: LaunchSessionOptions) => {
       if (game.missing_files) {
@@ -127,7 +129,11 @@ export function useLibraryActions({
         setPrepareGameId(game.id);
         return;
       }
-      if (runningIds.has(game.id) || launchingRef.current.has(game.id)) {
+      if (
+        runningIds.has(game.id) ||
+        launchingRef.current.has(game.id) ||
+        syncCheckRef.current.has(game.id)
+      ) {
         return;
       }
       if (
@@ -135,11 +141,16 @@ export function useLibraryActions({
         Boolean(configRef.current.save_sync_dir?.trim()) &&
         Boolean(game.saves_dir)
       ) {
-        const status = await api.getSaveSyncStatus(game.id).catch(() => null);
-        if (status?.configured && status.remote_exists && status.remote_newer) {
-          sounds.confirm();
-          onSyncPrompt({ game, projectScreen, session, status });
-          return;
+        syncCheckRef.current.add(game.id);
+        try {
+          const status = await api.getSaveSyncStatus(game.id).catch(() => null);
+          if (status?.configured && status.remote_exists && status.remote_newer) {
+            sounds.confirm();
+            onSyncPrompt({ game, projectScreen, session, status });
+            return;
+          }
+        } finally {
+          syncCheckRef.current.delete(game.id);
         }
       }
       await launchNow(game, projectScreen, session);

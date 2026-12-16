@@ -797,7 +797,15 @@ pub fn find_orphan_switch_addons(dump_dirs: &[String]) -> Vec<crate::models::Orp
     let mut paths = crate::dumps::switch_candidates(dump_dirs);
     paths.sort();
 
+    let norm_title = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+
     let mut present_bases: HashSet<u64> = HashSet::new();
+    let mut present_bare_titles: HashSet<String> = HashSet::new();
     let mut addons: Vec<(u8, crate::dumps::SwitchDumpKind, u64, PathBuf)> = Vec::new();
 
     for path in paths {
@@ -808,25 +816,46 @@ pub fn find_orphan_switch_addons(dump_dirs: &[String]) -> Vec<crate::models::Orp
             crate::dumps::SwitchDumpKind::Base => {
                 if info.base_id != 0 {
                     present_bases.insert(info.base_id);
+                } else if let Some(fname) = path.file_name().map(|n| n.to_string_lossy()) {
+                    let key = norm_title(&rom::switch_display_name(&fname));
+                    if !key.is_empty() {
+                        present_bare_titles.insert(key);
+                    }
                 }
             }
             crate::dumps::SwitchDumpKind::Update | crate::dumps::SwitchDumpKind::Dlc => {
-                if info.base_id != 0 {
-                    addons.push((info.generation, info.kind, info.base_id, path));
-                }
+                addons.push((info.generation, info.kind, info.base_id, path));
             }
         }
     }
 
     let mut orphans = Vec::new();
     for (generation, kind, base_id, path) in addons {
-        if present_bases.contains(&base_id) {
+        if base_id != 0 && present_bases.contains(&base_id) {
             continue;
         }
         let file_name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let known_title = (base_id != 0)
+            .then(|| {
+                super::switch_ini::known_switch_title(base_id)
+                    .or_else(|| super::switch_ini::known_switch_title(base_id | 1))
+                    .map(String::from)
+            })
+            .flatten();
+        // Avoid false positives when the matching base game is a bare `.xci`/`.nx` without a TID
+        let addon_name_key = norm_title(&rom::switch_display_name(&file_name));
+        if !addon_name_key.is_empty() && present_bare_titles.contains(&addon_name_key) {
+            continue;
+        }
+        if let Some(ref kt) = known_title {
+            let kt_key = norm_title(kt);
+            if !kt_key.is_empty() && present_bare_titles.contains(&kt_key) {
+                continue;
+            }
+        }
         orphans.push(crate::models::OrphanSwitchAddon {
             platform: if generation == 2 {
                 "Switch 2".into()
@@ -839,12 +868,13 @@ pub fn find_orphan_switch_addons(dump_dirs: &[String]) -> Vec<crate::models::Orp
             },
             file_name,
             path: path.to_string_lossy().into_owned(),
-            base_title_id: format!("{base_id:016X}"),
-            known_title: super::switch_ini::known_switch_title(base_id).map(String::from),
+            base_title_id: if base_id != 0 {
+                format!("{base_id:016X}")
+            } else {
+                String::new()
+            },
+            known_title,
         });
-        if orphans.len() >= 100 {
-            break;
-        }
     }
     orphans.sort_by(|a, b| {
         a.platform
@@ -852,6 +882,7 @@ pub fn find_orphan_switch_addons(dump_dirs: &[String]) -> Vec<crate::models::Orp
             .then_with(|| a.base_title_id.cmp(&b.base_title_id))
             .then_with(|| a.file_name.cmp(&b.file_name))
     });
+    orphans.truncate(100);
     orphans
 }
 
@@ -1279,6 +1310,43 @@ mod tests {
             .all(|o| o.known_title.as_deref() == Some("Super Mario Bros. Wonder")));
         assert!(orphans.iter().any(|o| o.kind == "update"));
         assert!(orphans.iter().any(|o| o.kind == "dlc"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orphan_addons_ignore_parent_base_tid_folder_and_resolve_switch2_editions() {
+        let dir = std::env::temp_dir().join(format!("mango-sw-orphans-p2-{}", uuid::Uuid::new_v4()));
+        let parent_with_base_tid = dir.join("Super Mario Bros Wonder [010015100B514000]");
+        std::fs::create_dir_all(&parent_with_base_tid).unwrap();
+        let pfs0 = b"PFS0\0\0\0\0\0\0\0\0\0\0\0\0";
+
+        // Update file inside a folder named with the Base TID must STILL be classified as Update (not Base!)
+        std::fs::write(
+            parent_with_base_tid.join("Update [010015100B514800][v65536].nsp"),
+            pfs0,
+        )
+        .unwrap();
+        // Switch 2 Edition Update (family ...000 -> known title registered at ...001)
+        std::fs::write(
+            dir.join("TotK SW2 Edition Update [0400F2C0115B6800][v65536].nsp"),
+            pfs0,
+        )
+        .unwrap();
+
+        let orphans = find_orphan_switch_addons(&[dir.to_string_lossy().into_owned()]);
+        assert_eq!(orphans.len(), 2, "got {orphans:?}");
+        let sw1 = orphans.iter().find(|o| o.base_title_id == "010015100B514000").unwrap();
+        assert_eq!(sw1.kind, "update");
+        let sw2 = orphans.iter().find(|o| o.base_title_id == "0400F2C0115B6000").unwrap();
+        assert_eq!(sw2.platform, "Switch 2");
+        assert!(
+            sw2.known_title
+                .as_deref()
+                .is_some_and(|n| n.contains("Tears of the Kingdom")),
+            "Switch 2 Edition (...001) title should resolve: {:?}",
+            sw2.known_title
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

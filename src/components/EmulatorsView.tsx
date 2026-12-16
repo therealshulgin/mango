@@ -386,11 +386,13 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
     }
   };
 
-  const handleImportFirmware = async () => {
+  const handleImportFirmware = async (fromFolder = false) => {
     sounds.tick();
-    const picked = await api.pickFile(t(lang, "emu.importFirmwarePick"), ["zip"]);
+    const picked = fromFolder
+      ? await api.pickFolder(t(lang, "emu.importFirmwareDirPick"))
+      : await api.pickFile(t(lang, "emu.importFirmwarePick"), ["zip"]);
     if (!picked) return;
-    setBusyAction("import-fw");
+    setBusyAction(fromFolder ? "import-fw-dir" : "import-fw");
     try {
       const refreshed = await api.importSwitchFirmware(selected, picked);
       setStatuses(refreshed);
@@ -913,7 +915,7 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
                 type="button"
                 disabled={busyAction !== null}
                 data-emu-import-firmware="true"
-                onClick={() => void handleImportFirmware()}
+                onClick={() => void handleImportFirmware(false)}
                 className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 style={{
                   background: "var(--bg-surface)",
@@ -926,6 +928,24 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
                   <Package className="w-3.5 h-3.5" />
                 )}
                 <span>{t(lang, "emu.importFirmware")}</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                data-emu-import-firmware-dir="true"
+                onClick={() => void handleImportFirmware(true)}
+                className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                {busyAction === "import-fw-dir" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FolderOpen className="w-3.5 h-3.5" />
+                )}
+                <span>{t(lang, "emu.importFirmwareDir")}</span>
               </button>
               <button
                 type="button"

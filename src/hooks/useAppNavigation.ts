@@ -45,6 +45,9 @@ interface UseAppNavigationParams {
   /** The runtime an emulator needs, offered over whatever asked for it. */
   runtimeOpen: boolean;
   closeRuntime: () => void;
+  /** Pre-launch save sync prompt (higher priority than drawers/modals). */
+  syncPromptOpen: boolean;
+  onCloseSyncPrompt: () => void;
   gridRef: React.RefObject<HTMLDivElement | null>;
   openGroup: CatalogGroup | null;
   setOpenGameKey: React.Dispatch<React.SetStateAction<string | null>>;
@@ -92,6 +95,8 @@ export function useAppNavigation({
   onSetupBack,
   runtimeOpen,
   closeRuntime,
+  syncPromptOpen,
+  onCloseSyncPrompt,
   gridRef,
   openGroup,
   setOpenGameKey,
@@ -190,7 +195,9 @@ export function useAppNavigation({
         }
         // The prepare wizard first: it opens on its own after a catalog install, over a game
         // sheet the player may have opened meanwhile
-        if (runtimeOpen) {
+        if (syncPromptOpen) {
+          onCloseSyncPrompt();
+        } else if (runtimeOpen) {
           closeRuntime();
         } else if (prepareGame) {
           sounds.back();
@@ -240,7 +247,9 @@ export function useAppNavigation({
           const delta = action === "left" || action === "up" ? -1 : 1;
           if (moveInWindow(dlg, delta)) sounds.tick();
         } else if (action === "prevTab" || action === "nextTab") {
-          handlers?.onTab?.(action === "nextTab" ? 1 : -1);
+          if (handlers?.onTab?.(action === "nextTab" ? 1 : -1)) {
+            dlg.focus({ preventScroll: true });
+          }
         } else if (action === "confirm") {
           activateFocused(dlg);
         }
@@ -345,6 +354,8 @@ export function useAppNavigation({
     [
       setupOpen,
       onSetupBack,
+      syncPromptOpen,
+      onCloseSyncPrompt,
       runtimeOpen,
       closeRuntime,
       openGroup,
@@ -397,9 +408,11 @@ export function useAppNavigation({
       if (
         (e.ctrlKey || e.metaKey) &&
         !e.altKey &&
+        !e.shiftKey &&
         !e.repeat &&
         e.key.toLowerCase() === "e" &&
         !anyModalOpen &&
+        !onControl() &&
         activeTab === "library" &&
         focusedGame &&
         onOpenSettingsForGame

@@ -95,6 +95,19 @@ function baseNameOf(p: string): string {
   return parts[parts.length - 1] || p;
 }
 
+function dumpFailureKey(detail?: string): TranslationKey {
+  switch (detail) {
+    case "missing":
+      return "ctx.dumpMissing";
+    case "empty":
+      return "ctx.dumpEmpty";
+    case "read_failed":
+      return "ctx.dumpReadFailed";
+    default:
+      return "ctx.dumpInvalid";
+  }
+}
+
 function parentDirOf(p: string): string {
   const normalized = p.replace(/\\/g, "/");
   const idx = normalized.lastIndexOf("/");
@@ -204,13 +217,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   };
 
   const handleVerifyDump = async () => {
+    if (verifyingDump) return;
     sounds.tick();
     setVerifyingDump(true);
     try {
       const res = await api.verifyGameDump(game.id);
       setVerifyResult(res);
       if (!res.ok) {
-        onToast(t(lang, "ctx.dumpInvalid", { name: game.name }));
+        onToast(t(lang, dumpFailureKey(res.detail), { name: game.name }));
       }
     } catch (e) {
       onToast(formatBackendError(lang, e));
@@ -589,7 +603,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
     {/* Storage breakdown & shader cache purge */}
     {storage &&
-      (storage.game_bytes > 0 ||
+      (game.adapter === "emulated" ||
+        storage.game_bytes > 0 ||
         storage.saves_bytes > 0 ||
         storage.mods_bytes > 0 ||
         storage.shader_cache_bytes > 0) && (
@@ -664,7 +679,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <span className="font-semibold truncate">
                 {verifyResult.ok
                   ? `${verifyResult.format} · ${formatBytes(verifyResult.size_bytes, lang)}`
-                  : t(lang, "ctx.dumpInvalid", { name: game.name })}
+                  : t(lang, dumpFailureKey(verifyResult.detail), { name: game.name })}
               </span>
               {verifyResult.sha256 && (
                 <button
@@ -702,70 +717,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <span className="font-semibold tabular-nums">{formatBytes(storage.shader_cache_bytes, lang)}</span>
             </div>
           </div>
-
-          {addonState && (hasSwitchUpdates || hasSwitchDlcs) && (
-            <div
-              className="flex flex-wrap items-center gap-2 pt-1.5"
-              style={{ borderTop: "1px solid var(--border-subtle)" }}
-            >
-              {hasSwitchUpdates && (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={addonState.update_enabled}
-                  data-switch-addon-toggle="Update"
-                  disabled={addonBusy !== null || running}
-                  onClick={() =>
-                    void handleToggleSwitchAddon("Update", !addonState.update_enabled)
-                  }
-                  className="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-                  style={
-                    addonState.update_enabled
-                      ? { background: "rgba(34,197,94,0.16)", color: "var(--success)" }
-                      : {
-                          background: "var(--bg-surface)",
-                          color: "var(--text-muted)",
-                          border: "1px solid var(--border-subtle)",
-                        }
-                  }
-                >
-                  <span>
-                    {addonState.update_enabled
-                      ? t(lang, "drawer.switchUpdateOn")
-                      : t(lang, "drawer.switchUpdateOff")}
-                  </span>
-                </button>
-              )}
-              {hasSwitchDlcs && (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={addonState.dlc_enabled}
-                  data-switch-addon-toggle="DLC"
-                  disabled={addonBusy !== null || running}
-                  onClick={() =>
-                    void handleToggleSwitchAddon("DLC", !addonState.dlc_enabled)
-                  }
-                  className="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-                  style={
-                    addonState.dlc_enabled
-                      ? { background: "rgba(168,85,247,0.18)", color: "var(--violet)" }
-                      : {
-                          background: "var(--bg-surface)",
-                          color: "var(--text-muted)",
-                          border: "1px solid var(--border-subtle)",
-                        }
-                  }
-                >
-                  <span>
-                    {addonState.dlc_enabled
-                      ? t(lang, "drawer.switchDlcOn")
-                      : t(lang, "drawer.switchDlcOff")}
-                  </span>
-                </button>
-              )}
-            </div>
-          )}
         </div>
       )}
 

@@ -193,8 +193,8 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
         </div>
       </div>
 
-      {/* Title, project, version */}
-      <div className="px-0.5 min-w-0">
+      {/* Title, project, version (uniform min-height stabilizes virtual grid row height) */}
+      <div className="px-0.5 min-w-0 min-h-[56px]">
         <div className="text-sm font-bold leading-snug line-clamp-2" title={item.name}>
           {item.name}
         </div>
@@ -222,8 +222,9 @@ export const CatalogTile: React.FC<CatalogTileProps> = ({
           )
         ) : unavailable ? (
           <div
-            className="text-[11px] font-semibold leading-snug mt-0.5"
+            className="text-[11px] font-semibold leading-snug truncate mt-0.5"
             style={{ color: notFound ? "var(--danger)" : "var(--warning)" }}
+            title={unavailableReason}
           >
             {unavailableReason}
           </div>

@@ -209,6 +209,9 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
     let cancelled = false;
     const cached = dataUrlCacheRef.current.get(activeShot.path);
     if (cached) {
+      // Refresh LRU recency on hit so frequently revisited captures stay warm
+      dataUrlCacheRef.current.delete(activeShot.path);
+      dataUrlCacheRef.current.set(activeShot.path, cached);
       setViewerSrc(cached);
     } else {
       setViewerSrc("");
@@ -237,25 +240,38 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
     if (!viewerSrc || copying) return;
     setCopying(true);
     try {
-      const img = new Image();
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error("decode failed"));
-        img.src = viewerSrc;
-      });
-      const canvas = document.createElement("canvas");
-      canvas.width = img.naturalWidth || img.width;
-      canvas.height = img.naturalHeight || img.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("canvas unavailable");
-      ctx.drawImage(img, 0, 0);
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error("png encode failed"))),
-          "image/png"
-        );
-      });
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      // Pass a Promise<Blob> synchronously to ClipboardItem so WebKitGTK / Chromium keeps the
+      // user activation gesture alive while encoding non-PNG screenshots to PNG.
+      const pngBlobPromise = (async (): Promise<Blob> => {
+        const pngPrefix = "data:image/png;base64,";
+        if (viewerSrc.startsWith(pngPrefix)) {
+          const binary = atob(viewerSrc.slice(pngPrefix.length));
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          return new Blob([bytes], { type: "image/png" });
+        }
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error("decode failed"));
+          img.src = viewerSrc;
+        });
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth || img.width;
+        canvas.height = img.naturalHeight || img.height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("canvas unavailable");
+        ctx.drawImage(img, 0, 0);
+        return await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error("png encode failed"))),
+            "image/png"
+          );
+        });
+      })();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlobPromise })]);
       sounds.confirm();
       onToast(t(lang, "album.copied"));
     } catch {

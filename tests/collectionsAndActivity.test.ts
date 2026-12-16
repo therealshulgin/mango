@@ -215,6 +215,76 @@ describe("local activity log stats", () => {
     assert.equal(month.sessionCount, 3);
     assert.equal(month.totalSeconds, 6600);
   });
+
+  it("stays DST-safe across spring/fall transitions, excludes future/hidden sessions, and keeps playedGames <= totalGames", () => {
+    const games: GameEntry[] = [
+      fakeGame({ id: "active-1", name: "Active Title", platform: "Switch 2", playtime_seconds: 1200 }),
+      fakeGame({ id: "hidden-1", name: "Hidden Title", platform: "Switch", playtime_seconds: 9999, hidden: true }),
+    ];
+
+    // Spring-forward DST transition week (Europe/US March/April) and fall-back transition week (Oct/Nov)
+    for (const anchor of [new Date(2026, 2, 31, 12, 0, 0), new Date(2026, 9, 28, 12, 0, 0), new Date(2026, 10, 4, 12, 0, 0)]) {
+      const m30 = computePeriodActivity(games, [], "30d", "en", anchor);
+      assert.equal(m30.buckets.length, 30);
+      const uniqueKeys = new Set(m30.buckets.map((b) => b.key));
+      assert.equal(uniqueKeys.size, 30, `duplicate/skipped DST day keys: ${m30.buckets.map((b) => b.key).join(",")}`);
+    }
+
+    const now = new Date(2026, 11, 16, 15, 0, 0);
+    const sessions: PlaySession[] = [
+      {
+        game_id: "active-1",
+        game_name: "Old Name",
+        platform: "Switch 2",
+        started_at: new Date(2026, 11, 16, 10, 0, 0).toISOString(),
+        ended_at: new Date(2026, 11, 16, 10, 20, 0).toISOString(),
+        duration_seconds: 1200,
+      },
+      // Hidden game session must be excluded so playedGames never exceeds totalGames
+      {
+        game_id: "hidden-1",
+        game_name: "Hidden Title",
+        platform: "Switch",
+        started_at: new Date(2026, 11, 16, 9, 0, 0).toISOString(),
+        ended_at: new Date(2026, 11, 16, 9, 30, 0).toISOString(),
+        duration_seconds: 1800,
+      },
+      // Removed/unknown game session must also be excluded
+      {
+        game_id: "deleted-game",
+        game_name: "Deleted",
+        platform: "N64",
+        started_at: new Date(2026, 11, 15, 9, 0, 0).toISOString(),
+        ended_at: new Date(2026, 11, 15, 9, 30, 0).toISOString(),
+        duration_seconds: 1800,
+      },
+      // Future clock-skewed session & zero-duration session must be excluded
+      {
+        game_id: "active-1",
+        game_name: "Active Title",
+        platform: "Switch 2",
+        started_at: new Date(2027, 5, 1, 10, 0, 0).toISOString(),
+        ended_at: new Date(2027, 5, 1, 11, 0, 0).toISOString(),
+        duration_seconds: 3600,
+      },
+      {
+        game_id: "active-1",
+        game_name: "Active Title",
+        platform: "Switch 2",
+        started_at: new Date(2026, 11, 16, 11, 0, 0).toISOString(),
+        ended_at: new Date(2026, 11, 16, 11, 0, 0).toISOString(),
+        duration_seconds: 0,
+      },
+    ];
+
+    const week = computePeriodActivity(games, sessions, "7d", "fr", now);
+    assert.equal(week.totalGames, 1);
+    assert.equal(week.playedGames, 1);
+    assert.ok(week.playedGames <= week.totalGames);
+    assert.equal(week.sessionCount, 1);
+    assert.equal(week.totalSeconds, 1200);
+    assert.equal(week.topGames[0].name, "Active Title", "uses current library display name");
+  });
 });
 
 describe("virtual grid windowing", () => {
@@ -231,6 +301,21 @@ describe("virtual grid windowing", () => {
     assert.equal(small.endIndex, 42);
     assert.equal(small.topSpacerPx, 0);
     assert.equal(small.bottomSpacerPx, 0);
+
+    // First-render seeded viewport (scrollTop=0, viewportHeight=900) stays bounded well below 2,000 items
+    const firstFrame = computeVirtualWindow({
+      itemCount: 2000,
+      columns: 4,
+      rowHeight: 260,
+      scrollTop: 0,
+      viewportHeight: 900,
+      threshold: 60,
+      overscanRows: 3,
+    });
+    assert.equal(firstFrame.virtualized, true);
+    assert.equal(firstFrame.startIndex, 0);
+    assert.ok(firstFrame.endIndex <= 40, `first render mounted too many tiles: ${firstFrame.endIndex}`);
+    assert.ok(firstFrame.bottomSpacerPx > 0);
 
     const large = computeVirtualWindow({
       itemCount: 2000,

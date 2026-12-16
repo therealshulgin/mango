@@ -73,11 +73,19 @@ pub struct Start {
     pub hide_console: bool,
     /// Where the program runs, when it is not beside itself.
     pub folder: Option<PathBuf>,
+    /// Snapshot of Linux/Proton settings from `state.config` (avoids re-reading `config.json` from disk).
+    #[cfg_attr(windows, allow(dead_code))]
+    pub use_proton: bool,
+    #[cfg_attr(windows, allow(dead_code))]
+    pub proton_path: Option<String>,
+    #[cfg_attr(windows, allow(dead_code))]
+    pub linux_game_options: Option<crate::models::LinuxGameOptions>,
     /// Optional one-shot MangoHud override on Linux / Steam Deck.
     #[cfg_attr(windows, allow(dead_code))]
     pub mangohud_override: Option<bool>,
-    /// Temporary Switch `[DisabledAddOns]` snapshot to restore when the session exits (or fails to start).
-    pub restore_switch_addons: Option<(PathBuf, u64, Vec<String>)>,
+    /// Temporary Switch session restore snapshot (`disable_mods` and/or `switch_docked`) to replay
+    /// when the session exits or fails to start.
+    pub restore_switch_addons: Option<crate::emulation::SwitchSessionRestore>,
 }
 
 fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a Path {
@@ -122,47 +130,80 @@ pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<Stri
     rom.into_iter().chain(typed).chain(direct).collect()
 }
 
-/// Applies per-game Linux / Steam Deck launch options (`MANGOHUD=1`, optional `gamescope -r <fps>`
-/// wrapper when not already running inside Gamescope).
+/// Applies per-game Linux / Steam Deck launch options (`MANGOHUD=1`/`0`, optional `gamescope -r <fps>`
+/// wrapper when not already running inside Gamescope). When Gamescope wraps AND MangoHud is enabled,
+/// `MANGOHUD=1` is passed via `/usr/bin/env` AFTER `--` so MangoHud hooks the game rather than the
+/// Gamescope compositor process itself.
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn apply_linux_game_options(
     program: PathBuf,
     args: Vec<String>,
     env: &mut HashMap<String, String>,
     opts: Option<&crate::models::LinuxGameOptions>,
+    mangohud_override: Option<bool>,
     gamescope_bin: Option<PathBuf>,
     already_in_gamescope: bool,
 ) -> (PathBuf, Vec<String>) {
-    let Some(opts) = opts else {
-        return (program, args);
+    let want_mangohud = match mangohud_override {
+        Some(false) => {
+            // Explicitly disable ambient MANGOHUD=1 inherited from SteamOS / user session
+            env.insert("MANGOHUD".into(), "0".into());
+            false
+        }
+        Some(true) => true,
+        None => opts.is_some_and(|o| o.mangohud),
     };
-    if opts.mangohud {
-        env.insert("MANGOHUD".into(), "1".into());
-    }
-    if let Some(fps) = opts.gamescope_fps.filter(|&f| (15..=240).contains(&f)) {
-        if !already_in_gamescope {
+
+    let prog_is_gamescope = program
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == "gamescope");
+
+    if let Some(fps) = opts
+        .and_then(|o| o.gamescope_fps)
+        .filter(|&f| (15..=240).contains(&f))
+    {
+        if !already_in_gamescope && !prog_is_gamescope {
             if let Some(gs) = gamescope_bin {
-                let mut wrapped = vec![
-                    "-r".to_string(),
-                    fps.to_string(),
-                    "--".to_string(),
-                    program.to_string_lossy().into_owned(),
-                ];
+                let mut wrapped = vec!["-r".to_string(), fps.to_string(), "--".to_string()];
+                if want_mangohud {
+                    wrapped.push("/usr/bin/env".to_string());
+                    wrapped.push("MANGOHUD=1".to_string());
+                }
+                wrapped.push(program.to_string_lossy().into_owned());
                 wrapped.extend(args);
                 return (gs, wrapped);
             }
         }
+    }
+
+    if want_mangohud {
+        env.insert("MANGOHUD".into(), "1".into());
     }
     (program, args)
 }
 
 #[cfg(not(windows))]
 fn find_gamescope_bin() -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
     let path_var = std::env::var_os("PATH")?;
+    let appdir = std::env::var_os("APPDIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
     for dir in std::env::split_paths(&path_var) {
+        if !dir.is_absolute() {
+            continue;
+        }
+        if let Some(ref ad) = appdir {
+            if dir.starts_with(ad) {
+                continue;
+            }
+        }
         let cand = dir.join("gamescope");
-        if cand.is_file() {
-            return Some(cand);
+        if let Ok(meta) = std::fs::metadata(&cand) {
+            if meta.is_file() && (meta.permissions().mode() & 0o111 != 0) {
+                return Some(cand);
+            }
         }
     }
     None
@@ -179,18 +220,11 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     #[cfg(not(windows))]
-    let mut cmd = {
-        let cfg = crate::config::load_config();
-        let mut merged_linux = cfg.linux_game_options.get(&game.id).cloned();
-        if let Some(mh) = how.mangohud_override {
-            let entry = merged_linux.get_or_insert_with(Default::default);
-            entry.mangohud = mh;
-        }
-        let linux_opts = merged_linux.as_ref();
-        let (base_prog, base_args, mut env_map) = if cfg.use_proton && proton::is_windows_pe(exe_path) {
+    let (mut cmd, launched_prog) = {
+        let (base_prog, base_args, mut env_map) = if how.use_proton && proton::is_windows_pe(exe_path) {
             let protons = proton::detect_protons();
-            let runtime = proton::pick_runtime(cfg.proton_path.as_deref(), &protons)
-                .ok_or_else(|| format!("EMU_ENGINE_FAILED|Proton"))?;
+            let runtime = proton::pick_runtime(how.proton_path.as_deref(), &protons)
+                .ok_or_else(|| "EMU_ENGINE_FAILED|Proton".to_string())?;
             let prefix = proton::prefix_dir(&crate::config::app_data_dir(), &game.id);
             let _ = std::fs::create_dir_all(&prefix);
             let launch = proton::build_launch(&runtime, exe_path, &game.launch_args, &prefix);
@@ -207,14 +241,15 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
             base_prog,
             base_args,
             &mut env_map,
-            linux_opts,
+            how.linux_game_options.as_ref(),
+            how.mangohud_override,
             find_gamescope_bin(),
             system::in_gamescope(),
         );
         let mut c = Command::new(&final_prog);
         system::own_env(c.as_std_mut());
         c.current_dir(work_dir).args(&final_args).envs(&env_map);
-        c
+        (c, final_prog)
     };
     #[cfg(windows)]
     let mut cmd = {
@@ -250,7 +285,7 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
         }
         Err(e) => {
             #[cfg(not(windows))]
-            if let Some(why) = output::not_started(exe_path, &e) {
+            if let Some(why) = output::not_started(&launched_prog, &e) {
                 return Err(why);
             }
             Err(format!("{} : {}", game.name, e))
@@ -263,40 +298,52 @@ pub async fn launch_game_process(
     game: GameEntry,
     how: Start,
 ) -> Result<(), String> {
+    // Capture temporary Switch session restore immediately so ANY early return (EXE_NOT_FOUND,
+    // ALREADY_RUNNING, or spawn error) replays the restore instead of leaving mods disabled.
+    let restore_addons = how.restore_switch_addons.clone();
     let exe_path = Path::new(&game.exe_path);
     if !exe_path.is_file() {
+        if let Some(snap) = restore_addons {
+            crate::emulation::restore_switch_session(snap).await;
+        }
         return Err(format!("EXE_NOT_FOUND|{}", game.exe_path));
     }
 
     let state = app.state::<AppState>();
-    let mut reservation = {
+    let maybe_reservation = {
         let mut running = lock_recover(&state.running);
         if running.contains_key(&game.id) {
-            return Err("ALREADY_RUNNING".into());
-        }
-        running.insert(
-            game.id.clone(),
-            RunningProcess {
-                pid: 0,
-                started_at: Instant::now(),
-                elevated: false,
-                asked_to_close: None,
-                failed: None,
-            },
-        );
-        LaunchReservation {
-            running: Arc::clone(&state.running),
-            game_id: game.id.clone(),
-            committed: false,
+            None
+        } else {
+            running.insert(
+                game.id.clone(),
+                RunningProcess {
+                    pid: 0,
+                    started_at: Instant::now(),
+                    elevated: false,
+                    asked_to_close: None,
+                    failed: None,
+                },
+            );
+            Some(LaunchReservation {
+                running: Arc::clone(&state.running),
+                game_id: game.id.clone(),
+                committed: false,
+            })
         }
     };
+    let Some(mut reservation) = maybe_reservation else {
+        if let Some(snap) = restore_addons {
+            crate::emulation::restore_switch_session(snap).await;
+        }
+        return Err("ALREADY_RUNNING".into());
+    };
 
-    let restore_addons = how.restore_switch_addons.clone();
     let (mut child, pid, elevated) = match start(&game, &how).await {
         Ok(res) => res,
         Err(e) => {
-            if let Some((ini_path, tid, prev)) = restore_addons {
-                let _ = restore_switch_disabled_addons(&ini_path, tid, prev);
+            if let Some(snap) = restore_addons {
+                crate::emulation::restore_switch_session(snap).await;
             }
             return Err(e);
         }
@@ -385,11 +432,36 @@ pub async fn launch_game_process(
             })
             .await;
         }
-        // Reserve `BUSY_GAMES` (canonical order: BUSY_GAMES -> state.running) before releasing
-        // `state.running` so auto-sync cannot race with a user-initiated restore/backup/launch.
-        let _sync_game_guard = crate::guards::acquire_game_op(&gid).ok();
-        let _sync_engine_guard = crate::guards::engine_op_key(&game)
-            .and_then(|k| crate::guards::acquire_game_op(&k).ok());
+        // On Linux, if a wrapper (Gamescope/script/Proton) exited slightly ahead of its child
+        // game flushing saves, wait briefly while descendants in its process group are still alive.
+        #[cfg(not(windows))]
+        if pid > 1 {
+            for _ in 0..30 {
+                if !crate::close::has_descendants(pid) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+        }
+        // Reserve `BUSY_GAMES` in canonical order (`__engine__:<eng>` FIRST, then `game_id`) while
+        // `gid` is still in `state.running` so auto-sync and Switch restore never race a relaunch.
+        let eng_key = crate::guards::engine_op_key(&game);
+        let mut _sync_engine_guard = None;
+        let mut _sync_game_guard = None;
+        for _ in 0..10 {
+            if _sync_engine_guard.is_none() {
+                if let Some(ref k) = eng_key {
+                    _sync_engine_guard = crate::guards::acquire_game_op(k).ok();
+                }
+            }
+            if _sync_game_guard.is_none() && (eng_key.is_none() || _sync_engine_guard.is_some()) {
+                _sync_game_guard = crate::guards::acquire_game_op(&gid).ok();
+            }
+            if _sync_game_guard.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
         let ended = lock_recover(&state.running).remove(&gid);
         let played = ended.as_ref().map(|r| r.started_at.elapsed()).unwrap_or_default();
         let elapsed = played.as_secs();
@@ -404,23 +476,25 @@ pub async fn launch_game_process(
             .filter(|r| r.asked_to_close.is_none())
             .and_then(|_| output::failure(&gid, &status, played));
 
-        let (total_playtime, last_played) = {
+        let (total_playtime, last_played, current_name) = {
             let mut lib = lock_recover(&state.library);
             let mut pt = 0u64;
             let mut lp = None;
+            let mut name = game.name.clone();
             if let Some(entry) = lib.iter_mut().find(|g| g.id == gid) {
                 entry.playtime_seconds = entry.playtime_seconds.saturating_add(elapsed);
                 pt = entry.playtime_seconds;
                 lp = entry.last_played.clone();
+                name = entry.name.clone();
             }
             let _ = save_library(&lib);
-            (pt, lp)
+            (pt, lp, name)
         };
         noting.abort();
         if elapsed >= 10 {
             let ended_iso = Utc::now().to_rfc3339();
             let s_gid = gid.clone();
-            let s_name = game.name.clone();
+            let s_name = current_name;
             let s_plat = game.platform.clone();
             let s_start = started_iso.clone();
             let _ = tokio::task::spawn_blocking(move || {
@@ -448,15 +522,13 @@ pub async fn launch_game_process(
                 .await;
             }
         }
-        // Restore temporary per-session Switch DisabledAddOns (e.g. "Launch without mods")
-        if let Some((ini_path, tid, prev)) = restore_addons {
-            let _ = tokio::task::spawn_blocking(move || {
-                restore_switch_disabled_addons(&ini_path, tid, prev)
-            })
-            .await;
+        // Restore temporary per-session Switch settings (`disable_mods` and/or `switch_docked`)
+        // under ENGINE_LOCK and clear the crash-recovery journal.
+        if let Some(snap) = restore_addons {
+            crate::emulation::restore_switch_session(snap).await;
         }
-        drop(_sync_engine_guard);
         drop(_sync_game_guard);
+        drop(_sync_engine_guard);
         played::forget(&gid);
 
         let _ = app_clone.emit(
@@ -485,12 +557,6 @@ pub async fn launch_game_process(
     });
 
     Ok(())
-}
-
-fn restore_switch_disabled_addons(ini_path: &Path, title_id: u64, previous: Vec<String>) -> Result<(), String> {
-    let mut ini = crate::emulation::switch_ini::QtIni::load_or_empty(ini_path);
-    crate::emulation::switch_ini::set_disabled_addons_for_title(&mut ini, title_id, previous);
-    crate::config::write_atomic(ini_path, ini.render().as_bytes())
 }
 
 #[cfg(test)]
@@ -550,12 +616,19 @@ mod tests {
             vec!["--play".into()],
             &mut env,
             Some(&opts),
+            None,
             Some(PathBuf::from("/usr/bin/gamescope")),
             false,
         );
         assert_eq!(prog, PathBuf::from("/usr/bin/gamescope"));
-        assert_eq!(args, vec!["-r", "40", "--", "/games/recomp", "--play"]);
-        assert_eq!(env.get("MANGOHUD").map(String::as_str), Some("1"));
+        assert_eq!(
+            args,
+            vec!["-r", "40", "--", "/usr/bin/env", "MANGOHUD=1", "/games/recomp", "--play"]
+        );
+        assert!(
+            !env.contains_key("MANGOHUD"),
+            "MANGOHUD must not be injected into gamescope's own environment"
+        );
 
         // Inside SteamOS Game Mode (already running under Gamescope): do not nest gamescope
         let mut env_nested = HashMap::new();
@@ -564,11 +637,50 @@ mod tests {
             vec!["--play".into()],
             &mut env_nested,
             Some(&opts),
+            None,
             Some(PathBuf::from("/usr/bin/gamescope")),
             true,
         );
         assert_eq!(prog_nested, PathBuf::from("/games/recomp"));
         assert_eq!(args_nested, vec!["--play"]);
         assert_eq!(env_nested.get("MANGOHUD").map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn linux_options_isolate_mangohud_from_gamescope_honor_false_override_and_validate_discs() {
+        let opts_on = crate::models::LinuxGameOptions {
+            mangohud: true,
+            gamescope_fps: Some(60),
+        };
+
+        // Explicit mangohud_override=Some(false) forces MANGOHUD=0 even when per-game mangohud=true
+        let mut env_off = HashMap::new();
+        let (prog_off, args_off) = apply_linux_game_options(
+            PathBuf::from("/games/recomp"),
+            vec!["--play".into()],
+            &mut env_off,
+            Some(&opts_on),
+            Some(false),
+            Some(PathBuf::from("/usr/bin/gamescope")),
+            false,
+        );
+        assert_eq!(prog_off, PathBuf::from("/usr/bin/gamescope"));
+        assert_eq!(args_off, vec!["-r", "60", "--", "/games/recomp", "--play"]);
+        assert_eq!(env_off.get("MANGOHUD").map(String::as_str), Some("0"));
+
+        // Program already named `gamescope` is never double-wrapped
+        let mut env_gs = HashMap::new();
+        let (prog_gs, args_gs) = apply_linux_game_options(
+            PathBuf::from("/usr/bin/gamescope"),
+            vec!["--".into(), "/games/recomp".into()],
+            &mut env_gs,
+            Some(&opts_on),
+            None,
+            Some(PathBuf::from("/usr/bin/gamescope")),
+            false,
+        );
+        assert_eq!(prog_gs, PathBuf::from("/usr/bin/gamescope"));
+        assert_eq!(args_gs, vec!["--", "/games/recomp"]);
+        assert_eq!(env_gs.get("MANGOHUD").map(String::as_str), Some("1"));
     }
 }

@@ -17,9 +17,11 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
+import { useConfirm } from "../hooks/useConfirm";
 import { api, formatBytes } from "../lib/api";
 import { sanitizeCollectionColor } from "../lib/collections";
-import { formatBackendError, t, type Lang } from "../lib/i18n";
+import { useDialog } from "../lib/dialog";
+import { formatBackendError, t, type Lang, type TranslationKey } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import { LINUX } from "../lib/system";
 import type {
@@ -62,6 +64,19 @@ function parentDirOf(p: string): string {
   return dir.endsWith(":") ? `${dir}\\` : dir;
 }
 
+function dumpFailureKey(detail?: string): TranslationKey {
+  switch (detail) {
+    case "missing":
+      return "ctx.dumpMissing";
+    case "empty":
+      return "ctx.dumpEmpty";
+    case "read_failed":
+      return "ctx.dumpReadFailed";
+    default:
+      return "ctx.dumpInvalid";
+  }
+}
+
 /** Compact PC right-click context menu exposing frequent actions in 1 click while keeping the drawer for gamepad/full management. */
 export const GameContextMenu: React.FC<GameContextMenuProps> = ({
   game,
@@ -88,7 +103,16 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
   const [pos, setPos] = useState({ left: x, top: y });
   const [submenu, setSubmenu] = useState<SubmenuId>(null);
   const [storage, setStorage] = useState<GameStorageInfo | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  const { armed: removeArmed, press: pressRemove } = useConfirm();
+  const confirmRemove = removeArmed === "remove";
+
+  useDialog(menuRef, {
+    onBack: () => {
+      sounds.back();
+      onClose();
+      return true;
+    },
+  });
 
   const emulated = game.adapter === "emulated";
   const isSwitch = emulated && (game.platform === "Switch" || game.platform === "Switch 2");
@@ -122,10 +146,15 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
     const left = Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad));
     const top = Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad));
     setPos({ left, top });
-  }, [x, y, submenu]);
+  }, [x, y, submenu, storage, confirmRemove, collections.length]);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    const onExternalScroll = (e: Event) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         onClose();
       }
@@ -136,14 +165,35 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
         e.stopPropagation();
         sounds.back();
         onClose();
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const el = menuRef.current;
+        if (!el) return;
+        const items = Array.from(
+          el.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not([disabled])')
+        );
+        if (items.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = items.indexOf(document.activeElement as HTMLButtonElement);
+        const next =
+          e.key === "ArrowDown"
+            ? items[(cur + 1) % items.length]
+            : items[(cur - 1 + items.length) % items.length];
+        next.focus();
       }
     };
     const onResize = () => onClose();
     window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("wheel", onExternalScroll, true);
+    window.addEventListener("scroll", onExternalScroll, true);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("wheel", onExternalScroll, true);
+      window.removeEventListener("scroll", onExternalScroll, true);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("resize", onResize);
     };
@@ -202,7 +252,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
           })
         );
       } else {
-        onToast(t(lang, "ctx.dumpInvalid", { name: game.name }));
+        onToast(t(lang, dumpFailureKey(res.detail), { name: game.name }));
       }
     } catch (e) {
       onToast(formatBackendError(lang, e));
@@ -220,7 +270,8 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
       role="menu"
       aria-label={game.name}
       data-game-context-menu="true"
-      className="fixed z-50 w-[264px] rounded-2xl p-1.5 shadow-2xl animate-fade-up select-none"
+      tabIndex={-1}
+      className="fixed z-50 w-[264px] max-h-[calc(100vh-24px)] overflow-y-auto mango-scroll rounded-2xl p-1.5 shadow-2xl animate-fade-up select-none outline-none"
       style={{
         left: pos.left,
         top: pos.top,
@@ -303,6 +354,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
               {canOpenProjectScreen && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     onClose();
                     onLaunch({ project_screen: true });
@@ -316,6 +368,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
                 <>
                   <button
                     type="button"
+                    role="menuitem"
                     data-ctx-play-switch-mode="true"
                     onClick={() => {
                       onClose();
@@ -329,23 +382,27 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
                         : t(lang, "ctx.playDocked")}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    data-ctx-play-no-mods="true"
-                    onClick={() => {
-                      onClose();
-                      onLaunch({ disable_mods: true });
-                    }}
-                    className={subRowClass}
-                  >
-                    <span>{t(lang, "ctx.playNoMods")}</span>
-                  </button>
+                  {titleId && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-ctx-play-no-mods="true"
+                      onClick={() => {
+                        onClose();
+                        onLaunch({ disable_mods: true });
+                      }}
+                      className={subRowClass}
+                    >
+                      <span>{t(lang, "ctx.playNoMods")}</span>
+                    </button>
+                  )}
                 </>
               )}
               {extraDiscs.map((_, i) => (
                 <button
                   key={i}
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     onClose();
                     onLaunch({ disc_index: i + 1 });
@@ -361,6 +418,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
               {LINUX && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     onClose();
                     onLaunch({ mangohud: !mangohudEnabled });
@@ -471,6 +529,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
           >
             <button
               type="button"
+              role="menuitem"
               onClick={() => openDir(game.install_dir)}
               className={subRowClass}
             >
@@ -479,6 +538,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
             {game.saves_dir && (
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => openDir(game.saves_dir!)}
                 className={subRowClass}
               >
@@ -488,6 +548,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
             {game.mods_dir && (
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => openDir(game.mods_dir!)}
                 className={subRowClass}
               >
@@ -497,6 +558,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
             {shaderCacheDir && (
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => openDir(shaderCacheDir)}
                 className={subRowClass}
               >
@@ -538,6 +600,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
           >
             <button
               type="button"
+              role="menuitem"
               onClick={() => {
                 onClose();
                 onCreateShortcut();
@@ -551,6 +614,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
             </button>
             <button
               type="button"
+              role="menuitem"
               data-ctx-add-steam="true"
               onClick={() => {
                 onClose();
@@ -565,7 +629,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
             </button>
             {collections.length > 0 && (
               <div
-                className="pt-1 mt-1 space-y-0.5"
+                className="pt-1 mt-1 space-y-0.5 max-h-44 overflow-y-auto mango-scroll"
                 style={{ borderTop: "1px solid var(--border-subtle)" }}
               >
                 {collections.map((col) => {
@@ -574,6 +638,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
                     <button
                       key={col.id}
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         sounds.tick();
                         onToggleCollection(col.id);
@@ -656,7 +721,6 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
           onClick={() => {
             sounds.tick();
             setSubmenu((prev) => (prev === "data" ? null : "data"));
-            setConfirmRemove(false);
           }}
           className={rowClass}
         >
@@ -679,6 +743,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
             {emulated && (
               <button
                 type="button"
+                role="menuitem"
                 data-ctx-verify-dump="true"
                 onClick={() => void handleVerifyDump()}
                 className={subRowClass}
@@ -692,6 +757,7 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
             {(storage?.shader_cache_bytes ?? 0) > 0 && (
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => void handleClearShaderCache()}
                 className={subRowClass}
                 style={{ color: "var(--warning)" }}
@@ -707,15 +773,13 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
             )}
             <button
               type="button"
-              onClick={() => {
-                if (!confirmRemove) {
-                  sounds.tick();
-                  setConfirmRemove(true);
-                  return;
-                }
-                onClose();
-                onRemove();
-              }}
+              role="menuitem"
+              onClick={() =>
+                pressRemove("remove", () => {
+                  onClose();
+                  onRemove();
+                })
+              }
               className={subRowClass}
               style={{ color: "var(--danger)" }}
             >

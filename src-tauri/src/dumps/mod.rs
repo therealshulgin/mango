@@ -40,6 +40,7 @@ pub(crate) use self::walk::stamp_in;
 use self::names::*;
 #[allow(unused_imports)]
 use self::headers::*;
+pub(crate) use self::headers::npdm_program_id;
 use self::needs::*;
 use self::score::*;
 pub use self::discover::{discover_folders, dumps_in};
@@ -282,6 +283,64 @@ fn classify_title_ids(ids: &[u64], path: &Path, version: Option<u32>) -> SwitchD
     }
 }
 
+/// Resolves Switch dump classification from filename first, falling back to full path only when
+/// the filename carries no Title ID (and honoring `[UPD]`/`[DLC]` markers before inheriting a
+/// parent folder's Base Title ID).
+fn classify_from_name(
+    path: &Path,
+    full_path: &str,
+    default_gen: u8,
+    version: Option<u32>,
+) -> SwitchDumpInfo {
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    let file_ids = ids_in_name(&file_name);
+    if !file_ids.is_empty() {
+        return classify_title_ids(&file_ids, path, version);
+    }
+    let path_ids = ids_in_name(full_path);
+    if looks_like_update_name(path) {
+        let base_id = path_ids.first().copied().map(family).unwrap_or(0);
+        let generation = path_ids
+            .first()
+            .map(|&id| if (id >> 56) == 0x04 { 2 } else { 1 })
+            .unwrap_or(default_gen);
+        return SwitchDumpInfo {
+            generation,
+            kind: SwitchDumpKind::Update,
+            title_id: if base_id != 0 { base_id | 0x800 } else { 0 },
+            base_id,
+            version,
+        };
+    }
+    if looks_like_dlc_name(path) {
+        let base_id = path_ids.first().copied().map(family).unwrap_or(0);
+        let generation = path_ids
+            .first()
+            .map(|&id| if (id >> 56) == 0x04 { 2 } else { 1 })
+            .unwrap_or(default_gen);
+        return SwitchDumpInfo {
+            generation,
+            kind: SwitchDumpKind::Dlc,
+            title_id: 0,
+            base_id,
+            version,
+        };
+    }
+    if !path_ids.is_empty() {
+        return classify_title_ids(&path_ids, path, version);
+    }
+    SwitchDumpInfo {
+        generation: default_gen,
+        kind: SwitchDumpKind::Base,
+        title_id: 0,
+        base_id: 0,
+        version,
+    }
+}
+
 /// Reads a Switch 1 or Switch 2 dump cheaply (no keys needed) and classifies whether it is a base
 /// game, an update patch, or a DLC add-on, together with its family ID and optional patch version.
 pub(crate) fn classify_switch_dump(path: &Path) -> Option<SwitchDumpInfo> {
@@ -355,39 +414,12 @@ pub(crate) fn classify_switch_dump(path: &Path) -> Option<SwitchDumpInfo> {
             if head.as_slice() != b"PFS0" {
                 return None;
             }
-            let mut ids = nsp_ticket_ids(path);
-            if ids.is_empty() {
-                ids = ids_in_name(&name_text);
-            }
             let ver = nsp_cnmt_version(path).or(name_ver);
+            let ids = nsp_ticket_ids(path);
             if !ids.is_empty() {
                 return Some(classify_title_ids(&ids, path, ver));
             }
-            if looks_like_update_name(path) {
-                return Some(SwitchDumpInfo {
-                    generation: 1,
-                    kind: SwitchDumpKind::Update,
-                    title_id: 0,
-                    base_id: 0,
-                    version: ver,
-                });
-            }
-            if looks_like_dlc_name(path) {
-                return Some(SwitchDumpInfo {
-                    generation: 1,
-                    kind: SwitchDumpKind::Dlc,
-                    title_id: 0,
-                    base_id: 0,
-                    version: ver,
-                });
-            }
-            Some(SwitchDumpInfo {
-                generation: 1,
-                kind: SwitchDumpKind::Base,
-                title_id: 0,
-                base_id: 0,
-                version: ver,
-            })
+            Some(classify_from_name(path, &name_text, 1, ver))
         }
         "xci" | "xcz" => {
             let head = read_prefix(path, 0x104)?;
@@ -396,70 +428,14 @@ pub(crate) fn classify_switch_dump(path: &Path) -> Option<SwitchDumpInfo> {
             if !valid_xci {
                 return None;
             }
-            let ids = ids_in_name(&name_text);
-            if !ids.is_empty() {
-                return Some(classify_title_ids(&ids, path, name_ver));
-            }
-            if looks_like_update_name(path) {
-                return Some(SwitchDumpInfo {
-                    generation: 1,
-                    kind: SwitchDumpKind::Update,
-                    title_id: 0,
-                    base_id: 0,
-                    version: name_ver,
-                });
-            }
-            if looks_like_dlc_name(path) {
-                return Some(SwitchDumpInfo {
-                    generation: 1,
-                    kind: SwitchDumpKind::Dlc,
-                    title_id: 0,
-                    base_id: 0,
-                    version: name_ver,
-                });
-            }
-            Some(SwitchDumpInfo {
-                generation: 1,
-                kind: SwitchDumpKind::Base,
-                title_id: 0,
-                base_id: 0,
-                version: name_ver,
-            })
+            Some(classify_from_name(path, &name_text, 1, name_ver))
         }
         "nx" => {
             let head = read_prefix(path, 4)?;
             if !head.starts_with(b"NX") {
                 return None;
             }
-            let ids = ids_in_name(&name_text);
-            if !ids.is_empty() {
-                return Some(classify_title_ids(&ids, path, name_ver));
-            }
-            if looks_like_update_name(path) {
-                return Some(SwitchDumpInfo {
-                    generation: 2,
-                    kind: SwitchDumpKind::Update,
-                    title_id: 0,
-                    base_id: 0,
-                    version: name_ver,
-                });
-            }
-            if looks_like_dlc_name(path) {
-                return Some(SwitchDumpInfo {
-                    generation: 2,
-                    kind: SwitchDumpKind::Dlc,
-                    title_id: 0,
-                    base_id: 0,
-                    version: name_ver,
-                });
-            }
-            Some(SwitchDumpInfo {
-                generation: 2,
-                kind: SwitchDumpKind::Base,
-                title_id: 0,
-                base_id: 0,
-                version: name_ver,
-            })
+            Some(classify_from_name(path, &name_text, 2, name_ver))
         }
         _ => None,
     }

@@ -133,13 +133,29 @@ export function computePeriodActivity(
 ): PeriodActivityStats {
   const base = computeActivityStats(games);
   const loc = locale === "en" ? "en-US" : "fr-FR";
+  const activeGames = games.filter((g) => !g.hidden);
+  const activeIds = new Set(activeGames.map((g) => g.id));
+  const activeNames = new Map(activeGames.map((g) => [g.id, g.name]));
+  // Exclusive upper bound at local next midnight so future clock-skewed sessions are excluded
+  const endOfTodayMs = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1
+  ).getTime();
+
+  const validSessions = sessions.filter((s) => {
+    if (!activeIds.has(s.game_id)) return false;
+    if (!Number.isFinite(s.duration_seconds) || s.duration_seconds <= 0) return false;
+    const d = new Date(s.ended_at || s.started_at);
+    const ms = d.getTime();
+    return !Number.isNaN(ms) && ms < endOfTodayMs;
+  });
 
   if (period === "all") {
-    // Build 6 monthly buckets from recorded sessions (trailing 6 months)
+    // Build 6 monthly buckets from recorded sessions (trailing 6 calendar months)
     const monthTotals = new Map<string, number>();
-    for (const s of sessions) {
+    for (const s of validSessions) {
       const d = new Date(s.ended_at || s.started_at);
-      if (Number.isNaN(d.getTime())) continue;
       const k = localMonthKey(d);
       monthTotals.set(k, (monthTotals.get(k) ?? 0) + s.duration_seconds);
     }
@@ -160,7 +176,7 @@ export function computePeriodActivity(
       favoriteCount: base.favoriteCount,
       recompCount: base.recompCount,
       emulatedCount: base.emulatedCount,
-      sessionCount: sessions.length,
+      sessionCount: validSessions.length,
       byPlatform: base.byPlatform,
       topGames: base.topGames.map((g) => ({
         id: g.id,
@@ -179,8 +195,8 @@ export function computePeriodActivity(
   }
 
   const days = period === "7d" ? 7 : 30;
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const cutoff = new Date(startOfToday.getTime() - (days - 1) * 86_400_000);
+  // Calendar-local midnight math (DST-safe across 23h spring-forward and 25h fall-back days)
+  const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
 
   const dayTotals = new Map<string, number>();
   const platformMap = new Map<string, { seconds: number; games: Set<string> }>();
@@ -188,9 +204,9 @@ export function computePeriodActivity(
   const filteredSessions: PlaySession[] = [];
   let totalSeconds = 0;
 
-  for (const s of sessions) {
+  for (const s of validSessions) {
     const d = new Date(s.ended_at || s.started_at);
-    if (Number.isNaN(d.getTime()) || d.getTime() < cutoff.getTime()) continue;
+    if (d.getTime() < cutoff.getTime()) continue;
     filteredSessions.push(s);
     totalSeconds += s.duration_seconds;
     const dk = localDayKey(d);
@@ -203,7 +219,7 @@ export function computePeriodActivity(
 
     const gEntry = byGame.get(s.game_id) ?? {
       id: s.game_id,
-      name: s.game_name,
+      name: activeNames.get(s.game_id) ?? s.game_name,
       seconds: 0,
       lastPlayed: s.ended_at || s.started_at,
     };
@@ -215,7 +231,7 @@ export function computePeriodActivity(
 
   const buckets: ActivityBucket[] = [];
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(startOfToday.getTime() - i * 86_400_000);
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
     const key = localDayKey(d);
     const label =
       days === 7

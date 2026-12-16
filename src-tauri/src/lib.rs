@@ -91,6 +91,8 @@ pub fn run() {
     if launcher::played::count_what_was_noted(&mut library) {
         let _ = config::save_library(&library);
     }
+    // Replay any temporary Switch session restore left behind by an abrupt crash
+    emulation::replay_pending_switch_restore();
     // Settled now from the library, or by the first scan when the library has yet to be found
     if (!library.is_empty() || cfg.scan_dirs.is_empty()) && config::settle_consoles(&mut cfg, &library) {
         let _ = config::save_config(&cfg);

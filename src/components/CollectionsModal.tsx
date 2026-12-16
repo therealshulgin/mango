@@ -30,12 +30,20 @@ export const CollectionsModal: React.FC<CollectionsModalProps> = ({
   onClose,
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  useDialog(panelRef);
   const [name, setName] = useState("");
   const [color, setColor] = useState<string>(COLLECTION_COLORS[0]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editColor, setEditColor] = useState<string>(COLLECTION_COLORS[0]);
+
+  useDialog(panelRef, {
+    onBack: () => {
+      if (!editingId) return false;
+      sounds.back();
+      setEditingId(null);
+      return true;
+    },
+  });
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();

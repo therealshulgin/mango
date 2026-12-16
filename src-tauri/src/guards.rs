@@ -354,8 +354,12 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
     let lib_snapshot = {
         let lib = lock_recover(&state.library);
         for g in lib.iter() {
-            roots.push(PathBuf::from(&g.install_dir));
-            roots.push(PathBuf::from(&g.data_dir));
+            if !g.install_dir.trim().is_empty() {
+                roots.push(PathBuf::from(&g.install_dir));
+            }
+            if !g.data_dir.trim().is_empty() {
+                roots.push(PathBuf::from(&g.data_dir));
+            }
             for opt in [&g.saves_dir, &g.mods_dir, &g.logs_dir] {
                 if let Some(p) = opt {
                     if !p.trim().is_empty() {
@@ -366,26 +370,56 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
         }
         lib.clone()
     };
-    // Perform screenshot & shader cache directory probing AFTER releasing `state.library`
-    roots.extend(crate::screenshots::screenshot_dirs(&cfg_snapshot, &lib_snapshot));
-    for g in &lib_snapshot {
-        for target in crate::emulation::cache::shader_cache_targets(g) {
-            if target.is_dir() {
-                roots.push(target);
-            } else if let Some(parent) = target.parent().filter(|p| p.is_dir()) {
-                roots.push(parent.to_path_buf());
+
+    // By its name first: check cheap roots before probing disk-backed fallback directories
+    roots.retain(|root| path_within(raw, root) || path_key(raw) == path_key(root));
+
+    if roots.is_empty() {
+        let mut fallback: Vec<PathBuf> =
+            crate::screenshots::screenshot_dirs(&cfg_snapshot, &lib_snapshot);
+        if cfg_snapshot.emulates("Wii U")
+            || lib_snapshot.iter().any(|g| g.platform == "Wii U")
+        {
+            let (_, cemu_data) = crate::emulation::cemu_dirs();
+            if !cemu_data.as_os_str().is_empty()
+                && !std::fs::symlink_metadata(&cemu_data).is_ok_and(|m| m.file_type().is_symlink())
+            {
+                let packs_dir = cemu_data.join("graphicPacks");
+                if !std::fs::symlink_metadata(&packs_dir).is_ok_and(|m| m.file_type().is_symlink()) {
+                    fallback.push(packs_dir);
+                }
             }
         }
+        for g in &lib_snapshot {
+            for target in crate::emulation::cache::shader_cache_targets(g) {
+                let Ok(meta) = std::fs::symlink_metadata(&target) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_dir() {
+                    fallback.push(target);
+                } else if let Some(parent) = target.parent() {
+                    if let Ok(pm) = std::fs::symlink_metadata(parent) {
+                        if !pm.file_type().is_symlink() && pm.is_dir() {
+                            fallback.push(parent.to_path_buf());
+                        }
+                    }
+                }
+            }
+        }
+        fallback.retain(|root| path_within(raw, root) || path_key(raw) == path_key(root));
+        roots = fallback;
     }
 
-    // By its name first: to look at a folder of another PC, Windows signs in there
-    roots.retain(|root| path_within(raw, root) || path_key(raw) == path_key(root));
     if roots.is_empty() || raw.exists() && !raw.is_dir() {
         return Err("PATH_NOT_ALLOWED".into());
     }
     let target = resolve_canonical_or_missing(raw).ok_or("PATH_NOT_ALLOWED")?;
     let allowed = roots
         .iter()
+        .filter(|r| !std::fs::symlink_metadata(r).is_ok_and(|m| m.file_type().is_symlink()))
         .filter_map(|r| resolve_canonical_or_missing(r))
         .any(|canon_root| path_starts_with_ci(&target, &canon_root));
 
@@ -593,5 +627,104 @@ mod tests {
             let upper = allowed.to_ascii_uppercase();
             assert!(is_safe_game_env_key(&upper), "expected {upper:?} to be allowed");
         }
+    }
+
+    #[test]
+    fn shader_cache_symlink_cannot_escape_allowed_folder_roots() {
+        let root = std::env::temp_dir().join(format!("mango-guard-sc-{}", uuid::Uuid::new_v4()));
+        let game_data = root.join("lichii-user");
+        let outside = root.join("outside-secret");
+        std::fs::create_dir_all(game_data.join("shader")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        let game = GameEntry {
+            id: "sw2-test".into(),
+            name: "Test".into(),
+            platform: "Switch 2".into(),
+            adapter: crate::models::AdapterKind::Emulated,
+            install_dir: root.join("dumps").to_string_lossy().into_owned(),
+            data_dir: game_data.to_string_lossy().into_owned(),
+            exe_path: String::new(),
+            launch_args: Vec::new(),
+            launch_env: std::collections::HashMap::new(),
+            repo: None,
+            installed_version: None,
+            installed_release_tag: None,
+            installed_release_at: None,
+            game_version: None,
+            ini_path: None,
+            saves_dir: None,
+            extra_saves_paths: Vec::new(),
+            mods_dir: None,
+            logs_dir: None,
+            cover_path: None,
+            icon_path: None,
+            accent_color: "#FF6B4A".into(),
+            playtime_seconds: 0,
+            last_played: None,
+            settings_schema: Vec::new(),
+            prepare_program: None,
+            prepare_args: Vec::new(),
+            prepare_label: None,
+            prepare_done: Vec::new(),
+            prepare_inputs: Vec::new(),
+            prepare_options: Vec::new(),
+            prepare_env: std::collections::HashMap::new(),
+            needs_prepare: false,
+            prepared_version: None,
+            prepare_choice: None,
+            last_disc: None,
+            manual: false,
+            hidden: false,
+            favorite: false,
+            completion_status: None,
+            use_global_graphics: true,
+            offline: false,
+            missing_files: false,
+            rom: Some(crate::models::RomRef {
+                path: root.join("dumps/test.nsp").to_string_lossy().into_owned(),
+                game_code: "040074A01BF12000".into(),
+                sha256: None,
+                size: 0,
+                modified: 0,
+                discs: Vec::new(),
+                updates: Vec::new(),
+                dlcs: Vec::new(),
+                patch_version: None,
+            }),
+            emulator_overrides: None,
+        };
+
+        // Empty data_dir must never resolve relative "shader/" against process CWD
+        let empty_data_game = GameEntry {
+            data_dir: String::new(),
+            ..game.clone()
+        };
+        assert!(crate::emulation::cache::shader_cache_targets(&empty_data_game).is_empty());
+
+        // A symlink placed at the shader cache slot pointing outside must be rejected
+        let link_slot = game_data.join("shader").join("040074a01bf12000");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(&outside, &link_slot).is_ok();
+        #[cfg(not(windows))]
+        let linked = std::os::unix::fs::symlink(&outside, &link_slot).is_ok();
+        if linked {
+            assert!(
+                crate::emulation::cache::shader_cache_targets(&game).is_empty(),
+                "symlinked shader cache target must not be reported"
+            );
+            assert!(!stays_in_root_on_disk(&link_slot, &game_data));
+        }
+
+        let state = AppState {
+            config: Mutex::new(config::default_config()),
+            library: Mutex::new(vec![game]),
+            running: std::sync::Arc::new(Mutex::new(std::collections::HashMap::new())),
+        };
+        assert!(
+            ensure_allowed_folder_path(&state, &outside.to_string_lossy()).is_err(),
+            "outside folder must never become allowed via shader cache symlink"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

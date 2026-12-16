@@ -198,8 +198,15 @@ pub async fn add_manual_game(
             entry.accent_color = ac.to_string();
         }
     }
-    if !req.platform.trim().is_empty() {
-        entry.platform = req.platform.trim().chars().take(40).collect();
+    let clean_platform: String = req
+        .platform
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(40)
+        .collect();
+    if !clean_platform.is_empty() {
+        entry.platform = clean_platform;
     }
     entry.manual = true;
 
@@ -283,8 +290,17 @@ pub fn update_game_metadata(state: State<AppState>, game: GameEntry) -> Result<V
         .collect();
     slot.repo = clean_repo;
     // An emulated game is of the console its file is for, which says what plays it
-    if !game.platform.trim().is_empty() && !crate::emulation::library::is_emulated(slot) {
-        slot.platform = game.platform.trim().chars().take(40).collect();
+    if !crate::emulation::library::is_emulated(slot) {
+        let clean_platform: String = game
+            .platform
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(40)
+            .collect();
+        if !clean_platform.is_empty() {
+            slot.platform = clean_platform;
+        }
     }
     if catalog::is_valid_accent(game.accent_color.trim()) {
         slot.accent_color = game.accent_color.trim().to_string();

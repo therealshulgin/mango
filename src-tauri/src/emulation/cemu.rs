@@ -408,11 +408,77 @@ fn xml_unescape_attr(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// Extracts the `<GraphicPack>...</GraphicPack>` block (if any) from an existing Cemu `settings.xml`.
+/// Finds the byte span `(start, end, is_self_closing)` of the first uncommented
+/// `<GraphicPack>...</GraphicPack>` or `<GraphicPack/>` element in `xml`.
+fn find_graphic_pack_span(xml: &str) -> Option<(usize, usize, bool)> {
+    let bytes = xml.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"<!--") {
+            if let Some(rel) = xml[i + 4..].find("-->") {
+                i += 4 + rel + 3;
+                continue;
+            }
+            return None;
+        }
+        if bytes[i..].starts_with(b"<GraphicPack") {
+            let after = i + "<GraphicPack".len();
+            let next_ok = bytes
+                .get(after)
+                .is_some_and(|&b| matches!(b, b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n'));
+            if next_ok {
+                let gt = find_tag_close(xml, after)?;
+                let open_tag = &xml[i..=gt];
+                if open_tag.trim_end().ends_with("/>") {
+                    return Some((i, gt + 1, true));
+                }
+                let mut j = gt + 1;
+                while j < bytes.len() {
+                    if bytes[j..].starts_with(b"<!--") {
+                        if let Some(rel) = xml[j + 4..].find("-->") {
+                            j += 4 + rel + 3;
+                            continue;
+                        }
+                        return None;
+                    }
+                    if bytes[j..].starts_with(b"</GraphicPack>") {
+                        return Some((i, j + "</GraphicPack>".len(), false));
+                    }
+                    j += 1;
+                }
+                return None;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Finds the byte index of the closing `>` of an XML tag starting at `from`, ignoring `>` inside
+/// single- or double-quoted attribute values.
+fn find_tag_close(xml: &str, from: usize) -> Option<usize> {
+    let bytes = xml.as_bytes();
+    let mut i = from;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'>' => return Some(i),
+            None => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Extracts the `<GraphicPack>...</GraphicPack>` (or self-closing `<GraphicPack/>`) block from
+/// an existing Cemu `settings.xml`, ignoring commented-out blocks.
 fn extract_graphic_pack_block(xml: &str) -> Option<&str> {
-    let start = xml.find("<GraphicPack>")?;
-    let end_rel = xml[start..].find("</GraphicPack>")?;
-    Some(&xml[start..start + end_rel + "</GraphicPack>".len()])
+    let (start, end, _) = find_graphic_pack_span(xml)?;
+    Some(&xml[start..end])
 }
 
 /// Preserves an existing `<GraphicPack>...</GraphicPack>` section when Mango regenerates Cemu's
@@ -421,7 +487,13 @@ pub fn preserve_graphic_packs(new_xml: String, existing_xml: Option<&str>) -> St
     let Some(block) = existing_xml.and_then(extract_graphic_pack_block) else {
         return new_xml;
     };
-    if let Some(pos) = new_xml.rfind("</content>") {
+    if let Some((start, end, _)) = find_graphic_pack_span(&new_xml) {
+        let mut out = String::with_capacity(new_xml.len() + block.len());
+        out.push_str(&new_xml[..start]);
+        out.push_str(block);
+        out.push_str(&new_xml[end..]);
+        out
+    } else if let Some(pos) = new_xml.rfind("</content>") {
         let mut out = String::with_capacity(new_xml.len() + block.len() + 2);
         out.push_str(&new_xml[..pos]);
         out.push_str(block);
@@ -433,44 +505,112 @@ pub fn preserve_graphic_packs(new_xml: String, existing_xml: Option<&str>) -> St
     }
 }
 
+/// Reads an existing Cemu `settings.xml` for safe read-modify-write: returns `Ok(None)` ONLY on
+/// `NotFound`, retries on Windows sharing/lock violations, and errors on unreadable/invalid files.
+pub(crate) fn read_settings_for_write(path: &Path) -> Result<Option<String>, String> {
+    let mut tries = 0u64;
+    loop {
+        match std::fs::read_to_string(path) {
+            Ok(text) => return Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if crate::guards::held_open(&e) && tries < 5 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(150 * tries));
+            }
+            Err(e) => return Err(format!("FILE_READ_FAILED|{}|{e}", path.display())),
+        }
+    }
+}
+
 fn normalize_pack_key(raw: &str) -> String {
     raw.trim().replace('\\', "/").to_ascii_lowercase()
+}
+
+/// Extracts `filename="..."` or `filename='...'` from an `<Entry ...>` opening tag.
+fn extract_entry_filename(open_tag: &str) -> Option<String> {
+    for (needle, quote) in [("filename=\"", '"'), ("filename='", '\'')] {
+        if let Some(pos) = open_tag.find(needle) {
+            let after = &open_tag[pos + needle.len()..];
+            if let Some(end) = after.find(quote) {
+                return Some(xml_unescape_attr(&after[..end]));
+            }
+        }
+    }
+    None
 }
 
 /// Parses individual `<Entry filename="...">...</Entry>` or `<Entry filename="..."/>` elements
 /// inside `<GraphicPack>...</GraphicPack>`, returning `(normalized_key, raw_element_xml)` pairs.
 fn parse_graphic_pack_entries(xml: &str) -> Vec<(String, String)> {
-    let Some(block) = extract_graphic_pack_block(xml) else {
+    let Some((start, end, is_self_closing)) = find_graphic_pack_span(xml) else {
         return Vec::new();
     };
-    let inner = &block["<GraphicPack>".len()..block.len() - "</GraphicPack>".len()];
+    if is_self_closing {
+        return Vec::new();
+    }
+    let block = &xml[start..end];
+    let Some(open_gt) = find_tag_close(block, 0) else {
+        return Vec::new();
+    };
+    let inner = &block[open_gt + 1..block.len() - "</GraphicPack>".len()];
     let mut entries = Vec::new();
-    let mut rest = inner;
-    while let Some(pos) = rest.find("<Entry") {
-        let slice = &rest[pos..];
-        let Some(gt) = slice.find('>') else {
+    let bytes = inner.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"<!--") {
+            if let Some(rel) = inner[i + 4..].find("-->") {
+                i += 4 + rel + 3;
+                continue;
+            }
             break;
-        };
-        let open_tag = &slice[..=gt];
-        let is_self_closing = open_tag.ends_with("/>");
-        let elem_end = if is_self_closing {
-            gt + 1
-        } else if let Some(close_rel) = slice[gt + 1..].find("</Entry>") {
-            gt + 1 + close_rel + "</Entry>".len()
-        } else {
-            break;
-        };
-        let elem = &slice[..elem_end];
-        if let Some(fn_pos) = open_tag.find("filename=\"") {
-            let after = &open_tag[fn_pos + "filename=\"".len()..];
-            if let Some(q_end) = after.find('"') {
-                let raw_name = xml_unescape_attr(&after[..q_end]);
+        }
+        if bytes[i..].starts_with(b"<Entry")
+            && bytes
+                .get(i + 6)
+                .is_some_and(|&b| matches!(b, b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n'))
+        {
+            let Some(gt) = find_tag_close(inner, i + 6) else {
+                break;
+            };
+            let open_tag = &inner[i..=gt];
+            let elem_end = if open_tag.trim_end().ends_with("/>") {
+                gt + 1
+            } else if let Some(close_rel) = inner[gt + 1..].find("</Entry>") {
+                gt + 1 + close_rel + "</Entry>".len()
+            } else {
+                break;
+            };
+            let elem = &inner[i..elem_end];
+            if let Some(raw_name) = extract_entry_filename(open_tag) {
                 entries.push((normalize_pack_key(&raw_name), elem.to_string()));
             }
+            i = elem_end;
+            continue;
         }
-        rest = &slice[elem_end..];
+        i += 1;
     }
     entries
+}
+
+fn strip_rules_comment(val: &str) -> &str {
+    let mut in_quotes = false;
+    for (idx, ch) in val.char_indices() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            '#' | ';' if !in_quotes => return val[..idx].trim_end(),
+            _ => {}
+        }
+    }
+    val.trim()
+}
+
+fn unquote_rules_val(val: &str) -> String {
+    let trimmed = strip_rules_comment(val).trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        trimmed[1..trimmed.len() - 1].to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// Parses a Cemu Graphic Pack `rules.txt` `[Definition]` header and returns
@@ -483,7 +623,7 @@ fn parse_rules_txt(text: &str, wanted_tid_upper: &str) -> Option<(String, String
     let mut description = String::new();
 
     for raw_line in text.lines().take(200) {
-        let line = raw_line.trim().trim_start_matches('\u{feff}');
+        let line = raw_line.trim_start_matches('\u{feff}').trim();
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
             continue;
         }
@@ -498,11 +638,12 @@ fn parse_rules_txt(text: &str, wanted_tid_upper: &str) -> Option<(String, String
             continue;
         };
         let key = k.trim();
-        let val = v.trim();
+        let val = strip_rules_comment(v).trim();
         if key.eq_ignore_ascii_case("titleIds") {
             for part in val.split(',') {
                 let clean = part
                     .trim()
+                    .trim_matches('"')
                     .trim_start_matches("0x")
                     .trim_start_matches("0X")
                     .to_ascii_uppercase();
@@ -511,11 +652,11 @@ fn parse_rules_txt(text: &str, wanted_tid_upper: &str) -> Option<(String, String
                 }
             }
         } else if key.eq_ignore_ascii_case("name") && name.is_empty() {
-            name = val.to_string();
+            name = unquote_rules_val(v);
         } else if key.eq_ignore_ascii_case("path") && category.is_empty() {
-            category = val.to_string();
+            category = unquote_rules_val(v);
         } else if key.eq_ignore_ascii_case("description") && description.is_empty() {
-            description = val.to_string();
+            description = unquote_rules_val(v);
         }
     }
     if !matches_title {
@@ -580,9 +721,10 @@ pub fn list_graphic_packs_in(
             if meta.len() > 256 * 1024 {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(entry.path()) else {
+            let Ok(raw_bytes) = std::fs::read(entry.path()) else {
                 continue;
             };
+            let text = String::from_utf8_lossy(&raw_bytes);
             let Some((name, category, description)) = parse_rules_txt(&text, &wanted) else {
                 continue;
             };
@@ -628,8 +770,10 @@ pub fn set_graphic_pack_enabled_in(
     let canonical_filename = matched.filename.clone();
 
     let settings_path = cfg_dir.join("settings.xml");
-    let existing = std::fs::read_to_string(&settings_path)
-        .unwrap_or_else(|_| "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n</content>\n".into());
+    let existing = match read_settings_for_write(&settings_path)? {
+        Some(text) => text,
+        None => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n</content>\n".into(),
+    };
     let mut entries = parse_graphic_pack_entries(&existing);
     if enabled {
         if !entries.iter().any(|(k, _)| *k == wanted_key) {
@@ -651,9 +795,7 @@ pub fn set_graphic_pack_enabled_in(
     }
     new_block.push_str("</GraphicPack>");
 
-    let updated_xml = if let Some(old_block) = extract_graphic_pack_block(&existing) {
-        let start = existing.find("<GraphicPack>").unwrap();
-        let end = start + old_block.len();
+    let updated_xml = if let Some((start, end, _)) = find_graphic_pack_span(&existing) {
         let mut out = String::with_capacity(existing.len() + new_block.len());
         out.push_str(&existing[..start]);
         out.push_str(&new_block);
@@ -667,9 +809,10 @@ pub fn set_graphic_pack_enabled_in(
         out.push_str(&existing[pos..]);
         out
     } else {
-        format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n{new_block}\n</content>\n"
-        )
+        return Err(format!(
+            "FILE_READ_FAILED|{}|missing </content> root tag",
+            settings_path.display()
+        ));
     };
 
     crate::config::write_atomic(&settings_path, updated_xml.as_bytes())?;
@@ -869,6 +1012,87 @@ mod tests {
         let xml_after_disable = std::fs::read_to_string(cfg_dir.join("settings.xml")).unwrap();
         assert!(!xml_after_disable.contains("FPS++/rules.txt"));
         assert!(xml_after_disable.contains("<preset>2560x1440</preset>"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn graphic_packs_replace_self_closing_tag_and_refuse_corrupt_settings_xml() {
+        let root = std::env::temp_dir().join(format!("mango-cemu-selfclose-{}", uuid::Uuid::new_v4()));
+        let cfg_dir = root.join("config");
+        let data_dir = root.join("data");
+        let pack_dir = data_dir.join("graphicPacks/BotW/Mods/PackA");
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        std::fs::create_dir_all(&pack_dir).unwrap();
+        std::fs::write(
+            pack_dir.join("rules.txt"),
+            "[Definition]\ntitleIds = 00050000101C9500\nname = PackA\npath = BotW/Mods/PackA\n",
+        )
+        .unwrap();
+
+        // Existing settings.xml has a commented-out <GraphicPack> AND a self-closing <GraphicPack />
+        let xml_self_closing = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n<!-- <GraphicPack><Entry filename=\"fake\"/></GraphicPack> -->\n<GraphicPack />\n</content>\n";
+        std::fs::write(cfg_dir.join("settings.xml"), xml_self_closing).unwrap();
+
+        let enabled = set_graphic_pack_enabled_in(
+            &cfg_dir,
+            &data_dir,
+            "00050000101C9500",
+            "graphicPacks/BotW/Mods/PackA/rules.txt",
+            true,
+        )
+        .unwrap();
+        assert!(enabled.packs[0].enabled);
+        let written = std::fs::read_to_string(cfg_dir.join("settings.xml")).unwrap();
+        assert_eq!(
+            written.matches("<GraphicPack>").count(),
+            2,
+            "only the commented block plus one real <GraphicPack> should exist: {written}"
+        );
+        assert!(!written.contains("<GraphicPack />"), "self-closing tag must be replaced");
+
+        // Corrupt settings.xml without </content> must fail explicitly rather than clobbering
+        std::fs::write(cfg_dir.join("settings.xml"), "not-xml-at-all").unwrap();
+        let err = set_graphic_pack_enabled_in(
+            &cfg_dir,
+            &data_dir,
+            "00050000101C9500",
+            "graphicPacks/BotW/Mods/PackA/rules.txt",
+            false,
+        )
+        .unwrap_err();
+        assert!(err.starts_with("FILE_READ_FAILED|"), "unexpected err: {err}");
+        assert_eq!(
+            std::fs::read_to_string(cfg_dir.join("settings.xml")).unwrap(),
+            "not-xml-at-all"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parse_rules_txt_strips_quotes_inline_comments_bom_and_latin1() {
+        let root = std::env::temp_dir().join(format!("mango-cemu-rules-{}", uuid::Uuid::new_v4()));
+        let cfg_dir = root.join("config");
+        let data_dir = root.join("data");
+        let pack_dir = data_dir.join("graphicPacks/BotW/Visuals");
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        std::fs::create_dir_all(&pack_dir).unwrap();
+
+        // BOM + quoted strings + inline # comment + Latin-1 non-UTF-8 byte 0xE9 in description
+        let mut raw = Vec::new();
+        raw.extend_from_slice("\u{feff}[Definition]\n".as_bytes());
+        raw.extend_from_slice(b"titleIds = 0x00050000101c9500, 00050000101C9400 # EU & US\n");
+        raw.extend_from_slice(b"name = \"Clarity Preset\" ; inline comment\n");
+        raw.extend_from_slice(b"path = \"The Legend of Zelda/Graphics/Clarity\"\n");
+        raw.extend_from_slice(b"description = \"Am\xe9liore les couleurs\"\n");
+        std::fs::write(pack_dir.join("rules.txt"), &raw).unwrap();
+
+        let listed = list_graphic_packs_in(&cfg_dir, &data_dir, "00050000101C9500");
+        assert_eq!(listed.packs.len(), 1);
+        assert_eq!(listed.packs[0].name, "Clarity Preset");
+        assert_eq!(listed.packs[0].category, "The Legend of Zelda/Graphics/Clarity");
+        assert!(listed.packs[0].description.contains("liore les couleurs"));
 
         let _ = std::fs::remove_dir_all(&root);
     }

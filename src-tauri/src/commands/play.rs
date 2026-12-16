@@ -20,8 +20,8 @@ pub async fn launch_game(
     session: Option<crate::models::LaunchSessionOptions>,
 ) -> Result<(), String> {
     let mut opts = session.unwrap_or_default();
-    if project_screen.unwrap_or(false) {
-        opts.project_screen = true;
+    if let Some(ps) = project_screen {
+        opts.project_screen = ps;
     }
     let starting = backstage::Starting::begin();
     let started = start_game_with_session(app.clone(), state, game_id, opts).await;
@@ -50,13 +50,16 @@ async fn start_game_with_session(
     game_id: String,
     session: crate::models::LaunchSessionOptions,
 ) -> Result<(), String> {
-    // Until it runs: what gets it ready takes a while (its ROM looked for), and an update started
-    // meanwhile would change it under its feet
-    let _starting = acquire_game_op(&game_id)?;
+    // Reject an already-running game BEFORE applying global graphics / prepare hooks, and reserve
+    // the op slot until the child is spawned so concurrent updates cannot mutate it mid-prepare.
+    let _starting = ensure_not_running_and_lock_op(&state, &game_id)?;
     let config = lock_recover(&state.config).clone();
     let global_graphics = config.global_graphics.clone();
     let mut how = launcher::Start {
         minimize: config.minimize_on_launch,
+        use_proton: config.use_proton,
+        proton_path: config.proton_path.clone(),
+        linux_game_options: config.linux_game_options.get(&game_id).cloned(),
         mangohud_override: session.mangohud,
         ..Default::default()
     };

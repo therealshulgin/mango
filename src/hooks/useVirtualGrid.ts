@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 export interface VirtualWindow {
   virtualized: boolean;
@@ -61,7 +61,8 @@ export function computeVirtualWindow(params: {
 
 /**
  * Lightweight zero-dependency row virtualizer for CSS Grid lists with 60+ items.
- * Small lists render untouched; large libraries (500–2,000+ titles) only mount visible rows.
+ * Small lists render untouched; large libraries (500–2,000+ titles) only mount visible rows
+ * from the very first render (never flashing all items on mount).
  */
 export function useVirtualGrid(options: {
   scrollRef: RefObject<HTMLElement | null>;
@@ -82,15 +83,28 @@ export function useVirtualGrid(options: {
     overscanRows = 2,
   } = options;
 
+  // Seed viewportHeight from window.innerHeight so itemCount > threshold virtualizes on frame 1
+  const initialViewport =
+    typeof window !== "undefined" ? Math.max(320, window.innerHeight) : 900;
+
   const [metrics, setMetrics] = useState({
     scrollTop: 0,
-    viewportHeight: 0,
+    viewportHeight: initialViewport,
     columns: 4,
     rowHeight: estimatedRowHeight,
   });
 
-  useEffect(() => {
-    if (itemCount <= threshold) return;
+  // Track last measured width/columns so rowHeight is only resampled when layout actually changes,
+  // avoiding ResizeObserver feedback loops across tiles with varying subtitle lines.
+  const layoutKeyRef = useRef("");
+
+  useLayoutEffect(() => {
+    if (itemCount <= threshold) {
+      setMetrics((prev) =>
+        prev.scrollTop === 0 ? prev : { ...prev, scrollTop: 0 }
+      );
+      return;
+    }
     const scroller = scrollRef.current;
     const grid = gridRef.current;
     if (!scroller || !grid) return;
@@ -104,12 +118,21 @@ export function useVirtualGrid(options: {
         style.gridTemplateColumns.split(" ").filter(Boolean).length
       );
       const rowGap = parseFloat(style.rowGap || "0") || 0;
-      const firstTile = grid.firstElementChild as HTMLElement | null;
-      const measuredTile = firstTile ? firstTile.getBoundingClientRect().height : 0;
-      const nextRowHeight =
-        measuredTile > 40 ? Math.round(measuredTile + rowGap) : estimatedRowHeight;
-
       const scrollerRect = scroller.getBoundingClientRect();
+      const layoutKey = `${Math.round(scrollerRect.width)}:${cols}`;
+      const layoutChanged = layoutKeyRef.current !== layoutKey;
+      layoutKeyRef.current = layoutKey;
+
+      let sampledRowHeight = 0;
+      if (layoutChanged) {
+        const count = Math.min(grid.children.length, cols * 2);
+        for (let i = 0; i < count; i++) {
+          const child = grid.children[i] as HTMLElement | undefined;
+          const h = child ? child.getBoundingClientRect().height : 0;
+          if (h > sampledRowHeight) sampledRowHeight = h;
+        }
+      }
+
       // Measure against the stable outer wrapper so the dynamic top spacer never shifts the offset.
       const anchor =
         wrapperRef?.current ??
@@ -118,21 +141,30 @@ export function useVirtualGrid(options: {
         ? Math.max(0, anchor.getBoundingClientRect().top - scrollerRect.top + scroller.scrollTop)
         : 0;
       const relScrollTop = Math.max(0, scroller.scrollTop - gridOffsetTop);
-      const vh = scroller.clientHeight;
+      const vh = scroller.clientHeight > 0 ? scroller.clientHeight : initialViewport;
 
-      setMetrics((prev) =>
-        prev.scrollTop === relScrollTop &&
-        prev.viewportHeight === vh &&
-        prev.columns === cols &&
-        Math.abs(prev.rowHeight - nextRowHeight) < 2
-          ? prev
-          : {
-              scrollTop: relScrollTop,
-              viewportHeight: vh,
-              columns: cols,
-              rowHeight: nextRowHeight,
-            }
-      );
+      setMetrics((prev) => {
+        const nextRowHeight =
+          sampledRowHeight > 40
+            ? Math.round(sampledRowHeight + rowGap)
+            : layoutChanged
+              ? estimatedRowHeight
+              : prev.rowHeight;
+        if (
+          prev.scrollTop === relScrollTop &&
+          prev.viewportHeight === vh &&
+          prev.columns === cols &&
+          Math.abs(prev.rowHeight - nextRowHeight) < 2
+        ) {
+          return prev;
+        }
+        return {
+          scrollTop: relScrollTop,
+          viewportHeight: vh,
+          columns: cols,
+          rowHeight: nextRowHeight,
+        };
+      });
     };
 
     const schedule = () => {
@@ -141,16 +173,16 @@ export function useVirtualGrid(options: {
 
     measure();
     scroller.addEventListener("scroll", schedule, { passive: true });
+    // Observe ONLY the scroll container (never the virtualized grid whose height changes on slice)
     const ro = new ResizeObserver(schedule);
     ro.observe(scroller);
-    ro.observe(grid);
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       scroller.removeEventListener("scroll", schedule);
       ro.disconnect();
     };
-  }, [scrollRef, gridRef, wrapperRef, itemCount, estimatedRowHeight, threshold]);
+  }, [scrollRef, gridRef, wrapperRef, itemCount, estimatedRowHeight, threshold, initialViewport]);
 
   return computeVirtualWindow({
     itemCount,

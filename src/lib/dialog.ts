@@ -181,7 +181,11 @@ export function useDialog(
       if (topDialog() !== root) return;
       const target = e.target as HTMLElement;
       if (!root.contains(target)) root.focus({ preventScroll: true });
-      else if (target !== root) last = { root, el: target, at: focusables(root).indexOf(target) };
+      else if (target === root) {
+        if (last?.root === root) last = null;
+      } else {
+        last = { root, el: target, at: focusables(root).indexOf(target) };
+      }
     };
 
     document.addEventListener("keydown", onKeyDown);

@@ -121,7 +121,7 @@ pub(super) fn open_image_robust(path: &Path) -> Result<DynamicImage, String> {
 
 /// An image file decoded, with the bytes it was decoded from: a `.ico`'s largest PNG frame, or
 /// the whole file.
-pub(super) fn open_image_with_bytes(path: &Path) -> Result<(Vec<u8>, DynamicImage), String> {
+pub(crate) fn open_image_with_bytes(path: &Path) -> Result<(Vec<u8>, DynamicImage), String> {
     let raw = read_image_file(path)?;
     if path
         .extension()

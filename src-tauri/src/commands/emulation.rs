@@ -1,15 +1,34 @@
 //! The emulators, as the settings and the games ask for them.
 
-use crate::guards::{ensure_game_and_engine_idle, lock_recover};
+use crate::guards::{acquire_game_op, ensure_game_and_engine_idle, lock_recover, GameOpGuard};
 use crate::launcher::AppState;
 use crate::models::{
-    CemuGraphicPacksResponse, DumpVerifyResult, EmulatorSettingsConfig, EmulatorStatus, GameEntry,
-    LichiiReleaseInfo, LinuxEnvironment, OrphanSwitchAddon, ProtonTestResult, SwitchAddonState,
+    AdapterKind, CemuGraphicPacksResponse, DumpVerifyResult, EmulatorSettingsConfig,
+    EmulatorStatus, GameEntry, LichiiReleaseInfo, LinuxEnvironment, OrphanSwitchAddon,
+    ProtonTestResult, SwitchAddonState,
 };
 use crate::{config, emulation};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
+
+/// Serializes full-file streaming SHA-256 dump verifications so concurrent clicks cannot saturate disk I/O.
+static VERIFY_DUMP_LOCK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// Acquires both Switch engine op-locks (`__engine__:eden` then `__engine__:lichii` in canonical
+/// alphabetical order), locks `ENGINE_LOCK`, and then asserts that no Switch 1 / Switch 2 game is
+/// currently running. Prevents TOCTOU races between launching a game and mutating keys/firmware.
+async fn lock_switch_engines_idle<'a>(
+    state: &AppState,
+) -> Result<(Vec<GameOpGuard>, tokio::sync::MutexGuard<'a, ()>), String> {
+    let guards = vec![
+        acquire_game_op("__engine__:eden")?,
+        acquire_game_op("__engine__:lichii")?,
+    ];
+    let engine_lock = emulation::ENGINE_LOCK.lock().await;
+    ensure_no_switch_running(state)?;
+    Ok((guards, engine_lock))
+}
 
 /// Installs a console's emulator when the player turns it on, so the first game starts at once.
 #[tauri::command]
@@ -95,6 +114,7 @@ pub fn set_game_emulator_overrides(
 /// from configured dump folders and existing emulator installations, then returns refreshed statuses.
 #[tauri::command]
 pub async fn sync_switch_keys(state: State<'_, AppState>) -> Result<Vec<EmulatorStatus>, String> {
+    let (_guards, _lock) = lock_switch_engines_idle(&state).await?;
     let cfg = lock_recover(&state.config).clone();
     tokio::task::spawn_blocking(move || {
         for (console_name, pin, custom_raw, prefer) in [
@@ -278,24 +298,26 @@ fn ensure_no_switch_running(state: &AppState) -> Result<(), String> {
     Ok(())
 }
 
-/// Imports a player-selected `prod.keys` (or `title.keys`) file into the selected Switch emulator
-/// and mirrors it to the sibling Switch engine if installed and missing keys.
+/// Imports a player-selected `prod.keys`, `title.keys`, or `console.keys` file into the selected
+/// Switch emulator and mirrors it to the sibling Switch engine if installed and missing that file.
 #[tauri::command]
 pub async fn import_switch_keys(
     state: State<'_, AppState>,
     console: String,
     source_path: String,
 ) -> Result<Vec<EmulatorStatus>, String> {
-    ensure_no_switch_running(&state)?;
-    let _lock = emulation::ENGINE_LOCK.lock().await;
+    let src = PathBuf::from(source_path);
+    if emulation::switch_ini::is_unc_path(&src) {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    let (_guards, _lock) = lock_switch_engines_idle(&state).await?;
     let cfg = lock_recover(&state.config).clone();
     let (primary_user, sibling_user) = switch_target_user_dir(&cfg, &console)?;
-    let src = PathBuf::from(source_path);
     tokio::task::spawn_blocking(move || {
-        emulation::switch_ini::import_keys_file(&src, &primary_user)?;
+        let (target_name, _) = emulation::switch_ini::import_keys_file_named(&src, &primary_user)?;
         if let Some(sib) = sibling_user {
-            if !emulation::switch_ini::has_keys(&sib) {
-                let _ = emulation::switch_ini::import_keys_file(&src, &sib);
+            if !emulation::switch_ini::keys_dir(&sib).join(target_name).is_file() {
+                let _ = emulation::switch_ini::import_keys_file_named(&src, &sib);
             }
         }
         Ok::<Vec<EmulatorStatus>, String>(emulation::list_emulator_statuses())
@@ -311,11 +333,13 @@ pub async fn import_switch_firmware(
     console: String,
     source_path: String,
 ) -> Result<Vec<EmulatorStatus>, String> {
-    ensure_no_switch_running(&state)?;
-    let _lock = emulation::ENGINE_LOCK.lock().await;
+    let src = PathBuf::from(source_path);
+    if emulation::switch_ini::is_unc_path(&src) {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    let (_guards, _lock) = lock_switch_engines_idle(&state).await?;
     let cfg = lock_recover(&state.config).clone();
     let (primary_user, _) = switch_target_user_dir(&cfg, &console)?;
-    let src = PathBuf::from(source_path);
     tokio::task::spawn_blocking(move || {
         emulation::switch_ini::import_firmware_source(&src, &primary_user)?;
         Ok::<Vec<EmulatorStatus>, String>(emulation::list_emulator_statuses())
@@ -336,6 +360,9 @@ pub async fn list_cemu_graphic_packs(
             .iter()
             .find(|g| g.id == game_id)
             .ok_or("GAME_NOT_FOUND")?;
+        if game.adapter != AdapterKind::Emulated || game.platform != "Wii U" {
+            return Err("INVALID_REQUEST".into());
+        }
         game.rom
             .as_ref()
             .map(|r| r.game_code.clone())
@@ -359,6 +386,9 @@ pub async fn set_cemu_graphic_pack_enabled(
     enabled: bool,
 ) -> Result<CemuGraphicPacksResponse, String> {
     let (game, _guards) = ensure_game_and_engine_idle(&state, &game_id)?;
+    if game.adapter != AdapterKind::Emulated || game.platform != "Wii U" {
+        return Err("INVALID_REQUEST".into());
+    }
     let title_id = game
         .rom
         .as_ref()
@@ -397,14 +427,19 @@ pub async fn test_proton_launch(
     state: State<'_, AppState>,
     game_id: String,
 ) -> Result<ProtonTestResult, String> {
-    let (exe_path, preferred) = {
+    let (exe_path, preferred, use_proton) = {
         let cfg = lock_recover(&state.config).clone();
         let lib = lock_recover(&state.library);
         let game = lib
             .iter()
             .find(|g| g.id == game_id)
             .ok_or("GAME_NOT_FOUND")?;
-        (PathBuf::from(&game.exe_path), cfg.proton_path)
+        let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
+        let resolved_exe = item
+            .as_ref()
+            .and_then(|it| crate::recomp_setup::program(game, it))
+            .unwrap_or_else(|| PathBuf::from(&game.exe_path));
+        (resolved_exe, cfg.proton_path, cfg.use_proton)
     };
     tokio::task::spawn_blocking(move || {
         let is_pe = crate::launcher::proton::is_windows_pe(&exe_path);
@@ -431,6 +466,16 @@ pub async fn test_proton_launch(
                 detail: "native_binary".into(),
             };
         }
+        if !use_proton {
+            return ProtonTestResult {
+                ok: false,
+                is_windows_pe: true,
+                runtime_name: picked.as_ref().map(|r| r.name.clone()),
+                runtime_path: picked.as_ref().map(|r| r.proton_script.clone()),
+                prefix_dir: prefix.to_string_lossy().into_owned(),
+                detail: "proton_disabled".into(),
+            };
+        }
         let Some(rt) = picked else {
             return ProtonTestResult {
                 ok: false,
@@ -442,7 +487,22 @@ pub async fn test_proton_launch(
             };
         };
         let script_exists = PathBuf::from(&rt.proton_script).is_file();
-        let prefix_writable = std::fs::create_dir_all(&prefix).is_ok();
+        // Probe writability without creating an empty `proton-prefixes/<id>` folder on disk
+        let probe_dir = if prefix.is_dir() {
+            prefix.clone()
+        } else if prefix.parent().is_some_and(Path::is_dir) {
+            prefix.parent().unwrap().to_path_buf()
+        } else {
+            config::app_data_dir()
+        };
+        let probe_file =
+            probe_dir.join(format!(".mango-write-probe-{}", uuid::Uuid::new_v4().simple()));
+        let prefix_writable = std::fs::write(&probe_file, b"")
+            .map(|_| {
+                let _ = std::fs::remove_file(&probe_file);
+                true
+            })
+            .unwrap_or(false);
         ProtonTestResult {
             ok: script_exists && prefix_writable,
             is_windows_pe: true,
@@ -539,7 +599,7 @@ pub async fn set_switch_addon_enabled(
     let (cfg_path, tid) = switch_game_config_and_tid(&cfg, &game)?;
     let _lock = emulation::ENGINE_LOCK.lock().await;
     tokio::task::spawn_blocking(move || {
-        let mut ini = emulation::switch_ini::QtIni::load_or_empty(&cfg_path);
+        let mut ini = emulation::switch_ini::QtIni::load_for_write(&cfg_path)?;
         emulation::switch_ini::set_disabled_addon(&mut ini, tid, token, !enabled);
         config::write_atomic(&cfg_path, ini.render().as_bytes())?;
         let disabled = emulation::switch_ini::get_disabled_addons(&ini, tid);
@@ -556,7 +616,7 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
     use sha2::{Digest, Sha256};
     use std::io::Read;
 
-    if !path.exists() {
+    let Ok(link_meta) = std::fs::symlink_metadata(path) else {
         return DumpVerifyResult {
             ok: false,
             size_bytes: 0,
@@ -564,12 +624,27 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
             format: "missing".into(),
             detail: "missing".into(),
         };
+    };
+    if link_meta.file_type().is_symlink() {
+        return DumpVerifyResult {
+            ok: false,
+            size_bytes: 0,
+            sha256: None,
+            format: "symlink".into(),
+            detail: "read_failed".into(),
+        };
     }
 
-    if path.is_dir() {
-        let has_npdm = path.join("exefs").join("main.npdm").is_file();
-        let has_romfs = path.join("romfs").is_dir();
-        let ok = has_npdm || has_romfs;
+    if link_meta.is_dir() {
+        let ok = match platform {
+            "Switch" | "Switch 2" => {
+                crate::dumps::npdm_program_id(path).is_some()
+                    || path.join("exefs").join("main.npdm").is_file()
+                    || path.join("romfs").is_dir()
+            }
+            "Wii U" => crate::dumps::wiiu::folder_title(path).is_some(),
+            _ => false,
+        };
         let size_bytes: u64 = walkdir::WalkDir::new(path)
             .follow_links(false)
             .into_iter()
@@ -588,16 +663,7 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
         };
     }
 
-    let Ok(meta) = std::fs::metadata(path) else {
-        return DumpVerifyResult {
-            ok: false,
-            size_bytes: 0,
-            sha256: None,
-            format: "file".into(),
-            detail: "read_failed".into(),
-        };
-    };
-    let size_bytes = meta.len();
+    let size_bytes = link_meta.len();
     if size_bytes == 0 {
         return DumpVerifyResult {
             ok: false,
@@ -625,30 +691,53 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
+    let is_zip = h.starts_with(b"PK\x03\x04");
+    let is_7z = h.starts_with(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]);
 
     let (header_ok, format) = match platform {
-        "Switch" | "Switch 2" => {
-            if h.starts_with(b"PFS0") {
-                (true, "NSP")
-            } else if h.len() >= 0x104 && &h[0x100..0x104] == b"HEAD" {
-                (true, "XCI")
-            } else if h.starts_with(b"HFS0") {
-                (true, "HFS0")
-            } else if ext == "nsz" || ext == "xcz" {
-                (h.starts_with(b"PFS0") || h.len() >= 0x104, "NSZ/XCZ")
-            } else {
-                (false, "Switch")
+        "Switch" | "Switch 2" => match ext.as_str() {
+            "nsp" => (h.starts_with(b"PFS0"), "NSP"),
+            "nsz" => (h.starts_with(b"PFS0"), "NSZ"),
+            "xci" => (h.len() >= 0x104 && &h[0x100..0x104] == b"HEAD", "XCI"),
+            "xcz" => (h.len() >= 0x104 && &h[0x100..0x104] == b"HEAD", "XCZ"),
+            "nup" => (crate::nup::title_ids(path).is_some(), "NUP"),
+            "nx" => (h.starts_with(b"NX"), "NX"),
+            _ => {
+                if h.starts_with(b"PFS0") {
+                    (true, "NSP")
+                } else if h.len() >= 0x104 && &h[0x100..0x104] == b"HEAD" {
+                    (true, "XCI")
+                } else if h.starts_with(b"HFS0") {
+                    (true, "HFS0")
+                } else {
+                    (false, "Switch")
+                }
             }
-        }
-        "Wii U" => {
-            let ok = ext == "wua" || ext == "wux" || ext == "wud" || h.starts_with(b"WUX0");
-            (ok && size_bytes >= 64, "Wii U")
-        }
+        },
+        "Wii U" => match ext.as_str() {
+            "wua" => (
+                crate::dumps::wiiu::archive_titles(path).is_some_and(|t| !t.is_empty()),
+                "WUA",
+            ),
+            "wux" => (h.starts_with(b"WUX0"), "WUX"),
+            "wud" => (size_bytes >= 0x10000, "WUD"),
+            "rpx" => (
+                crate::dumps::wiiu::game_folder(path)
+                    .and_then(crate::dumps::wiiu::folder_title)
+                    .is_some(),
+                "RPX",
+            ),
+            _ => (false, "Wii U"),
+        },
         "GameCube" | "Wii" => {
             if h.starts_with(b"RVZ\x01") {
                 (true, "RVZ")
+            } else if h.starts_with(b"WIA\x01") {
+                (true, "WIA")
             } else if h.starts_with(b"WBFS") {
                 (true, "WBFS")
+            } else if h.starts_with(b"CISO") {
+                (true, "CISO")
             } else if h.starts_with(&[0x01, 0xC0, 0x0B, 0xB1]) {
                 (true, "GCZ")
             } else if h.len() >= 0x20
@@ -656,8 +745,10 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
                     || &h[0x18..0x1C] == &[0x5D, 0x1C, 0x9E, 0xA3])
             {
                 (true, "ISO")
+            } else if is_zip || is_7z {
+                (true, "Archive")
             } else {
-                (ext == "zip" || ext == "7z", "Disc")
+                (false, "Disc")
             }
         }
         "N64" => {
@@ -665,11 +756,21 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
                 h.get(..4),
                 Some([0x80, 0x37, 0x12, 0x40] | [0x37, 0x80, 0x40, 0x12] | [0x40, 0x12, 0x37, 0x80])
             );
-            (n64_magic || h.starts_with(b"PK\x03\x04") || h.starts_with(b"7z\xBC\xAF"), "N64")
+            (n64_magic || is_zip || is_7z, "N64")
         }
-        "SNES" => (size_bytes >= 512, "SNES"),
-        _ => (true, "ROM"),
+        "SNES" => (emulation::snes::read_header(path).is_some(), "SNES"),
+        _ => (size_bytes > 0, "ROM"),
     };
+
+    if !header_ok {
+        return DumpVerifyResult {
+            ok: false,
+            size_bytes,
+            sha256: None,
+            format: format.into(),
+            detail: "invalid_header".into(),
+        };
+    }
 
     // Stream SHA-256 hash of the entire file (reusing the already-read header chunk)
     let mut hasher = Sha256::new();
@@ -698,11 +799,11 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
     }
 
     DumpVerifyResult {
-        ok: header_ok,
+        ok: true,
         size_bytes,
         sha256: Some(hex),
         format: format.into(),
-        detail: if header_ok { "valid".into() } else { "invalid_header".into() },
+        detail: "valid".into(),
     }
 }
 
@@ -713,26 +814,69 @@ pub async fn verify_game_dump(
     state: State<'_, AppState>,
     game_id: String,
 ) -> Result<DumpVerifyResult, String> {
-    let (platform, rom_path) = {
+    let _op_guard = acquire_game_op(&game_id)?;
+    let _permit = VERIFY_DUMP_LOCK
+        .try_acquire()
+        .map_err(|_| "GAME_BUSY".to_string())?;
+
+    let (platform, rom_path, snapshot, dump_dirs) = {
+        let cfg = lock_recover(&state.config).clone();
         let lib = lock_recover(&state.library);
         let game = lib
             .iter()
             .find(|g| g.id == game_id)
             .ok_or("GAME_NOT_FOUND")?;
+        if game.adapter != AdapterKind::Emulated {
+            return Err("INVALID_REQUEST".into());
+        }
         let rom = game.rom.as_ref().ok_or("EMU_ROM_MISSING")?;
-        (game.platform.clone(), PathBuf::from(&rom.path))
+        (
+            game.platform.clone(),
+            PathBuf::from(&rom.path),
+            (rom.path.clone(), rom.size, rom.modified),
+            cfg.dump_dirs,
+        )
     };
+
+    // Enforce confinement to configured dump folders (allowing user-configured NAS/UNC dump dirs
+    // while blocking symlink escapes and arbitrary paths from tampered library.json entries).
+    let matching_roots: Vec<PathBuf> = dump_dirs
+        .iter()
+        .filter(|d| !d.trim().is_empty())
+        .map(PathBuf::from)
+        .filter(|root| crate::scanner::path_within(&rom_path, root))
+        .collect();
+    if matching_roots.is_empty() {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&rom_path) {
+        if meta.file_type().is_symlink() {
+            return Err("PATH_NOT_ALLOWED".into());
+        }
+        if !matching_roots
+            .iter()
+            .any(|root| crate::guards::stays_in_root_on_disk(&rom_path, root))
+        {
+            return Err("PATH_NOT_ALLOWED".into());
+        }
+    }
 
     let result = tokio::task::spawn_blocking(move || verify_dump_on_disk(&platform, &rom_path))
         .await
         .map_err(|e| e.to_string())?;
 
-    if let Some(hash) = &result.sha256 {
-        let mut lib = lock_recover(&state.library);
-        if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
-            if let Some(rom) = entry.rom.as_mut() {
-                rom.sha256 = Some(hash.clone());
-                let _ = config::save_library(&lib);
+    if result.ok {
+        if let Some(hash) = &result.sha256 {
+            let mut lib = lock_recover(&state.library);
+            if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
+                if let Some(rom) = entry.rom.as_mut() {
+                    if (rom.path.as_str(), rom.size, rom.modified)
+                        == (snapshot.0.as_str(), snapshot.1, snapshot.2)
+                    {
+                        rom.sha256 = Some(hash.clone());
+                        let _ = config::save_library(&lib);
+                    }
+                }
             }
         }
     }
@@ -760,7 +904,7 @@ mod tests {
         let bad = verify_dump_on_disk("Switch", &corrupt);
         assert!(!bad.ok);
         assert_eq!(bad.detail, "invalid_header");
-        assert_eq!(bad.sha256.as_deref().map(str::len), Some(64));
+        assert!(bad.sha256.is_none());
 
         let extracted = dir.join("sw2-extracted");
         std::fs::create_dir_all(extracted.join("exefs")).unwrap();
@@ -768,6 +912,64 @@ mod tests {
         let ext_res = verify_dump_on_disk("Switch 2", &extracted);
         assert!(ext_res.ok);
         assert_eq!(ext_res.format, "extracted");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn verify_dump_rejects_zeroed_nsz_xcz_wua_and_accepts_nup_nx_rpx_wia_ciso() {
+        let dir = std::env::temp_dir().join(format!("mango-verify-formats-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Zeroed .nsz / .xcz / .wua / .snes must all be rejected WITHOUT wasting SHA-256
+        for (platform, fname) in [
+            ("Switch", "zero.nsz"),
+            ("Switch", "zero.xcz"),
+            ("Wii U", "zero.wua"),
+            ("Wii U", "zero.wux"),
+            ("GameCube", "zero.zip"),
+            ("SNES", "zero.sfc"),
+        ] {
+            let p = dir.join(fname);
+            std::fs::write(&p, vec![0u8; 512]).unwrap();
+            let res = verify_dump_on_disk(platform, &p);
+            assert!(!res.ok, "{platform}/{fname} should be rejected");
+            assert!(res.sha256.is_none(), "invalid header should skip sha256");
+        }
+
+        // Valid XCZ header at offset 0x100
+        let xcz = dir.join("valid.xcz");
+        let mut xci_bytes = vec![0u8; 0x200];
+        xci_bytes[0x100..0x104].copy_from_slice(b"HEAD");
+        std::fs::write(&xcz, &xci_bytes).unwrap();
+        assert!(verify_dump_on_disk("Switch", &xcz).ok);
+
+        // Valid NX container magic
+        let nx = dir.join("game.nx");
+        std::fs::write(&nx, b"NX\x00\x01payload").unwrap();
+        let nx_res = verify_dump_on_disk("Switch 2", &nx);
+        assert!(nx_res.ok && nx_res.format == "NX");
+
+        // Valid Wii U extracted RPX inside code/ with valid app.xml
+        let wiiu_game = dir.join("wiiu-title");
+        std::fs::create_dir_all(wiiu_game.join("code")).unwrap();
+        std::fs::write(
+            wiiu_game.join("code/app.xml"),
+            "<app><title_id type=\"hexBinary\">00050000101C9500</title_id></app>",
+        )
+        .unwrap();
+        let rpx = wiiu_game.join("code/game.rpx");
+        std::fs::write(&rpx, b"\x7fELF").unwrap();
+        let rpx_res = verify_dump_on_disk("Wii U", &rpx);
+        assert!(rpx_res.ok && rpx_res.format == "RPX");
+
+        // Valid Dolphin WIA and CISO headers
+        let wia = dir.join("disc.wia");
+        std::fs::write(&wia, b"WIA\x01rest").unwrap();
+        assert!(verify_dump_on_disk("Wii", &wia).ok);
+        let ciso = dir.join("disc.ciso");
+        std::fs::write(&ciso, b"CISOrest").unwrap();
+        assert!(verify_dump_on_disk("GameCube", &ciso).ok);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

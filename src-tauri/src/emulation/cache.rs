@@ -31,18 +31,75 @@ fn is_hex_title_id(code: &str) -> bool {
     code.len() == 16 && code.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Discovers per-game shader cache files or folders strictly belonging to `game`.
+/// Resolves all real Cemu data/cache root directories where Wii U `shaderCache` may live
+/// (game `data_dir`, portable `data_dir/portable`, resolved `cemu_dirs().1`, and Linux XDG/Flatpak
+/// Cemu cache directories). Skips missing and symlinked roots.
+pub(crate) fn wiiu_shader_cache_roots(game: &GameEntry) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if !game.data_dir.trim().is_empty() {
+        let base = PathBuf::from(&game.data_dir);
+        candidates.push(base.join("portable"));
+        candidates.push(base);
+    }
+    let (_, cemu_data) = crate::emulation::cemu_dirs();
+    if !cemu_data.as_os_str().is_empty() {
+        candidates.push(cemu_data);
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(cache) = dirs::cache_dir() {
+            candidates.push(cache.join("Cemu"));
+        }
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(
+                home.join(".var")
+                    .join("app")
+                    .join("info.cemu.Cemu")
+                    .join("cache")
+                    .join("Cemu"),
+            );
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut roots = Vec::new();
+    for dir in candidates {
+        if dir.as_os_str().is_empty() || !dir.is_dir() {
+            continue;
+        }
+        if fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
+            continue;
+        }
+        if seen.insert(crate::scanner::path_key(&dir)) {
+            roots.push(dir);
+        }
+    }
+    roots
+}
+
+/// Discovers per-game shader cache files or folders strictly belonging to `game` and confined
+/// on disk (non-symlink) inside `game`'s own data/install/Cemu roots.
 pub fn shader_cache_targets(game: &GameEntry) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut seen_keys = std::collections::HashSet::new();
-    let mut push_existing = |p: PathBuf| {
-        if p.exists() && seen_keys.insert(crate::scanner::path_key(&p)) {
+    let mut push_confined = |p: PathBuf, root: &Path| {
+        if p.as_os_str().is_empty() || root.as_os_str().is_empty() {
+            return;
+        }
+        let Ok(meta) = fs::symlink_metadata(&p) else {
+            return;
+        };
+        if meta.file_type().is_symlink() {
+            return;
+        }
+        if !path_within(&p, root) || !crate::guards::stays_in_root_on_disk(&p, root) {
+            return;
+        }
+        if seen_keys.insert(crate::scanner::path_key(&p)) {
             targets.push(p);
         }
     };
 
     if game.adapter == AdapterKind::Emulated {
-        let data = Path::new(&game.data_dir);
         let code = game
             .rom
             .as_ref()
@@ -51,21 +108,36 @@ pub fn shader_cache_targets(game: &GameEntry) -> Vec<PathBuf> {
 
         match game.platform.as_str() {
             "Switch 2" | "Switch" if is_hex_title_id(code) => {
+                if game.data_dir.trim().is_empty() {
+                    return targets;
+                }
+                let data = Path::new(&game.data_dir);
+                if !data.is_dir() {
+                    return targets;
+                }
                 // Lichii & Eden store per-title Vulkan/OpenGL shader caches under `<user>/shader/<tid_lower>`
                 let lower = code.to_ascii_lowercase();
                 let upper = code.to_ascii_uppercase();
-                push_existing(data.join("shader").join(&lower));
+                push_confined(data.join("shader").join(&lower), data);
                 if upper != lower {
-                    push_existing(data.join("shader").join(&upper));
+                    push_confined(data.join("shader").join(&upper), data);
                 }
-                push_existing(
+                push_confined(
                     data.join("shader")
                         .join("opengl")
                         .join("transferable")
                         .join(format!("{lower}.bin")),
+                    data,
                 );
             }
             "GameCube" | "Wii" if !code.is_empty() => {
+                if game.data_dir.trim().is_empty() {
+                    return targets;
+                }
+                let data = Path::new(&game.data_dir);
+                if !data.is_dir() {
+                    return targets;
+                }
                 // Dolphin stores per-game shader & UID caches prefixed by the 6-char disc ID
                 let prefix = code.to_ascii_uppercase();
                 let user_cache = data.join("user").join("Cache");
@@ -76,7 +148,7 @@ pub fn shader_cache_targets(game: &GameEntry) -> Vec<PathBuf> {
                     for entry in entries.flatten() {
                         let name = entry.file_name().to_string_lossy().into_owned();
                         if name.to_ascii_uppercase().starts_with(&prefix) {
-                            push_existing(entry.path());
+                            push_confined(entry.path(), data);
                         }
                     }
                 }
@@ -84,18 +156,20 @@ pub fn shader_cache_targets(game: &GameEntry) -> Vec<PathBuf> {
             "Wii U" if is_hex_title_id(code) => {
                 // Cemu stores transferable and Vulkan driver shader caches named by 16-hex title ID
                 let lower = code.to_ascii_lowercase();
-                for sub in [
-                    Path::new("shaderCache").join("transferable"),
-                    Path::new("shaderCache").join("driver").join("vk"),
-                ] {
-                    let dir = data.join(&sub);
-                    let Ok(entries) = fs::read_dir(&dir) else {
-                        continue;
-                    };
-                    for entry in entries.flatten() {
-                        let name = entry.file_name().to_string_lossy().into_owned();
-                        if name.to_ascii_lowercase().starts_with(&lower) {
-                            push_existing(entry.path());
+                for root in wiiu_shader_cache_roots(game) {
+                    for sub in [
+                        Path::new("shaderCache").join("transferable"),
+                        Path::new("shaderCache").join("driver").join("vk"),
+                    ] {
+                        let dir = root.join(&sub);
+                        let Ok(entries) = fs::read_dir(&dir) else {
+                            continue;
+                        };
+                        for entry in entries.flatten() {
+                            let name = entry.file_name().to_string_lossy().into_owned();
+                            if name.to_ascii_lowercase().starts_with(&lower) {
+                                push_confined(entry.path(), &root);
+                            }
                         }
                     }
                 }
@@ -106,7 +180,7 @@ pub fn shader_cache_targets(game: &GameEntry) -> Vec<PathBuf> {
         // Static recompilations: common pipeline/shader cache files and folders inside data/install dir
         let roots: Vec<&Path> = [Path::new(&game.data_dir), Path::new(&game.install_dir)]
             .into_iter()
-            .filter(|p| p.is_dir())
+            .filter(|p| !p.as_os_str().is_empty() && p.is_dir())
             .collect();
         for root in roots {
             for rel in [
@@ -116,7 +190,7 @@ pub fn shader_cache_targets(game: &GameEntry) -> Vec<PathBuf> {
                 "pipeline_cache.bin",
                 "vk_pipeline_cache.bin",
             ] {
-                push_existing(root.join(rel));
+                push_confined(root.join(rel), root);
             }
         }
     }
@@ -189,10 +263,14 @@ pub fn inspect_game_storage(game: &GameEntry) -> GameStorageInfo {
 
 /// Safely deletes only the shader cache targets strictly located on disk inside `game`'s own data/install root.
 pub fn clear_shader_cache(game: &GameEntry) -> Result<u64, String> {
-    let roots: Vec<&Path> = [Path::new(&game.data_dir), Path::new(&game.install_dir)]
+    let mut roots: Vec<PathBuf> = [Path::new(&game.data_dir), Path::new(&game.install_dir)]
         .into_iter()
         .filter(|p| !p.as_os_str().is_empty() && p.is_dir())
+        .map(Path::to_path_buf)
         .collect();
+    if game.adapter == AdapterKind::Emulated && game.platform == "Wii U" {
+        roots.extend(wiiu_shader_cache_roots(game));
+    }
 
     let targets = shader_cache_targets(game);
     let mut freed = 0u64;
@@ -325,6 +403,37 @@ mod tests {
         assert_eq!(inspect_game_storage(&wii).shader_cache_bytes, 3000);
         assert_eq!(clear_shader_cache(&wii).unwrap(), 3000);
         assert!(d_shaders.join("GZ2P01-vulkan.cache").is_file());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn wiiu_shader_cache_and_packs_dir_resolve_portable_and_linux_xdg_dirs() {
+        let root = std::env::temp_dir().join(format!("mango-cache-wiiu-{}", uuid::Uuid::new_v4()));
+        let cemu_root = root.join("cemu");
+        let portable_vk = cemu_root.join("portable/shaderCache/driver/vk");
+        let portable_tr = cemu_root.join("portable/shaderCache/transferable");
+        fs::create_dir_all(&portable_vk).unwrap();
+        fs::create_dir_all(&portable_tr).unwrap();
+
+        let own_vk = portable_vk.join("00050000101c9500.bin");
+        let own_tr = portable_tr.join("00050000101c9500_shaders.bin");
+        let other_tr = portable_tr.join("000500001010ec00_shaders.bin");
+        fs::write(&own_vk, vec![1u8; 2048]).unwrap();
+        fs::write(&own_tr, vec![2u8; 4096]).unwrap();
+        fs::write(&other_tr, vec![3u8; 1024]).unwrap();
+
+        let rom = root.join("dumps/botw.wua");
+        fs::create_dir_all(rom.parent().unwrap()).unwrap();
+        fs::write(&rom, vec![9u8; 512]).unwrap();
+
+        // Game's data_dir points to engine root (like wiiu_files writes); cache lives under portable/
+        let wiiu = sample_emulated("Wii U", &cemu_root, &rom, "00050000101C9500");
+        let info = inspect_game_storage(&wiiu);
+        assert_eq!(info.shader_cache_bytes, 6144);
+        assert_eq!(clear_shader_cache(&wiiu).unwrap(), 6144);
+        assert!(!own_vk.exists() && !own_tr.exists());
+        assert!(other_tr.is_file(), "other Wii U title shader cache must stay untouched");
 
         let _ = fs::remove_dir_all(&root);
     }

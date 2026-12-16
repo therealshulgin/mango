@@ -292,7 +292,7 @@ pub(super) fn version_in_name(text: &str) -> Option<u32> {
 }
 
 /// The program ID of an extracted game, from `exefs/main.npdm` (its ACI0 section).
-pub(super) fn npdm_program_id(folder: &Path) -> Option<u64> {
+pub(crate) fn npdm_program_id(folder: &Path) -> Option<u64> {
     let data = read_prefix(&folder.join("exefs").join("main.npdm"), 0x10_000)?;
     if data.get(0..4)? != b"META" {
         return None;

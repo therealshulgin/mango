@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CheckCircle2, Hammer, Loader2, Terminal, Trash2, XCircle } from "lucide-react";
 import { api } from "../../lib/api";
 import { formatBackendError, t, type Lang } from "../../lib/i18n";
@@ -53,6 +53,11 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
 }) => {
   const [testingProton, setTestingProton] = useState(false);
   const [protonResult, setProtonResult] = useState<ProtonTestResult | null>(null);
+  const exeDirty = editExe.trim() !== game.exe_path.trim();
+
+  useEffect(() => {
+    setProtonResult(null);
+  }, [game.id, editExe]);
 
   const mangohud = Boolean(linuxOptions?.mangohud);
   const gamescopeFps = linuxOptions?.gamescope_fps ?? null;
@@ -88,6 +93,12 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
         return t(lang, "linux.protonNative");
       case "proton_not_found":
         return t(lang, "linux.protonMissing");
+      case "proton_disabled":
+        return t(lang, "linux.protonDisabled");
+      case "proton_script_missing":
+        return t(lang, "linux.protonScriptMissing");
+      case "prefix_not_writable":
+        return t(lang, "linux.protonPrefixReadonly");
       case "executable_missing":
         return t(lang, "linux.protonExeMissing");
       default:
@@ -246,7 +257,7 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
           <div className="space-y-2 pt-1">
             <button
               type="button"
-              disabled={testingProton}
+              disabled={testingProton || exeDirty}
               data-linux-test-proton="true"
               onClick={() => void handleTestProton()}
               className="w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"

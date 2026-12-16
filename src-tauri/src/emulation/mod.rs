@@ -45,6 +45,66 @@ use tauri::{AppHandle, Manager};
 /// One engine operation at a time: installing it, or getting it ready for a game.
 pub(crate) static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Crash-safe snapshot of temporary Switch session mutations (`disable_mods` and/or one-shot
+/// `switch_docked` override) persisted to disk before modifying `qt-config.ini` so a crash or
+/// sudden power loss never leaves mods disabled or docked mode altered permanently.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SwitchSessionRestore {
+    pub ini_path: std::path::PathBuf,
+    pub title_id: Option<u64>,
+    pub previous_disabled: Option<Vec<String>>,
+    pub previous_docked: Option<String>,
+}
+
+pub(crate) fn pending_switch_restore_path() -> std::path::PathBuf {
+    crate::config::app_data_dir().join("pending-switch-addons-restore.json")
+}
+
+/// Applies `restore` back onto its `qt-config.ini` using safe read-modify-write (`load_for_write`).
+pub fn apply_switch_restore(restore: &SwitchSessionRestore) -> Result<(), String> {
+    let mut ini = switch_ini::QtIni::load_for_write(&restore.ini_path)?;
+    if let (Some(tid), Some(prev)) = (restore.title_id, &restore.previous_disabled) {
+        switch_ini::set_disabled_addons_for_title(&mut ini, tid, prev.clone());
+    }
+    if let Some(docked) = &restore.previous_docked {
+        ini.set_global("System", "use_docked_mode", docked);
+    }
+    write_atomic(&restore.ini_path, ini.render().as_bytes())
+}
+
+/// Replays and deletes any pending Switch session restore journal left behind by an abrupt crash.
+pub fn replay_pending_switch_restore_at(journal_path: &Path) {
+    let Ok(bytes) = std::fs::read(journal_path) else {
+        return;
+    };
+    match serde_json::from_slice::<SwitchSessionRestore>(&bytes) {
+        Ok(restore) => {
+            if apply_switch_restore(&restore).is_ok() {
+                let _ = std::fs::remove_file(journal_path);
+            }
+        }
+        Err(_) => {
+            let _ = std::fs::remove_file(journal_path);
+        }
+    }
+}
+
+pub fn replay_pending_switch_restore() {
+    replay_pending_switch_restore_at(&pending_switch_restore_path());
+}
+
+/// Restores a Switch session snapshot under `ENGINE_LOCK` on a blocking thread and clears the journal.
+pub async fn restore_switch_session(restore: SwitchSessionRestore) {
+    let _engine = ENGINE_LOCK.lock().await;
+    let journal = pending_switch_restore_path();
+    let _ = tokio::task::spawn_blocking(move || {
+        if apply_switch_restore(&restore).is_ok() {
+            let _ = std::fs::remove_file(&journal);
+        }
+    })
+    .await;
+}
+
 /// Sanitizes per-game emulator setting overrides: accepts only a flat JSON object of at most 64
 /// scalar entries (`bool`, `number`, or short `string` <= 128 chars) and ALWAYS strips `custom_exe`
 /// so per-game overrides (and imported portable profiles) can never redirect executables or keys.
@@ -382,9 +442,9 @@ pub async fn apply_settings_to_installed(
             let user = switch_user_dir(library::SWITCH2.platform, custom.as_deref(), &dir);
             switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
             let cfg_file = switch_config_path(library::SWITCH2.platform, custom.as_deref(), &dir);
-            let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
             let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
             let pads = probe_sdl_pads_if_available().await;
+            let mut ini = switch_ini::QtIni::load_for_write(&cfg_file)?;
             lichii::apply_to_ini(
                 &mut ini,
                 &config.emulator_settings.lichii,
@@ -407,9 +467,9 @@ pub async fn apply_settings_to_installed(
             let user = switch_user_dir(library::SWITCH.platform, custom.as_deref(), &dir);
             switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
             let cfg_file = switch_config_path(library::SWITCH.platform, custom.as_deref(), &dir);
-            let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
             let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
             let pads = probe_sdl_pads_if_available().await;
+            let mut ini = switch_ini::QtIni::load_for_write(&cfg_file)?;
             eden::apply_to_ini(
                 &mut ini,
                 &config.emulator_settings.eden,
@@ -436,7 +496,7 @@ pub async fn apply_settings_to_installed(
         });
         if let Some(cfg_dir) = cemu_cfg_dir {
             let settings_file = cfg_dir.join("settings.xml");
-            let existing = std::fs::read_to_string(&settings_file).ok();
+            let existing = cemu::read_settings_for_write(&settings_file)?;
             let xml = cemu::preserve_graphic_packs(
                 cemu::settings_with_options(
                     &display,
@@ -628,20 +688,32 @@ fn screen_of(app: &AppHandle) -> Screen {
 
 /// Gets an emulated game ready: engine installed, controllers given to the players, settings
 /// written. Returns the entry with the program and arguments to start, plus an optional
-/// temporary Switch `[DisabledAddOns]` restore snapshot when launching without mods.
+/// temporary Switch session restore snapshot when launching without mods or with a docked override.
 pub async fn prepare_launch(
     app: &AppHandle,
     mut game: GameEntry,
     config: &MangoConfig,
     other_emulated_running: bool,
     session: &crate::models::LaunchSessionOptions,
-) -> Result<(GameEntry, Option<(std::path::PathBuf, u64, Vec<String>)>), String> {
+) -> Result<(GameEntry, Option<SwitchSessionRestore>), String> {
     if !crate::artwork::is_safe_game_id(&game.id) {
         return Err("INVALID_GAME_ID".into());
     }
     let rom = game.rom.clone().ok_or("EMU_ROM_MISSING")?;
     if !Path::new(&rom.path).exists() {
         return Err(format!("EMU_ROM_MISSING|{}", rom.path));
+    }
+    if let Some(idx) = session.disc_index {
+        let total_discs = 1 + rom.discs.len();
+        if idx >= total_discs {
+            return Err("INVALID_REQUEST".into());
+        }
+        if idx > 0 {
+            let chosen = &rom.discs[idx - 1];
+            if !Path::new(chosen).exists() {
+                return Err(format!("EMU_ROM_MISSING|{chosen}"));
+            }
+        }
     }
     // A library brought from Windows may hold games of a console that nothing plays here
     let pin = engine_for(&game.platform).ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", game.platform))?;
@@ -694,18 +766,46 @@ pub async fn prepare_launch(
     }
     if game.platform == library::SWITCH.platform {
         let mut eden_cfg = eden::effective_settings(&config.emulator_settings.eden, overrides.as_ref());
+        let restore_docked = session
+            .switch_docked
+            .is_some()
+            .then(|| if eden_cfg.docked_mode { "true".into() } else { "false".into() });
         if let Some(docked) = session.switch_docked {
             eden_cfg.docked_mode = docked;
         }
-        return prepare_switch(app, game, &rom, config, &eden_cfg, graphics, session.disable_mods).await;
+        return prepare_switch(
+            app,
+            game,
+            &rom,
+            config,
+            &eden_cfg,
+            graphics,
+            session.disable_mods,
+            restore_docked,
+        )
+        .await;
     }
     if game.platform == library::SWITCH2.platform {
         let mut lichii_cfg =
             lichii::effective_settings(&config.emulator_settings.lichii, overrides.as_ref());
+        let restore_docked = session
+            .switch_docked
+            .is_some()
+            .then(|| if lichii_cfg.docked_mode { "true".into() } else { "false".into() });
         if let Some(docked) = session.switch_docked {
             lichii_cfg.docked_mode = docked;
         }
-        return prepare_switch2(app, game, &rom, config, &lichii_cfg, graphics, session.disable_mods).await;
+        return prepare_switch2(
+            app,
+            game,
+            &rom,
+            config,
+            &lichii_cfg,
+            graphics,
+            session.disable_mods,
+            restore_docked,
+        )
+        .await;
     }
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
 
@@ -815,6 +915,12 @@ async fn prepare_dolphin(
             discs.insert(0, chosen);
         }
     }
+    // Keep the validated primary disc at index 0 and drop any missing secondary discs
+    if discs.len() > 1 {
+        let primary = discs.remove(0);
+        discs.retain(|p| Path::new(p).exists());
+        discs.insert(0, primary);
+    }
     let mut launch_args = prefix_args;
     launch_args.extend(if is_wii {
         dolphin::wii_launch_args(&discs, &user)
@@ -874,7 +980,7 @@ async fn prepare_wiiu(
         }
     }
     let settings_file = cfg_dir.join("settings.xml");
-    let existing = std::fs::read_to_string(&settings_file).ok();
+    let existing = cemu::read_settings_for_write(&settings_file)?;
     let xml = cemu::preserve_graphic_packs(
         cemu::settings_with_options(display, screen, language, cfg, global),
         existing.as_deref(),
@@ -890,21 +996,26 @@ async fn prepare_wiiu(
     Ok(game)
 }
 
-/// Temporarily adds every active mod folder name under `<user>/load/<game_code>` (+ `"SDMC"`) to
-/// `[DisabledAddOns]` for a single "launch without mods" session, returning the prior list so the
-/// launcher restores it cleanly on exit.
+/// Temporarily adds every active mod folder name under `<user>/load/<GAME_CODE_UPPER>` (+ `"SDMC"`)
+/// to `[DisabledAddOns]` for a single "launch without mods" session, returning `(tid, prev_list)`.
 fn apply_session_disable_switch_mods(
     ini: &mut switch_ini::QtIni,
-    cfg_file: &Path,
     user: &Path,
     game_code: &str,
-) -> Option<(std::path::PathBuf, u64, Vec<String>)> {
-    let tid = u64::from_str_radix(game_code.trim(), 16).ok().filter(|&n| n != 0)?;
+) -> Result<(u64, Vec<String>), String> {
+    let code_upper = game_code.trim().to_ascii_uppercase();
+    let tid = u64::from_str_radix(&code_upper, 16)
+        .ok()
+        .filter(|&n| n != 0)
+        .ok_or_else(|| "INVALID_REQUEST".to_string())?;
     let prev = switch_ini::get_disabled_addons(ini, tid);
     let mut next = prev.clone();
-    let mods_root = user.join("load").join(game_code.trim());
+    let mods_root = user.join("load").join(&code_upper);
     if let Ok(entries) = std::fs::read_dir(&mods_root) {
         for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
             let name = entry.file_name().to_string_lossy().into_owned();
             if !name.is_empty() && !name.starts_with('.') && !next.iter().any(|s| s == &name) {
                 next.push(name);
@@ -915,11 +1026,20 @@ fn apply_session_disable_switch_mods(
         next.push("SDMC".into());
     }
     switch_ini::set_disabled_addons_for_title(ini, tid, next);
-    Some((cfg_file.to_path_buf(), tid, prev))
+    Ok((tid, prev))
+}
+
+fn persist_switch_restore_journal(
+    journal_path: &Path,
+    restore: &SwitchSessionRestore,
+) -> Result<(), String> {
+    let bytes = serde_json::to_vec(restore).map_err(|e| e.to_string())?;
+    write_atomic(journal_path, &bytes)
 }
 
 /// A Switch 1 game: Eden installed in portable `user/` mode, keys/firmware synced, controllers
 /// bound and all Mango settings written to `qt-config.ini`.
+#[allow(clippy::too_many_arguments)]
 async fn prepare_switch(
     app: &AppHandle,
     mut game: GameEntry,
@@ -928,7 +1048,10 @@ async fn prepare_switch(
     cfg: &crate::models::EdenSettings,
     global: &GlobalGraphicsConfig,
     disable_mods: bool,
-) -> Result<(GameEntry, Option<(std::path::PathBuf, u64, Vec<String>)>), String> {
+    restore_docked: Option<String>,
+) -> Result<(GameEntry, Option<SwitchSessionRestore>), String> {
+    // Finish any interrupted restore from a prior crash before reading `qt-config.ini`
+    replay_pending_switch_restore();
     let pin = &engine::EDEN;
     let custom = engine::resolve_custom_exe(cfg.custom_exe.as_deref());
     #[cfg(windows)]
@@ -956,17 +1079,36 @@ async fn prepare_switch(
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
     switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
 
-    let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     let pads = probe_sdl_pads_if_available().await;
+    let mut ini = switch_ini::QtIni::load_for_write(&cfg_file)?;
     eden::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
     switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
-    let restore = if disable_mods {
-        apply_session_disable_switch_mods(&mut ini, &cfg_file, &user, &rom.game_code)
+    let disabled_snap = if disable_mods {
+        Some(apply_session_disable_switch_mods(&mut ini, &user, &rom.game_code)?)
     } else {
         None
     };
-    write_atomic(&cfg_file, ini.render().as_bytes())?;
+    let restore = if disabled_snap.is_some() || restore_docked.is_some() {
+        Some(SwitchSessionRestore {
+            ini_path: cfg_file.clone(),
+            title_id: disabled_snap.as_ref().map(|(tid, _)| *tid),
+            previous_disabled: disabled_snap.map(|(_, prev)| prev),
+            previous_docked: restore_docked,
+        })
+    } else {
+        None
+    };
+    let journal = pending_switch_restore_path();
+    if let Some(ref snap) = restore {
+        persist_switch_restore_journal(&journal, snap)?;
+    }
+    if let Err(e) = write_atomic(&cfg_file, ini.render().as_bytes()) {
+        if restore.is_some() {
+            let _ = std::fs::remove_file(&journal);
+        }
+        return Err(e);
+    }
 
     let fullscreen = eden::is_fullscreen(cfg, global);
     game.exe_path = exe.to_string_lossy().into_owned();
@@ -981,8 +1123,9 @@ async fn prepare_switch(
             .to_string_lossy()
             .into_owned(),
     );
-    if !rom.game_code.is_empty() {
-        game.mods_dir = Some(user.join("load").join(&rom.game_code).to_string_lossy().into_owned());
+    let code_upper = rom.game_code.trim().to_ascii_uppercase();
+    if !code_upper.is_empty() {
+        game.mods_dir = Some(user.join("load").join(&code_upper).to_string_lossy().into_owned());
     }
     game.logs_dir = Some(user.join("log").to_string_lossy().into_owned());
     Ok((game, restore))
@@ -990,6 +1133,7 @@ async fn prepare_switch(
 
 /// A Switch 2 game: Lichii installed in portable `user/` mode, keys/firmware synced, controllers
 /// bound, all Mango settings written to `qt-config.ini`, and NX2 switches passed via env.
+#[allow(clippy::too_many_arguments)]
 async fn prepare_switch2(
     app: &AppHandle,
     mut game: GameEntry,
@@ -998,7 +1142,9 @@ async fn prepare_switch2(
     cfg: &crate::models::LichiiSettings,
     global: &GlobalGraphicsConfig,
     disable_mods: bool,
-) -> Result<(GameEntry, Option<(std::path::PathBuf, u64, Vec<String>)>), String> {
+    restore_docked: Option<String>,
+) -> Result<(GameEntry, Option<SwitchSessionRestore>), String> {
+    replay_pending_switch_restore();
     let pin = &engine::LICHII;
     let custom = engine::resolve_custom_exe(cfg.custom_exe.as_deref());
     #[cfg(windows)]
@@ -1028,17 +1174,36 @@ async fn prepare_switch2(
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
     switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
 
-    let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     let pads = probe_sdl_pads_if_available().await;
+    let mut ini = switch_ini::QtIni::load_for_write(&cfg_file)?;
     lichii::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
     switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
-    let restore = if disable_mods {
-        apply_session_disable_switch_mods(&mut ini, &cfg_file, &user, &rom.game_code)
+    let disabled_snap = if disable_mods {
+        Some(apply_session_disable_switch_mods(&mut ini, &user, &rom.game_code)?)
     } else {
         None
     };
-    write_atomic(&cfg_file, ini.render().as_bytes())?;
+    let restore = if disabled_snap.is_some() || restore_docked.is_some() {
+        Some(SwitchSessionRestore {
+            ini_path: cfg_file.clone(),
+            title_id: disabled_snap.as_ref().map(|(tid, _)| *tid),
+            previous_disabled: disabled_snap.map(|(_, prev)| prev),
+            previous_docked: restore_docked,
+        })
+    } else {
+        None
+    };
+    let journal = pending_switch_restore_path();
+    if let Some(ref snap) = restore {
+        persist_switch_restore_journal(&journal, snap)?;
+    }
+    if let Err(e) = write_atomic(&cfg_file, ini.render().as_bytes()) {
+        if restore.is_some() {
+            let _ = std::fs::remove_file(&journal);
+        }
+        return Err(e);
+    }
 
     let fullscreen = lichii::is_fullscreen(cfg, global);
     game.exe_path = exe.to_string_lossy().into_owned();
@@ -1053,8 +1218,9 @@ async fn prepare_switch2(
             .to_string_lossy()
             .into_owned(),
     );
-    if !rom.game_code.is_empty() {
-        game.mods_dir = Some(user.join("load").join(&rom.game_code).to_string_lossy().into_owned());
+    let code_upper = rom.game_code.trim().to_ascii_uppercase();
+    if !code_upper.is_empty() {
+        game.mods_dir = Some(user.join("load").join(&code_upper).to_string_lossy().into_owned());
     }
     game.logs_dir = Some(user.join("log").to_string_lossy().into_owned());
     Ok((game, restore))
@@ -1116,6 +1282,61 @@ mod tests {
         assert_eq!(user, ext_dir.join("user"));
         let cfg_ini = switch_config_path("Switch 2", Some(&custom_exe), &managed_dir);
         assert_eq!(cfg_ini, ext_dir.join("user").join("config").join("qt-config.ini"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn disable_switch_mods_uppercases_tid_and_persists_crash_recovery_journal() {
+        let root = std::env::temp_dir().join(format!("mango-sw-journal-{}", uuid::Uuid::new_v4()));
+        let user = root.join("user");
+        let upper_mods = user.join("load/010015100B514000");
+        std::fs::create_dir_all(upper_mods.join("60FPS, HDR")).unwrap();
+        std::fs::write(upper_mods.join("readme.txt"), b"ignore file").unwrap();
+        let ini_path = user.join("config/qt-config.ini");
+        std::fs::create_dir_all(ini_path.parent().unwrap()).unwrap();
+
+        // Seed qt-config.ini with Update disabled and docked mode true
+        let mut ini = switch_ini::QtIni::default();
+        let tid = 0x0100_1510_0B51_4000u64;
+        switch_ini::set_disabled_addon(&mut ini, tid, "Update", true);
+        ini.set_global("System", "use_docked_mode", "true");
+        write_atomic(&ini_path, ini.render().as_bytes()).unwrap();
+
+        // Empty game_code fails explicitly
+        assert_eq!(
+            apply_session_disable_switch_mods(&mut ini, &user, "").unwrap_err(),
+            "INVALID_REQUEST"
+        );
+
+        // Lowercase game_code resolves uppercase load/<TID>, skips files, quotes comma-mod name
+        let (got_tid, prev) =
+            apply_session_disable_switch_mods(&mut ini, &user, "010015100b514000").unwrap();
+        assert_eq!(got_tid, tid);
+        assert_eq!(prev, vec!["Update".to_string()]);
+        let during = switch_ini::get_disabled_addons(&ini, tid);
+        assert!(during.contains(&"60FPS, HDR".to_string()));
+        assert!(during.contains(&"SDMC".to_string()));
+        assert!(!during.contains(&"readme.txt".to_string()));
+
+        // Mutate qt-config.ini with temporary handheld + disabled mods, write journal, replay crash recovery
+        ini.set_global("System", "use_docked_mode", "false");
+        write_atomic(&ini_path, ini.render().as_bytes()).unwrap();
+        let journal = root.join("pending-restore.json");
+        let snap = SwitchSessionRestore {
+            ini_path: ini_path.clone(),
+            title_id: Some(tid),
+            previous_disabled: Some(prev),
+            previous_docked: Some("true".into()),
+        };
+        persist_switch_restore_journal(&journal, &snap).unwrap();
+        assert!(journal.is_file());
+
+        replay_pending_switch_restore_at(&journal);
+        assert!(!journal.exists(), "journal should be removed after replay");
+        let restored = switch_ini::QtIni::load_for_write(&ini_path).unwrap();
+        assert_eq!(switch_ini::get_disabled_addons(&restored, tid), vec!["Update"]);
+        assert_eq!(restored.get("System", "use_docked_mode").as_deref(), Some("true"));
 
         let _ = std::fs::remove_dir_all(&root);
     }

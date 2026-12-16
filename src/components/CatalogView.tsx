@@ -84,7 +84,7 @@ const CatalogGrid: React.FC<CatalogGridProps> = ({
     itemCount: groups.length,
     estimatedRowHeight: 295,
     threshold: 60,
-    overscanRows: 2,
+    overscanRows: 5,
   });
 
   const visible = virtual.virtualized

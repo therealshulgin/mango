@@ -218,9 +218,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
-    // The settings hold the player's key for the covers: theirs alone to read
+    // Settings, library, and session history are private to the player's account on Unix
     #[cfg(not(windows))]
-    if path == config_path() {
+    if path == config_path() || path == library_path() || path == sessions_path() {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     }
     let write_result = (|| -> std::io::Result<()> {
@@ -248,8 +248,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Err(last_err.map_or_else(|| format!("PATH_INVALID|{}", path.display()), failed))
 }
 
-/// Keeps an unreadable settings file aside instead of silently overwriting it.
-fn quarantine_corrupt(path: &Path) -> std::io::Result<()> {
+/// Keeps an unreadable settings or session history file aside instead of silently overwriting it.
+pub(crate) fn quarantine_corrupt(path: &Path) -> std::io::Result<()> {
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())

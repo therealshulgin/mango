@@ -36,7 +36,12 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
   onAddToSteam,
   onToast,
   setTab,
-}) => (
+}) => {
+  const isCemuPacks =
+    game.adapter === "emulated" &&
+    game.platform === "Wii U" &&
+    Boolean(game.rom?.game_code);
+  return (
   <div className="space-y-2">
     <div
       className="text-[11px] font-bold uppercase tracking-wider px-1"
@@ -119,7 +124,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
         </button>
       )}
 
-      {game.mods_dir && (
+      {(game.mods_dir || isCemuPacks) && (
         <button
           onClick={() => {
             sounds.tick();
@@ -132,7 +137,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
           }}
         >
           <Wrench className="w-4 h-4 text-[var(--violet)]" />
-          <span>{t(lang, "drawer.mods")}</span>
+          <span>{t(lang, isCemuPacks ? "drawer.tabGraphicPacks" : "drawer.mods")}</span>
         </button>
       )}
 
@@ -151,4 +156,5 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
       )}
     </div>
   </div>
-);
+  );
+};

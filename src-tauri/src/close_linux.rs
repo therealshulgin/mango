@@ -20,11 +20,23 @@ struct Process {
 pub fn ask_to_close(pid: u32) -> bool {
     let running = running();
     let game = game_of(pid, &running);
-    let waits_for = |pid: u32| runs_a_script(pid) && game.iter().any(|child| running[child].parent == pid);
-    // A script that waits for its game ends with it: ended before, the game was taken for over
-    // while it wrote its save
+    let waits_for = |pid: u32| {
+        (runs_a_script(pid) || is_gamescope_wrapper(pid))
+            && game.iter().any(|child| running[child].parent == pid)
+    };
+    // A script or Gamescope wrapper that waits for its game ends with it: ended before, the game
+    // would be torn down or taken for over while still flushing its save.
     let asked = game.iter().copied().filter(|&pid| !waits_for(pid) && !is_appimage_runtime(pid));
     send(asked, libc::SIGTERM)
+}
+
+/// True while any child or process-group descendant of `root` is still alive on Linux.
+pub fn has_descendants(pid: u32) -> bool {
+    if pid <= 1 {
+        return false;
+    }
+    let running = running();
+    !game_of(pid, &running).is_empty()
 }
 
 /// Ends the game, and the programs it started, without asking. The runtime of its AppImage leaves by
@@ -53,6 +65,13 @@ fn program_of(pid: u32) -> Option<PathBuf> {
 /// first, it would take them away while the game writes its save.
 fn is_appimage_runtime(pid: u32) -> bool {
     program_of(pid).is_some_and(|exe| exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("appimage")))
+}
+
+/// True when `pid` is a `gamescope` compositor wrapper around the actual game process.
+fn is_gamescope_wrapper(pid: u32) -> bool {
+    program_of(pid)
+        .and_then(|exe| exe.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .is_some_and(|name| name == "gamescope")
 }
 
 /// A script goes by its own name (`Run.sh`): the shell that reads it is told by its program.

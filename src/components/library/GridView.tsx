@@ -44,7 +44,7 @@ export const GridView: React.FC<GridViewProps> = ({
     itemCount: visibleGames.length,
     estimatedRowHeight: 260,
     threshold: 60,
-    overscanRows: 2,
+    overscanRows: 3,
   });
 
   // When keyboard or gamepad jumps to an off-screen tile in a virtualized library,
