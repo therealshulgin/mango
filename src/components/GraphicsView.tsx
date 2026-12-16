@@ -1,9 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, RotateCcw, Zap } from "lucide-react";
+import { BookmarkPlus, Check, Loader2, RotateCcw, X, Zap } from "lucide-react";
 import { api } from "../lib/api";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
-import type { GameGraphicsPreview, GlobalGraphicsConfig, RuntimeOverview } from "../types/mango";
+import type {
+  CustomGraphicsPreset,
+  GameGraphicsPreview,
+  GlobalGraphicsConfig,
+  RuntimeOverview,
+} from "../types/mango";
 import {
   DEFAULT_GLOBAL_GRAPHICS,
   GRAPHICS_PRESETS,
@@ -21,6 +26,8 @@ interface GraphicsViewProps {
   onChangeGraphics: (next: GlobalGraphicsConfig) => void;
   onApplyAll: (cfg: GlobalGraphicsConfig) => Promise<void>;
   onToggleGameGlobal: (gameId: string, enabled: boolean) => Promise<void>;
+  customPresets?: CustomGraphicsPreset[];
+  onSaveCustomPresets?: (next: CustomGraphicsPreset[]) => void;
   onToast: (msg: string) => void;
   libraryVersion: number;
   embedded?: boolean;
@@ -32,6 +39,8 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
   onChangeGraphics,
   onApplyAll,
   onToggleGameGlobal,
+  customPresets = [],
+  onSaveCustomPresets,
   onToast,
   libraryVersion,
   embedded = false,
@@ -40,6 +49,8 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
   const [runtimes, setRuntimes] = useState<RuntimeOverview | null>(null);
   const [applying, setApplying] = useState(false);
   const [rtBusy, setRtBusy] = useState(false);
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [presetName, setPresetName] = useState("");
   const rtSeqRef = useRef(0);
 
   const activeCount = useMemo(
@@ -102,6 +113,28 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
           };
     onChangeGraphics(next);
     onToast(t(lang, "gfx.presetApplied", { name: t(lang, preset.labelKey) }));
+  };
+
+  const handleSaveCustomPreset = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = presetName.trim().slice(0, 36);
+    if (!trimmed || !onSaveCustomPresets) return;
+    sounds.confirm();
+    const slug =
+      trimmed
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "preset";
+    const id = `custom-${slug}-${Date.now().toString(36)}`;
+    onSaveCustomPresets([
+      ...customPresets,
+      { id, name: trimmed, graphics: { ...graphics } },
+    ]);
+    setPresetName("");
+    setSavingPreset(false);
+    onToast(t(lang, "gfx.presetSaved", { name: trimmed }));
   };
 
   const handleApply = async () => {
@@ -313,7 +346,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
             {t(lang, "gfx.presetsTitle")}
           </span>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {GRAPHICS_PRESETS.map((p) => (
             <button
               key={p.id}
@@ -332,6 +365,102 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
               <span>{t(lang, p.labelKey)}</span>
             </button>
           ))}
+          {customPresets.map((cp) => (
+            <div
+              key={cp.id}
+              data-custom-preset={cp.id}
+              className="inline-flex items-center rounded-full overflow-hidden"
+              style={{
+                background: "var(--bg-canvas)",
+                border: "1px solid rgba(255, 107, 74, 0.45)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  sounds.confirm();
+                  onChangeGraphics({ ...DEFAULT_GLOBAL_GRAPHICS, ...cp.graphics });
+                  onToast(t(lang, "gfx.presetApplied", { name: cp.name }));
+                }}
+                className="pl-3 pr-2 py-1.5 text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:brightness-110"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="w-2 h-2 rounded-full bg-[#FF6B4A]" />
+                <span>{cp.name}</span>
+              </button>
+              {onSaveCustomPresets && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sounds.back();
+                    onSaveCustomPresets(customPresets.filter((item) => item.id !== cp.id));
+                  }}
+                  title={t(lang, "gfx.presetDelete")}
+                  aria-label={t(lang, "gfx.presetDelete")}
+                  className="pr-2.5 pl-1 py-1.5 cursor-pointer opacity-60 hover:opacity-100"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          ))}
+          {onSaveCustomPresets &&
+            (savingPreset ? (
+              <form onSubmit={handleSaveCustomPreset} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  autoFocus
+                  maxLength={36}
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder={t(lang, "gfx.presetPlaceholder")}
+                  className="px-3 py-1 rounded-full text-xs font-semibold outline-none w-44"
+                  style={{
+                    background: "var(--bg-canvas)",
+                    border: "1px solid var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={!presetName.trim()}
+                  className="px-3 py-1 rounded-full text-xs font-bold text-white cursor-pointer disabled:opacity-40"
+                  style={{ background: "var(--accent-gradient)" }}
+                >
+                  {t(lang, "set.save")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSavingPreset(false);
+                    setPresetName("");
+                  }}
+                  aria-label={t(lang, "set.cancel")}
+                  className="p-1 rounded-full cursor-pointer hover:bg-[var(--hover-bg)]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                data-save-custom-preset="true"
+                onClick={() => {
+                  sounds.tick();
+                  setSavingPreset(true);
+                }}
+                className="px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-110"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px dashed var(--border-strong)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <BookmarkPlus className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                <span>{t(lang, "gfx.savePreset")}</span>
+              </button>
+            ))}
         </div>
       </section>
 

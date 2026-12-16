@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Archive,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
   FolderOpen,
   History,
   Loader2,
@@ -14,7 +17,7 @@ import { api, formatBytes } from "../lib/api";
 import { isDeliberateConfirm } from "../lib/confirm";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
-import type { GameEntry, SaveBackupInfo } from "../types/mango";
+import type { GameEntry, SaveBackupInfo, SaveSyncStatus } from "../types/mango";
 
 interface GameBackupsTabProps {
   game: GameEntry;
@@ -30,6 +33,8 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
   onToast,
 }) => {
   const [backups, setBackups] = useState<SaveBackupInfo[]>([]);
+  const [syncStatus, setSyncStatus] = useState<SaveSyncStatus | null>(null);
+  const [syncBusy, setSyncBusy] = useState<"push" | "pull" | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [label, setLabel] = useState("");
@@ -56,14 +61,53 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
     const seq = ++reqSeqRef.current;
     setLoading(true);
     try {
-      const list = await api.listSaveBackups(game.id);
-      if (seq === reqSeqRef.current) setBackups(list);
+      const [list, sync] = await Promise.all([
+        api.listSaveBackups(game.id),
+        api.getSaveSyncStatus(game.id).catch(() => null),
+      ]);
+      if (seq === reqSeqRef.current) {
+        setBackups(list);
+        setSyncStatus(sync);
+      }
     } catch (e) {
       if (seq === reqSeqRef.current) onToast(formatBackendError(lang, e));
     } finally {
       if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [game.id, lang, onToast]);
+
+  const handleSyncPush = async () => {
+    sounds.confirm();
+    setSyncBusy("push");
+    try {
+      const next = await api.pushSaveSync(game.id);
+      setSyncStatus(next);
+      onToast(t(lang, "saves.syncPushed"));
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setSyncBusy(null);
+    }
+  };
+
+  const handleSyncPull = async () => {
+    if (running) {
+      onToast(t(lang, "saves.runningBlocked"));
+      return;
+    }
+    sounds.confirm();
+    setSyncBusy("pull");
+    try {
+      const next = await api.pullSaveSync(game.id);
+      setSyncStatus(next);
+      onToast(t(lang, "saves.syncPulled"));
+      await loadBackups();
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setSyncBusy(null);
+    }
+  };
 
   useEffect(() => {
     loadBackups();
@@ -199,6 +243,90 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
         <ShieldCheck className="w-4 h-4 text-[var(--success)] shrink-0 mt-0.5" />
         <span>{t(lang, "saves.autoNote")}</span>
       </div>
+
+      {/* BYO Shared Folder Save Sync card (shown when a sync folder is configured) */}
+      {syncStatus?.configured && (
+        <div
+          data-save-sync-card="true"
+          className="rounded-2xl p-3.5 space-y-2.5"
+          style={{
+            background: "var(--bg-canvas)",
+            border: syncStatus.remote_newer
+              ? "1px solid rgba(59, 130, 246, 0.5)"
+              : "1px solid var(--border-subtle)",
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold flex items-center gap-1.5">
+              <Cloud className="w-4 h-4 text-[var(--info)]" />
+              <span>{t(lang, "saves.syncTitle")}</span>
+            </span>
+            <span
+              className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+              style={
+                syncStatus.remote_newer
+                  ? { background: "rgba(59, 130, 246, 0.16)", color: "var(--info)" }
+                  : syncStatus.local_newer
+                    ? { background: "rgba(245, 158, 11, 0.16)", color: "var(--warning)" }
+                    : syncStatus.remote_exists
+                      ? { background: "rgba(34, 197, 94, 0.16)", color: "var(--success)" }
+                      : { background: "var(--bg-surface)", color: "var(--text-muted)" }
+              }
+            >
+              {syncStatus.remote_newer
+                ? t(lang, "saves.syncRemoteNewer")
+                : syncStatus.local_newer
+                  ? t(lang, "saves.syncLocalNewer")
+                  : syncStatus.remote_exists
+                    ? t(lang, "saves.syncUpToDate")
+                    : t(lang, "saves.syncNoRemote")}
+            </span>
+          </div>
+          {syncStatus.remote_exists && syncStatus.remote_updated_at && (
+            <div className="text-[11px] tabular-nums" style={{ color: "var(--text-muted)" }}>
+              {formatDate(syncStatus.remote_updated_at)} · {formatBytes(syncStatus.remote_size_bytes, lang)}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={syncBusy !== null || busy}
+              onClick={handleSyncPush}
+              className="flex-1 py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border-strong)",
+                color: "var(--text-primary)",
+              }}
+            >
+              {syncBusy === "push" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CloudUpload className="w-3.5 h-3.5 text-[var(--info)]" />
+              )}
+              <span>{t(lang, "saves.syncPush")}</span>
+            </button>
+            <button
+              type="button"
+              disabled={syncBusy !== null || busy || running || !syncStatus.remote_exists}
+              onClick={handleSyncPull}
+              className="flex-1 py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+              style={{
+                background: syncStatus.remote_newer ? "var(--info-gradient)" : "var(--bg-surface)",
+                border: syncStatus.remote_newer ? "none" : "1px solid var(--border-strong)",
+                color: syncStatus.remote_newer ? "#fff" : "var(--text-primary)",
+              }}
+            >
+              {syncBusy === "pull" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CloudDownload className="w-3.5 h-3.5" />
+              )}
+              <span>{t(lang, "saves.syncPull")}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {running && (
         <div

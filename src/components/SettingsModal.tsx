@@ -274,6 +274,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onChangeGraphics={onChangeGlobalGraphics}
               onApplyAll={onApplyGlobalGraphicsAll}
               onToggleGameGlobal={onToggleGameGlobalGraphics}
+              customPresets={config.custom_graphics_presets ?? []}
+              onSaveCustomPresets={(next) =>
+                void onSave({ ...config, custom_graphics_presets: next }, false)
+              }
               onToast={onToast}
               libraryVersion={libraryVersion}
               embedded

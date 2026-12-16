@@ -33,6 +33,7 @@ import type {
   RuntimeDeployResult,
   RuntimeOverview,
   SaveBackupInfo,
+  SaveSyncStatus,
   SteamGridAsset,
   SteamGridGame,
   SteamShortcutResult,
@@ -273,6 +274,12 @@ export const api = {
     invoke<SaveBackupInfo[]>("restore_save_backup", { gameId, backupPath }),
   deleteSaveBackup: (gameId: string, backupPath: string) =>
     invoke<SaveBackupInfo[]>("delete_save_backup", { gameId, backupPath }),
+  getSaveSyncStatus: (gameId: string) =>
+    invoke<SaveSyncStatus>("get_save_sync_status", { gameId }),
+  pushSaveSync: (gameId: string) =>
+    invoke<SaveSyncStatus>("push_save_sync", { gameId }),
+  pullSaveSync: (gameId: string) =>
+    invoke<SaveSyncStatus>("pull_save_sync", { gameId }),
   openBackupsFolder: (gameId: string) =>
     invoke<void>("open_backups_folder", { gameId }),
 

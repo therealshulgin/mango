@@ -11,7 +11,7 @@ use zip::write::SimpleFileOptions;
 const MAX_BACKUP_ZIP_FILES: usize = 25_000;
 const MAX_BACKUP_ZIP_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
 
-fn sanitize_game_id(raw: &str) -> String {
+pub(crate) fn sanitize_game_id(raw: &str) -> String {
     let cleaned: String = raw
         .trim()
         .chars()
@@ -322,12 +322,19 @@ pub fn create_save_backup(
     create_backup_within(game, label, auto_created, RESTORABLE)
 }
 
-fn create_backup_within(
+/// Exports `game`'s saves directly into `dest_zip` (atomically via a sibling temp file) for BYO sync.
+pub(crate) fn export_backup_zip(game: &GameEntry, dest_zip: &Path) -> Result<u64, String> {
+    write_backup_zip_within(game, dest_zip, RESTORABLE)?;
+    fs::metadata(dest_zip)
+        .map(|m| m.len())
+        .map_err(|e| format!("FILE_READ_FAILED|{}|{e}", dest_zip.display()))
+}
+
+fn write_backup_zip_within(
     game: &GameEntry,
-    label: Option<&str>,
-    auto_created: bool,
+    zip_path: &Path,
     limits: Limits,
-) -> Result<SaveBackupInfo, String> {
+) -> Result<(), String> {
     let saves_str = game
         .saves_dir
         .as_deref()
@@ -360,12 +367,11 @@ fn create_backup_within(
         return Err(format!("BACKUP_TOO_MANY_FILES|{}", limits.files));
     }
 
-    let out_dir = game_backups_dir(&game.id);
-    let stamp = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
-    let kind = if auto_created { "auto" } else { "manual" };
-    let clean_label =
-        sanitize_label(label.unwrap_or(if auto_created { "auto" } else { "backup" }));
-    let zip_path = unique_backup_path(&out_dir, &stamp, kind, &clean_label);
+    let out_dir = zip_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| format!("PATH_INVALID|{}", zip_path.display()))?;
+    fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
     let tmp_zip = out_dir.join(format!(
         ".{}.mango.tmp",
         uuid::Uuid::new_v4().simple()
@@ -408,11 +414,26 @@ fn create_backup_within(
         return Err(e);
     }
 
-    if let Err(e) = fs::rename(&tmp_zip, &zip_path) {
+    if let Err(e) = retrying(|| fs::rename(&tmp_zip, zip_path)) {
         let _ = fs::remove_file(&tmp_zip);
         return Err(e.to_string());
     }
+    Ok(())
+}
 
+fn create_backup_within(
+    game: &GameEntry,
+    label: Option<&str>,
+    auto_created: bool,
+    limits: Limits,
+) -> Result<SaveBackupInfo, String> {
+    let out_dir = game_backups_dir(&game.id);
+    let stamp = Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    let kind = if auto_created { "auto" } else { "manual" };
+    let clean_label =
+        sanitize_label(label.unwrap_or(if auto_created { "auto" } else { "backup" }));
+    let zip_path = unique_backup_path(&out_dir, &stamp, kind, &clean_label);
+    write_backup_zip_within(game, &zip_path, limits)?;
     parse_backup_info(&zip_path).ok_or_else(|| "BACKUP_UNREADABLE".into())
 }
 
@@ -492,6 +513,15 @@ pub fn restore_save_backup(
     backup_path: &Path,
 ) -> Result<Vec<SaveBackupInfo>, String> {
     let target_zip = ensure_inside_game_backups(game, backup_path)?;
+    restore_from_verified_zip(game, &target_zip)
+}
+
+/// Restores saves atomically from an already-validated backup archive (creating a `pre-restore`
+/// local safety backup first whenever local saves exist).
+pub(crate) fn restore_from_verified_zip(
+    game: &GameEntry,
+    target_zip: &Path,
+) -> Result<Vec<SaveBackupInfo>, String> {
     let saves_str = game
         .saves_dir
         .as_deref()
@@ -500,7 +530,7 @@ pub fn restore_save_backup(
     let saves_dir = Path::new(saves_str);
 
     if let Some(hash) = rom_hash(game)? {
-        return restore_rom_saves(game, &target_zip, saves_dir, &hash);
+        return restore_rom_saves(game, target_zip, saves_dir, &hash);
     }
 
     let saves_parent = saves_dir
@@ -517,7 +547,7 @@ pub fn restore_save_backup(
     // 1. Extract & validate the entire archive into an adjacent staging folder BEFORE touching saves_dir
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let staging_dir = saves_parent.join(format!(".{}.restore-staging-{}", saves_name, nonce));
-    if let Err(e) = extract_backup_to_staging(&target_zip, &staging_dir, RESTORABLE) {
+    if let Err(e) = extract_backup_to_staging(target_zip, &staging_dir, RESTORABLE) {
         remove_dir_clean(&staging_dir);
         return Err(e);
     }

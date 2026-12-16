@@ -170,6 +170,35 @@ pub struct MangoConfig {
     /// Switch-style user-defined game groups / collections.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<GameCollection>,
+    /// Optional shared folder (Syncthing, OneDrive, NAS...) for BYO save synchronization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_sync_dir: Option<String>,
+    /// Automatically push saves to `save_sync_dir` after a game closes.
+    #[serde(default)]
+    pub save_sync_auto: bool,
+    /// User-saved custom global graphics presets shown alongside built-in presets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_graphics_presets: Vec<CustomGraphicsPreset>,
+}
+
+/// User-defined global graphics profile saved in `config.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomGraphicsPreset {
+    pub id: String,
+    pub name: String,
+    pub graphics: GlobalGraphicsConfig,
+}
+
+/// Synchronization status between a game's local saves and the configured BYO sync folder.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveSyncStatus {
+    pub configured: bool,
+    pub remote_exists: bool,
+    pub remote_updated_at: Option<String>,
+    pub remote_size_bytes: u64,
+    pub local_updated_at: Option<String>,
+    pub remote_newer: bool,
+    pub local_newer: bool,
 }
 
 /// One Switch-style custom library group.

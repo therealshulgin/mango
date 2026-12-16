@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Gamepad2, Globe, MonitorUp } from "lucide-react";
+import { Cloud, FolderOpen, Gamepad2, Globe, MonitorUp, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { confirmsOnRight } from "../../lib/gamepad";
 import { formatBackendError, t, type Lang } from "../../lib/i18n";
@@ -282,6 +282,82 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
       >
         {t(lang, "set.addToSteam")}
       </button>
+    </div>
+
+    <div
+      className="sm:col-span-2 rounded-2xl p-4 space-y-2.5"
+      style={{
+        background: "var(--bg-canvas)",
+        border: "1px solid var(--border-subtle)",
+      }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-0.5 min-w-0">
+          <div className="text-xs font-bold flex items-center gap-1.5">
+            <Cloud className="w-4 h-4 text-[var(--info)]" />
+            <span>{t(lang, "set.saveSyncTitle")}</span>
+          </div>
+          <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+            {t(lang, "set.saveSyncDesc")}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-settings-pick-sync="true"
+            onClick={async () => {
+              sounds.tick();
+              const dir = await api.pickFolder(t(lang, "set.saveSyncPick"));
+              if (dir) setDraft({ ...draft, save_sync_dir: dir });
+            }}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            style={{
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border-strong)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>{t(lang, "set.saveSyncChoose")}</span>
+          </button>
+          {draft.save_sync_dir && (
+            <button
+              type="button"
+              onClick={() => {
+                sounds.back();
+                setDraft({ ...draft, save_sync_dir: null, save_sync_auto: false });
+              }}
+              aria-label={t(lang, "common.close")}
+              className="p-1.5 rounded-xl cursor-pointer hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+      <div
+        className="text-[11px] font-mono truncate px-3 py-1.5 rounded-xl"
+        style={{
+          background: "var(--bg-surface)",
+          color: draft.save_sync_dir ? "var(--text-primary)" : "var(--text-muted)",
+        }}
+      >
+        {draft.save_sync_dir || t(lang, "set.saveSyncNone")}
+      </div>
+      {draft.save_sync_dir && (
+        <label className="flex items-center justify-between text-xs font-semibold cursor-pointer pt-1">
+          <span>{t(lang, "set.saveSyncAuto")}</span>
+          <input
+            type="checkbox"
+            checked={Boolean(draft.save_sync_auto)}
+            onChange={(e) =>
+              setDraft({ ...draft, save_sync_auto: e.target.checked })
+            }
+            className="accent-[#FF6B4A] w-4 h-4"
+          />
+        </label>
+      )}
     </div>
   </section>
   );

@@ -26,6 +26,7 @@ mod nup;
 mod pads;
 mod recomp_setup;
 mod runtimes;
+mod save_sync;
 mod scanner;
 mod self_update;
 mod steam_shortcut;
@@ -214,6 +215,9 @@ pub fn run() {
             commands::saves::create_save_backup,
             commands::saves::restore_save_backup,
             commands::saves::delete_save_backup,
+            commands::saves::get_save_sync_status,
+            commands::saves::push_save_sync,
+            commands::saves::pull_save_sync,
             commands::saves::open_backups_folder,
             commands::updates::run_prepare_wizard,
             commands::updates::prepare_again,

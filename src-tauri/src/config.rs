@@ -183,6 +183,9 @@ pub fn default_config() -> MangoConfig {
         use_proton: true,
         proton_path: None,
         collections: Vec::new(),
+        save_sync_dir: None,
+        save_sync_auto: false,
+        custom_graphics_presets: Vec::new(),
     }
 }
 

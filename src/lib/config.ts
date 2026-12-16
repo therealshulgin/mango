@@ -24,6 +24,9 @@ export const DEFAULT_CONFIG: MangoConfig = {
   emulated_consoles: [],
   mango_auto_update: true,
   collections: [],
+  save_sync_dir: null,
+  save_sync_auto: false,
+  custom_graphics_presets: [],
   // Only config.json can tell a first launch
   setup_done: true,
 };

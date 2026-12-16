@@ -333,6 +333,24 @@ pub async fn launch_game_process(
             (pt, lp)
         };
         noting.abort();
+
+        // Optional BYO auto-push to shared save sync folder when the game closes cleanly
+        let sync_target = {
+            let cfg = lock_recover(&state.config);
+            cfg.save_sync_auto
+                .then(|| cfg.save_sync_dir.clone())
+                .flatten()
+                .filter(|s| !s.trim().is_empty())
+        };
+        if let Some(dir) = sync_target {
+            let game_for_sync = game.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Err(e) = crate::save_sync::push_game_saves(&game_for_sync, Path::new(&dir)) {
+                    eprintln!("[mango] auto save sync skipped for {}: {e}", game_for_sync.name);
+                }
+            })
+            .await;
+        }
         played::forget(&gid);
 
         let _ = app_clone.emit(

@@ -178,6 +178,80 @@ pub async fn delete_save_backup(
 }
 
 #[tauri::command]
+pub async fn get_save_sync_status(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<crate::models::SaveSyncStatus, String> {
+    let sync_dir = lock_recover(&state.config).save_sync_dir.clone();
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("GAME_NOT_FOUND")?
+    };
+    tokio::task::spawn_blocking(move || {
+        let root = sync_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(Path::new);
+        crate::save_sync::inspect_sync_status(&game, root)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn push_save_sync(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<crate::models::SaveSyncStatus, String> {
+    let sync_dir = lock_recover(&state.config)
+        .save_sync_dir
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("SYNC_DIR_NOT_SET")?;
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("GAME_NOT_FOUND")?
+    };
+    tokio::task::spawn_blocking(move || {
+        crate::save_sync::push_game_saves(&game, Path::new(&sync_dir))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn pull_save_sync(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<crate::models::SaveSyncStatus, String> {
+    let _op_guard = ensure_not_running_and_lock_op(&state, &game_id)?;
+    let sync_dir = lock_recover(&state.config)
+        .save_sync_dir
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("SYNC_DIR_NOT_SET")?;
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("GAME_NOT_FOUND")?
+    };
+    tokio::task::spawn_blocking(move || {
+        crate::save_sync::pull_game_saves(&game, Path::new(&sync_dir))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub fn open_backups_folder(state: State<AppState>, game_id: String) -> Result<(), String> {
     if !artwork::is_safe_game_id(&game_id) {
         return Err("INVALID_GAME_ID".into());

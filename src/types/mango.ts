@@ -68,6 +68,22 @@ export interface GameCollection {
   game_ids: string[];
 }
 
+export interface CustomGraphicsPreset {
+  id: string;
+  name: string;
+  graphics: GlobalGraphicsConfig;
+}
+
+export interface SaveSyncStatus {
+  configured: boolean;
+  remote_exists: boolean;
+  remote_updated_at?: string | null;
+  remote_size_bytes: number;
+  local_updated_at?: string | null;
+  remote_newer: boolean;
+  local_newer: boolean;
+}
+
 export interface MangoConfig {
   scan_dirs: string[];
   default_install_dir: string;
@@ -102,6 +118,12 @@ export interface MangoConfig {
   proton_path?: string | null;
   /** Switch-style custom library collections / groups. */
   collections?: GameCollection[];
+  /** Optional shared folder (Syncthing, OneDrive, NAS...) for BYO save sync. */
+  save_sync_dir?: string | null;
+  /** Automatically push saves to `save_sync_dir` when a game closes. */
+  save_sync_auto?: boolean;
+  /** User-saved custom global graphics profiles. */
+  custom_graphics_presets?: CustomGraphicsPreset[];
 }
 
 /** A newer Mango, found at start. */
