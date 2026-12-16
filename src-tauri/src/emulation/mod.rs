@@ -57,48 +57,90 @@ pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
 
 /// Live status of every supported emulator on this platform (installed, version, keys/firmware).
 pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
+    let cfg = crate::config::load_config();
     let mut out = Vec::new();
     for console in library::CONSOLES {
         let Some(pin) = engine_for(console.platform) else {
             continue;
         };
         let dir = engine::engine_dir(pin);
-        let installed = engine::is_installed(pin);
-        let (has_keys, has_firmware, cfg_path) = match console.platform {
-            "Switch 2" => {
-                let u = lichii::user_dir(&dir);
-                (
-                    Some(switch_ini::has_keys(&u)),
-                    Some(switch_ini::has_firmware(&u)),
-                    lichii::config_path(&dir),
-                )
-            }
-            "Switch" => {
-                let u = eden::user_dir(&dir);
-                (
-                    Some(switch_ini::has_keys(&u)),
-                    Some(switch_ini::has_firmware(&u)),
-                    eden::config_path(&dir),
-                )
-            }
-            "Wii U" => (None, None, cemu::data_dir(&dir).join("settings.xml")),
-            "GameCube" => (None, None, dolphin::user_dir(&dir).join("Config").join("Dolphin.ini")),
-            "N64" => (None, None, engine::config_path(pin)),
-            "SNES" => (None, None, ares::settings_path(&dir)),
-            _ => (None, None, dir),
+        let custom = match console.platform {
+            "Switch 2" => engine::resolve_custom_exe(cfg.emulator_settings.lichii.custom_exe.as_deref()),
+            "Switch" => engine::resolve_custom_exe(cfg.emulator_settings.eden.custom_exe.as_deref()),
+            _ => None,
         };
+        let installed = custom.is_some() || engine::is_installed(pin);
+        let version = if custom.is_some() {
+            "custom".to_string()
+        } else {
+            engine::installed_version(pin)
+        };
+        let (has_keys, has_firmware, keys_dir, firmware_dir, firmware_count, cfg_path) =
+            match console.platform {
+                "Switch 2" => {
+                    let u = custom_or_managed_switch_user(custom.as_deref(), &dir);
+                    (
+                        Some(switch_ini::has_keys(&u)),
+                        Some(switch_ini::has_firmware(&u)),
+                        Some(switch_ini::keys_dir(&u).to_string_lossy().into_owned()),
+                        Some(switch_ini::firmware_dir(&u).to_string_lossy().into_owned()),
+                        Some(switch_ini::firmware_count(&u)),
+                        u.join("config").join("qt-config.ini"),
+                    )
+                }
+                "Switch" => {
+                    let u = custom_or_managed_switch_user(custom.as_deref(), &dir);
+                    (
+                        Some(switch_ini::has_keys(&u)),
+                        Some(switch_ini::has_firmware(&u)),
+                        Some(switch_ini::keys_dir(&u).to_string_lossy().into_owned()),
+                        Some(switch_ini::firmware_dir(&u).to_string_lossy().into_owned()),
+                        Some(switch_ini::firmware_count(&u)),
+                        u.join("config").join("qt-config.ini"),
+                    )
+                }
+                "Wii U" => (None, None, None, None, None, cemu::data_dir(&dir).join("settings.xml")),
+                "GameCube" => (
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    dolphin::user_dir(&dir).join("Config").join("Dolphin.ini"),
+                ),
+                "N64" => (None, None, None, None, None, engine::config_path(pin)),
+                "SNES" => (None, None, None, None, None, ares::settings_path(&dir)),
+                _ => (None, None, None, None, None, dir),
+            };
         out.push(EmulatorStatus {
             console: console.platform.to_string(),
             engine_id: pin.id.to_string(),
             engine_name: pin.name.to_string(),
-            version: pin.version.to_string(),
+            version,
             installed,
             has_keys,
             has_firmware,
+            keys_dir,
+            firmware_dir,
+            firmware_count,
+            custom_exe: custom.map(|p| p.to_string_lossy().into_owned()),
             config_path: cfg_path.to_string_lossy().into_owned(),
         });
     }
     out
+}
+
+/// Resolves the portable `user/` folder for Lichii/Eden: uses `<custom_exe_dir>/user` if a custom
+/// executable is set and already carries a portable `user/` folder, otherwise uses Mango's managed
+/// `<engine_dir>/user`.
+pub(crate) fn custom_or_managed_switch_user(custom_exe: Option<&Path>, engine_dir: &Path) -> std::path::PathBuf {
+    if let Some(custom_dir) = custom_exe.and_then(Path::parent) {
+        let portable = custom_dir.join("user");
+        if portable.is_dir() {
+            return portable;
+        }
+    }
+    engine_dir.join("user")
 }
 
 /// Persists Mango's emulator settings immediately to the on-disk config files of every installed
@@ -119,46 +161,54 @@ pub async fn apply_settings_to_installed(
 
     // Switch 2 (Lichii)
     #[cfg(windows)]
-    if wants(library::SWITCH2.platform) && engine::is_installed(&engine::LICHII) {
-        let dir = engine::engine_dir(&engine::LICHII);
-        let user = lichii::user_dir(&dir);
-        switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
-        let cfg_file = lichii::config_path(&dir);
-        let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
-        let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
-        let pads = probe_sdl_pads_if_available().await;
-        lichii::apply_to_ini(
-            &mut ini,
-            &config.emulator_settings.lichii,
-            &config.global_graphics,
-            &config.language,
-            &plugged,
-            &pads,
-        );
-        write_atomic(&cfg_file, ini.render().as_bytes())?;
-        updated.push(library::SWITCH2.platform.to_string());
+    if wants(library::SWITCH2.platform) {
+        let custom = engine::resolve_custom_exe(config.emulator_settings.lichii.custom_exe.as_deref());
+        if custom.is_some() || engine::is_installed(&engine::LICHII) {
+            let dir = engine::engine_dir(&engine::LICHII);
+            let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
+            switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
+            let cfg_file = user.join("config").join("qt-config.ini");
+            let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
+            let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+            let pads = probe_sdl_pads_if_available().await;
+            lichii::apply_to_ini(
+                &mut ini,
+                &config.emulator_settings.lichii,
+                &config.global_graphics,
+                &config.language,
+                &plugged,
+                &pads,
+            );
+            switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+            write_atomic(&cfg_file, ini.render().as_bytes())?;
+            updated.push(library::SWITCH2.platform.to_string());
+        }
     }
 
     // Switch 1 (Eden)
     #[cfg(windows)]
-    if wants(library::SWITCH.platform) && engine::is_installed(&engine::EDEN) {
-        let dir = engine::engine_dir(&engine::EDEN);
-        let user = eden::user_dir(&dir);
-        switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
-        let cfg_file = eden::config_path(&dir);
-        let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
-        let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
-        let pads = probe_sdl_pads_if_available().await;
-        eden::apply_to_ini(
-            &mut ini,
-            &config.emulator_settings.eden,
-            &config.global_graphics,
-            &config.language,
-            &plugged,
-            &pads,
-        );
-        write_atomic(&cfg_file, ini.render().as_bytes())?;
-        updated.push(library::SWITCH.platform.to_string());
+    if wants(library::SWITCH.platform) {
+        let custom = engine::resolve_custom_exe(config.emulator_settings.eden.custom_exe.as_deref());
+        if custom.is_some() || engine::is_installed(&engine::EDEN) {
+            let dir = engine::engine_dir(&engine::EDEN);
+            let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
+            switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
+            let cfg_file = user.join("config").join("qt-config.ini");
+            let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
+            let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
+            let pads = probe_sdl_pads_if_available().await;
+            eden::apply_to_ini(
+                &mut ini,
+                &config.emulator_settings.eden,
+                &config.global_graphics,
+                &config.language,
+                &plugged,
+                &pads,
+            );
+            switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+            write_atomic(&cfg_file, ini.render().as_bytes())?;
+            updated.push(library::SWITCH.platform.to_string());
+        }
     }
 
     // Wii U (Cemu)
@@ -527,25 +577,37 @@ async fn prepare_switch(
     global: &GlobalGraphicsConfig,
 ) -> Result<GameEntry, String> {
     let pin = &engine::EDEN;
-    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    let custom = engine::resolve_custom_exe(cfg.custom_exe.as_deref());
+    let exe = match &custom {
+        Some(path) => path.clone(),
+        None => engine::ensure_installed(app, &game.id, &game.name, pin).await?,
+    };
     let dir = engine::engine_dir(pin);
-    let user = eden::user_dir(&dir);
+    let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
     std::fs::create_dir_all(user.join("config"))
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
     switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
 
-    let cfg_file = eden::config_path(&dir);
+    let cfg_file = user.join("config").join("qt-config.ini");
     let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     let pads = probe_sdl_pads_if_available().await;
     eden::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
+    switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
     write_atomic(&cfg_file, ini.render().as_bytes())?;
 
     let fullscreen = eden::is_fullscreen(cfg, global);
     game.exe_path = exe.to_string_lossy().into_owned();
     game.launch_args = eden::launch_args(&rom.path, fullscreen);
     game.launch_env.clear();
-    game.saves_dir = Some(eden::saves_dir(&dir, &rom.game_code).to_string_lossy().into_owned());
+    game.saves_dir = Some(
+        user.join("nand")
+            .join("user")
+            .join("save")
+            .join("0000000000000000")
+            .to_string_lossy()
+            .into_owned(),
+    );
     if !rom.game_code.is_empty() {
         game.mods_dir = Some(user.join("load").join(&rom.game_code).to_string_lossy().into_owned());
     }
@@ -565,25 +627,37 @@ async fn prepare_switch2(
     global: &GlobalGraphicsConfig,
 ) -> Result<GameEntry, String> {
     let pin = &engine::LICHII;
-    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    let custom = engine::resolve_custom_exe(cfg.custom_exe.as_deref());
+    let exe = match &custom {
+        Some(path) => path.clone(),
+        None => engine::ensure_installed(app, &game.id, &game.name, pin).await?,
+    };
     let dir = engine::engine_dir(pin);
-    let user = lichii::user_dir(&dir);
+    let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
     std::fs::create_dir_all(user.join("config"))
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
     switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
 
-    let cfg_file = lichii::config_path(&dir);
+    let cfg_file = user.join("config").join("qt-config.ini");
     let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     let pads = probe_sdl_pads_if_available().await;
     lichii::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
+    switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
     write_atomic(&cfg_file, ini.render().as_bytes())?;
 
     let fullscreen = lichii::is_fullscreen(cfg, global);
     game.exe_path = exe.to_string_lossy().into_owned();
     game.launch_args = lichii::launch_args(&rom.path, fullscreen);
     game.launch_env = lichii::launch_env(cfg);
-    game.saves_dir = Some(lichii::saves_dir(&dir, &rom.game_code).to_string_lossy().into_owned());
+    game.saves_dir = Some(
+        user.join("nand")
+            .join("user")
+            .join("save")
+            .join("0000000000000000")
+            .to_string_lossy()
+            .into_owned(),
+    );
     if !rom.game_code.is_empty() {
         game.mods_dir = Some(user.join("load").join(&rom.game_code).to_string_lossy().into_owned());
     }

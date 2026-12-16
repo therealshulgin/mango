@@ -19,7 +19,7 @@ use tokio::process::Command;
 
 mod names;
 mod release;
-mod pages;
+pub(crate) mod pages;
 mod files;
 #[cfg(not(windows))]
 mod linux_release;

@@ -18,6 +18,12 @@ export interface RomRef {
   sha256?: string | null;
   /** The further discs of a game in several. */
   discs?: string[];
+  /** Grouped Switch update packages found alongside this base game. */
+  updates?: string[];
+  /** Grouped Switch DLC packages found alongside this base game. */
+  dlcs?: string[];
+  /** Highest patch/update version detected (e.g. "v131072"). */
+  patch_version?: string | null;
 }
 
 export interface GlobalGraphicsConfig {
@@ -544,6 +550,7 @@ export interface LichiiSettings {
   volume: number;
   vibration_enabled: boolean;
   motion_enabled: boolean;
+  custom_exe?: string | null;
 }
 
 export interface EdenSettings {
@@ -584,6 +591,7 @@ export interface EdenSettings {
   volume: number;
   vibration_enabled: boolean;
   motion_enabled: boolean;
+  custom_exe?: string | null;
 }
 
 export interface CemuSettings {
@@ -682,5 +690,18 @@ export interface EmulatorStatus {
   installed: boolean;
   has_keys?: boolean | null;
   has_firmware?: boolean | null;
+  keys_dir?: string | null;
+  firmware_dir?: string | null;
+  firmware_count?: number | null;
+  custom_exe?: string | null;
   config_path: string;
+}
+
+export interface LichiiReleaseInfo {
+  current: string;
+  latest: string;
+  has_update: boolean;
+  release_url: string;
+  asset_name?: string | null;
+  download_url?: string | null;
 }

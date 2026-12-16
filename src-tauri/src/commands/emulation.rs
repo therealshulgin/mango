@@ -2,7 +2,7 @@
 
 use crate::guards::lock_recover;
 use crate::launcher::AppState;
-use crate::models::{EmulatorSettingsConfig, EmulatorStatus, GameEntry};
+use crate::models::{EmulatorSettingsConfig, EmulatorStatus, GameEntry, LichiiReleaseInfo};
 use crate::{config, emulation};
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -81,22 +81,74 @@ pub fn set_game_emulator_overrides(
 /// from configured dump folders and existing emulator installations, then returns refreshed statuses.
 #[tauri::command]
 pub async fn sync_switch_keys(state: State<'_, AppState>) -> Result<Vec<EmulatorStatus>, String> {
-    let dump_dirs = lock_recover(&state.config).dump_dirs.clone();
+    let cfg = lock_recover(&state.config).clone();
     tokio::task::spawn_blocking(move || {
-        #[cfg(windows)]
-        {
-            for (pin, prefer) in [(&emulation::engine::LICHII, "lichii"), (&emulation::engine::EDEN, "eden")] {
-                let dir = emulation::engine::engine_dir(pin);
-                if dir.is_dir() {
-                    let user = dir.join("user");
-                    emulation::switch_ini::sync_keys_and_firmware(&user, &dump_dirs, prefer);
-                }
+        for (pin, custom_raw, prefer) in [
+            (
+                &emulation::engine::LICHII,
+                cfg.emulator_settings.lichii.custom_exe.as_deref(),
+                "lichii",
+            ),
+            (
+                &emulation::engine::EDEN,
+                cfg.emulator_settings.eden.custom_exe.as_deref(),
+                "eden",
+            ),
+        ] {
+            let dir = emulation::engine::engine_dir(pin);
+            let custom = emulation::engine::resolve_custom_exe(custom_raw);
+            if custom.is_some() || dir.is_dir() {
+                let user = emulation::custom_or_managed_switch_user(custom.as_deref(), &dir);
+                emulation::switch_ini::sync_keys_and_firmware(&user, &cfg.dump_dirs, prefer);
             }
         }
-        #[cfg(not(windows))]
-        let _ = dump_dirs;
         emulation::list_emulator_statuses()
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// Checks `zortos293/Lichii` public GitHub releases for a newer Switch 2 build.
+#[tauri::command]
+pub async fn check_lichii_update() -> Result<LichiiReleaseInfo, String> {
+    emulation::engine::check_lichii_latest().await
+}
+
+/// Downloads and installs the latest Lichii build from GitHub, preserving `user/` saves/keys/firmware.
+#[tauri::command]
+pub async fn update_lichii_engine(app: AppHandle) -> Result<LichiiReleaseInfo, String> {
+    emulation::engine::update_lichii_latest(&app).await
+}
+
+/// Creates (if missing) and opens the Switch keys or firmware folder for `console` in the system file manager.
+#[tauri::command]
+pub fn open_emulator_folder(
+    state: State<AppState>,
+    console: String,
+    kind: String,
+) -> Result<(), String> {
+    let cfg = lock_recover(&state.config);
+    let (pin, custom_raw) = match console.as_str() {
+        "Switch 2" => (
+            &emulation::engine::LICHII,
+            cfg.emulator_settings.lichii.custom_exe.as_deref(),
+        ),
+        "Switch" => (
+            &emulation::engine::EDEN,
+            cfg.emulator_settings.eden.custom_exe.as_deref(),
+        ),
+        _ => return Err(format!("EMU_ENGINE_FAILED|{console}")),
+    };
+    let dir = emulation::engine::engine_dir(pin);
+    let custom = emulation::engine::resolve_custom_exe(custom_raw);
+    let user = emulation::custom_or_managed_switch_user(custom.as_deref(), &dir);
+    let target = match kind.as_str() {
+        "keys" => emulation::switch_ini::keys_dir(&user),
+        "firmware" => emulation::switch_ini::firmware_dir(&user),
+        _ => user,
+    };
+    std::fs::create_dir_all(&target)
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", target.display(), e))?;
+    crate::system::open_folder(&target)
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", target.display(), e))
 }

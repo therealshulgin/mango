@@ -152,6 +152,7 @@ fn live_verify_1_lichii_build_650_honors_all_mango_settings() {
         volume: 85,
         vibration_enabled: false,
         motion_enabled: false,
+        custom_exe: None,
     };
 
     let cfg_path = lichii::config_path(&dir);
@@ -298,6 +299,7 @@ fn live_verify_2_eden_v021_honors_all_mango_settings() {
         volume: 65,
         vibration_enabled: false,
         motion_enabled: false,
+        custom_exe: None,
     };
 
     let cfg_path = eden::config_path(&dir);

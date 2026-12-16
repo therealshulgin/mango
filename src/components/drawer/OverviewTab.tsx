@@ -186,6 +186,66 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       </div>
     </div>
 
+    {/* Grouped Switch updates / DLC summary */}
+    {game.rom &&
+      ((game.rom.updates?.length ?? 0) > 0 ||
+        (game.rom.dlcs?.length ?? 0) > 0 ||
+        Boolean(game.rom.patch_version)) && (
+        <div
+          className="rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2"
+          style={{
+            background: "var(--bg-canvas)",
+            border: "1px solid var(--border-subtle)",
+          }}
+        >
+          <span
+            className="text-[11px] font-semibold"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {t(lang, "drawer.switchContent")}
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {game.rom.patch_version && (
+              <span
+                className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold"
+                style={{
+                  background: "rgba(34,197,94,0.14)",
+                  color: "var(--success)",
+                }}
+              >
+                {game.rom.patch_version}
+              </span>
+            )}
+            {(game.rom.updates?.length ?? 0) > 0 && (
+              <span
+                className="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                {t(lang, "drawer.switchUpdates", {
+                  count: game.rom.updates!.length,
+                })}
+              </span>
+            )}
+            {(game.rom.dlcs?.length ?? 0) > 0 && (
+              <span
+                className="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                {t(lang, "drawer.switchDlcs", {
+                  count: game.rom.dlcs!.length,
+                })}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
     {/* Update status card */}
     {updateInfo && (
       <UpdateCard

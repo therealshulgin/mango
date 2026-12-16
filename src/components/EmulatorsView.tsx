@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Download,
+  FolderOpen,
   KeyRound,
   Loader2,
   Minus,
@@ -11,8 +12,10 @@ import {
   RotateCcw,
   Save,
   ShieldAlert,
+  X,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { PROGRAM_EXTENSIONS } from "../lib/system";
 import {
   DEFAULT_EMULATOR_SETTINGS,
   EMULATOR_SCHEMA,
@@ -31,7 +34,11 @@ import {
   type Platform,
 } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
-import type { EmulatorSettingsConfig, EmulatorStatus } from "../types/mango";
+import type {
+  EmulatorSettingsConfig,
+  EmulatorStatus,
+  LichiiReleaseInfo,
+} from "../types/mango";
 
 interface EmulatorsViewProps {
   lang: Lang;
@@ -62,6 +69,7 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
       : platforms[0] ?? "N64"
   );
   const [statuses, setStatuses] = useState<EmulatorStatus[]>([]);
+  const [lichiiRelease, setLichiiRelease] = useState<LichiiReleaseInfo | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -155,6 +163,75 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
     } finally {
       setBusyAction(null);
     }
+  };
+
+  const handleCheckLichii = async () => {
+    sounds.tick();
+    setBusyAction("check-lichii");
+    try {
+      const info = await api.checkLichiiUpdate();
+      setLichiiRelease(info);
+      if (!info.has_update) {
+        onToast(
+          t(lang, "emu.buildUpToDate", {
+            engine: "Lichii",
+            version: info.current,
+          })
+        );
+      }
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleUpdateLichii = async () => {
+    sounds.confirm();
+    setBusyAction("update-lichii");
+    try {
+      const info = await api.updateLichiiEngine();
+      setLichiiRelease(info);
+      loadStatuses();
+      await onSaveSettings(normalized, "Switch 2");
+      onToast(
+        t(lang, "emu.buildUpdated", {
+          engine: "Lichii",
+          version: info.latest,
+        })
+      );
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleOpenFolder = async (kind: "keys" | "firmware") => {
+    sounds.tick();
+    try {
+      await api.openEmulatorFolder(selected, kind);
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    }
+  };
+
+  const handlePickCustomExe = async () => {
+    sounds.tick();
+    const engineName = EMULATION_ENGINES[selected] ?? selected;
+    const picked = await api.pickFile(
+      t(lang, "emu.customExeTitle", { engine: engineName }),
+      PROGRAM_EXTENSIONS
+    );
+    if (!picked) return;
+    await updateField("custom_exe", picked);
+    loadStatuses();
+  };
+
+  const handleClearCustomExe = async () => {
+    sounds.back();
+    await updateField("custom_exe", null);
+    loadStatuses();
   };
 
   const renderField = (field: EmuSettingField) => {
@@ -504,7 +581,9 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
                   }
                 >
                   {status.has_firmware
-                    ? t(lang, "emu.firmwareReady")
+                    ? `${t(lang, "emu.firmwareReady")}${
+                        status.firmware_count ? ` (${status.firmware_count})` : ""
+                      }`
                     : t(lang, "emu.firmwareMissing")}
                 </span>
               </>
@@ -532,24 +611,94 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
               <span>{t(lang, "emu.installEngine")}</span>
             </button>
           )}
+          {selected === "Switch 2" && status?.installed && !status.custom_exe && (
+            lichiiRelease?.has_update ? (
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={handleUpdateLichii}
+                className="px-3.5 py-2 rounded-2xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{ background: "var(--accent-gradient)" }}
+              >
+                {busyAction === "update-lichii" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {t(lang, "emu.updateBuild", { version: lichiiRelease.latest })}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={handleCheckLichii}
+                className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                {busyAction === "check-lichii" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>{t(lang, "emu.checkBuild")}</span>
+              </button>
+            )
+          )}
           {isSwitch && status?.installed && (
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={handleSyncKeys}
-              className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border-subtle)",
-              }}
-            >
-              {busyAction === "keys" ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="w-3.5 h-3.5" />
+            <>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={handleSyncKeys}
+                className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                {busyAction === "keys" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <KeyRound className="w-3.5 h-3.5" />
+                )}
+                <span>{t(lang, "emu.syncKeys")}</span>
+              </button>
+              {!status.has_keys && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenFolder("keys")}
+                  className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  style={{
+                    background: "rgba(245,158,11,0.14)",
+                    color: "var(--warning)",
+                    border: "1px solid rgba(245,158,11,0.35)",
+                  }}
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>{t(lang, "emu.openKeysFolder")}</span>
+                </button>
               )}
-              <span>{t(lang, "emu.syncKeys")}</span>
-            </button>
+              {!status.has_firmware && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenFolder("firmware")}
+                  className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  style={{
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>{t(lang, "emu.openFirmwareFolder")}</span>
+                </button>
+              )}
+            </>
           )}
           <button
             type="button"
@@ -576,6 +725,58 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Optional custom executable picker for Switch 1 (Eden) / Switch 2 (Lichii) */}
+      {isSwitch && (
+        <div
+          className="rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          style={{
+            background: "var(--bg-canvas)",
+            border: "1px solid var(--border-subtle)",
+          }}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold">{t(lang, "emu.customExeLabel")}</div>
+            <div
+              className="text-[11px] font-mono truncate mt-0.5"
+              style={{ color: "var(--text-muted)" }}
+            >
+              {typeof current.custom_exe === "string" && current.custom_exe
+                ? current.custom_exe
+                : t(lang, "emu.customExePlaceholder")}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handlePickCustomExe}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>{t(lang, "emu.customExePick")}</span>
+            </button>
+            {typeof current.custom_exe === "string" && current.custom_exe && (
+              <button
+                type="button"
+                onClick={handleClearCustomExe}
+                title={t(lang, "emu.customExeClear")}
+                className="p-1.5 rounded-xl cursor-pointer"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Grouped emulator option cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

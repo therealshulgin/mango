@@ -167,7 +167,30 @@ pub(crate) fn wiiu_games(dump_dirs: &[String]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Decoded Switch 1 / Switch 2 dump identity.
+/// Role of a Switch 1 / Switch 2 dump file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SwitchDumpKind {
+    Base,
+    Update,
+    Dlc,
+}
+
+/// Decoded Switch 1 / Switch 2 dump identity, including standalone updates and DLCs so Mango can
+/// group them onto their base game instead of creating duplicate tiles or dropping them silently.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SwitchDumpInfo {
+    /// 1 for Switch 1 (Eden), 2 for Switch 2 (Lichii).
+    pub generation: u8,
+    pub kind: SwitchDumpKind,
+    /// File's primary title ID (0 when unknown, e.g. bare `.xci` without ID in name).
+    pub title_id: u64,
+    /// Shared family ID (`title_id & !0x1FFF`) linking base games, updates (`...800`), and DLCs.
+    pub base_id: u64,
+    /// Highest numeric patch version found in metadata or filename (`v65536`, `v131072`, ...).
+    pub version: Option<u32>,
+}
+
+/// Decoded Switch 1 / Switch 2 base dump identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SwitchDump {
     /// 1 for Switch 1 (Eden), 2 for Switch 2 (Lichii).
@@ -205,49 +228,121 @@ fn is_base_program_id(id: u64) -> bool {
     (id & 0x1FFF) < 0x800
 }
 
-fn looks_like_update_or_dlc_name(path: &Path) -> bool {
+fn looks_like_update_name(path: &Path) -> bool {
     let lower = path
         .file_name()
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    lower.contains("[upd]") || lower.contains("[dlc]") || lower.contains("update only")
+    lower.contains("[upd]") || lower.contains("[update]") || lower.contains("update only")
 }
 
-/// Reads a Switch 1 or Switch 2 dump cheaply (no keys needed) and classifies its generation and
-/// base title ID. Returns `None` for standalone updates, standalone DLCs, or invalid files.
-pub(crate) fn read_switch_dump(path: &Path) -> Option<SwitchDump> {
+fn looks_like_dlc_name(path: &Path) -> bool {
+    let lower = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    lower.contains("[dlc]") || lower.contains("(dlc)")
+}
+
+fn classify_title_ids(ids: &[u64], path: &Path, version: Option<u32>) -> SwitchDumpInfo {
+    if let Some(&base) = ids.iter().find(|&&id| is_base_program_id(id)) {
+        let generation = if (base >> 56) == 0x04 { 2 } else { 1 };
+        return SwitchDumpInfo {
+            generation,
+            kind: SwitchDumpKind::Base,
+            title_id: base,
+            base_id: family(base),
+            version,
+        };
+    }
+    if let Some(&upd) = ids.iter().find(|&&id| (id & 0x1FFF) == 0x800) {
+        let generation = if (upd >> 56) == 0x04 { 2 } else { 1 };
+        return SwitchDumpInfo {
+            generation,
+            kind: SwitchDumpKind::Update,
+            title_id: upd,
+            base_id: family(upd),
+            version: version.or_else(|| version_in_name(&path.to_string_lossy())),
+        };
+    }
+    let dlc = ids[0];
+    let generation = if (dlc >> 56) == 0x04 { 2 } else { 1 };
+    SwitchDumpInfo {
+        generation,
+        kind: SwitchDumpKind::Dlc,
+        title_id: dlc,
+        base_id: family(dlc),
+        version,
+    }
+}
+
+/// Reads a Switch 1 or Switch 2 dump cheaply (no keys needed) and classifies whether it is a base
+/// game, an update patch, or a DLC add-on, together with its family ID and optional patch version.
+pub(crate) fn classify_switch_dump(path: &Path) -> Option<SwitchDumpInfo> {
+    let name_text = path.to_string_lossy();
+    let name_ver = version_in_name(&name_text);
+
     if path.is_dir() {
         let id = npdm_program_id(path)?;
-        if !is_base_program_id(id) {
-            return None;
-        }
+        let kind = if is_base_program_id(id) {
+            SwitchDumpKind::Base
+        } else if (id & 0x1FFF) == 0x800 {
+            SwitchDumpKind::Update
+        } else {
+            SwitchDumpKind::Dlc
+        };
         let generation = if (id >> 56) == 0x04 { 2 } else { 1 };
-        return Some(SwitchDump { generation, title_id: id });
+        return Some(SwitchDumpInfo {
+            generation,
+            kind,
+            title_id: id,
+            base_id: family(id),
+            version: name_ver,
+        });
     }
 
     let ext = path
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    let name_text = path.to_string_lossy();
 
     match ext.as_str() {
         "nup" => {
             let rows = nup_titles(path)?;
+            if rows.is_empty() {
+                return None;
+            }
+            let nup_ver = crate::nup::titles(path)
+                .into_iter()
+                .flatten()
+                .map(|t| t.version)
+                .filter(|&v| v > 0)
+                .max()
+                .or(name_ver);
             // Prefer a program row with a base/Switch 2 Edition ID (< 0x800)
-            let base = rows
+            if let Some((id, _)) = rows
                 .iter()
                 .find(|(id, has_code)| *has_code && is_base_program_id(*id))
                 .or_else(|| rows.iter().find(|(_, has_code)| *has_code))
-                .map(|(id, _)| if is_base_program_id(*id) { *id } else { family(*id) })?;
-            let generation = if rows.iter().any(|(id, has_code)| *has_code && (*id >> 56) == 0x04)
-                || (base >> 56) == 0x04
             {
-                2
-            } else {
-                1
-            };
-            Some(SwitchDump { generation, title_id: base })
+                let base = if is_base_program_id(*id) { *id } else { family(*id) };
+                let generation = if rows.iter().any(|(r, has_code)| *has_code && (*r >> 56) == 0x04)
+                    || (base >> 56) == 0x04
+                {
+                    2
+                } else {
+                    1
+                };
+                return Some(SwitchDumpInfo {
+                    generation,
+                    kind: SwitchDumpKind::Base,
+                    title_id: base,
+                    base_id: family(base),
+                    version: nup_ver,
+                });
+            }
+            let ids: Vec<u64> = rows.into_iter().map(|(id, _)| id).collect();
+            Some(classify_title_ids(&ids, path, nup_ver))
         }
         "nsp" | "nsz" => {
             let head = read_prefix(path, 4)?;
@@ -258,15 +353,35 @@ pub(crate) fn read_switch_dump(path: &Path) -> Option<SwitchDump> {
             if ids.is_empty() {
                 ids = ids_in_name(&name_text);
             }
+            let ver = nsp_cnmt_version(path).or(name_ver);
             if !ids.is_empty() {
-                let base = ids.iter().copied().find(|&id| is_base_program_id(id))?;
-                let generation = if (base >> 56) == 0x04 { 2 } else { 1 };
-                return Some(SwitchDump { generation, title_id: base });
+                return Some(classify_title_ids(&ids, path, ver));
             }
-            if looks_like_update_or_dlc_name(path) {
-                return None;
+            if looks_like_update_name(path) {
+                return Some(SwitchDumpInfo {
+                    generation: 1,
+                    kind: SwitchDumpKind::Update,
+                    title_id: 0,
+                    base_id: 0,
+                    version: ver,
+                });
             }
-            Some(SwitchDump { generation: 1, title_id: 0 })
+            if looks_like_dlc_name(path) {
+                return Some(SwitchDumpInfo {
+                    generation: 1,
+                    kind: SwitchDumpKind::Dlc,
+                    title_id: 0,
+                    base_id: 0,
+                    version: ver,
+                });
+            }
+            Some(SwitchDumpInfo {
+                generation: 1,
+                kind: SwitchDumpKind::Base,
+                title_id: 0,
+                base_id: 0,
+                version: ver,
+            })
         }
         "xci" | "xcz" => {
             let head = read_prefix(path, 0x104)?;
@@ -277,14 +392,33 @@ pub(crate) fn read_switch_dump(path: &Path) -> Option<SwitchDump> {
             }
             let ids = ids_in_name(&name_text);
             if !ids.is_empty() {
-                let base = ids.iter().copied().find(|&id| is_base_program_id(id))?;
-                let generation = if (base >> 56) == 0x04 { 2 } else { 1 };
-                return Some(SwitchDump { generation, title_id: base });
+                return Some(classify_title_ids(&ids, path, name_ver));
             }
-            if looks_like_update_or_dlc_name(path) {
-                return None;
+            if looks_like_update_name(path) {
+                return Some(SwitchDumpInfo {
+                    generation: 1,
+                    kind: SwitchDumpKind::Update,
+                    title_id: 0,
+                    base_id: 0,
+                    version: name_ver,
+                });
             }
-            Some(SwitchDump { generation: 1, title_id: 0 })
+            if looks_like_dlc_name(path) {
+                return Some(SwitchDumpInfo {
+                    generation: 1,
+                    kind: SwitchDumpKind::Dlc,
+                    title_id: 0,
+                    base_id: 0,
+                    version: name_ver,
+                });
+            }
+            Some(SwitchDumpInfo {
+                generation: 1,
+                kind: SwitchDumpKind::Base,
+                title_id: 0,
+                base_id: 0,
+                version: name_ver,
+            })
         }
         "nx" => {
             let head = read_prefix(path, 4)?;
@@ -292,14 +426,47 @@ pub(crate) fn read_switch_dump(path: &Path) -> Option<SwitchDump> {
                 return None;
             }
             let ids = ids_in_name(&name_text);
-            if let Some(base) = ids.into_iter().find(|&id| is_base_program_id(id)) {
-                let generation = if (base >> 56) == 0x04 { 2 } else { 1 };
-                return Some(SwitchDump { generation, title_id: base });
+            if !ids.is_empty() {
+                return Some(classify_title_ids(&ids, path, name_ver));
             }
-            Some(SwitchDump { generation: 2, title_id: 0 })
+            if looks_like_update_name(path) {
+                return Some(SwitchDumpInfo {
+                    generation: 2,
+                    kind: SwitchDumpKind::Update,
+                    title_id: 0,
+                    base_id: 0,
+                    version: name_ver,
+                });
+            }
+            if looks_like_dlc_name(path) {
+                return Some(SwitchDumpInfo {
+                    generation: 2,
+                    kind: SwitchDumpKind::Dlc,
+                    title_id: 0,
+                    base_id: 0,
+                    version: name_ver,
+                });
+            }
+            Some(SwitchDumpInfo {
+                generation: 2,
+                kind: SwitchDumpKind::Base,
+                title_id: 0,
+                base_id: 0,
+                version: name_ver,
+            })
         }
         _ => None,
     }
+}
+
+/// Reads a Switch 1 or Switch 2 base dump cheaply (no keys needed). Returns `None` for standalone
+/// updates, standalone DLCs, or invalid files.
+pub(crate) fn read_switch_dump(path: &Path) -> Option<SwitchDump> {
+    let info = classify_switch_dump(path)?;
+    (info.kind == SwitchDumpKind::Base).then_some(SwitchDump {
+        generation: info.generation,
+        title_id: info.title_id,
+    })
 }
 
 /// An N64 ROM's bytes in the .z64 byte order, or `None` when they are not an N64 ROM's.

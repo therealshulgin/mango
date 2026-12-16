@@ -377,6 +377,7 @@ mod tests {
             volume: 65,
             vibration_enabled: false,
             motion_enabled: false,
+            custom_exe: None,
         };
         let mut ini = QtIni::default();
         apply_to_ini(&mut ini, &s, &GlobalGraphicsConfig::default(), "fr", &[], &[]);

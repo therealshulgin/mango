@@ -212,6 +212,15 @@ pub struct RomRef {
     /// The further discs of a game in several, in their order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub discs: Vec<String>,
+    /// Grouped Switch update packages (`...800`) found alongside this base game.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub updates: Vec<String>,
+    /// Grouped Switch DLC packages (`...1xxx`) found alongside this base game.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dlcs: Vec<String>,
+    /// Highest patch/update version detected for this ROM (e.g. "v131072").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch_version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -868,6 +877,9 @@ pub struct LichiiSettings {
     pub volume: u8,
     pub vibration_enabled: bool,
     pub motion_enabled: bool,
+    /// Optional user-selected Lichii executable overriding Mango's managed build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_exe: Option<String>,
 }
 
 impl Default for LichiiSettings {
@@ -930,6 +942,7 @@ impl Default for LichiiSettings {
             volume: 100,
             vibration_enabled: true,
             motion_enabled: true,
+            custom_exe: None,
         }
     }
 }
@@ -1002,6 +1015,9 @@ pub struct EdenSettings {
     pub volume: u8,
     pub vibration_enabled: bool,
     pub motion_enabled: bool,
+    /// Optional user-selected Eden executable overriding Mango's managed build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_exe: Option<String>,
 }
 
 impl Default for EdenSettings {
@@ -1044,6 +1060,7 @@ impl Default for EdenSettings {
             volume: 100,
             vibration_enabled: true,
             motion_enabled: true,
+            custom_exe: None,
         }
     }
 }
@@ -1295,5 +1312,24 @@ pub struct EmulatorStatus {
     pub installed: bool,
     pub has_keys: Option<bool>,
     pub has_firmware: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firmware_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firmware_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_exe: Option<String>,
     pub config_path: String,
+}
+
+/// Result of checking Lichii's public GitHub releases for a newer build.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LichiiReleaseInfo {
+    pub current: String,
+    pub latest: String,
+    pub has_update: bool,
+    pub release_url: String,
+    pub asset_name: Option<String>,
+    pub download_url: Option<String>,
 }

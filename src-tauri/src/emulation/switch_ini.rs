@@ -627,23 +627,58 @@ pub fn has_keys(user_dir: &Path) -> bool {
     user_dir.join("keys").join("prod.keys").is_file()
 }
 
-/// Checks whether at least one firmware `.nca` is registered in `<user_dir>/nand/system/Contents/registered/`.
-pub fn has_firmware(user_dir: &Path) -> bool {
-    let dir = user_dir
+/// Folder where Switch decryption keys live (`<user_dir>/keys`).
+pub fn keys_dir(user_dir: &Path) -> PathBuf {
+    user_dir.join("keys")
+}
+
+/// Folder where Switch registered firmware NCAs live (`<user_dir>/nand/system/Contents/registered`).
+pub fn firmware_dir(user_dir: &Path) -> PathBuf {
+    user_dir
         .join("nand")
         .join("system")
         .join("Contents")
-        .join("registered");
-    fs::read_dir(dir)
+        .join("registered")
+}
+
+/// Counts registered firmware entries (`.nca` files or subdirectories) in `<user_dir>/nand/system/Contents/registered/`.
+pub fn firmware_count(user_dir: &Path) -> usize {
+    fs::read_dir(firmware_dir(user_dir))
         .ok()
-        .is_some_and(|mut entries| entries.any(|e| e.is_ok()))
+        .map(|entries| entries.flatten().count())
+        .unwrap_or(0)
+}
+
+/// Checks whether at least one firmware `.nca` is registered in `<user_dir>/nand/system/Contents/registered/`.
+pub fn has_firmware(user_dir: &Path) -> bool {
+    firmware_count(user_dir) > 0
+}
+
+/// Registers configured dump folders in `[UI]` `Paths\gamedirs` so Eden/Lichii see base games,
+/// updates, and DLCs without extra setup.
+pub fn write_game_dirs(ini: &mut QtIni, dump_dirs: &[String]) {
+    let valid: Vec<&str> = dump_dirs
+        .iter()
+        .map(String::as_str)
+        .filter(|d| !d.trim().is_empty() && Path::new(d).is_dir())
+        .collect();
+    if valid.is_empty() {
+        return;
+    }
+    ini.set_raw("UI", "Paths\\gamedirs\\size", &valid.len().to_string());
+    for (idx, dir) in valid.iter().enumerate() {
+        let slot = idx + 1;
+        ini.set_raw("UI", &format!("Paths\\gamedirs\\{slot}\\deep_scan"), "true");
+        ini.set_raw("UI", &format!("Paths\\gamedirs\\{slot}\\expanded"), "true");
+        ini.set_raw("UI", &format!("Paths\\gamedirs\\{slot}\\path"), dir);
+    }
 }
 
 /// Auto-syncs missing Switch keys (`prod.keys`, `title.keys`, `console.keys`, `key_retail.bin`)
-/// and firmware NCAs into `<user_dir>` from `dump_dirs` or existing emulator installs in AppData.
-/// Never overwrites existing files in `<user_dir>`.
+/// and firmware NCAs into `<user_dir>` from `dump_dirs` (recursively, including firmware `.zip`
+/// archives) or existing emulator installs in AppData. Never overwrites existing files.
 pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appdata_dir: &str) {
-    let dest_keys = user_dir.join("keys");
+    let dest_keys = keys_dir(user_dir);
     let _ = fs::create_dir_all(&dest_keys);
 
     let key_files = ["prod.keys", "title.keys", "console.keys", "key_retail.bin"];
@@ -675,29 +710,46 @@ pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appd
         }
     }
 
+    // Collect nested key files in dump_dirs (bounded depth/entry walk) if any key is still missing
+    let mut nested_keys: HashMap<String, PathBuf> = HashMap::new();
     for name in key_files {
         let target = dest_keys.join(name);
         if target.is_file() {
             continue;
         }
+        let mut copied = false;
         for src_dir in &key_sources {
             let candidate = src_dir.join(name);
             if candidate.is_file() {
-                let _ = fs::copy(&candidate, &target);
+                if fs::copy(&candidate, &target).is_ok() {
+                    copied = true;
+                }
                 break;
+            }
+        }
+        if !copied && nested_keys.is_empty() {
+            nested_keys = find_keys_in_dump_dirs(dump_dirs, &key_files);
+        }
+        if !copied {
+            if let Some(found) = nested_keys.get(name) {
+                let _ = fs::copy(found, &target);
             }
         }
     }
 
-    // Firmware NCAs: copy once from existing Lichii/Eden/yuzu NAND if target has none
+    // Firmware NCAs: copy once from existing Lichii/Eden/yuzu NAND or dump folders / firmware zips
     if !has_firmware(user_dir) {
+        let dest_fw = firmware_dir(user_dir);
+        let mut fw_sources: Vec<PathBuf> = Vec::new();
         if let Some(appdata) = dirs::config_dir() {
-            let mut fw_sources = vec![appdata
-                .join(prefer_appdata_dir)
-                .join("nand")
-                .join("system")
-                .join("Contents")
-                .join("registered")];
+            fw_sources.push(
+                appdata
+                    .join(prefer_appdata_dir)
+                    .join("nand")
+                    .join("system")
+                    .join("Contents")
+                    .join("registered"),
+            );
             for folder in ["lichii", "eden", "citron", "sudachi", "suyu", "yuzu"] {
                 let p = appdata
                     .join(folder)
@@ -709,36 +761,191 @@ pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appd
                     fw_sources.push(p);
                 }
             }
-            let dest_fw = user_dir
-                .join("nand")
-                .join("system")
-                .join("Contents")
-                .join("registered");
-            for src in fw_sources {
-                if !src.is_dir() {
-                    continue;
+        }
+        for src in fw_sources {
+            if copy_firmware_dir(&src, &dest_fw) {
+                return;
+            }
+        }
+        // Fallback: inspect configured dump_dirs for an extracted firmware folder or firmware `.zip`
+        sync_firmware_from_dump_dirs(dump_dirs, &dest_fw);
+    }
+}
+
+fn find_keys_in_dump_dirs(dump_dirs: &[String], key_files: &[&str]) -> HashMap<String, PathBuf> {
+    let mut found = HashMap::new();
+    let mut visited = 0usize;
+    for dir in dump_dirs {
+        let root = Path::new(dir);
+        if !root.is_dir() {
+            continue;
+        }
+        for entry in walkdir::WalkDir::new(root).max_depth(4).into_iter().flatten() {
+            visited += 1;
+            if visited > 5_000 {
+                return found;
+            }
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy();
+            for &wanted in key_files {
+                if name.eq_ignore_ascii_case(wanted) && !found.contains_key(wanted) {
+                    found.insert(wanted.to_string(), entry.path().to_path_buf());
                 }
-                let Ok(entries) = fs::read_dir(&src) else {
-                    continue;
-                };
-                let items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-                if items.is_empty() {
-                    continue;
+            }
+            if found.len() == key_files.len() {
+                return found;
+            }
+        }
+    }
+    found
+}
+
+fn copy_firmware_dir(src: &Path, dest_fw: &Path) -> bool {
+    if !src.is_dir() {
+        return false;
+    }
+    let Ok(entries) = fs::read_dir(src) else {
+        return false;
+    };
+    let items: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    if items.is_empty() {
+        return false;
+    }
+    if fs::create_dir_all(dest_fw).is_err() {
+        return false;
+    }
+    let mut copied = 0usize;
+    for item in items {
+        if let Some(name) = item.file_name() {
+            let dst = dest_fw.join(name);
+            if item.is_file() && !dst.exists() {
+                if fs::copy(&item, &dst).is_ok() {
+                    copied += 1;
                 }
-                if fs::create_dir_all(&dest_fw).is_ok() {
-                    for item in items {
-                        if let Some(name) = item.file_name() {
-                            let dst = dest_fw.join(name);
-                            if item.is_file() && !dst.exists() {
-                                let _ = fs::copy(&item, &dst);
-                            } else if item.is_dir() && !dst.exists() {
-                                let _ = copy_dir_shallow(&item, &dst);
-                            }
-                        }
-                    }
-                }
+            } else if item.is_dir() && !dst.exists() && copy_dir_shallow(&item, &dst).is_ok() {
+                copied += 1;
+            }
+        }
+    }
+    copied > 0
+}
+
+fn is_safe_nca_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".nca")
+        && lower.len() > 4
+        && lower.len() <= 128
+        && !name.contains(['/', '\\', '\0'])
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn looks_like_firmware_dir(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let mut ncas = 0usize;
+    for entry in entries.flatten().take(128) {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".nca") {
+            ncas += 1;
+            if ncas >= 20 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Extracts `.nca` entries from a Switch firmware `.zip` archive into `dest_fw` (strictly
+/// flat-named, no path traversal, bounded to 1 GiB total). Returns `true` when >= 20 NCAs were
+/// extracted.
+pub(crate) fn extract_firmware_zip(zip_path: &Path, dest_fw: &Path) -> bool {
+    const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+    let Ok(file) = fs::File::open(zip_path) else {
+        return false;
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(std::io::BufReader::new(file)) else {
+        return false;
+    };
+    let mut nca_indices: Vec<(usize, String)> = Vec::new();
+    for i in 0..archive.len() {
+        let Ok(entry) = archive.by_index(i) else {
+            continue;
+        };
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(fname) = Path::new(entry.name()).file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if is_safe_nca_filename(fname) {
+            nca_indices.push((i, fname.to_string()));
+        }
+    }
+    if nca_indices.len() < 20 {
+        return false;
+    }
+    if fs::create_dir_all(dest_fw).is_err() {
+        return false;
+    }
+    let mut total = 0u64;
+    let mut extracted = 0usize;
+    for (idx, fname) in nca_indices {
+        let dst = dest_fw.join(&fname);
+        if dst.exists() {
+            continue;
+        }
+        let Ok(mut entry) = archive.by_index(idx) else {
+            continue;
+        };
+        total = total.saturating_add(entry.size());
+        if total > MAX_TOTAL_BYTES {
+            break;
+        }
+        if let Ok(mut out) = fs::File::create(&dst) {
+            if std::io::copy(&mut entry, &mut out).is_ok() {
+                extracted += 1;
+            } else {
+                let _ = fs::remove_file(&dst);
+            }
+        }
+    }
+    extracted >= 20
+}
+
+fn sync_firmware_from_dump_dirs(dump_dirs: &[String], dest_fw: &Path) {
+    let mut visited = 0usize;
+    let mut zips: Vec<PathBuf> = Vec::new();
+    for dir in dump_dirs {
+        let root = Path::new(dir);
+        if !root.is_dir() {
+            continue;
+        }
+        for entry in walkdir::WalkDir::new(root).max_depth(4).into_iter().flatten() {
+            visited += 1;
+            if visited > 5_000 {
                 break;
             }
+            let p = entry.path();
+            if entry.file_type().is_dir() && looks_like_firmware_dir(p) {
+                if copy_firmware_dir(p, dest_fw) {
+                    return;
+                }
+            } else if entry.file_type().is_file() {
+                let lower = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if lower.ends_with(".zip") && (lower.contains("firmware") || lower.contains("fw")) {
+                    zips.push(p.to_path_buf());
+                }
+            }
+        }
+    }
+    // Prefer newest-named firmware zip (e.g. Firmware 20.0.1.zip > Firmware 19.0.1.zip)
+    zips.sort();
+    for zip_path in zips.into_iter().rev() {
+        if extract_firmware_zip(&zip_path, dest_fw) {
+            return;
         }
     }
 }
@@ -868,5 +1075,47 @@ mod tests {
         );
         assert_eq!(ini.get("Controls", "player_0_type").as_deref(), Some("0"));
         assert_eq!(ini.get("Controls", "player_1_connected").as_deref(), Some("false"));
+    }
+
+    #[test]
+    fn recursive_keys_and_firmware_zip_sync_safely() {
+        use std::io::Write;
+
+        let root = std::env::temp_dir().join(format!("mango-sw-sync-{}", uuid::Uuid::new_v4()));
+        let dumps = root.join("dumps");
+        let nested_keys = dumps.join("Switch").join("System").join("Keys");
+        fs::create_dir_all(&nested_keys).unwrap();
+        fs::write(nested_keys.join("prod.keys"), b"master_key_00 = 00").unwrap();
+
+        // Build a firmware zip with 22 valid .nca entries plus a malicious traversal entry
+        let zip_path = dumps.join("Firmware 19.0.1.zip");
+        {
+            let file = fs::File::create(&zip_path).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            for i in 0..22 {
+                zip.start_file(format!("Firmware/{i:032x}.nca"), opts).unwrap();
+                zip.write_all(b"nca").unwrap();
+            }
+            zip.start_file("../../evil.txt", opts).unwrap();
+            zip.write_all(b"bad").unwrap();
+            zip.finish().unwrap();
+        }
+
+        let user_dir = root.join("user");
+        let found_keys = find_keys_in_dump_dirs(&[dumps.to_string_lossy().into_owned()], &["prod.keys"]);
+        assert_eq!(found_keys.get("prod.keys"), Some(&nested_keys.join("prod.keys")));
+
+        let dest_fw = firmware_dir(&user_dir);
+        assert!(extract_firmware_zip(&zip_path, &dest_fw));
+        assert_eq!(firmware_count(&user_dir), 22);
+        assert!(!root.join("evil.txt").exists(), "traversal entry was ignored");
+
+        let mut ini = QtIni::default();
+        write_game_dirs(&mut ini, &[dumps.to_string_lossy().into_owned()]);
+        assert_eq!(ini.get("UI", "Paths\\gamedirs\\size").as_deref(), Some("1"));
+        assert_eq!(ini.get("UI", "Paths\\gamedirs\\1\\deep_scan").as_deref(), Some("true"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

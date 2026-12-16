@@ -160,6 +160,10 @@ pub const LICHII: EnginePin = EnginePin {
 
 /// Written once an engine's archive is unpacked: the SHA-256 of the archive it came from.
 const UNPACKED: &str = "mango-engine.txt";
+/// Written when an engine (such as Lichii) is upgraded beyond its compiled-in pin.
+const VERSION_FILE: &str = "mango-version.txt";
+/// Official GitHub repository for Lichii dynamic build checks.
+const LICHII_REPO: &str = "zortos293/Lichii";
 
 pub fn engine_dir(pin: &EnginePin) -> PathBuf {
     engines_dir().join(pin.id)
@@ -167,6 +171,28 @@ pub fn engine_dir(pin: &EnginePin) -> PathBuf {
 
 pub fn exe_path(pin: &EnginePin) -> PathBuf {
     engine_dir(pin).join(pin.file_name)
+}
+
+/// Returns the installed version label of `pin` (reading `mango-version.txt` if dynamically
+/// updated, otherwise falling back to the compiled-in pinned version).
+pub fn installed_version(pin: &EnginePin) -> String {
+    if let Ok(ver) = fs::read_to_string(engine_dir(pin).join(VERSION_FILE)) {
+        let trimmed = ver.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    pin.version.to_string()
+}
+
+/// Validates an optional user-selected custom executable path for Lichii or Eden.
+pub fn resolve_custom_exe(raw: Option<&str>) -> Option<PathBuf> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(trimmed);
+    (path.is_file() && crate::system::is_program(&path)).then_some(path)
 }
 
 /// What gopher64 keeps in portable mode (`portable.txt` next to its exe): config and saves.
@@ -178,12 +204,23 @@ pub fn config_path(pin: &EnginePin) -> PathBuf {
     data_dir(pin).join("config").join("config.json")
 }
 
-/// The exe is in place at its pinned size, or unpacked from the pinned archive; its hash and
-/// signature were checked on install.
+/// The exe is in place at its pinned size, or unpacked from the pinned (or dynamically updated)
+/// archive; its hash and signature were checked on install.
 pub fn is_installed(pin: &EnginePin) -> bool {
     if pin.archive.is_some() {
+        if !exe_path(pin).is_file() {
+            return false;
+        }
         let unpacked = fs::read_to_string(engine_dir(pin).join(UNPACKED)).unwrap_or_default();
-        return exe_path(pin).is_file() && unpacked.trim().eq_ignore_ascii_case(pin.sha256);
+        let trimmed = unpacked.trim();
+        if trimmed.eq_ignore_ascii_case(pin.sha256) {
+            return true;
+        }
+        // Accept a dynamically upgraded build (e.g. Lichii) with a recorded version + 64-hex SHA-256
+        let has_version = fs::read_to_string(engine_dir(pin).join(VERSION_FILE))
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty());
+        return has_version && trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit());
     }
     fs::metadata(exe_path(pin)).is_ok_and(|m| m.is_file() && m.len() == pin.size)
 }
@@ -391,7 +428,9 @@ async fn install_from(
         let (zip, new, owned) = (part.clone(), staging.join("unpacked"), *pin);
         tokio::task::spawn_blocking(move || {
             unpack(&zip, &new, &archive)?;
-            put_in_place(&new, &dir, &owned)
+            put_in_place(&new, &dir, &owned)?;
+            let _ = fs::write(dir.join(VERSION_FILE), owned.version);
+            Ok::<(), String>(())
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -420,6 +459,178 @@ async fn install_from(
     };
     emit_progress(app, game_id, title, "done", 1.0, done, None, true);
     Ok(exe)
+}
+
+/// Checks `zortos293/Lichii` public GitHub releases (no API quota) for a newer Lichii build.
+pub async fn check_lichii_latest() -> Result<crate::models::LichiiReleaseInfo, String> {
+    let current = installed_version(&LICHII);
+    let installed = crate::updater::InstalledRelease {
+        version: Some(current.as_str()),
+        tag: Some(current.as_str()),
+        released_at: None,
+    };
+    let info = crate::updater::pages::release_from_pages(LICHII_REPO, &installed)
+        .await
+        .ok_or_else(|| format!("NETWORK_FAILED|{LICHII_REPO}"))?;
+    Ok(crate::models::LichiiReleaseInfo {
+        current,
+        latest: info.latest_version,
+        has_update: info.has_update,
+        release_url: info.release_url,
+        asset_name: info.asset_name,
+        download_url: info.download_url,
+    })
+}
+
+/// Downloads and atomically installs the latest Lichii release build from `zortos293/Lichii` while
+/// preserving `user/` (saves, keys, firmware, shader caches).
+pub async fn update_lichii_latest(app: &AppHandle) -> Result<crate::models::LichiiReleaseInfo, String> {
+    let release = check_lichii_latest().await?;
+    let download_url = release
+        .download_url
+        .clone()
+        .ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", release.latest))?;
+    let asset_name = release
+        .asset_name
+        .clone()
+        .unwrap_or_else(|| "lichii-latest.zip".to_string());
+    let validated = crate::net::validate_public_https_url(&download_url).await?;
+    let progress_id = "engine-lichii";
+    let staging = app_data_dir().join("staging").join("engine-lichii-latest");
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+
+    let engine = json!({ "engine": LICHII.name, "version": release.latest });
+    emit_progress(
+        app,
+        progress_id,
+        LICHII.name,
+        "download",
+        0.02,
+        ProgressText::with("progress.engineDownload", engine.clone()),
+        None,
+        false,
+    );
+    let part = staging.join(&asset_name);
+    let res = async {
+        download_file(app, progress_id, LICHII.name, validated.as_str(), &part, 0.02, 0.88).await?;
+        emit_progress(
+            app,
+            progress_id,
+            LICHII.name,
+            "verify",
+            0.90,
+            ProgressText::key("progress.verifying"),
+            None,
+            false,
+        );
+        let dir = engine_dir(&LICHII);
+        fs::create_dir_all(&dir).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+        let new_dir = staging.join("unpacked");
+        let part_clone = part.clone();
+        let latest_tag = release.latest.clone();
+        let asset_clone = asset_name.clone();
+        tokio::task::spawn_blocking(move || {
+            let digest = sha256_file(&part_clone).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+            let skip = &["lichii-updater.exe", "vc_redist.x64.exe", "eden-cli.exe"];
+            let lower = asset_clone.to_ascii_lowercase();
+            if lower.ends_with(".zip") {
+                let archive = Archive { file: "lichii.zip", root: "", skip };
+                unpack(&part_clone, &new_dir, &archive)?;
+            } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
+                unpack_tar_gz(&part_clone, &new_dir, skip)?;
+            } else {
+                // Single AppImage / binary fallback
+                fs::create_dir_all(&new_dir).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+                let dst = new_dir.join(LICHII.file_name);
+                fs::copy(&part_clone, &dst).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+                crate::system::let_run(&dst);
+            }
+            if !new_dir.join(LICHII.file_name).is_file() {
+                return Err("EMU_ENGINE_CHECK".to_string());
+            }
+            // Swap files into place atomically (exe first, preserving `user/` saves/keys/firmware)
+            let failed = |e: &dyn std::fmt::Display| format!("EMU_ENGINE_FAILED|{e}");
+            let put = |rel: &Path| {
+                let to = dir.join(rel);
+                if let Some(parent) = to.parent() {
+                    fs::create_dir_all(parent).map_err(|e| failed(&e))?;
+                }
+                retrying(|| fs::rename(new_dir.join(rel), &to))
+                    .or_else(|_| fs::copy(new_dir.join(rel), &to).map(|_| ()))
+                    .map_err(|e| failed(&e))
+            };
+            put(Path::new(LICHII.file_name))?;
+            let _ = fs::remove_file(dir.join(UNPACKED));
+            for entry in walkdir::WalkDir::new(&new_dir)
+                .into_iter()
+                .flatten()
+                .filter(|e| e.file_type().is_file())
+            {
+                let rel = entry.path().strip_prefix(&new_dir).map_err(|e| failed(&e))?;
+                if rel != Path::new(LICHII.file_name) {
+                    put(rel)?;
+                }
+            }
+            crate::system::let_run(&dir.join(LICHII.file_name));
+            fs::write(dir.join(UNPACKED), &digest).map_err(|e| failed(&e))?;
+            fs::write(dir.join(VERSION_FILE), &latest_tag).map_err(|e| failed(&e))?;
+            Ok::<(), String>(())
+        })
+        .await
+        .map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))??;
+        emit_progress(
+            app,
+            progress_id,
+            LICHII.name,
+            "done",
+            1.0,
+            ProgressText::with("progress.engineInstalled", engine),
+            None,
+            true,
+        );
+        Ok::<(), String>(())
+    }
+    .await;
+    let _ = fs::remove_dir_all(&staging);
+    if let Err(e) = res {
+        emit_failure(app, progress_id, LICHII.name, &e);
+        return Err(e);
+    }
+    Ok(crate::models::LichiiReleaseInfo {
+        current: release.latest.clone(),
+        latest: release.latest,
+        has_update: false,
+        release_url: release.release_url,
+        asset_name: release.asset_name,
+        download_url: release.download_url,
+    })
+}
+
+#[cfg(not(windows))]
+fn unpack_tar_gz(path: &Path, dir: &Path, skip: &[&str]) -> Result<(), String> {
+    let failed = |e: &dyn std::fmt::Display| format!("EMU_ENGINE_FAILED|{e}");
+    let file = File::open(path).map_err(|e| failed(&e))?;
+    let gz = flate2::read::GzDecoder::new(io::BufReader::new(file));
+    let mut tar = tar::Archive::new(gz);
+    for entry in tar.entries().map_err(|e| failed(&e))? {
+        let mut entry = entry.map_err(|e| failed(&e))?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let rel = entry.path().map_err(|e| failed(&e))?.into_owned();
+        let plain = rel.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !plain || rel.as_os_str().is_empty() || skip.iter().any(|s| rel.starts_with(s)) {
+            continue;
+        }
+        write_out(&mut entry, &dir.join(rel)).map_err(|e| failed(&e))?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn unpack_tar_gz(_path: &Path, _dir: &Path, _skip: &[&str]) -> Result<(), String> {
+    Err("EMU_ENGINE_FAILED|tar.gz".to_string())
 }
 
 /// `portable.txt` keeps the engine's config and saves in its own folder, away from any

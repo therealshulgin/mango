@@ -162,7 +162,8 @@ pub(super) fn nsp_ticket_ids(path: &Path) -> Vec<u64> {
             }
         }
     }
-    if ids.is_empty() {
+    let has_base = ids.iter().any(|&id| (id & 0x1FFF) < 0x800);
+    if !has_base {
         for (data_off, size) in cnmt_xmls {
             let Some(abs) = data_start.checked_add(data_off) else { continue };
             if file.seek(SeekFrom::Start(abs)).is_err() {
@@ -184,6 +185,62 @@ pub(super) fn nsp_ticket_ids(path: &Path) -> Vec<u64> {
     ids
 }
 
+/// Extracts `<ContentMeta><Version>...</Version>` from `.cnmt.xml` inside an NSP/NSZ, if present.
+pub(super) fn nsp_cnmt_version(path: &Path) -> Option<u32> {
+    use std::io::{Seek, SeekFrom};
+
+    let mut file = File::open(path).ok()?;
+    let mut head = [0u8; 0x10];
+    file.read_exact(&mut head).ok()?;
+    if &head[0..4] != b"PFS0" {
+        return None;
+    }
+    let count = u32_at(&head, 4)? as usize;
+    let strings = u32_at(&head, 8)? as usize;
+    if count == 0 || count > 4096 || strings > 0x10_0000 {
+        return None;
+    }
+    let table_len = count * 0x18 + strings;
+    let mut table = vec![0u8; table_len];
+    file.read_exact(&mut table).ok()?;
+    let data_start = 0x10u64 + table_len as u64;
+    let (entries, names) = table.split_at(count * 0x18);
+    let mut best: Option<u32> = None;
+    let mut scanned = 0usize;
+    for entry in entries.chunks_exact(0x18) {
+        if scanned >= 16 {
+            break;
+        }
+        let Some(offset) = u32_at(entry, 0x10) else { continue };
+        let Some(rest) = names.get(offset as usize..) else { continue };
+        let name = rest.split(|&b| b == 0).next().unwrap_or(&[]);
+        let Ok(name) = std::str::from_utf8(name) else { continue };
+        if !name.ends_with(".cnmt.xml") {
+            continue;
+        }
+        scanned += 1;
+        let Some(data_off) = u64_at(entry, 0x00) else { continue };
+        let Some(size) = u64_at(entry, 0x08) else { continue };
+        if !(1..=65_536).contains(&size) {
+            continue;
+        }
+        let Some(abs) = data_start.checked_add(data_off) else { continue };
+        if file.seek(SeekFrom::Start(abs)).is_err() {
+            continue;
+        }
+        let mut xml = vec![0u8; size as usize];
+        if file.read_exact(&mut xml).is_err() {
+            continue;
+        }
+        if let Ok(text) = std::str::from_utf8(&xml) {
+            if let Some(ver) = cnmt_xml_version(text) {
+                best = Some(best.map_or(ver, |prev| prev.max(ver)));
+            }
+        }
+    }
+    best
+}
+
 /// Extracts `<ContentMeta><Id>0x0100...</Id>` from a Switch `.cnmt.xml` header (before `<Content>`).
 fn cnmt_xml_title_id(xml: &str) -> Option<u64> {
     let header = xml.split("<Content>").next().unwrap_or(xml);
@@ -191,6 +248,47 @@ fn cnmt_xml_title_id(xml: &str) -> Option<u64> {
     let raw = after.split("</Id>").next()?.trim();
     let hex = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")).unwrap_or(raw);
     switch_title_id(hex)
+}
+
+/// Extracts `<ContentMeta><Version>65536</Version>` from a Switch `.cnmt.xml` header.
+fn cnmt_xml_version(xml: &str) -> Option<u32> {
+    let header = xml.split("<Content>").next().unwrap_or(xml);
+    let after = header.split("<Version>").nth(1)?;
+    let raw = after.split("</Version>").next()?.trim();
+    raw.parse::<u32>().ok().filter(|&v| v > 0)
+}
+
+/// Parses a numeric Switch patch tag like `[v65536]`, `[v131072]`, `(v196608)` from a filename.
+pub(super) fn version_in_name(text: &str) -> Option<u32> {
+    let b = text.as_bytes();
+    let mut best: Option<u32> = None;
+    for i in 0..b.len() {
+        if !matches!(b[i], b'[' | b'(' | b' ' | b'_' | b'-') {
+            continue;
+        }
+        let v_pos = i + 1;
+        if b.get(v_pos).is_none_or(|c| !matches!(c, b'v' | b'V')) {
+            continue;
+        }
+        let start = v_pos + 1;
+        let mut end = start;
+        while end < b.len() && b[end].is_ascii_digit() {
+            end += 1;
+        }
+        if end == start {
+            continue;
+        }
+        let closed = end == b.len() || matches!(b[end], b']' | b')' | b' ' | b'_' | b'-' | b'.');
+        if !closed {
+            continue;
+        }
+        if let Ok(v) = text[start..end].parse::<u32>() {
+            if v > 0 {
+                best = Some(best.map_or(v, |prev| prev.max(v)));
+            }
+        }
+    }
+    best
 }
 
 /// The program ID of an extracted game, from `exefs/main.npdm` (its ACI0 section).

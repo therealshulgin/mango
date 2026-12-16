@@ -23,6 +23,7 @@ import type {
   GameStatusEvent,
   GlobalGraphicsConfig,
   InstallDrive,
+  LichiiReleaseInfo,
   MangoConfig,
   MangoUpdate,
   ModListResponse,
@@ -119,6 +120,10 @@ export const api = {
     overrides: Record<string, unknown> | null
   ) => invoke<GameEntry[]>("set_game_emulator_overrides", { gameId, overrides }),
   syncSwitchKeys: () => invoke<EmulatorStatus[]>("sync_switch_keys"),
+  checkLichiiUpdate: () => invoke<LichiiReleaseInfo>("check_lichii_update"),
+  updateLichiiEngine: () => invoke<LichiiReleaseInfo>("update_lichii_engine"),
+  openEmulatorFolder: (console: string, kind: "keys" | "firmware" | "user") =>
+    invoke<void>("open_emulator_folder", { console, kind }),
   /** Installs the Visual C++ runtime an emulator needs: Windows asks the player first. */
   installVcredist: (engine: string) => invoke<void>("install_vcredist", { engine }),
   stopGame: (gameId: string) => invoke<void>("stop_game", { gameId }),

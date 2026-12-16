@@ -290,6 +290,12 @@ pub struct FoundRom {
     pub stamp: (u64, u64),
     /// The further discs of a game in several, in their order.
     pub discs: Vec<PathBuf>,
+    /// Grouped Switch update dump files (`...800`) belonging to this base game.
+    pub updates: Vec<PathBuf>,
+    /// Grouped Switch DLC dump files (`...1xxx`) belonging to this base game.
+    pub dlcs: Vec<PathBuf>,
+    /// Highest patch version detected across the base package and its updates (e.g. "v131072").
+    pub patch_version: Option<String>,
 }
 
 pub(super) fn stamp_of(path: &Path) -> (u64, u64) {
@@ -333,16 +339,96 @@ pub fn find_roms(console: &Console, dump_dirs: &[String], library: &[GameEntry])
     let is_switch = console.platform == "Switch" || console.platform == "Switch 2";
     let mut paths = (console.candidates)(dump_dirs);
     paths.sort();
+    if is_switch {
+        let expected_gen = if console.platform == "Switch 2" { 2 } else { 1 };
+        let prefix = if expected_gen == 2 { "sw2" } else { "sw1" };
+        let mut bases: Vec<(u64, FoundRom)> = Vec::new();
+        let mut updates_by_family: HashMap<u64, Vec<(PathBuf, Option<u32>)>> = HashMap::new();
+        let mut dlcs_by_family: HashMap<u64, Vec<PathBuf>> = HashMap::new();
+
+        for path in paths {
+            let Some(info) = crate::dumps::classify_switch_dump(&path) else {
+                continue;
+            };
+            if info.generation != expected_gen {
+                continue;
+            }
+            match info.kind {
+                crate::dumps::SwitchDumpKind::Base => {
+                    let Some(rom) = read_switch_gen(&path, expected_gen, prefix) else {
+                        continue;
+                    };
+                    let stamp = stamp_of(&path);
+                    let patch_version = info.version.filter(|&v| v > 0).map(|v| format!("v{v}"));
+                    bases.push((
+                        info.base_id,
+                        FoundRom {
+                            path,
+                            rom,
+                            stamp,
+                            discs: Vec::new(),
+                            updates: Vec::new(),
+                            dlcs: Vec::new(),
+                            patch_version,
+                        },
+                    ));
+                }
+                crate::dumps::SwitchDumpKind::Update => {
+                    if info.base_id != 0 {
+                        updates_by_family
+                            .entry(info.base_id)
+                            .or_default()
+                            .push((path, info.version));
+                    }
+                }
+                crate::dumps::SwitchDumpKind::Dlc => {
+                    if info.base_id != 0 {
+                        dlcs_by_family.entry(info.base_id).or_default().push(path);
+                    }
+                }
+            }
+        }
+
+        let mut seen = HashSet::new();
+        let mut grouped = Vec::new();
+        for (base_id, mut game) in bases {
+            if !seen.insert(game.rom.id.clone()) {
+                continue;
+            }
+            if base_id != 0 {
+                let mut best_ver = game
+                    .patch_version
+                    .as_deref()
+                    .and_then(|s| s.strip_prefix('v'))
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(0);
+                if let Some(upds) = updates_by_family.get(&base_id) {
+                    for (p, v) in upds {
+                        game.updates.push(p.clone());
+                        if let Some(ver) = *v {
+                            best_ver = best_ver.max(ver);
+                        }
+                    }
+                }
+                if let Some(dlcs) = dlcs_by_family.get(&base_id) {
+                    game.dlcs = dlcs.clone();
+                }
+                if best_ver > 0 {
+                    game.patch_version = Some(format!("v{best_ver}"));
+                }
+            }
+            grouped.push(game);
+        }
+        return grouped;
+    }
     let found = paths
         .into_iter()
         .filter_map(|path| {
             let stamp = stamp_of(&path);
             let key = path.to_string_lossy();
-            // Switch/Switch 2 header reads take < 1 ms (no decompression), so re-reading ensures
-            // title IDs (e.g. ticketless .cnmt.xml) and clean display names always stay current.
-            let unchanged = (!is_switch)
-                .then(|| read_before.get(key.as_ref()).filter(|(_, r)| (r.size, r.modified) == stamp))
-                .flatten();
+            let unchanged = read_before
+                .get(key.as_ref())
+                .filter(|(_, r)| (r.size, r.modified) == stamp);
             let rom = match unchanged {
                 Some((game, r)) => RomId {
                     id: game.id.clone(),
@@ -352,7 +438,15 @@ pub fn find_roms(console: &Console, dump_dirs: &[String], library: &[GameEntry])
                 },
                 None => (console.read)(&path)?,
             };
-            Some(FoundRom { path, rom, stamp, discs: Vec::new() })
+            Some(FoundRom {
+                path,
+                rom,
+                stamp,
+                discs: Vec::new(),
+                updates: Vec::new(),
+                dlcs: Vec::new(),
+                patch_version: None,
+            })
         })
         .collect();
     with_their_discs(found)
@@ -402,7 +496,7 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
         installed_version: None,
         installed_release_tag: None,
         installed_release_at: None,
-        game_version: None,
+        game_version: found.patch_version.clone(),
         ini_path: None,
         saves_dir: files.saves_dir.map(text),
         extra_saves_paths: Vec::new(),
@@ -437,6 +531,9 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
             size: found.stamp.0,
             modified: found.stamp.1,
             discs: found.discs.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+            updates: found.updates.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+            dlcs: found.dlcs.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+            patch_version: found.patch_version.clone(),
         }),
         emulator_overrides: None,
     }
@@ -445,7 +542,15 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
 /// A new library entry for one N64 ROM.
 #[cfg(test)]
 pub fn entry_for(path: &Path, header: &RomHeader, engine_exe: &str) -> GameEntry {
-    let found = FoundRom { path: path.to_path_buf(), rom: RomId::n64(header), stamp: stamp_of(path), discs: Vec::new() };
+    let found = FoundRom {
+        path: path.to_path_buf(),
+        rom: RomId::n64(header),
+        stamp: stamp_of(path),
+        discs: Vec::new(),
+        updates: Vec::new(),
+        dlcs: Vec::new(),
+        patch_version: None,
+    };
     entry(&N64, &found, engine_exe)
 }
 
@@ -454,7 +559,15 @@ pub fn entry_for(path: &Path, header: &RomHeader, engine_exe: &str) -> GameEntry
 pub fn refresh(library: &mut Vec<GameEntry>, found: Vec<(PathBuf, RomHeader)>, engine_exe: &str) {
     let found = found
         .into_iter()
-        .map(|(path, header)| FoundRom { stamp: stamp_of(&path), rom: RomId::n64(&header), path, discs: Vec::new() })
+        .map(|(path, header)| FoundRom {
+            stamp: stamp_of(&path),
+            rom: RomId::n64(&header),
+            path,
+            discs: Vec::new(),
+            updates: Vec::new(),
+            dlcs: Vec::new(),
+            patch_version: None,
+        })
         .collect();
     refresh_console(library, &N64, found, engine_exe);
 }
@@ -523,6 +636,9 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
                 prev.launch_args = fresh.launch_args.clone();
                 prev.offline = false;
                 prev.missing_files = false;
+                if is_switch {
+                    prev.game_version = fresh.game_version.clone();
+                }
                 prev.rom = fresh.rom.clone().map(|r| RomRef { sha256, ..r });
             }
             None => library.push(fresh),
@@ -807,6 +923,9 @@ mod tests {
                 },
                 stamp,
                 discs: Vec::new(),
+                updates: Vec::new(),
+                dlcs: Vec::new(),
+                patch_version: None,
             },
             r"C:\engines\eden\eden.exe",
         );
@@ -821,6 +940,90 @@ mod tests {
         assert_eq!(library[0].name, "Super Mario Bros. Wonder");
         assert_eq!(library[0].rom.as_ref().unwrap().game_code, "010015100B514000");
         assert_eq!(library[0].playtime_seconds, 1800);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn switch_updates_and_dlcs_group_onto_base_game_without_duplicate_tiles() {
+        let dir = std::env::temp_dir().join(format!("mango-sw1-group-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make_nsp = |filename: &str, files: &[(&str, &[u8])]| {
+            let mut names = Vec::new();
+            let mut offsets = Vec::new();
+            let mut data_off = 0u64;
+            let mut entries = Vec::new();
+            for (name, body) in files {
+                offsets.push(names.len() as u32);
+                names.extend_from_slice(name.as_bytes());
+                names.push(0);
+                entries.push((data_off, body.len() as u64));
+                data_off += body.len() as u64;
+            }
+            let mut pfs0 = Vec::new();
+            pfs0.extend_from_slice(b"PFS0");
+            pfs0.extend_from_slice(&(files.len() as u32).to_le_bytes());
+            pfs0.extend_from_slice(&(names.len() as u32).to_le_bytes());
+            pfs0.extend_from_slice(&0u32.to_le_bytes());
+            for (idx, (off, sz)) in entries.into_iter().enumerate() {
+                pfs0.extend_from_slice(&off.to_le_bytes());
+                pfs0.extend_from_slice(&sz.to_le_bytes());
+                pfs0.extend_from_slice(&offsets[idx].to_le_bytes());
+                pfs0.extend_from_slice(&0u32.to_le_bytes());
+            }
+            pfs0.extend_from_slice(&names);
+            for (_, body) in files {
+                pfs0.extend_from_slice(body);
+            }
+            let p = dir.join(filename);
+            std::fs::write(&p, &pfs0).unwrap();
+            p
+        };
+
+        // Base game + update (0x800) + two DLCs (0x1001, 0x1002) for Breath of the Wild (01007EF00011E000)
+        // Also test multi-content NSP with an update .tik AND a ticketless base .cnmt.xml
+        let base_xml = b"<ContentMeta><Type>Application</Type><Id>0x01007ef00011e000</Id><Version>0</Version></ContentMeta>";
+        let upd_xml = b"<ContentMeta><Type>Patch</Type><Id>0x01007ef00011e800</Id><Version>131072</Version></ContentMeta>";
+        let base = make_nsp(
+            "BotW [01007EF00011E000][v0].nsp",
+            &[
+                ("01007ef00011e8000000000000000001.tik", b"tik"),
+                ("base.cnmt.xml", base_xml),
+            ],
+        );
+        let upd = make_nsp(
+            "BotW Update [01007EF00011E800][v131072].nsp",
+            &[("upd.cnmt.xml", upd_xml)],
+        );
+        let dlc1 = make_nsp(
+            "BotW DLC1 [01007EF00011F001].nsp",
+            &[("01007ef00011f0010000000000000001.tik", b"tik")],
+        );
+        let dlc2 = make_nsp(
+            "BotW DLC2 [01007EF00011F002].nsp",
+            &[("01007ef00011f0020000000000000001.tik", b"tik")],
+        );
+        // Orphan update for another game with no base dump: must NOT create a tile
+        let _orphan_upd = make_nsp(
+            "Other Game Update [010015100B514800][v65536].nsp",
+            &[("010015100b5148000000000000000001.tik", b"tik")],
+        );
+
+        let found = find_roms(&SWITCH, &[dir.to_string_lossy().into_owned()], &[]);
+        assert_eq!(found.len(), 1, "only base game creates a library entry");
+        assert_eq!(found[0].path, base);
+        assert_eq!(found[0].updates, vec![upd.clone()]);
+        assert_eq!(found[0].dlcs, vec![dlc1.clone(), dlc2.clone()]);
+        assert_eq!(found[0].patch_version.as_deref(), Some("v131072"));
+
+        let mut library = Vec::new();
+        refresh_console(&mut library, &SWITCH, found, r"C:\engines\eden\eden.exe");
+        assert_eq!(library.len(), 1);
+        assert_eq!(library[0].name, "The Legend of Zelda: Breath of the Wild");
+        assert_eq!(library[0].game_version.as_deref(), Some("v131072"));
+        let r = library[0].rom.as_ref().unwrap();
+        assert_eq!(r.updates.len(), 1);
+        assert_eq!(r.dlcs.len(), 2);
+        assert_eq!(r.patch_version.as_deref(), Some("v131072"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
