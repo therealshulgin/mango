@@ -1,6 +1,6 @@
 import React from "react";
 import { t, type Lang } from "../lib/i18n";
-import { isExperimental, type Platform } from "../lib/platforms";
+import { isExperimental, isExperimentalEmulation, type Platform } from "../lib/platforms";
 
 /** The colours of a console's own logo or buttons, and their shape. */
 const MARKS: Partial<Record<Platform, { shape: string; colors: string[] }>> = {
@@ -37,9 +37,13 @@ export const ConsoleMark: React.FC<{ platform: Platform }> = ({ platform }) => {
   );
 };
 
-/** "Experimental", beside the name of a console that is. */
-export const ExperimentalPill: React.FC<{ lang: Lang; platform: string }> = ({ lang, platform }) =>
-  isExperimental(platform) ? (
+/** "Experimental", beside the name of a console that is, or of its emulation when only that is. */
+export const ExperimentalPill: React.FC<{ lang: Lang; platform: string; emulation?: boolean }> = ({
+  lang,
+  platform,
+  emulation = false,
+}) =>
+  (emulation ? isExperimentalEmulation(platform) && !isExperimental(platform) : isExperimental(platform)) ? (
     <span
       className="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0"
       style={{

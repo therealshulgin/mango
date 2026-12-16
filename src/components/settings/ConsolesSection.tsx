@@ -56,6 +56,7 @@ export const ConsolesSection: React.FC<ConsolesSectionProps> = ({ lang, draft, s
                     title={t(lang, "set.emulationDesc", { engine: EMULATION_ENGINES[console] ?? "" })}
                   >
                     <span>{t(lang, "set.consoleEmulation")}</span>
+                    <ExperimentalPill lang={lang} platform={console} emulation />
                     <input
                       type="checkbox"
                       checked={draft.emulated_consoles.includes(console)}

@@ -4,14 +4,12 @@ import {
   Check,
   CheckCircle2,
   Download,
-  ExternalLink,
   FolderOpen,
   KeyRound,
   Loader2,
   Minus,
   Package,
   Plus,
-  RefreshCw,
   RotateCcw,
   Save,
   ShieldAlert,
@@ -45,7 +43,6 @@ import type {
   EmulatorSettingsConfig,
   EmulatorStatus,
   GlobalGraphicsConfig,
-  LichiiReleaseInfo,
   OrphanSwitchAddon,
 } from "../types/mango";
 
@@ -99,9 +96,6 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
   const [localDlss5Status, setLocalDlss5Status] = useState<Dlss5Status | null>(null);
   const dlss5Status = liftedDlss5Status !== undefined ? liftedDlss5Status : localDlss5Status;
   const [orphanAddons, setOrphanAddons] = useState<OrphanSwitchAddon[]>([]);
-  const [engineReleases, setEngineReleases] = useState<
-    Partial<Record<Platform, LichiiReleaseInfo>>
-  >({});
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -348,57 +342,6 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
         st?.has_keys
           ? t(lang, "emu.keysSynced")
           : t(lang, "emu.keysNotFound")
-      );
-    } catch (e) {
-      onToast(formatBackendError(lang, e));
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const canCheckRelease =
-    selected === "Switch 2" ||
-    selected === "Wii U" ||
-    selected === "N64" ||
-    selected === "SNES";
-  const selectedRelease = engineReleases[selected] ?? null;
-
-  const handleCheckEngineUpdate = async () => {
-    sounds.tick();
-    setBusyAction("check-engine");
-    const engineName = EMULATION_ENGINES[selected] ?? selected;
-    try {
-      const info = await api.checkEmulatorUpdate(selected);
-      setEngineReleases((prev) => ({ ...prev, [selected]: info }));
-      if (!info.has_update) {
-        onToast(
-          t(lang, "emu.buildUpToDate", {
-            engine: engineName,
-            version: info.current,
-          })
-        );
-      }
-    } catch (e) {
-      onToast(formatBackendError(lang, e));
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleUpdateLichii = async () => {
-    sounds.confirm();
-    setBusyAction("update-lichii");
-    try {
-      const info = await api.updateLichiiEngine();
-      setEngineReleases((prev) => ({ ...prev, "Switch 2": info }));
-      loadStatuses();
-      flushPendingRange();
-      await onSaveSettingsRef.current(latestSettingsRef.current, "Switch 2");
-      onToast(
-        t(lang, "emu.buildUpdated", {
-          engine: "Lichii",
-          version: info.latest,
-        })
       );
     } catch (e) {
       onToast(formatBackendError(lang, e));
@@ -929,66 +872,6 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
               )}
               <span>{t(lang, "emu.installEngine")}</span>
             </button>
-          )}
-          {canCheckRelease && status?.installed && !status.custom_exe && (
-            selectedRelease?.has_update ? (
-              selected === "Switch 2" ? (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={handleUpdateLichii}
-                  className="px-3.5 py-2 rounded-2xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  style={{ background: "var(--accent-gradient)" }}
-                >
-                  {busyAction === "update-lichii" ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {t(lang, "emu.updateBuild", { version: selectedRelease.latest })}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    api
-                      .openExternalUrl(selectedRelease.release_url)
-                      .catch((e) => onToast(formatBackendError(lang, e)))
-                  }
-                  className="px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  style={{
-                    background: "rgba(245,158,11,0.16)",
-                    border: "1px solid rgba(245,158,11,0.45)",
-                    color: "var(--warning)",
-                  }}
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>
-                    {t(lang, "emu.upstreamNewer", { version: selectedRelease.latest })}
-                  </span>
-                </button>
-              )
-            ) : (
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={handleCheckEngineUpdate}
-                className="px-3 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                style={{
-                  background: "var(--bg-surface)",
-                  border: "1px solid var(--border-subtle)",
-                }}
-              >
-                {busyAction === "check-engine" ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="w-3.5 h-3.5" />
-                )}
-                <span>{t(lang, "emu.checkBuild")}</span>
-              </button>
-            )
           )}
           {isSwitch && status?.installed && (
             <>

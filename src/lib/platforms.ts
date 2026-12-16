@@ -25,6 +25,13 @@ export const FIRST_CONSOLES: Platform[] = ["Switch", "Switch 2"];
 /** Consoles Mango is still learning: only the player turns them on, never the first launch. */
 const EXPERIMENTAL: string[] = ["Wii U", "Wii", "GameCube"];
 export const isExperimental = (platform: string) => EXPERIMENTAL.includes(platform);
+/** Consoles whose recomps are not, but their emulation is. */
+const EXPERIMENTAL_EMULATION: string[] = ["Switch 2", "Switch"];
+export const isExperimentalEmulation = (platform: string) =>
+  isExperimental(platform) || EXPERIMENTAL_EMULATION.includes(platform);
+/** A game of a console Mango is still learning, or emulated where only the emulation is new. */
+export const isExperimentalGame = (game: Pick<GameEntry, "platform" | "adapter">) =>
+  game.adapter === "emulated" ? isExperimentalEmulation(game.platform) : isExperimental(game.platform);
 
 /** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, SNES (ares)
  * stays Windows-only until upstream publishes official Linux builds. */

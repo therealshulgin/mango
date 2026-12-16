@@ -28,6 +28,7 @@ export const DrawerTitle: React.FC<DrawerTitleProps> = ({
           {game.platform}
         </span>
         <ExperimentalPill lang={lang} platform={game.platform} />
+        {game.adapter === "emulated" && <ExperimentalPill lang={lang} platform={game.platform} emulation />}
         {game.installed_version && (
           <span
             className="text-xs font-semibold tabular-nums"

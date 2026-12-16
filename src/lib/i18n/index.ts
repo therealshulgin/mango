@@ -111,6 +111,7 @@ export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]
   EMU_ENGINE_FAILED: ["err.emuEngineFailed", "detail"],
   EMU_GAME_FAILED: ["err.emuGameFailed", "engine"],
   EMU_VCREDIST: ["err.emuVcredist", "engine"],
+  EMU_SWITCH_KEYS: ["err.emuSwitchKeys", "engine"],
   EMU_VCREDIST_REFUSED: ["err.emuVcredistRefused"],
   EMU_VCREDIST_FAILED: ["err.emuVcredistFailed", "detail"],
   SELF_UPDATE_SIGNATURE: ["err.selfUpdateSignature"],

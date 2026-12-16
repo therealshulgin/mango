@@ -34,7 +34,6 @@ import type {
   GlobalGraphicsConfig,
   InstallDrive,
   LaunchSessionOptions,
-  LichiiReleaseInfo,
   LinuxEnvironment,
   MangoConfig,
   MangoUpdate,
@@ -186,9 +185,6 @@ export const api = {
   testProtonLaunch: (gameId: string) =>
     invoke<ProtonTestResult>("test_proton_launch", { gameId }),
   listPlaySessions: () => invoke<PlaySession[]>("list_play_sessions"),
-  checkEmulatorUpdate: (console: string) =>
-    invoke<LichiiReleaseInfo>("check_emulator_update", { console }),
-  updateLichiiEngine: () => invoke<LichiiReleaseInfo>("update_lichii_engine"),
   getGameStorageInfo: (gameId: string) =>
     invoke<GameStorageInfo>("get_game_storage_info", { gameId }),
   clearGameShaderCache: (gameId: string) =>

@@ -818,15 +818,6 @@ export interface EmulatorStatus {
   config_path: string;
 }
 
-export interface LichiiReleaseInfo {
-  current: string;
-  latest: string;
-  has_update: boolean;
-  release_url: string;
-  asset_name?: string | null;
-  download_url?: string | null;
-}
-
 export interface ProtonRuntime {
   name: string;
   proton_script: string;

@@ -4,7 +4,7 @@ use crate::guards::{acquire_game_op, ensure_game_and_engine_idle, lock_recover, 
 use crate::launcher::AppState;
 use crate::models::{
     AdapterKind, CemuGraphicPacksResponse, DumpVerifyResult, EmulatorSettingsConfig,
-    EmulatorStatus, GameEntry, LichiiReleaseInfo, LinuxEnvironment, OrphanSwitchAddon,
+    EmulatorStatus, GameEntry, LinuxEnvironment, OrphanSwitchAddon,
     ProtonTestResult, SwitchAddonState,
 };
 use crate::{config, emulation};
@@ -33,11 +33,6 @@ async fn lock_switch_engines_idle<'a>(
 /// Installs a console's emulator when the player turns it on, so the first game starts at once.
 #[tauri::command]
 pub async fn install_emulation_engine(app: AppHandle, console: String) -> Result<(), String> {
-    #[cfg(not(windows))]
-    if console == "Switch 2" {
-        emulation::engine::update_lichii_latest(&app).await?;
-        return Ok(());
-    }
     let pin = emulation::engine_for(&console).ok_or_else(|| format!("EMU_ENGINE_FAILED|{console}"))?;
     let progress = format!("engine-{}", pin.id);
     emulation::install_engine(&app, &progress, pin.name, pin).await?;
@@ -144,12 +139,6 @@ pub async fn sync_switch_keys(state: State<'_, AppState>) -> Result<Vec<Emulator
     .map_err(|e| e.to_string())
 }
 
-/// Checks public upstream GitHub releases for any GitHub-hosted emulator (`Switch 2`, `Wii U`, `N64`, `SNES`).
-#[tauri::command]
-pub async fn check_emulator_update(console: String) -> Result<LichiiReleaseInfo, String> {
-    emulation::engine::check_engine_latest(&console).await
-}
-
 /// Returns per-game disk footprint (game/ROM, saves, mods, and shader cache).
 #[tauri::command]
 pub async fn get_game_storage_info(
@@ -185,12 +174,6 @@ pub async fn clear_game_shader_cache(
     tokio::task::spawn_blocking(move || emulation::cache::clear_shader_cache(&game))
         .await
         .map_err(|e| e.to_string())?
-}
-
-/// Downloads and installs the latest Lichii build from GitHub, preserving `user/` saves/keys/firmware.
-#[tauri::command]
-pub async fn update_lichii_engine(app: AppHandle) -> Result<LichiiReleaseInfo, String> {
-    emulation::engine::update_lichii_latest(&app).await
 }
 
 /// Creates (if missing) and opens the Switch keys or firmware folder for `console` in the system file manager.

@@ -1431,17 +1431,6 @@ pub struct EmulatorStatus {
     pub config_path: String,
 }
 
-/// Result of checking Lichii's public GitHub releases for a newer build.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LichiiReleaseInfo {
-    pub current: String,
-    pub latest: String,
-    pub has_update: bool,
-    pub release_url: String,
-    pub asset_name: Option<String>,
-    pub download_url: Option<String>,
-}
-
 /// Linux / Steam Deck runtime environment summary (Proton tools + Gamescope detection).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LinuxEnvironment {

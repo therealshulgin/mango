@@ -262,8 +262,6 @@ pub fn run() {
             commands::emulation::get_switch_addon_state,
             commands::emulation::set_switch_addon_enabled,
             commands::emulation::verify_game_dump,
-            commands::emulation::check_emulator_update,
-            commands::emulation::update_lichii_engine,
             commands::emulation::get_game_storage_info,
             commands::emulation::clear_game_shader_cache,
             commands::emulation::open_emulator_folder,

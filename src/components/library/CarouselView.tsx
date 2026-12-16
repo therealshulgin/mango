@@ -17,7 +17,7 @@ import { GameTile } from "../GameTile";
 import { type SettingsTab } from "../SettingsModal";
 import { api, formatPlaytime } from "../../lib/api";
 import { formatBackendError, t, type Lang } from "../../lib/i18n";
-import { isExperimental } from "../../lib/platforms";
+import { isExperimentalGame } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
 import type { GameEntry, UpdateInfo } from "../../types/mango";
 
@@ -327,7 +327,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
           style={{ color: "var(--text-muted)" }}
         >
           <span>{focusedGame.platform}</span>
-          {isExperimental(focusedGame.platform) && (
+          {isExperimentalGame(focusedGame) && (
             <>
               <span>·</span>
               <span>{t(lang, "console.experimental")}</span>

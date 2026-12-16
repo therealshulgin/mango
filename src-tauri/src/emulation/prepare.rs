@@ -213,6 +213,10 @@ pub(super) async fn prepare_switch(
     std::fs::create_dir_all(&user)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
     switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
+    // Without the console's keys, the emulator only says so in a window of its own
+    if !switch_ini::has_keys(&user) {
+        return Err(format!("EMU_SWITCH_KEYS|{}", pin.name));
+    }
 
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     let pads = probe_sdl_pads_if_available().await;
@@ -308,6 +312,10 @@ pub(super) async fn prepare_switch2(
     std::fs::create_dir_all(&user)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
     switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
+    // Without the console's keys, the emulator only says so in a window of its own
+    if !switch_ini::has_keys(&user) {
+        return Err(format!("EMU_SWITCH_KEYS|{}", pin.name));
+    }
 
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     let pads = probe_sdl_pads_if_available().await;
