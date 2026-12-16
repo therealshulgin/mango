@@ -95,7 +95,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ### Linux & Steam Deck (Beta)
 
-Mango ships as a Linux AppImage (`Mango-x86_64.AppImage`) right alongside `Mango.exe` in every unified **[Release](https://github.com/therealshulgin/mango/releases/latest)** (automatically smoke-tested in CI on Ubuntu & Arch). Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from the same releases from then on. It automatically detects installed **Steam Proton / GE-Proton** runtimes (with isolated per-game prefixes) to run Windows-only recomps on Linux and Steam Deck, adapts to **Gamescope / Game Mode**, adds itself to Steam (`shortcuts.vdf`) in one click, supports the **`-` + `+`** in-game quit combo via Linux evdev, and detects local/Flatpak emulators. The DLSS / FSR DLL vault remains Windows-only.
+Mango ships as a Linux AppImage (`Mango-x86_64.AppImage`) right alongside `Mango.exe` in every unified **[Release](https://github.com/therealshulgin/mango/releases/latest)** (automatically smoke-tested in CI on Ubuntu & Arch). Allow it to run (`chmod +x Mango-x86_64.AppImage`) and open it: it updates itself from the same releases from then on. It automatically detects installed **Steam Proton / GE-Proton** runtimes (with isolated per-game prefixes) to run Windows-only recomps on Linux and Steam Deck, adapts to **Gamescope / Game Mode**, adds itself to Steam (`shortcuts.vdf`) in one click, supports the **`-` + `+`** in-game quit combo via Linux evdev, and runs emulated **Switch 2, Switch, Wii U, Wii, GameCube, and N64** games via local, managed, or Flatpak emulators. The DLSS / FSR DLL vault remains Windows-only.
 
 ---
 
@@ -146,10 +146,10 @@ On Linux, `libwebkit2gtk-4.1-dev` and `librsvg2-dev` take the place of the Visua
 
 Mango is released under the **MIT License** - see the [LICENSE](LICENSE) file for details. The lists of boxes in `src-tauri/src/artwork` come from [libretro](https://github.com/libretro/libretro-database), whose database is under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
-N64 emulation uses [gopher64](https://github.com/gopher64/gopher64) (GPL-3.0), SNES emulation [ares](https://github.com/ares-emulator/ares) (ISC), GameCube emulation [Dolphin](https://dolphin-emu.org) (GPL-2.0-or-later) and Wii U emulation [Cemu](https://cemu.info) (MPL-2.0), each downloaded from its official releases when its emulation is turned on, never bundled with Mango.
+N64 emulation uses [gopher64](https://github.com/gopher64/gopher64) (GPL-3.0), SNES emulation [ares](https://github.com/ares-emulator/ares) (ISC), GameCube & Wii emulation [Dolphin](https://dolphin-emu.org) (GPL-2.0-or-later), Wii U emulation [Cemu](https://cemu.info) (MPL-2.0), Switch emulation [Eden](https://eden-emu.dev) (GPL-3.0-or-later), and Switch 2 emulation [Lichii](https://github.com/zortos293/Lichii) (GPL-3.0-or-later), each downloaded from its official releases or configured locally when its emulation is turned on, never bundled with Mango.
 
 ---
 
 ## Disclaimer
 
-Mango is an independent open-source launcher and management frontend. **Mango does not include, host, or distribute any copyrighted game files, ROMs, dumps, decryption keys, or proprietary third-party runtime binaries.** Users must legally obtain and dump their own game copies from their own hardware. Nintendo Switch, Nintendo Switch 2, Nintendo 64, Super Nintendo, Nintendo GameCube and Wii U are trademarks of Nintendo Co., Ltd.
+Mango is an independent open-source launcher and management frontend. **Mango does not include, host, or distribute any copyrighted game files, ROMs, dumps, decryption keys, or proprietary third-party runtime binaries.** Users must legally obtain and dump their own game copies from their own hardware. Nintendo Switch, Nintendo Switch 2, Nintendo 64, Super Nintendo, Nintendo GameCube, Wii and Wii U are trademarks of Nintendo Co., Ltd.

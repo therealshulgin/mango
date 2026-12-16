@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { en } from "../src/lib/i18n/en";
 import { fr } from "../src/lib/i18n/fr";
-import { formatBackendError, resolveLang, t, tCount, type TranslationKey } from "../src/lib/i18n";
+import {
+  CODED_ERRORS,
+  formatBackendError,
+  resolveLang,
+  t,
+  tCount,
+  type TranslationKey,
+} from "../src/lib/i18n";
 
 function placeholders(text: string): string[] {
   return [...new Set(text.match(/\{[a-zA-Z0-9_]+\}/g) ?? [])].sort();
@@ -31,6 +40,48 @@ describe("i18n dictionaries", () => {
         `Placeholder mismatch for ${key}: fr=${frVal} | en=${enVal}`
       );
     }
+  });
+
+  it("maps every CODED_ERRORS entry to the exact {placeholders} of fr and en", () => {
+    for (const [code, [tKey, ...params]] of Object.entries(CODED_ERRORS)) {
+      assert.ok(tKey in fr, `CODED_ERRORS[${code}] points to missing fr key ${tKey}`);
+      assert.ok(tKey in en, `CODED_ERRORS[${code}] points to missing en key ${tKey}`);
+      const expected = [...new Set(params.map((p) => `{${p}}`))].sort();
+      assert.deepEqual(
+        placeholders(fr[tKey]),
+        expected,
+        `CODED_ERRORS[${code}] (${tKey}) fr placeholder mismatch: expected ${expected.join(", ")} got ${placeholders(fr[tKey]).join(", ")}`
+      );
+      assert.deepEqual(
+        placeholders(en[tKey]),
+        expected,
+        `CODED_ERRORS[${code}] (${tKey}) en placeholder mismatch: expected ${expected.join(", ")} got ${placeholders(en[tKey]).join(", ")}`
+      );
+    }
+  });
+
+  it("keeps strict release version parity across all manifests", () => {
+    const repoRoot = path.resolve(process.cwd());
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
+      version: string;
+    };
+    const tauriConf = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "src-tauri/tauri.conf.json"), "utf8")
+    ) as { version: string };
+    const tauriLinuxConf = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "src-tauri/tauri.linux.conf.json"), "utf8")
+    ) as Record<string, unknown>;
+    const cargoToml = fs.readFileSync(path.join(repoRoot, "src-tauri/Cargo.toml"), "utf8");
+    const cargoVersion = /^version\s*=\s*"([^"]+)"/m.exec(cargoToml)?.[1];
+
+    assert.ok(pkg.version, "package.json version missing");
+    assert.equal(tauriConf.version, pkg.version, "tauri.conf.json version must match package.json");
+    assert.equal(cargoVersion, pkg.version, "Cargo.toml version must match package.json");
+    assert.equal(
+      "version" in tauriLinuxConf,
+      false,
+      "tauri.linux.conf.json must inherit version from tauri.conf.json"
+    );
   });
 
   it("formats interpolation, pluralization, and backend error codes safely", () => {

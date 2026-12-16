@@ -16,24 +16,30 @@ const VDF_END: u8 = 0x08;
 
 const MANGO_ICON_PNG: &[u8] = include_bytes!("../icons/128x128@2x.png");
 
+/// Binary VDF node keeping raw byte keys and string payloads intact so third-party Steam shortcuts
+/// with non-UTF-8 (CP1252 / Latin-1) titles or extended scalar types round-trip losslessly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum VdfVal {
-    Map(Vec<(String, VdfVal)>),
-    Str(String),
+    Map(Vec<(Vec<u8>, VdfVal)>),
+    Str(Vec<u8>),
     U32(u32),
+    /// 4-byte scalar types (`0x03` float32, `0x04` ptr, `0x05` wstring/alt, `0x06` color).
+    Fixed4(u8, [u8; 4]),
+    /// 8-byte scalar types (`0x07` uint64, `0x0A` int64).
+    Fixed8(u8, [u8; 8]),
 }
 
-fn read_cstr(data: &[u8], pos: &mut usize) -> Result<String, String> {
+fn read_cstr_bytes(data: &[u8], pos: &mut usize) -> Result<Vec<u8>, String> {
     let start = *pos;
     let rel_end = data[start..]
         .iter()
         .position(|&b| b == 0)
         .ok_or_else(|| "SHORTCUTS_VDF_INVALID".to_string())?;
     *pos = start + rel_end + 1;
-    Ok(String::from_utf8_lossy(&data[start..start + rel_end]).into_owned())
+    Ok(data[start..start + rel_end].to_vec())
 }
 
-fn parse_map(data: &[u8], pos: &mut usize) -> Result<Vec<(String, VdfVal)>, String> {
+fn parse_map(data: &[u8], pos: &mut usize) -> Result<Vec<(Vec<u8>, VdfVal)>, String> {
     let mut entries = Vec::new();
     while *pos < data.len() {
         let tag = data[*pos];
@@ -41,10 +47,10 @@ fn parse_map(data: &[u8], pos: &mut usize) -> Result<Vec<(String, VdfVal)>, Stri
         if tag == VDF_END {
             return Ok(entries);
         }
-        let key = read_cstr(data, pos)?;
+        let key = read_cstr_bytes(data, pos)?;
         let val = match tag {
             VDF_MAP => VdfVal::Map(parse_map(data, pos)?),
-            VDF_STR => VdfVal::Str(read_cstr(data, pos)?),
+            VDF_STR => VdfVal::Str(read_cstr_bytes(data, pos)?),
             VDF_U32 => {
                 if *pos + 4 > data.len() {
                     return Err("SHORTCUTS_VDF_INVALID".into());
@@ -53,6 +59,22 @@ fn parse_map(data: &[u8], pos: &mut usize) -> Result<Vec<(String, VdfVal)>, Stri
                 *pos += 4;
                 VdfVal::U32(n)
             }
+            0x03..=0x06 => {
+                if *pos + 4 > data.len() {
+                    return Err("SHORTCUTS_VDF_INVALID".into());
+                }
+                let raw: [u8; 4] = data[*pos..*pos + 4].try_into().unwrap();
+                *pos += 4;
+                VdfVal::Fixed4(tag, raw)
+            }
+            0x07 | 0x0A => {
+                if *pos + 8 > data.len() {
+                    return Err("SHORTCUTS_VDF_INVALID".into());
+                }
+                let raw: [u8; 8] = data[*pos..*pos + 8].try_into().unwrap();
+                *pos += 8;
+                VdfVal::Fixed8(tag, raw)
+            }
             _ => return Err("SHORTCUTS_VDF_INVALID".into()),
         };
         entries.push((key, val));
@@ -60,28 +82,38 @@ fn parse_map(data: &[u8], pos: &mut usize) -> Result<Vec<(String, VdfVal)>, Stri
     Ok(entries)
 }
 
-fn write_cstr(out: &mut Vec<u8>, s: &str) {
-    out.extend_from_slice(s.as_bytes());
+fn write_cstr_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(bytes);
     out.push(0);
 }
 
-fn write_map(out: &mut Vec<u8>, entries: &[(String, VdfVal)]) {
+fn write_map(out: &mut Vec<u8>, entries: &[(Vec<u8>, VdfVal)]) {
     for (k, v) in entries {
         match v {
             VdfVal::Map(children) => {
                 out.push(VDF_MAP);
-                write_cstr(out, k);
+                write_cstr_bytes(out, k);
                 write_map(out, children);
             }
             VdfVal::Str(s) => {
                 out.push(VDF_STR);
-                write_cstr(out, k);
-                write_cstr(out, s);
+                write_cstr_bytes(out, k);
+                write_cstr_bytes(out, s);
             }
             VdfVal::U32(n) => {
                 out.push(VDF_U32);
-                write_cstr(out, k);
+                write_cstr_bytes(out, k);
                 out.extend_from_slice(&n.to_le_bytes());
+            }
+            VdfVal::Fixed4(tag, raw) => {
+                out.push(*tag);
+                write_cstr_bytes(out, k);
+                out.extend_from_slice(raw);
+            }
+            VdfVal::Fixed8(tag, raw) => {
+                out.push(*tag);
+                write_cstr_bytes(out, k);
+                out.extend_from_slice(raw);
             }
         }
     }
@@ -104,26 +136,34 @@ pub fn steam_shortcut_appid(quoted_exe: &str, app_name: &str) -> u32 {
     (!crc) | 0x8000_0000
 }
 
+fn b(s: &str) -> Vec<u8> {
+    s.as_bytes().to_vec()
+}
+
 fn build_mango_entry(quoted_exe: &str, quoted_dir: &str, icon_path: &str, app_id: u32) -> VdfVal {
     VdfVal::Map(vec![
-        ("appid".into(), VdfVal::U32(app_id)),
-        ("AppName".into(), VdfVal::Str("Mango".into())),
-        ("Exe".into(), VdfVal::Str(quoted_exe.into())),
-        ("StartDir".into(), VdfVal::Str(quoted_dir.into())),
-        ("icon".into(), VdfVal::Str(icon_path.into())),
-        ("ShortcutPath".into(), VdfVal::Str(String::new())),
-        ("LaunchOptions".into(), VdfVal::Str(String::new())),
-        ("IsHidden".into(), VdfVal::U32(0)),
-        ("AllowDesktopConfig".into(), VdfVal::U32(1)),
-        ("AllowOverlay".into(), VdfVal::U32(1)),
-        ("OpenVR".into(), VdfVal::U32(0)),
-        ("Devkit".into(), VdfVal::U32(0)),
-        ("DevkitGameID".into(), VdfVal::Str(String::new())),
-        ("DevkitOverrideAppID".into(), VdfVal::U32(0)),
-        ("LastPlayTime".into(), VdfVal::U32(0)),
-        ("FlatpakAppID".into(), VdfVal::Str(String::new())),
-        ("tags".into(), VdfVal::Map(vec![("0".into(), VdfVal::Str("Mango".into()))])),
+        (b("appid"), VdfVal::U32(app_id)),
+        (b("AppName"), VdfVal::Str(b("Mango"))),
+        (b("Exe"), VdfVal::Str(b(quoted_exe))),
+        (b("StartDir"), VdfVal::Str(b(quoted_dir))),
+        (b("icon"), VdfVal::Str(b(icon_path))),
+        (b("ShortcutPath"), VdfVal::Str(Vec::new())),
+        (b("LaunchOptions"), VdfVal::Str(Vec::new())),
+        (b("IsHidden"), VdfVal::U32(0)),
+        (b("AllowDesktopConfig"), VdfVal::U32(1)),
+        (b("AllowOverlay"), VdfVal::U32(1)),
+        (b("OpenVR"), VdfVal::U32(0)),
+        (b("Devkit"), VdfVal::U32(0)),
+        (b("DevkitGameID"), VdfVal::Str(Vec::new())),
+        (b("DevkitOverrideAppID"), VdfVal::U32(0)),
+        (b("LastPlayTime"), VdfVal::U32(0)),
+        (b("FlatpakAppID"), VdfVal::Str(Vec::new())),
+        (b("tags"), VdfVal::Map(vec![(b("0"), VdfVal::Str(b("Mango")))])),
     ])
+}
+
+fn key_eq_ci(key: &[u8], expected: &str) -> bool {
+    key.eq_ignore_ascii_case(expected.as_bytes())
 }
 
 fn entry_is_mango(val: &VdfVal) -> bool {
@@ -131,9 +171,20 @@ fn entry_is_mango(val: &VdfVal) -> bool {
         return false;
     };
     fields.iter().any(|(k, v)| {
-        k.eq_ignore_ascii_case("AppName")
-            && matches!(v, VdfVal::Str(name) if name.eq_ignore_ascii_case("Mango"))
+        key_eq_ci(k, "AppName") && matches!(v, VdfVal::Str(name) if key_eq_ci(name, "Mango"))
     })
+}
+
+fn set_or_push_field(fields: &mut Vec<(Vec<u8>, VdfVal)>, name: &str, val: VdfVal) {
+    if let Some((_, existing)) = fields.iter_mut().find(|(k, _)| key_eq_ci(k, name)) {
+        *existing = val;
+    } else {
+        fields.push((b(name), val));
+    }
+}
+
+fn sanitize_vdf_path(raw: &str) -> String {
+    raw.chars().filter(|&c| c != '"' && c != '\0').collect()
 }
 
 fn upsert_shortcut_bytes(
@@ -141,22 +192,23 @@ fn upsert_shortcut_bytes(
     exe: &Path,
     icon_path: &Path,
 ) -> Result<(Vec<u8>, u32), String> {
-    let exe_str = exe.to_string_lossy().into_owned();
-    let dir_str = exe
-        .parent()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let exe_str = sanitize_vdf_path(&exe.to_string_lossy());
+    let dir_str = sanitize_vdf_path(
+        &exe.parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    );
     let quoted_exe = format!("\"{}\"", exe_str);
     let quoted_dir = format!("\"{}\"", dir_str);
-    let icon_str = icon_path.to_string_lossy().into_owned();
+    let icon_str = sanitize_vdf_path(&icon_path.to_string_lossy());
     let app_id = steam_shortcut_appid(&quoted_exe, "Mango");
 
-    let mut shortcuts_list: Vec<(String, VdfVal)> = if let Some(bytes) = existing.filter(|b| !b.is_empty()) {
+    let mut shortcuts_list: Vec<(Vec<u8>, VdfVal)> = if let Some(bytes) = existing.filter(|b| !b.is_empty()) {
         let mut pos = 0;
         let root = parse_map(bytes, &mut pos)?;
         root.into_iter()
             .find_map(|(k, v)| {
-                if k.eq_ignore_ascii_case("shortcuts") {
+                if key_eq_ci(&k, "shortcuts") {
                     if let VdfVal::Map(list) = v {
                         return Some(list);
                     }
@@ -168,15 +220,26 @@ fn upsert_shortcut_bytes(
         Vec::new()
     };
 
-    let mango_entry = build_mango_entry(&quoted_exe, &quoted_dir, &icon_str, app_id);
-    if let Some((_, existing_entry)) = shortcuts_list.iter_mut().find(|(_, v)| entry_is_mango(v)) {
-        *existing_entry = mango_entry;
+    if let Some((_, VdfVal::Map(existing_fields))) = shortcuts_list.iter_mut().find(|(_, v)| entry_is_mango(v)) {
+        // Patch only path/icon/appid fields so Steam user LaunchOptions, tags, IsHidden, and
+        // LastPlayTime stay intact.
+        set_or_push_field(existing_fields, "appid", VdfVal::U32(app_id));
+        set_or_push_field(existing_fields, "Exe", VdfVal::Str(b(&quoted_exe)));
+        set_or_push_field(existing_fields, "StartDir", VdfVal::Str(b(&quoted_dir)));
+        set_or_push_field(existing_fields, "icon", VdfVal::Str(b(&icon_str)));
     } else {
-        let next_idx = shortcuts_list.len().to_string();
-        shortcuts_list.push((next_idx, mango_entry));
+        let next_num = shortcuts_list
+            .iter()
+            .filter_map(|(k, _)| std::str::from_utf8(k).ok()?.parse::<u64>().ok())
+            .max()
+            .map_or(0, |m| m.saturating_add(1));
+        shortcuts_list.push((
+            b(&next_num.to_string()),
+            build_mango_entry(&quoted_exe, &quoted_dir, &icon_str, app_id),
+        ));
     }
 
-    let root = vec![("shortcuts".to_string(), VdfVal::Map(shortcuts_list))];
+    let root = vec![(b("shortcuts"), VdfVal::Map(shortcuts_list))];
     let mut out = Vec::new();
     write_map(&mut out, &root);
     Ok((out, app_id))
@@ -322,17 +385,14 @@ mod tests {
 
         // Seed an existing non-Steam game shortcut
         let existing_entry = VdfVal::Map(vec![
-            ("appid".into(), VdfVal::U32(0x8000_1234)),
-            ("AppName".into(), VdfVal::Str("Other Game".into())),
-            ("Exe".into(), VdfVal::Str("\"/opt/other\"".into())),
+            (b("appid"), VdfVal::U32(0x8000_1234)),
+            (b("AppName"), VdfVal::Str(b("Other Game"))),
+            (b("Exe"), VdfVal::Str(b("\"/opt/other\""))),
         ]);
         let mut seed = Vec::new();
         write_map(
             &mut seed,
-            &[(
-                "shortcuts".into(),
-                VdfVal::Map(vec![("0".into(), existing_entry)]),
-            )],
+            &[(b("shortcuts"), VdfVal::Map(vec![(b("0"), existing_entry)]))],
         );
         fs::write(profile.join("shortcuts.vdf"), &seed).unwrap();
 
@@ -361,13 +421,108 @@ mod tests {
         };
         let exe_field = fields
             .iter()
-            .find_map(|(k, v)| (k == "Exe").then_some(v))
+            .find_map(|(k, v)| key_eq_ci(k, "Exe").then_some(v))
             .unwrap();
-        assert_eq!(exe_field, &VdfVal::Str(format!("\"{}\"", exe2.display())));
+        assert_eq!(exe_field, &VdfVal::Str(b(&format!("\"{}\"", exe2.display()))));
 
         // Empty root without userdata fails cleanly with coded error
         let missing = root.join("no-steam");
         assert_eq!(install_in_steam_root(&missing, &exe2).unwrap_err(), "STEAM_NOT_FOUND");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn preserves_sparse_indices_cp1252_bytes_and_custom_mango_fields() {
+        // BLUE-BE-04: Sparse keys ["0", "2"] with raw CP1252 bytes and typed fields must never
+        // collide on index "2" or corrupt non-UTF-8 bytes; updating Mango preserves LaunchOptions & tags.
+        let root = std::env::temp_dir().join(format!("mango-steam-sparse-{}", uuid::Uuid::new_v4()));
+        let profile = root.join("userdata/999999/config");
+        fs::create_dir_all(&profile).unwrap();
+
+        let cp1252_name = b"Pok\xe9mon Colosseum".to_vec(); // raw 0xE9 byte (invalid UTF-8)
+        let entry0 = VdfVal::Map(vec![
+            (b("appid"), VdfVal::U32(0x8000_0001)),
+            (b("AppName"), VdfVal::Str(b("Zero"))),
+            (b("Exe"), VdfVal::Str(b("\"/opt/zero\""))),
+        ]);
+        let entry2 = VdfVal::Map(vec![
+            (b("appid"), VdfVal::U32(0x8000_0002)),
+            (b("AppName"), VdfVal::Str(cp1252_name.clone())),
+            (b("Exe"), VdfVal::Str(b("\"/opt/poke\""))),
+            (b("CustomFloat"), VdfVal::Fixed4(0x03, [0x00, 0x00, 0x80, 0x3F])),
+        ]);
+        let mut seed = Vec::new();
+        write_map(
+            &mut seed,
+            &[(
+                b("shortcuts"),
+                VdfVal::Map(vec![(b("0"), entry0), (b("2"), entry2)]),
+            )],
+        );
+        fs::write(profile.join("shortcuts.vdf"), &seed).unwrap();
+
+        let exe1 = root.join("Mango-1.exe");
+        install_in_steam_root(&root, &exe1).unwrap();
+
+        // Read back, verify Mango got key "3", entry "2" still holds raw CP1252 bytes untouched,
+        // and inject user LaunchOptions + tags into Mango's entry before re-running.
+        let bytes1 = fs::read(profile.join("shortcuts.vdf")).unwrap();
+        let mut pos = 0;
+        let mut parsed1 = parse_map(&bytes1, &mut pos).unwrap();
+        {
+            let VdfVal::Map(shortcuts) = &mut parsed1[0].1 else {
+                panic!("expected shortcuts map");
+            };
+            assert_eq!(shortcuts.len(), 3);
+            assert_eq!(shortcuts[1].0, b("2"));
+            assert_eq!(shortcuts[2].0, b("3"), "sparse indices [0, 2] must place Mango at 3");
+            let VdfVal::Map(fields2) = &shortcuts[1].1 else {
+                panic!("expected map for entry 2");
+            };
+            let raw_name = fields2
+                .iter()
+                .find_map(|(k, v)| key_eq_ci(k, "AppName").then_some(v))
+                .unwrap();
+            assert_eq!(raw_name, &VdfVal::Str(cp1252_name.clone()));
+
+            // Customize Mango's entry with user-set LaunchOptions and tags
+            let VdfVal::Map(mango_fields) = &mut shortcuts[2].1 else {
+                panic!("expected mango map");
+            };
+            set_or_push_field(mango_fields, "LaunchOptions", VdfVal::Str(b("PROTON_LOG=1 %command%")));
+            set_or_push_field(
+                mango_fields,
+                "tags",
+                VdfVal::Map(vec![(b("0"), VdfVal::Str(b("Nintendo")))]),
+            );
+        }
+        let mut customized = Vec::new();
+        write_map(&mut customized, &parsed1);
+        fs::write(profile.join("shortcuts.vdf"), &customized).unwrap();
+
+        // Updating Mango's path must preserve LaunchOptions, tags, and entry "2"'s CP1252 bytes
+        let exe2 = root.join("Mango-2.exe");
+        install_in_steam_root(&root, &exe2).unwrap();
+
+        let bytes2 = fs::read(profile.join("shortcuts.vdf")).unwrap();
+        let mut pos2 = 0;
+        let parsed2 = parse_map(&bytes2, &mut pos2).unwrap();
+        let VdfVal::Map(shortcuts2) = &parsed2[0].1 else {
+            panic!("expected shortcuts map");
+        };
+        assert_eq!(shortcuts2.len(), 3);
+        let VdfVal::Map(mango_after) = &shortcuts2[2].1 else {
+            panic!("expected mango map");
+        };
+        assert_eq!(
+            mango_after.iter().find_map(|(k, v)| key_eq_ci(k, "LaunchOptions").then_some(v)),
+            Some(&VdfVal::Str(b("PROTON_LOG=1 %command%")))
+        );
+        assert_eq!(
+            mango_after.iter().find_map(|(k, v)| key_eq_ci(k, "tags").then_some(v)),
+            Some(&VdfVal::Map(vec![(b("0"), VdfVal::Str(b("Nintendo")))]))
+        );
+
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -136,10 +136,8 @@ pub(super) async fn run_prepare_stream(
         cmd.env("APPIMAGE_EXTRACT_AND_RUN", "1");
     }
     cmd.args(args)
-        // The manifest's `prepare.env`, without names Windows would refuse
-        .envs(env.iter().filter(|(k, _)| {
-            !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        }))
+        // The manifest's `prepare.env`, filtered against loader / runtime injection variables
+        .envs(env.iter().filter(|(k, _)| crate::guards::is_safe_game_env_key(k)))
         .current_dir(cwd)
         .kill_on_drop(true)
         // Mango has no input of its own when a double-click starts it: passed on as it is, it made the

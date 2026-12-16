@@ -243,7 +243,6 @@ pub fn run() {
             commands::emulation::save_emulator_settings,
             commands::emulation::set_game_emulator_overrides,
             commands::emulation::sync_switch_keys,
-            commands::emulation::check_lichii_update,
             commands::emulation::check_emulator_update,
             commands::emulation::update_lichii_engine,
             commands::emulation::get_game_storage_info,

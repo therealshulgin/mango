@@ -41,7 +41,14 @@ fn place_of(files: &[PathBuf]) -> String {
 }
 
 /// `rom`, its files as its engine can open them: those in an archive are taken out first.
-pub async fn ready(app: &AppHandle, game: &GameEntry, mut rom: RomRef) -> Result<RomRef, String> {
+/// When `keep_existing` is true (another emulated game is running), sibling unpacked folders are
+/// left untouched so an active ROM or secondary disc cannot be deleted mid-play.
+pub async fn ready(
+    app: &AppHandle,
+    game: &GameEntry,
+    mut rom: RomRef,
+    keep_existing: bool,
+) -> Result<RomRef, String> {
     let files: Vec<PathBuf> = std::iter::once(&rom.path).chain(&rom.discs).map(PathBuf::from).collect();
     if !files.iter().any(|file| has_to_come_out(&game.platform, file)) {
         return Ok(rom);
@@ -53,7 +60,7 @@ pub async fn ready(app: &AppHandle, game: &GameEntry, mut rom: RomRef) -> Result
             emit_progress(&app, &id, &name, stage, part, ProgressText::key(text), None, done);
         };
         let mut shown = false;
-        let out = take_out(&folder(), &platform, &files, &mut |part| {
+        let out = take_out(&folder(), &platform, &files, keep_existing, &mut |part| {
             if !std::mem::replace(&mut shown, true) {
                 crate::backstage::speak(&app);
             }
@@ -74,11 +81,19 @@ pub async fn ready(app: &AppHandle, game: &GameEntry, mut rom: RomRef) -> Result
 
 /// Takes the game of each archive among `files` out, under `folder`, where it stays alone. Says how far it is
 /// when there is much to do.
-fn take_out(folder: &Path, platform: &str, files: &[PathBuf], said: &mut dyn FnMut(f64)) -> Result<Vec<PathBuf>, String> {
+fn take_out(
+    folder: &Path,
+    platform: &str,
+    files: &[PathBuf],
+    keep_existing: bool,
+    said: &mut dyn FnMut(f64),
+) -> Result<Vec<PathBuf>, String> {
     let place = folder.join(place_of(files));
-    for other in fs::read_dir(folder).into_iter().flatten().flatten().filter(|other| other.path() != place) {
-        // One being played stays, and goes the next time
-        let _ = fs::remove_dir_all(other.path());
+    if !keep_existing {
+        for other in fs::read_dir(folder).into_iter().flatten().flatten().filter(|other| other.path() != place) {
+            // One being played stays, and goes the next time
+            let _ = fs::remove_dir_all(other.path());
+        }
     }
     let unreadable = |file: &Path| format!("ARCHIVE_UNREADABLE|{}", file.display());
     let mut games = Vec::new();
@@ -176,7 +191,7 @@ mod tests {
         let (a, b) = (dir.join("Zelda (Europe).zip"), dir.join("Mario.7z"));
         zipped(&a, &[("inside.z64", b"zelda")]);
         sevenzipped(&b, &[("read me.txt", b"hello"), ("inside.n64", b"mario")], true);
-        let out = |file: &PathBuf| take_out(&folder, "N64", std::slice::from_ref(file), &mut |_| {}).unwrap().remove(0);
+        let out = |file: &PathBuf| take_out(&folder, "N64", std::slice::from_ref(file), false, &mut |_| {}).unwrap().remove(0);
         let zelda = out(&a);
         assert_eq!(zelda.file_name().unwrap(), "Zelda (Europe).z64");
         assert_eq!(fs::read(&zelda).unwrap(), b"zelda");
@@ -205,7 +220,7 @@ mod tests {
         assert_eq!(files.each_ref().map(|f| has_to_come_out("SNES", f)), [false, false, true]);
         assert_eq!(files.each_ref().map(|f| has_to_come_out("N64", f)), [true, false, true]);
         // A game on two discs, one of them packed
-        let out = take_out(&folder, "GameCube", &[loose.clone(), packed], &mut |_| {}).unwrap();
+        let out = take_out(&folder, "GameCube", &[loose.clone(), packed], false, &mut |_| {}).unwrap();
         assert_eq!(out[0], loose);
         assert_eq!(fs::read(&out[1]).unwrap(), b"two");
         let _ = fs::remove_dir_all(&dir);
@@ -221,7 +236,7 @@ mod tests {
         // In what is packed: its list of files still reads
         bytes[45] ^= 0xFF;
         fs::write(&file, &bytes).unwrap();
-        let failed = take_out(&folder, "N64", std::slice::from_ref(&file), &mut |_| {}).unwrap_err();
+        let failed = take_out(&folder, "N64", std::slice::from_ref(&file), false, &mut |_| {}).unwrap_err();
         assert!(failed.starts_with("ARCHIVE_UNREADABLE|"), "{failed}");
         assert_eq!(held(&folder), 0);
         let _ = fs::remove_dir_all(&dir);

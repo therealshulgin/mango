@@ -82,6 +82,22 @@ export function useShownGames({
       ).length,
     [shownGames, libraryPlatform]
   );
+  const collectionCounts = useMemo(() => {
+    const visibleIds = new Set(
+      shownGames
+        .filter((g) => libraryPlatform === "all" || g.platform === libraryPlatform)
+        .map((g) => g.id)
+    );
+    const counts: Record<string, number> = {};
+    for (const col of config.collections ?? []) {
+      let n = 0;
+      for (const id of col.game_ids) {
+        if (visibleIds.has(id)) n++;
+      }
+      counts[col.id] = n;
+    }
+    return counts;
+  }, [shownGames, libraryPlatform, config.collections]);
   const hasAnyStatus = useMemo(
     () => hasAnyCompletionStatus(shownGames),
     [shownGames]
@@ -186,6 +202,7 @@ export function useShownGames({
     unpreparedCount,
     shownGames,
     favoriteCount,
+    collectionCounts,
     hasAnyStatus,
     libraryPlatformCounts,
     libraryKindCounts,

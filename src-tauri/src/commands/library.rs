@@ -149,10 +149,26 @@ pub async fn add_manual_game(
         entry.name = req.name.trim().chars().take(160).collect();
     }
     if !exe_trimmed.is_empty() {
+        if !is_allowed_game_executable(Path::new(&exe_trimmed), &entry.install_dir, &entry.data_dir)
+        {
+            return Err("PATH_NOT_ALLOWED".into());
+        }
         entry.exe_path = exe_trimmed;
     }
     if !req.launch_args.is_empty() {
-        entry.launch_args = req.launch_args;
+        entry.launch_args = req
+            .launch_args
+            .into_iter()
+            .take(64)
+            .map(|a| a.chars().take(1024).collect())
+            .collect();
+    } else {
+        entry.launch_args = entry
+            .launch_args
+            .into_iter()
+            .take(64)
+            .map(|a| a.chars().take(1024).collect())
+            .collect();
     }
     if clean_repo.is_some() {
         entry.repo = clean_repo;
@@ -416,28 +432,42 @@ pub async fn import_profile(
     state: State<'_, AppState>,
     src_path: String,
 ) -> Result<crate::profile_transfer::ProfileImportResult, String> {
-    let cfg = lock_recover(&state.config).clone();
-    let lib = lock_recover(&state.library).clone();
+    let local_game_ids: std::collections::HashSet<String> = lock_recover(&state.library)
+        .iter()
+        .map(|g| g.id.clone())
+        .collect();
     let src = std::path::PathBuf::from(src_path);
-    let result = tokio::task::spawn_blocking(move || {
-        crate::profile_transfer::import_profile_from_zip(&cfg, &lib, &src)
+    let staged = tokio::task::spawn_blocking(move || {
+        crate::profile_transfer::stage_profile_from_zip(&src, &local_game_ids)
     })
     .await
     .map_err(|e| e.to_string())??;
 
-    {
+    // Merge onto live config & library under lock AFTER blocking extraction completes (no lost updates).
+    let next_cfg = {
         let mut cfg_guard = lock_recover(&state.config);
-        config::save_config(&result.config)?;
-        net::set_offline_mode(result.config.offline_mode);
-        *cfg_guard = result.config.clone();
-    }
-    {
+        let merged = staged.merge_config(&cfg_guard);
+        config::save_config(&merged)?;
+        net::set_offline_mode(merged.offline_mode);
+        *cfg_guard = merged.clone();
+        merged
+    };
+    let (next_lib, matched_games, artworks_count) = {
         let mut lib_guard = lock_recover(&state.library);
-        config::save_library(&result.library)?;
-        *lib_guard = result.library.clone();
-    }
-    sync_asset_scope(&app, &result.library);
-    Ok(result)
+        let (merged, matched, artworks) = staged.commit_library(&lib_guard)?;
+        config::save_library(&merged)?;
+        *lib_guard = merged.clone();
+        (merged, matched, artworks)
+    };
+    sync_asset_scope(&app, &next_lib);
+    Ok(crate::profile_transfer::ProfileImportResult {
+        collections_count: next_cfg.collections.len(),
+        presets_count: next_cfg.custom_graphics_presets.len(),
+        matched_games,
+        artworks_count,
+        config: next_cfg,
+        library: next_lib,
+    })
 }
 
 #[cfg(test)]

@@ -315,13 +315,30 @@ pub fn watch(app: AppHandle) {
                 let both_held = devices
                     .iter()
                     .any(|d| (d.state.pad.buttons & QUIT_MASK) == QUIT_MASK);
-                if quit_hold.tick(both_held, Instant::now(), Duration::from_millis(600)) {
-                    let running_id = {
-                        let state = app.state::<crate::launcher::AppState>();
+                // Pick the most recently started running game, and apply 1500 ms to recomps
+                // (whose short Select+Start can open an in-game menu) vs 600 ms to emulated games.
+                let target = {
+                    let state = app.state::<crate::launcher::AppState>();
+                    let latest_id = {
                         let map = crate::guards::lock_recover(&state.running);
-                        map.keys().next().cloned()
+                        map.iter()
+                            .max_by_key(|(_, proc)| proc.started_at)
+                            .map(|(id, _)| id.clone())
                     };
-                    if let Some(gid) = running_id {
+                    latest_id.map(|gid| {
+                        let is_emulated = crate::guards::lock_recover(&state.library)
+                            .iter()
+                            .find(|g| g.id == gid)
+                            .is_some_and(crate::emulation::library::is_emulated);
+                        (gid, is_emulated)
+                    })
+                };
+                let hold = match &target {
+                    Some((_, true)) => Duration::from_millis(600),
+                    _ => Duration::from_millis(1500),
+                };
+                if quit_hold.tick(both_held, Instant::now(), hold) {
+                    if let Some((gid, _)) = target {
                         let app_handle = app.clone();
                         tauri::async_runtime::spawn(async move {
                             let _ = crate::launcher::stop_game_process(&app_handle, &gid).await;

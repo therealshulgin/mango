@@ -17,7 +17,7 @@ pub(super) fn validate_safe_id(raw: &str, field: &str) -> Result<String, String>
     Ok(trimmed.to_string())
 }
 
-pub(super) fn validate_single_filename(raw: &str, field: &str) -> Result<String, String> {
+pub(crate) fn validate_single_filename(raw: &str, field: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.len() > 180

@@ -30,19 +30,18 @@ pub struct ProtonLaunch {
     pub env: HashMap<String, String>,
 }
 
-/// Returns `true` when `path` looks like a Windows PE executable (`.exe` extension or `MZ` header).
+/// Returns `true` when `path` is a Windows PE executable (`MZ` magic when the file exists on disk;
+/// falls back to the `.exe` extension only when inspecting a non-existent path).
 pub fn is_windows_pe(path: &Path) -> bool {
-    if path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
-    {
-        return true;
+    if path.is_file() {
+        let Ok(mut file) = File::open(path) else {
+            return false;
+        };
+        let mut magic = [0u8; 2];
+        return file.read_exact(&mut magic).is_ok() && &magic == b"MZ";
     }
-    let Ok(mut file) = File::open(path) else {
-        return false;
-    };
-    let mut magic = [0u8; 2];
-    file.read_exact(&mut magic).is_ok() && &magic == b"MZ"
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
 }
 
 /// Parses extra Steam library paths from `<steam_root>/steamapps/libraryfolders.vdf`.
@@ -330,11 +329,16 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let mz = dir.join("game.bin");
         let elf = dir.join("game_linux");
+        let elf_named_exe = dir.join("lichii.exe");
         fs::write(&mz, b"MZ\x90\x00").unwrap();
         fs::write(&elf, b"\x7fELF\x02\x01").unwrap();
+        fs::write(&elf_named_exe, b"\x7fELF\x02\x01").unwrap();
         assert!(is_windows_pe(&mz));
+        // Non-existent path still falls back to extension heuristic
         assert!(is_windows_pe(Path::new("anything.EXE")));
         assert!(!is_windows_pe(&elf));
+        // BLUE-BE-04: An existing Linux ELF binary named .exe must NEVER be misrouted through Proton
+        assert!(!is_windows_pe(&elf_named_exe));
         let _ = fs::remove_dir_all(&dir);
     }
 }

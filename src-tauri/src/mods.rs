@@ -220,9 +220,18 @@ fn ensure_ini_safe_mod_folder(
 }
 
 fn disabled_mods_dir(game: &GameEntry, mods_dir: &Path) -> PathBuf {
-    // Emulators scan their mod/texture/graphicPack trees recursively, so disabled mods must sit
-    // in a sibling directory outside `mods_dir` to remain completely invisible to the engine.
+    // Emulators scan their mod/texture trees recursively, so disabled mods must sit completely
+    // outside the scanned root to remain invisible to the engine.
     if game.adapter == AdapterKind::Emulated {
+        // Dolphin's `HiresTextures` walks ALL of `User/Load/Textures/` recursively for `<GAME_ID>`
+        // folders, so disabled GameCube/Wii packs must live under `User/Load/.mango-disabled-textures/<GAME_ID>`.
+        if matches!(game.platform.as_str(), "GameCube" | "Wii") {
+            if let (Some(load_dir), Some(leaf)) =
+                (mods_dir.parent().and_then(Path::parent), mods_dir.file_name())
+            {
+                return load_dir.join(".mango-disabled-textures").join(leaf);
+            }
+        }
         if let (Some(parent), Some(leaf)) = (mods_dir.parent(), mods_dir.file_name()) {
             return parent.join(".mango-disabled").join(leaf);
         }
@@ -230,52 +239,140 @@ fn disabled_mods_dir(game: &GameEntry, mods_dir: &Path) -> PathBuf {
     mods_dir.join(".disabled")
 }
 
-/// Unwraps Atmosphere-packaged Switch mod archives (`atmosphere/contents/<16-hex-id>/{romfs,exefs,cheats}`
-/// or `contents/<16-hex-id>/...`) to the title-id folder so Lichii & Eden load them directly.
-fn unwrap_switch_atmosphere(dir: &Path) -> Option<PathBuf> {
-    let entries: Vec<PathBuf> = fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    if entries.len() != 1 || !entries[0].is_dir() {
-        return None;
+fn is_switch_title_id(s: &str) -> bool {
+    s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn has_switch_mod_payload(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        (e.file_type().is_ok_and(|t| t.is_dir())
+            && matches!(name.as_str(), "romfs" | "exefs" | "cheats" | "exefs_patches"))
+            || name.ends_with(".pchtxt")
+            || name.ends_with(".ips")
+    })
+}
+
+fn check_switch_tid_match(found_tid: &str, expected_tid: Option<&str>) -> Result<(), String> {
+    if let Some(expected) = expected_tid.filter(|t| is_switch_title_id(t)) {
+        if !found_tid.eq_ignore_ascii_case(expected) {
+            return Err("MOD_FORMAT".into());
+        }
     }
-    let first_name = entries[0].file_name()?.to_str()?.to_ascii_lowercase();
-    let contents_dir = if first_name == "atmosphere" {
-        let sub: Vec<PathBuf> = fs::read_dir(&entries[0])
-            .ok()?
+    Ok(())
+}
+
+/// Unwraps Atmosphere / Title-ID packaged Switch mod folders or archives:
+/// - `atmosphere/contents/<16-hex-id>/{romfs,exefs,cheats}`
+/// - `contents/<16-hex-id>/{romfs,exefs,cheats}`
+/// - `<16-hex-id>/{romfs,exefs,cheats}`
+/// - `<ModName>/{atmosphere/contents,contents}/<16-hex-id>/...` or `<ModName>/<16-hex-id>/...`
+/// Returns `Ok(Some((payload_dir, optional_mod_name)))` when unwrapped, `Err("MOD_FORMAT")` if a
+/// Title ID is present and explicitly targets a different game.
+fn unwrap_switch_atmosphere(
+    dir: &Path,
+    expected_tid: Option<&str>,
+) -> Result<Option<(PathBuf, Option<String>)>, String> {
+    let unwrap_contents = |contents_dir: &Path| -> Result<Option<PathBuf>, String> {
+        let title_dirs: Vec<PathBuf> = fs::read_dir(contents_dir)
+            .ok()
+            .into_iter()
+            .flatten()
             .flatten()
             .map(|e| e.path())
             .collect();
-        if sub.len() != 1 || !sub[0].is_dir() {
-            return None;
+        if title_dirs.len() != 1 || !title_dirs[0].is_dir() {
+            return Ok(None);
         }
-        if !sub[0]
-            .file_name()?
-            .to_str()?
-            .eq_ignore_ascii_case("contents")
-        {
-            return None;
+        let Some(tid) = title_dirs[0].file_name().and_then(|n| n.to_str()) else {
+            return Ok(None);
+        };
+        if !is_switch_title_id(tid) {
+            return Ok(None);
         }
-        sub[0].clone()
-    } else if first_name == "contents" {
-        entries[0].clone()
-    } else {
-        return None;
+        check_switch_tid_match(tid, expected_tid)?;
+        Ok(Some(title_dirs[0].clone()))
     };
 
-    let title_dirs: Vec<PathBuf> = fs::read_dir(&contents_dir)
-        .ok()?
+    let unwrap_layer = |layer: &Path| -> Result<Option<PathBuf>, String> {
+        let entries: Vec<PathBuf> = fs::read_dir(layer)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        if entries.len() != 1 || !entries[0].is_dir() {
+            return Ok(None);
+        }
+        let Some(first_raw) = entries[0].file_name().and_then(|n| n.to_str()) else {
+            return Ok(None);
+        };
+        let first_lc = first_raw.to_ascii_lowercase();
+        if first_lc == "atmosphere" {
+            let sub: Vec<PathBuf> = fs::read_dir(&entries[0])
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .collect();
+            if sub.len() == 1
+                && sub[0].is_dir()
+                && sub[0]
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case("contents"))
+            {
+                return unwrap_contents(&sub[0]);
+            }
+            return Ok(None);
+        }
+        if first_lc == "contents" {
+            return unwrap_contents(&entries[0]);
+        }
+        if is_switch_title_id(first_raw) && has_switch_mod_payload(&entries[0]) {
+            check_switch_tid_match(first_raw, expected_tid)?;
+            return Ok(Some(entries[0].clone()));
+        }
+        Ok(None)
+    };
+
+    // Case 1: direct `atmosphere/contents/<TID>`, `contents/<TID>`, or `<TID>/{romfs,exefs,cheats}`
+    if let Some(found) = unwrap_layer(dir)? {
+        return Ok(Some((found, None)));
+    }
+
+    // Case 2: `<ModName>/{atmosphere/contents,contents,<TID>}/...`
+    let top: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()
+        .into_iter()
+        .flatten()
         .flatten()
         .map(|e| e.path())
         .collect();
-    if title_dirs.len() != 1 || !title_dirs[0].is_dir() {
-        return None;
+    if top.len() == 1 && top[0].is_dir() {
+        let wrapper_name = top[0]
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(String::from);
+        if let Some(found) = unwrap_layer(&top[0])? {
+            return Ok(Some((found, wrapper_name)));
+        }
     }
-    let tid = title_dirs[0].file_name()?.to_str()?;
-    let is_tid = tid.len() == 16 && tid.bytes().all(|b| b.is_ascii_hexdigit());
-    is_tid.then(|| title_dirs[0].clone())
+
+    // Case 3: the folder passed directly (`source.is_dir()`) is itself named `<TID>` or `atmosphere`
+    if let Some(leaf) = dir.file_name().and_then(|n| n.to_str()) {
+        if is_switch_title_id(leaf) && has_switch_mod_payload(dir) {
+            check_switch_tid_match(leaf, expected_tid)?;
+            return Ok(Some((dir.to_path_buf(), None)));
+        }
+    }
+
+    Ok(None)
 }
 
 pub fn list_game_mods(game: &GameEntry) -> Result<ModListResponse, String> {
@@ -475,6 +572,8 @@ pub fn reorder_game_mods(
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    let mut files = 0usize;
+    let mut total_bytes = 0u64;
     for entry in WalkDir::new(src).follow_links(false).into_iter().flatten() {
         if entry.path_is_symlink() {
             continue;
@@ -487,6 +586,15 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         if entry.file_type().is_dir() {
             fs::create_dir_all(&target).map_err(|e| e.to_string())?;
         } else if entry.file_type().is_file() {
+            files += 1;
+            if files > MAX_MOD_ZIP_FILES {
+                return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_MOD_ZIP_FILES));
+            }
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            total_bytes = total_bytes.saturating_add(size);
+            if total_bytes > MAX_MOD_ZIP_BYTES {
+                return Err("ZIP_TOO_LARGE".into());
+            }
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
@@ -509,7 +617,21 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
             .file_name()
             .and_then(|n| n.to_str())
             .ok_or("MOD_NAME_INVALID")?;
-        let folder_name = normalize_install_mod_name(raw_folder_name, &game.adapter)?;
+        let is_switch = game.adapter == AdapterKind::Emulated
+            && (game.platform == "Switch" || game.platform == "Switch 2");
+        let expected_tid = game.rom.as_ref().map(|r| r.game_code.as_str());
+        let (copy_src, preferred_name) = if is_switch {
+            match unwrap_switch_atmosphere(source, expected_tid)? {
+                Some((unwrapped, opt_name)) => (unwrapped, opt_name),
+                None => (source.to_path_buf(), None),
+            }
+        } else {
+            (source.to_path_buf(), None)
+        };
+        let folder_name = normalize_install_mod_name(
+            preferred_name.as_deref().unwrap_or(raw_folder_name),
+            &game.adapter,
+        )?;
         let target = mods_dir.join(&folder_name);
 
         let src_canon = source.canonicalize().map_err(|e| e.to_string())?;
@@ -536,7 +658,7 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
         // Copied whole first: the mod there before leaves for one that is ready
         let ready = mods_dir.join(format!(".mango-tmp-{}", uuid::Uuid::new_v4()));
         let placed =
-            copy_dir_recursive(source, &ready).and_then(|()| replace_mod(&ready, &target));
+            copy_dir_recursive(&copy_src, &ready).and_then(|()| replace_mod(&ready, &target));
         if placed.is_err() {
             let _ = remove_dir_clean(&ready);
         }
@@ -627,10 +749,15 @@ pub fn install_mod_from_path(game: &GameEntry, source: &Path) -> Result<ModListR
             if game.adapter == AdapterKind::Emulated
                 && (game.platform == "Switch" || game.platform == "Switch 2")
             {
-                if let Some(unwrapped) = unwrap_switch_atmosphere(&tmp_dir) {
-                    let target = mods_dir.join(&stem);
+                let expected_tid = game.rom.as_ref().map(|r| r.game_code.as_str());
+                if let Some((unwrapped, opt_name)) = unwrap_switch_atmosphere(&tmp_dir, expected_tid)? {
+                    let mod_name = opt_name
+                        .as_deref()
+                        .and_then(|n| normalize_install_mod_name(n, &game.adapter).ok())
+                        .unwrap_or_else(|| stem.clone());
+                    let target = mods_dir.join(&mod_name);
                     replace_mod(&unwrapped, &target)?;
-                    return purge_disabled_duplicate(game, &mods_dir, &stem);
+                    return purge_disabled_duplicate(game, &mods_dir, &mod_name);
                 }
             }
 
@@ -922,6 +1049,92 @@ mod tests {
         assert_eq!(on.mods.len(), 1);
         assert!(on.mods[0].enabled);
         assert!(mods_dir.join("60fps-mod").join("exefs").join("60fps.pchtxt").is_file());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn switch_mods_unwrap_tid_roots_reject_wrong_tid_and_dolphin_disables_outside_textures() {
+        // BLUE-BE-05: Two Switch mods using `<TID>/exefs/...` and `<Mod>/atmosphere/contents/<TID>/...`
+        // install cleanly without colliding, wrong Title ID is rejected with MOD_FORMAT, and
+        // Dolphin disabled packs move to `<user>/Load/.mango-disabled-textures/<GAME_ID>`.
+        let root = temp_root();
+        let tid = "010015100B514000";
+        let mods_dir = root.join("user").join("load").join(tid);
+        fs::create_dir_all(&mods_dir).unwrap();
+        let sw_game: GameEntry = serde_json::from_value(serde_json::json!({
+            "id": "sw1-wonder", "name": "Super Mario Bros. Wonder", "platform": "Switch",
+            "adapter": "emulated", "install_dir": root, "data_dir": root.join("user"),
+            "exe_path": root.join("eden.exe"), "launch_args": [], "launch_env": {},
+            "mods_dir": mods_dir, "accent_color": "#E60012", "playtime_seconds": 0,
+            "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+            "rom": {
+                "path": root.join("wonder.nsp"),
+                "game_code": tid,
+                "crc32": "", "sha1": "", "sha256": ""
+            }
+        }))
+        .unwrap();
+
+        let make_zip = |name: &str, entry_path: &str, body: &[u8]| {
+            let p = root.join(name);
+            let mut z = zip::ZipWriter::new(fs::File::create(&p).unwrap());
+            z.start_file(entry_path, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, body).unwrap();
+            z.finish().unwrap();
+            p
+        };
+
+        let zip_a = make_zip("PatchA.zip", &format!("{tid}/exefs/patchA.pchtxt"), b"patchA");
+        let zip_b = make_zip(
+            "PatchB.zip",
+            &format!("ModBundle/atmosphere/contents/{tid}/romfs/data.bin"),
+            b"patchB",
+        );
+        let zip_wrong = make_zip(
+            "WrongGame.zip",
+            "atmosphere/contents/01006A800016E000/exefs/other.pchtxt",
+            b"wrong",
+        );
+
+        install_mod_from_path(&sw_game, &zip_a).unwrap();
+        let listed = install_mod_from_path(&sw_game, &zip_b).unwrap();
+        assert_eq!(listed.mods.len(), 2);
+        assert!(mods_dir.join("PatchA").join("exefs").join("patchA.pchtxt").is_file());
+        assert!(mods_dir.join("ModBundle").join("romfs").join("data.bin").is_file());
+
+        let err = install_mod_from_path(&sw_game, &zip_wrong).unwrap_err();
+        assert_eq!(err, "MOD_FORMAT");
+
+        // Dolphin GameCube/Wii texture pack disable moves completely outside `Load/Textures`
+        let gc_load = root.join("dolphin/User/Load");
+        let gc_mods = gc_load.join("Textures").join("GM4E01");
+        fs::create_dir_all(gc_mods.join("HDPack")).unwrap();
+        fs::write(gc_mods.join("HDPack").join("tex1.dds"), b"DDS ").unwrap();
+        let gc_game: GameEntry = serde_json::from_value(serde_json::json!({
+            "id": "gc-gm4e01", "name": "Mario Kart: Double Dash!!", "platform": "GameCube",
+            "adapter": "emulated", "install_dir": root, "data_dir": root.join("dolphin/User"),
+            "exe_path": root.join("Dolphin.exe"), "launch_args": [], "launch_env": {},
+            "mods_dir": gc_mods, "accent_color": "#6366F1", "playtime_seconds": 0,
+            "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+        }))
+        .unwrap();
+
+        let off = set_mod_enabled(&gc_game, "HDPack", false).unwrap();
+        assert_eq!(off.mods.len(), 1);
+        assert!(!off.mods[0].enabled);
+        assert_eq!(fs::read_dir(&gc_mods).unwrap().count(), 0);
+        assert!(!gc_load.join("Textures").join(".mango-disabled").exists());
+        assert!(gc_load
+            .join(".mango-disabled-textures")
+            .join("GM4E01")
+            .join("HDPack")
+            .join("tex1.dds")
+            .is_file());
+
+        let on = set_mod_enabled(&gc_game, "HDPack", true).unwrap();
+        assert!(on.mods[0].enabled);
+        assert!(gc_mods.join("HDPack").join("tex1.dds").is_file());
 
         let _ = fs::remove_dir_all(&root);
     }

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, RotateCcw, SlidersHorizontal } from "lucide-react";
 import {
   EMULATOR_SCHEMA,
@@ -57,9 +57,21 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
         : {},
     [game.emulator_overrides]
   );
+  const latestOverridesRef = useRef<Record<string, unknown>>(overrides);
+  const baseValuesRef = useRef<Record<string, unknown>>(baseValues);
+  baseValuesRef.current = baseValues;
+  const onSaveOverridesRef = useRef(onSaveOverrides);
+  onSaveOverridesRef.current = onSaveOverrides;
+  const [rangeDraft, setRangeDraft] = useState<Record<string, number>>({});
+  const pendingRangesRef = useRef<Map<string, { timer: number; value: number }>>(new Map());
+
+  useEffect(() => {
+    latestOverridesRef.current = overrides;
+  }, [overrides]);
+
   const effective = useMemo(
-    () => ({ ...baseValues, ...overrides }),
-    [baseValues, overrides]
+    () => ({ ...baseValues, ...overrides, ...rangeDraft }),
+    [baseValues, overrides, rangeDraft]
   );
   const overrideCount = Object.keys(overrides).length;
 
@@ -74,26 +86,109 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
     return list;
   }, [platform]);
 
+  const commitOverrides = useCallback(async (next: Record<string, unknown>) => {
+    latestOverridesRef.current = next;
+    setSaving(true);
+    try {
+      await onSaveOverridesRef.current(Object.keys(next).length > 0 ? next : null);
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  const flushPendingRange = useCallback(
+    (key?: string) => {
+      const entries = key
+        ? (() => {
+            const item = pendingRangesRef.current.get(key);
+            return item ? [[key, item] as const] : [];
+          })()
+        : Array.from(pendingRangesRef.current.entries());
+      if (entries.length === 0) return;
+
+      const next = { ...latestOverridesRef.current };
+      for (const [k, item] of entries) {
+        window.clearTimeout(item.timer);
+        pendingRangesRef.current.delete(k);
+        if (baseValuesRef.current[k] === item.value) {
+          delete next[k];
+        } else {
+          next[k] = item.value;
+        }
+      }
+      setRangeDraft((prev) => {
+        const cleaned = { ...prev };
+        for (const [k] of entries) delete cleaned[k];
+        return cleaned;
+      });
+      void commitOverrides(next);
+    },
+    [commitOverrides]
+  );
+
+  // Flush any debounced slider changes on unmount so dragging then closing never drops them
+  useEffect(() => {
+    const pending = pendingRangesRef.current;
+    return () => {
+      const entries = Array.from(pending.entries());
+      if (entries.length === 0) return;
+      const next = { ...latestOverridesRef.current };
+      for (const [k, item] of entries) {
+        window.clearTimeout(item.timer);
+        pending.delete(k);
+        if (baseValuesRef.current[k] === item.value) {
+          delete next[k];
+        } else {
+          next[k] = item.value;
+        }
+      }
+      latestOverridesRef.current = next;
+      void onSaveOverridesRef.current(Object.keys(next).length > 0 ? next : null);
+    };
+  }, []);
+
+  const scheduleRangeOverride = (key: string, value: number) => {
+    setRangeDraft((prev) => ({ ...prev, [key]: value }));
+    const existing = pendingRangesRef.current.get(key);
+    if (existing) window.clearTimeout(existing.timer);
+    const timer = window.setTimeout(() => {
+      flushPendingRange(key);
+    }, 200);
+    pendingRangesRef.current.set(key, { timer, value });
+  };
+
   const setOverride = async (key: string, value: unknown) => {
-    const next = { ...overrides };
-    if (baseValues[key] === value) {
+    const existing = pendingRangesRef.current.get(key);
+    if (existing) {
+      window.clearTimeout(existing.timer);
+      pendingRangesRef.current.delete(key);
+      setRangeDraft((prev) => {
+        if (!(key in prev)) return prev;
+        const cleaned = { ...prev };
+        delete cleaned[key];
+        return cleaned;
+      });
+    }
+    const next = { ...latestOverridesRef.current };
+    if (baseValuesRef.current[key] === value) {
       delete next[key];
     } else {
       next[key] = value;
     }
-    setSaving(true);
-    try {
-      await onSaveOverrides(Object.keys(next).length > 0 ? next : null);
-    } finally {
-      setSaving(false);
-    }
+    await commitOverrides(next);
   };
 
   const handleReset = async () => {
     sounds.back();
+    for (const [k, item] of Array.from(pendingRangesRef.current.entries())) {
+      window.clearTimeout(item.timer);
+      pendingRangesRef.current.delete(k);
+    }
+    setRangeDraft({});
+    latestOverridesRef.current = {};
     setSaving(true);
     try {
-      await onSaveOverrides(null);
+      await onSaveOverridesRef.current(null);
     } finally {
       setSaving(false);
     }
@@ -248,6 +343,7 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    aria-label="-"
                     disabled={num <= min}
                     onClick={() => {
                       sounds.tick();
@@ -268,12 +364,16 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
                     step={step}
                     value={num}
                     onChange={(e) =>
-                      setOverride(field.key, Number(e.target.value))
+                      scheduleRangeOverride(field.key, Number(e.target.value))
                     }
+                    onPointerUp={() => flushPendingRange(field.key)}
+                    onKeyUp={() => flushPendingRange(field.key)}
+                    onBlur={() => flushPendingRange(field.key)}
                     className="flex-1 accent-[#FF6B4A] cursor-pointer"
                   />
                   <button
                     type="button"
+                    aria-label="+"
                     disabled={num >= max}
                     onClick={() => {
                       sounds.tick();

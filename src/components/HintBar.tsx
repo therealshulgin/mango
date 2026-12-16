@@ -1,5 +1,4 @@
 import React from "react";
-import type { PersistConfig } from "../hooks/useSettingsActions";
 import { padLetters } from "../lib/gamepad";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
@@ -15,7 +14,7 @@ interface HintBarProps {
   /** The controller plugged in, whose letters the hints show. */
   padName: string | null;
   unpreparedCount: number;
-  persistConfig: PersistConfig;
+  onToggleUnprepared: () => void;
 }
 
 export const HintBar: React.FC<HintBarProps> = ({
@@ -25,7 +24,7 @@ export const HintBar: React.FC<HintBarProps> = ({
   config,
   padName,
   unpreparedCount,
-  persistConfig,
+  onToggleUnprepared,
 }) => {
   const keys = padLetters(config.controller_layout, padName, config.controller_glyphs);
   const emulatedCount = shownGames.filter((g) => g.adapter === "emulated").length;
@@ -53,10 +52,7 @@ export const HintBar: React.FC<HintBarProps> = ({
           type="button"
           onClick={() => {
             sounds.tick();
-            persistConfig({
-              ...config,
-              show_unprepared: !config.show_unprepared,
-            });
+            onToggleUnprepared();
           }}
           className="px-2.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-all hover:brightness-110"
           style={{

@@ -1,5 +1,28 @@
 import type { DumpFolder } from "../types/mango";
 import { t, tCount, type Lang } from "./i18n";
+import type { Platform } from "./platforms";
+
+/** The games of a console in a folder, of those its emulator plays. */
+export function gamesOf(folder: DumpFolder, platform: Platform): number {
+  switch (platform) {
+    case "N64":
+      return folder.n64_roms;
+    case "SNES":
+      return folder.snes_roms ?? 0;
+    case "GameCube":
+      return folder.gamecube ?? 0;
+    case "Wii":
+      return folder.wii ?? 0;
+    case "Wii U":
+      return folder.wiiu ?? 0;
+    case "Switch":
+      return (folder.packages ?? 0) + (folder.extracted ?? 0);
+    case "Switch 2":
+      return (folder.nup ?? 0) + (folder.packages ?? 0) + (folder.extracted ?? 0);
+    default:
+      return 0;
+  }
+}
 
 /** What a dump folder holds: "263 ROM N64 · 1810 ROM SNES · 4 .nup · prod.keys". */
 export function dumpsOf(lang: Lang, f: DumpFolder): string {

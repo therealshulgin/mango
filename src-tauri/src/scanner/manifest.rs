@@ -88,7 +88,10 @@ pub(super) fn find_local_image(dir: &Path, data: &Path) -> (Option<String>, Opti
         if let Ok(entries) = fs::read_dir(d) {
             for entry in entries.flatten() {
                 let p = entry.path();
-                if !p.is_file() {
+                let safe_file = fs::symlink_metadata(&p)
+                    .map(|m| m.is_file() && !m.file_type().is_symlink())
+                    .unwrap_or(false);
+                if !safe_file || !crate::guards::stays_in_root_on_disk(&p, d) {
                     continue;
                 }
                 let name = p
@@ -316,6 +319,9 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         }
         if let Some(env_obj) = start.get("env").and_then(|v| v.as_object()) {
             for (k, v) in env_obj {
+                if !crate::guards::is_safe_game_env_key(k) {
+                    continue;
+                }
                 if let Some(vs) = v.as_str() {
                     launch_env.insert(k.clone(), expand_argument(vs, dir, &data_dir));
                 }
@@ -500,6 +506,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .and_then(|v| v.as_object())
         .map(|env| {
             env.iter()
+                .filter(|(k, _)| crate::guards::is_safe_game_env_key(k))
                 .filter_map(|(k, v)| Some((k.clone(), expand_argument(v.as_str()?, dir, &data_dir))))
                 .collect()
         })

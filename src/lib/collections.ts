@@ -29,6 +29,10 @@ export function makeCollectionId(name: string, existing: readonly GameCollection
   return candidate;
 }
 
+export function sanitizeCollectionColor(color?: string | null): string {
+  return color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : COLLECTION_COLORS[0];
+}
+
 export function createCollection(
   existing: readonly GameCollection[],
   rawName: string,
@@ -39,7 +43,7 @@ export function createCollection(
   const next: GameCollection = {
     id: makeCollectionId(name, existing),
     name,
-    color: /^#[0-9a-fA-F]{6}$/.test(color) ? color : COLLECTION_COLORS[0],
+    color: sanitizeCollectionColor(color),
     game_ids: [],
   };
   return [...existing, next];
@@ -58,7 +62,7 @@ export function renameCollection(
       ? {
           ...c,
           name,
-          color: color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : c.color,
+          color: color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : sanitizeCollectionColor(c.color),
         }
       : c
   );

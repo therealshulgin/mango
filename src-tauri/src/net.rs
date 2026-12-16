@@ -71,7 +71,7 @@ fn ipv4_in(v6: Ipv6Addr) -> Option<Ipv4Addr> {
     let from = |high: u16, low: u16| Ipv4Addr::from((u32::from(high) << 16) | u32::from(low));
     match s {
         [0, 0, 0, 0, 0, 0 | 0xffff, high, low] | [0, 0, 0, 0, 0xffff, 0, high, low] => Some(from(high, low)),
-        [0x64, 0xff9b, 0, 0, 0, 0, high, low] => Some(from(high, low)),
+        [0x64, 0xff9b, 0, 0, 0, 0, high, low] | [0x64, 0xff9b, 1, _, _, _, high, low] => Some(from(high, low)),
         [0x2002, high, low, ..] => Some(from(high, low)),
         _ => None,
     }
@@ -176,16 +176,29 @@ async fn validate_resolving(raw: &str, resolving: bool) -> Result<reqwest::Url, 
 /// check is made on the very addresses connected to, so a name that answers otherwise between
 /// `validate_public_https_url` and the connection (DNS rebinding) is refused too. Literal IP
 /// addresses are never resolved: `check_https_url` covers them, redirects included.
-struct PublicOnlyResolver;
+struct PublicOnlyResolver {
+    /// When an explicit HTTP(S) proxy is configured, its own hostname may legitimately resolve to
+    /// a LAN/loopback address while all direct (`NO_PROXY`) destinations still require public IPs.
+    allowed_proxy_host: Option<String>,
+}
 
 impl reqwest::dns::Resolve for PublicOnlyResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_string();
+        let allowed_proxy = self.allowed_proxy_host.clone();
         Box::pin(async move {
             let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
                 .await?
                 .collect();
-            if addrs.is_empty() || addrs.iter().any(|a| is_disallowed_resolved_ip(a.ip())) {
+            if addrs.is_empty() {
+                return Err(format!("URL_NOT_PUBLIC|{}", host).into());
+            }
+            let host_lc = host
+                .trim_matches(['[', ']'])
+                .trim_end_matches('.')
+                .to_ascii_lowercase();
+            let is_configured_proxy = allowed_proxy.as_deref() == Some(host_lc.as_str());
+            if !is_configured_proxy && addrs.iter().any(|a| is_disallowed_resolved_ip(a.ip())) {
                 return Err(format!("URL_NOT_PUBLIC|{}", host).into());
             }
             Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
@@ -199,11 +212,45 @@ fn behind_a_proxy() -> bool {
     proxy_in_environment() || windows_proxy().is_some()
 }
 
-/// Read by reqwest itself.
+/// Parses an environment proxy variable, accepting ONLY valid `http://` or `https://` URLs with a
+/// host (since `reqwest` is built without SOCKS support, `socks5://` is ignored by reqwest and
+/// must NEVER disable `PublicOnlyResolver`).
+fn env_http_proxy_url() -> Option<String> {
+    for key in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+        let Some(raw) = std::env::var_os(key) else {
+            continue;
+        };
+        let trimmed = raw.to_string_lossy().trim().to_string();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let candidate = if trimmed.contains("://") {
+            trimmed
+        } else {
+            format!("http://{trimmed}")
+        };
+        if let Ok(url) = reqwest::Url::parse(&candidate) {
+            if matches!(url.scheme(), "http" | "https") && url.has_host() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// Read by reqwest itself (strictly valid HTTP/HTTPS proxy URLs).
 fn proxy_in_environment() -> bool {
-    ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
-        .iter()
-        .any(|key| std::env::var_os(key).is_some_and(|v| !v.to_string_lossy().trim().is_empty()))
+    env_http_proxy_url().is_some()
+}
+
+fn host_of_proxy_url(raw: &str) -> Option<String> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    let host = url.host_str()?;
+    Some(
+        host.trim_matches(['[', ']'])
+            .trim_end_matches('.')
+            .to_ascii_lowercase(),
+    )
 }
 
 /// The proxy set in Windows, which the browsers of this PC go through: Mango is alone offline
@@ -271,19 +318,26 @@ fn https_proxy_in(setting: &str) -> Option<String> {
 }
 
 fn client_builder() -> reqwest::ClientBuilder {
-    let builder = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .user_agent(concat!(
             "Mango-Recomp-Launcher/",
             env!("CARGO_PKG_VERSION")
         ))
         .connect_timeout(Duration::from_secs(10));
-    if proxy_in_environment() {
-        return builder;
-    }
-    match windows_proxy().and_then(|address| reqwest::Proxy::all(address).ok()) {
-        Some(proxy) => builder.proxy(proxy),
-        None => builder.dns_resolver(Arc::new(PublicOnlyResolver)),
-    }
+    let proxy_url = if let Some(env_url) = env_http_proxy_url() {
+        Some(env_url)
+    } else if let Some(wp) = windows_proxy() {
+        if let Ok(proxy) = reqwest::Proxy::all(&wp) {
+            builder = builder.proxy(proxy);
+            Some(wp)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let allowed_proxy_host = proxy_url.as_deref().and_then(host_of_proxy_url);
+    builder.dns_resolver(Arc::new(PublicOnlyResolver { allowed_proxy_host }))
 }
 
 /// At most six redirects, each to an https URL that `check_https_url` accepts; the names they
@@ -382,7 +436,9 @@ mod tests {
     #[tokio::test]
     async fn names_are_only_resolved_to_public_addresses() {
         // NET-08: a redirect to `127.0.0.1.nip.io` or `printer.lan` reached this PC or the network
-        let resolve = |host: &str| PublicOnlyResolver.resolve(host.parse().unwrap());
+        let resolve = |host: &str| {
+            PublicOnlyResolver { allowed_proxy_host: None }.resolve(host.parse().unwrap())
+        };
         assert!(resolve("1.1.1.1").await.is_ok());
         for host in ["127.0.0.1", "192.168.1.10", "localhost"] {
             let err = resolve(host).await.err().expect(host);

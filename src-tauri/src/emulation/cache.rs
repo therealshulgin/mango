@@ -140,11 +140,25 @@ pub fn inspect_game_storage(game: &GameEntry) -> GameStorageInfo {
         path_size(Path::new(&game.install_dir))
     };
 
-    let mut saves_bytes = game
-        .saves_dir
-        .as_deref()
-        .map(|s| path_size(Path::new(s)))
-        .unwrap_or(0);
+    let mut saves_bytes = if game.adapter == AdapterKind::Emulated
+        && (game.platform == "Switch" || game.platform == "Switch 2")
+    {
+        match (
+            game.saves_dir.as_deref(),
+            crate::backups::switch_save_title_id(game).ok().flatten(),
+        ) {
+            (Some(s), Some(tid)) => crate::backups::switch_title_save_dirs(Path::new(s), &tid)
+                .into_iter()
+                .map(|(_, _, p)| path_size(&p))
+                .fold(0u64, u64::saturating_add),
+            _ => 0,
+        }
+    } else {
+        game.saves_dir
+            .as_deref()
+            .map(|s| path_size(Path::new(s)))
+            .unwrap_or(0)
+    };
     for extra in &game.extra_saves_paths {
         saves_bytes = saves_bytes.saturating_add(path_size(Path::new(extra)));
     }
@@ -173,7 +187,7 @@ pub fn inspect_game_storage(game: &GameEntry) -> GameStorageInfo {
     }
 }
 
-/// Safely deletes only the shader cache targets strictly located inside `game`'s own data/install root.
+/// Safely deletes only the shader cache targets strictly located on disk inside `game`'s own data/install root.
 pub fn clear_shader_cache(game: &GameEntry) -> Result<u64, String> {
     let roots: Vec<&Path> = [Path::new(&game.data_dir), Path::new(&game.install_dir)]
         .into_iter()
@@ -183,14 +197,23 @@ pub fn clear_shader_cache(game: &GameEntry) -> Result<u64, String> {
     let targets = shader_cache_targets(game);
     let mut freed = 0u64;
     for target in targets {
-        if !roots.iter().any(|root| path_within(&target, root)) {
+        let Ok(meta) = fs::symlink_metadata(&target) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if !roots
+            .iter()
+            .any(|root| path_within(&target, root) && crate::guards::stays_in_root_on_disk(&target, root))
+        {
             continue;
         }
         let bytes = path_size(&target);
-        if target.is_dir() {
+        if meta.is_dir() {
             fs::remove_dir_all(&target)
                 .map_err(|e| format!("DELETE_FAILED|{}|{}", target.display(), e))?;
-        } else if target.is_file() {
+        } else if meta.is_file() {
             fs::remove_file(&target)
                 .map_err(|e| format!("DELETE_FAILED|{}|{}", target.display(), e))?;
         }

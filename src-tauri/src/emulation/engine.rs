@@ -129,7 +129,10 @@ pub const EDEN: EnginePin = EnginePin {
     id: "eden",
     name: "Eden",
     version: "0.2.1",
+    #[cfg(windows)]
     file_name: "eden.exe",
+    #[cfg(not(windows))]
+    file_name: "eden",
     url: "https://stable.eden-emu.dev/v0.2.1/Eden-Windows-v0.2.1-amd64-clang-pgo.zip",
     size: 36_943_177,
     sha256: "6C1B53CE325170A026CC0F87098380027DC6170D94BA95F913AAB7596FD097CB",
@@ -145,7 +148,10 @@ pub const LICHII: EnginePin = EnginePin {
     id: "lichii",
     name: "Lichii",
     version: "build-650",
+    #[cfg(windows)]
     file_name: "lichii.exe",
+    #[cfg(not(windows))]
+    file_name: "lichii",
     url: "https://github.com/zortos293/Lichii/releases/download/build-650/lichii-windows-x86_64-pgo.zip",
     size: 101_184_202,
     sha256: "6F6AF1CD1DC1464008D1144BB4270863EA9E7649DE605E7CEB0981EE2D6E2419",
@@ -157,6 +163,11 @@ pub const LICHII: EnginePin = EnginePin {
     }),
     vc_runtime: None,
 };
+
+const MAX_ENGINE_ARCHIVE_FILES: usize = 40_000;
+const MAX_ENGINE_ARCHIVE_BYTES: u64 = 10 * 1024 * 1024 * 1024; // 10 GiB
+#[cfg(not(windows))]
+const MAX_XZ_MEMORY_KIB: u32 = 256 * 1024;
 
 /// Written once an engine's archive is unpacked: the SHA-256 of the archive it came from.
 const UNPACKED: &str = "mango-engine.txt";
@@ -186,13 +197,14 @@ pub fn installed_version(pin: &EnginePin) -> String {
 }
 
 /// Validates an optional user-selected custom executable path for Lichii or Eden.
+/// Refuses UNC network shares on Windows and shell scripts on Linux.
 pub fn resolve_custom_exe(raw: Option<&str>) -> Option<PathBuf> {
     let trimmed = raw?.trim();
     if trimmed.is_empty() {
         return None;
     }
     let path = PathBuf::from(trimmed);
-    (path.is_file() && crate::system::is_program(&path)).then_some(path)
+    crate::system::is_native_binary(&path).then_some(path)
 }
 
 /// What gopher64 keeps in portable mode (`portable.txt` next to its exe): config and saves.
@@ -242,26 +254,47 @@ fn place_in(dir: &Path, name: &str, archive: &Archive) -> Option<PathBuf> {
     (plain && !left_out && !inside.as_os_str().is_empty()).then(|| dir.join(inside))
 }
 
-fn write_out(content: &mut dyn Read, to: &Path) -> io::Result<()> {
+fn write_out_limited(content: &mut dyn Read, to: &Path, remaining: u64) -> Result<u64, String> {
     if let Some(parent) = to.parent() {
-        fs::create_dir_all(parent)?;
+        fs::create_dir_all(parent).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
     }
-    io::copy(content, &mut File::create(to)?).map(|_| ())
+    let mut out = File::create(to).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+    let mut limited = content.take(remaining.saturating_add(1));
+    let written = io::copy(&mut limited, &mut out).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+    if written > remaining {
+        let _ = fs::remove_file(to);
+        return Err("ZIP_TOO_LARGE".into());
+    }
+    Ok(written)
 }
 
 /// The files of an engine's archive, without its own folder and those Mango leaves out, into `dir`.
 fn unpack(path: &Path, dir: &Path, archive: &Archive) -> Result<(), String> {
     let failed = |e: &dyn std::fmt::Display| format!("EMU_ENGINE_FAILED|{e}");
-    let file = io::BufReader::new(File::open(path).map_err(|e| failed(&e))?);
+    let mut raw_file = File::open(path).map_err(|e| failed(&e))?;
     if archive.file.ends_with(".7z") {
+        let file = io::BufReader::new(raw_file);
         return unpack_7z(file, dir, archive).map_err(|e| failed(&e));
     }
+    let declared = crate::updater::declared_zip_entries(&mut raw_file)?;
+    if declared > MAX_ENGINE_ARCHIVE_FILES as u64 {
+        return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_ENGINE_ARCHIVE_FILES));
+    }
+    let file = io::BufReader::new(raw_file);
     let mut zip = zip::ZipArchive::new(file).map_err(|e| failed(&e))?;
+    if zip.len() > MAX_ENGINE_ARCHIVE_FILES {
+        return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_ENGINE_ARCHIVE_FILES));
+    }
+    let mut total_written = 0u64;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| failed(&e))?;
-        let to = place_in(dir, entry.name(), archive).filter(|_| !entry.is_dir());
-        if let Some(to) = to {
-            write_out(&mut entry, &to).map_err(|e| failed(&e))?;
+        if entry.is_dir() || entry.is_symlink() {
+            continue;
+        }
+        if let Some(to) = place_in(dir, entry.name(), archive) {
+            let remaining = MAX_ENGINE_ARCHIVE_BYTES.saturating_sub(total_written);
+            let n = write_out_limited(&mut entry, &to, remaining)?;
+            total_written = total_written.saturating_add(n);
         }
     }
     Ok(())
@@ -271,10 +304,21 @@ fn unpack(path: &Path, dir: &Path, archive: &Archive) -> Result<(), String> {
 fn unpack_7z(file: io::BufReader<File>, dir: &Path, archive: &Archive) -> Result<(), String> {
     use sevenz_rust2::{ArchiveReader, Password};
     let mut reader = ArchiveReader::new(file, Password::empty()).map_err(|e| e.to_string())?;
+    let mut file_count = 0usize;
+    let mut total_written = 0u64;
     reader
         .for_each_entries(|entry, content| {
+            file_count += 1;
+            if file_count > MAX_ENGINE_ARCHIVE_FILES {
+                return Err(sevenz_rust2::Error::Other(
+                    format!("ZIP_TOO_MANY_FILES|{}", MAX_ENGINE_ARCHIVE_FILES).into(),
+                ));
+            }
             if let Some(to) = place_in(dir, entry.name(), archive).filter(|_| !entry.is_directory()) {
-                write_out(content, &to)?;
+                let remaining = MAX_ENGINE_ARCHIVE_BYTES.saturating_sub(total_written);
+                let n = write_out_limited(content, &to, remaining)
+                    .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
+                total_written = total_written.saturating_add(n);
             }
             Ok(true)
         })
@@ -505,17 +549,26 @@ async fn check_github_engine_latest(
 }
 
 /// Downloads and atomically installs the latest Lichii release build from `zortos293/Lichii` while
-/// preserving `user/` (saves, keys, firmware, shader caches).
+/// preserving `user/` (saves, keys, firmware, shader caches). Serializes against `ENGINE_LOCK`.
 pub async fn update_lichii_latest(app: &AppHandle) -> Result<crate::models::LichiiReleaseInfo, String> {
+    let _engine = crate::emulation::ENGINE_LOCK.lock().await;
+    update_lichii_latest_locked(app).await
+}
+
+/// Inner implementation assuming `crate::emulation::ENGINE_LOCK` is already held.
+pub(crate) async fn update_lichii_latest_locked(
+    app: &AppHandle,
+) -> Result<crate::models::LichiiReleaseInfo, String> {
     let release = check_lichii_latest().await?;
     let download_url = release
         .download_url
         .clone()
         .ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", release.latest))?;
-    let asset_name = release
+    let raw_asset_name = release
         .asset_name
         .clone()
         .unwrap_or_else(|| "lichii-latest.zip".to_string());
+    let asset_name = crate::updater::validate_single_filename(&raw_asset_name, "asset")?;
     let validated = crate::net::validate_public_https_url(&download_url).await?;
     let progress_id = "engine-lichii";
     let staging = app_data_dir().join("staging").join("engine-lichii-latest");
@@ -560,14 +613,20 @@ pub async fn update_lichii_latest(app: &AppHandle) -> Result<crate::models::Lich
                 let archive = Archive { file: "lichii.zip", root: "", skip };
                 unpack(&part_clone, &new_dir, &archive)?;
             } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
-                unpack_tar_gz(&part_clone, &new_dir, skip)?;
-            } else {
-                // Single AppImage / binary fallback
+                unpack_tar(&part_clone, &new_dir, skip, false)?;
+            } else if lower.ends_with(".tar.xz") {
+                unpack_tar(&part_clone, &new_dir, skip, true)?;
+            } else if lower.ends_with(".appimage") || cfg!(not(windows)) && crate::system::is_native_binary(&part_clone) {
+                // Single AppImage / ELF binary
                 fs::create_dir_all(&new_dir).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
                 let dst = new_dir.join(LICHII.file_name);
                 fs::copy(&part_clone, &dst).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
                 crate::system::let_run(&dst);
+            } else {
+                return Err("EMU_ENGINE_CHECK".to_string());
             }
+            #[cfg(not(windows))]
+            normalize_linux_lichii_binary(&new_dir)?;
             if !new_dir.join(LICHII.file_name).is_file() {
                 return Err("EMU_ENGINE_CHECK".to_string());
             }
@@ -630,13 +689,56 @@ pub async fn update_lichii_latest(app: &AppHandle) -> Result<crate::models::Lich
 }
 
 #[cfg(not(windows))]
-fn unpack_tar_gz(path: &Path, dir: &Path, skip: &[&str]) -> Result<(), String> {
+fn normalize_linux_lichii_binary(new_dir: &Path) -> Result<(), String> {
+    let target = new_dir.join(LICHII.file_name);
+    if target.is_file() {
+        return Ok(());
+    }
+    let candidate = walkdir::WalkDir::new(new_dir)
+        .max_depth(3)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.into_path())
+        .find(|p| {
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            (name == "lichii"
+                || name.ends_with(".appimage")
+                || (name.starts_with("lichii") && !name.contains("cli") && !name.contains("updater")))
+                && crate::system::is_native_binary(p)
+        });
+    if let Some(found) = candidate {
+        fs::rename(&found, &target)
+            .or_else(|_| fs::copy(&found, &target).map(|_| ()))
+            .map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
+        crate::system::let_run(&target);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn unpack_tar(path: &Path, dir: &Path, skip: &[&str], is_xz: bool) -> Result<(), String> {
     let failed = |e: &dyn std::fmt::Display| format!("EMU_ENGINE_FAILED|{e}");
-    let file = File::open(path).map_err(|e| failed(&e))?;
-    let gz = flate2::read::GzDecoder::new(io::BufReader::new(file));
-    let mut tar = tar::Archive::new(gz);
+    let file = io::BufReader::with_capacity(1 << 20, File::open(path).map_err(|e| failed(&e))?);
+    let stream: Box<dyn Read> = if is_xz {
+        Box::new(lzma_rust2::XzReader::new_mem_limit(file, true, MAX_XZ_MEMORY_KIB))
+    } else {
+        Box::new(flate2::read::MultiGzDecoder::new(file))
+    };
+    let mut tar = tar::Archive::new(stream);
+    let mut count = 0usize;
+    let mut total_written = 0u64;
     for entry in tar.entries().map_err(|e| failed(&e))? {
         let mut entry = entry.map_err(|e| failed(&e))?;
+        count += 1;
+        if count > MAX_ENGINE_ARCHIVE_FILES {
+            return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_ENGINE_ARCHIVE_FILES));
+        }
         if !entry.header().entry_type().is_file() {
             continue;
         }
@@ -645,14 +747,23 @@ fn unpack_tar_gz(path: &Path, dir: &Path, skip: &[&str]) -> Result<(), String> {
         if !plain || rel.as_os_str().is_empty() || skip.iter().any(|s| rel.starts_with(s)) {
             continue;
         }
-        write_out(&mut entry, &dir.join(rel)).map_err(|e| failed(&e))?;
+        let remaining = MAX_ENGINE_ARCHIVE_BYTES.saturating_sub(total_written);
+        let dst = dir.join(&rel);
+        let n = write_out_limited(&mut entry, &dst, remaining)?;
+        total_written = total_written.saturating_add(n);
+        if let Ok(mode) = entry.header().mode() {
+            use std::os::unix::fs::PermissionsExt;
+            if mode & 0o111 != 0 {
+                let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode & 0o755 | 0o600));
+            }
+        }
     }
     Ok(())
 }
 
 #[cfg(windows)]
-fn unpack_tar_gz(_path: &Path, _dir: &Path, _skip: &[&str]) -> Result<(), String> {
-    Err("EMU_ENGINE_FAILED|tar.gz".to_string())
+fn unpack_tar(_path: &Path, _dir: &Path, _skip: &[&str], _is_xz: bool) -> Result<(), String> {
+    Err("EMU_ENGINE_FAILED|tar".to_string())
 }
 
 /// `portable.txt` keeps the engine's config and saves in its own folder, away from any
@@ -929,6 +1040,27 @@ mod tests {
         assert_eq!(place_in(eden_dir, "eden.exe", eden_arc), Some(eden_dir.join("eden.exe")));
         assert_eq!(place_in(eden_dir, "eden-cli.exe", eden_arc), None);
         assert_eq!(place_in(eden_dir, "../escape.exe", eden_arc), None);
+    }
+
+    #[test]
+    fn resolve_custom_exe_rejects_unc_and_scripts() {
+        // BLUE-BE-02: custom_exe must never point to UNC shares or script files
+        let dir = std::env::temp_dir().join(format!("mango-custom-exe-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+
+        assert_eq!(resolve_custom_exe(Some(r"\\203.0.113.1\share\lichii.exe")), None);
+        assert_eq!(resolve_custom_exe(Some(r"\\?\UNC\203.0.113.1\share\lichii.exe")), None);
+        assert_eq!(resolve_custom_exe(Some("//203.0.113.1/share/lichii.exe")), None);
+
+        let script = dir.join(if cfg!(windows) { "evil.bat" } else { "evil.sh" });
+        fs::write(&script, b"#!/bin/sh\necho nope\n").unwrap();
+        assert_eq!(resolve_custom_exe(Some(&script.to_string_lossy())), None);
+
+        let native = dir.join(crate::system::test_kit::exe("lichii"));
+        fs::write(&native, crate::system::test_kit::PROGRAM).unwrap();
+        assert!(resolve_custom_exe(Some(&native.to_string_lossy())).is_some());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A downloaded gopher64 (`GOPHER64_EXE`, for instance Mango's own `engines\gopher64`)

@@ -6,6 +6,9 @@ name: Build Linux AppImage
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - "v*"
 
 # Nothing here writes to the repository, and no signing key ever touches GitHub
 permissions:
@@ -29,7 +32,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -59,7 +62,7 @@ jobs:
         id: rust
         run: echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -104,10 +107,12 @@ jobs:
           chmod +x Mango-x86_64.AppImage
           ./Mango-x86_64.AppImage --version
           ls -lh Mango-x86_64.AppImage
+          echo "Size (bytes): $(stat -c '%s' Mango-x86_64.AppImage)"
           sha256sum Mango-x86_64.AppImage
+          sha256sum Mango-x86_64.AppImage | awk '{print "SHA256 (upper): " toupper($1)}'
 
       - name: Upload Mango-x86_64.AppImage artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: Mango-x86_64.AppImage
           path: src-tauri/target/release/bundle/appimage/Mango-x86_64.AppImage
@@ -124,34 +129,39 @@ jobs:
         shell: bash
     steps:
       - name: Download Mango-x86_64.AppImage
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: Mango-x86_64.AppImage
           path: smoke
 
-      - name: Install headless X11 / WebKitGTK test runtime
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            xvfb \
-            dbus-x11 \
-            libwebkit2gtk-4.1-0 \
-            libgtk-3-0 \
-            libayatana-appindicator3-1 \
-            librsvg2-2
-
-      - name: Audit extracted AppImage libraries (ldd + wayland-server invariant)
+      - name: Audit extracted AppImage libraries (ldd before host WebKit + wayland-server invariant)
         run: |
           chmod +x smoke/Mango-x86_64.AppImage
           (cd smoke && ./Mango-x86_64.AppImage --appimage-extract >/dev/null)
           test ! -e smoke/squashfs-root/usr/lib/libwayland-server.so.0
-          missing=$(LD_LIBRARY_PATH="$PWD/smoke/squashfs-root/usr/lib" ldd smoke/squashfs-root/usr/bin/mango | grep "not found" || true)
+          bundled_dir="$PWD/smoke/squashfs-root/usr/lib"
+          ldd_out=$(LD_LIBRARY_PATH="$bundled_dir" ldd smoke/squashfs-root/usr/bin/mango)
+          missing=$(printf '%s\n' "$ldd_out" | grep "not found" || true)
           if [ -n "$missing" ]; then
             echo "Missing shared libraries in AppImage:" >&2
             echo "$missing" >&2
             exit 1
           fi
+          for lib in libwebkit2gtk-4.1.so.0 libjavascriptcoregtk-4.1.so.0 librsvg-2.so.2 libayatana-appindicator3.so.1; do
+            resolved=$(printf '%s\n' "$ldd_out" | grep -F "$lib" || true)
+            if [ -n "$resolved" ] && ! printf '%s\n' "$resolved" | grep -Fq "$bundled_dir"; then
+              echo "Expected $lib to resolve inside AppImage ($bundled_dir), got: $resolved" >&2
+              exit 1
+            fi
+          done
           smoke/Mango-x86_64.AppImage --version
+
+      - name: Install headless X11 test runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb \
+            dbus-x11
 
       - name: Boot AppImage headlessly under Xvfb with synthetic Steam Deck / Proton / dumps
         run: |
@@ -169,6 +179,7 @@ jobs:
             "theme": "dark",
             "sounds_enabled": false,
             "mango_auto_update": false,
+            "offline_mode": true,
             "use_proton": true,
             "scan_dirs": [],
             "dump_dirs": ["$work/dumps"],
@@ -180,6 +191,9 @@ jobs:
           set +e
           timeout 8s xvfb-run -a dbus-run-session env \
             APPIMAGE_EXTRACT_AND_RUN=1 \
+            WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+            WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+            WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
             STEAM_DIR="$work/steam" \
             GAMESCOPE_WAYLAND_DISPLAY="gamescope-0" \
             SteamDeck=1 \
@@ -187,9 +201,13 @@ jobs:
           rc=$?
           set -e
           cat "$work/boot.log" || true
-          # 124 means timeout terminated a healthy running app cleanly (not an early crash!)
-          if [ "$rc" -ne 124 ] && [ "$rc" -ne 0 ]; then
-            echo "AppImage exited unexpectedly with code $rc" >&2
+          # 124 means timeout terminated a healthy running app cleanly (not an early exit or crash)
+          if [ "$rc" -ne 124 ]; then
+            echo "AppImage exited unexpectedly with code $rc (expected 124 from healthy timeout)" >&2
+            exit 1
+          fi
+          if grep -E "panicked at|WebProcess CRASHED" "$work/boot.log"; then
+            echo "Crash or panic detected in AppImage boot log" >&2
             exit 1
           fi
           python3 -c "import json; json.load(open('$work/data/config.json'))"
@@ -200,4 +218,4 @@ jobs:
             -v "$PWD/smoke:/work:ro" \
             -e APPIMAGE_EXTRACT_AND_RUN=1 \
             archlinux:latest \
-            /work/Mango-x86_64.AppImage --version
+            bash -lc "pacman -Sy --noconfirm libx11 libxext libxrender libxrandr libxcomposite libxdamage libxfixes libxi mesa fontconfig freetype2 harfbuzz fribidi alsa-lib expat nss >/dev/null && /work/Mango-x86_64.AppImage --version"

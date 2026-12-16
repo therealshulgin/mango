@@ -95,7 +95,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ### Linux & Steam Deck (bêta)
 
-Mango est fourni en AppImage Linux (`Mango-x86_64.AppImage`) directement aux côtés de `Mango.exe` dans chaque **[Release unifiée](https://github.com/therealshulgin/mango/releases/latest)** (testée automatiquement en CI sous Ubuntu & Arch). Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule depuis ces mêmes releases. Elle détecte automatiquement **Steam Proton / GE-Proton** (avec préfixes isolés par jeu) pour lancer les recomp' Windows-only sur Linux et Steam Deck, s'adapte à **Gamescope / Mode Jeu**, s'ajoute à Steam (`shortcuts.vdf`) en 1 clic, gère le combo **`-` + `+`** pour quitter un jeu via evdev, et détecte les émulateurs locaux ou Flatpak. Le coffre DLSS / FSR reste réservé à Windows.
+Mango est fourni en AppImage Linux (`Mango-x86_64.AppImage`) directement aux côtés de `Mango.exe` dans chaque **[Release unifiée](https://github.com/therealshulgin/mango/releases/latest)** (testée automatiquement en CI sous Ubuntu & Arch). Autorisez son exécution (`chmod +x Mango-x86_64.AppImage`) et ouvrez-la : elle se met ensuite à jour toute seule depuis ces mêmes releases. Elle détecte automatiquement **Steam Proton / GE-Proton** (avec préfixes isolés par jeu) pour lancer les recomp' Windows-only sur Linux et Steam Deck, s'adapte à **Gamescope / Mode Jeu**, s'ajoute à Steam (`shortcuts.vdf`) en 1 clic, gère le combo **`-` + `+`** pour quitter un jeu via evdev, et lance l'émulation **Switch 2, Switch, Wii U, Wii, GameCube et N64** via émulateurs gérés, locaux ou Flatpak. Le coffre DLSS / FSR reste réservé à Windows.
 
 ---
 
@@ -146,10 +146,10 @@ Sous Linux, `libwebkit2gtk-4.1-dev` et `librsvg2-dev` remplacent les outils Visu
 
 Mango est distribué sous **licence MIT** - voir le fichier [LICENSE](LICENSE) pour plus de détails. Les listes de jaquettes de `src-tauri/src/artwork` viennent de [libretro](https://github.com/libretro/libretro-database), dont la base est sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr).
 
-L'émulation N64 utilise [gopher64](https://github.com/gopher64/gopher64) (GPL-3.0), l'émulation SNES [ares](https://github.com/ares-emulator/ares) (ISC), l'émulation GameCube [Dolphin](https://dolphin-emu.org) (GPL-2.0-or-later) et l'émulation Wii U [Cemu](https://cemu.info) (MPL-2.0), chacun téléchargé depuis ses releases officielles quand son émulation est activée, jamais livré avec Mango.
+L'émulation N64 utilise [gopher64](https://github.com/gopher64/gopher64) (GPL-3.0), l'émulation SNES [ares](https://github.com/ares-emulator/ares) (ISC), l'émulation GameCube & Wii [Dolphin](https://dolphin-emu.org) (GPL-2.0-or-later), l'émulation Wii U [Cemu](https://cemu.info) (MPL-2.0), l'émulation Switch [Eden](https://eden-emu.dev) (GPL-3.0-or-later) et l'émulation Switch 2 [Lichii](https://github.com/zortos293/Lichii) (GPL-3.0-or-later), chacun téléchargé depuis ses releases officielles ou configuré localement quand son émulation est activée, jamais livré avec Mango.
 
 ---
 
 ## Avertissement légal
 
-Mango est un lanceur et gestionnaire open-source indépendant. **Mango n'inclut, n'héberge et ne distribue aucun fichier de jeu protégé par le droit d'auteur, aucune ROM, aucun dump, aucune clé de déchiffrement ni aucun binaire propriétaire tiers.** Vous devez fournir vos propres fichiers extraits légalement depuis votre console. Nintendo Switch, Nintendo Switch 2, Nintendo 64, Super Nintendo, Nintendo GameCube et Wii U sont des marques déposées de Nintendo Co., Ltd.
+Mango est un lanceur et gestionnaire open-source indépendant. **Mango n'inclut, n'héberge et ne distribue aucun fichier de jeu protégé par le droit d'auteur, aucune ROM, aucun dump, aucune clé de déchiffrement ni aucun binaire propriétaire tiers.** Vous devez fournir vos propres fichiers extraits légalement depuis votre console. Nintendo Switch, Nintendo Switch 2, Nintendo 64, Super Nintendo, Nintendo GameCube, Wii et Wii U sont des marques déposées de Nintendo Co., Ltd.

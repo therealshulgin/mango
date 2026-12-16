@@ -91,8 +91,68 @@ fn rom_hash(game: &GameEntry) -> Result<Option<String>, String> {
         .ok_or_else(|| format!("EMU_ROM_MISSING|{}", rom.path))
 }
 
+/// For emulated Switch 1 / Switch 2 games whose `saves_dir` is the shared NAND save root
+/// (`.../nand/user/save/0000000000000000`), returns the uppercase 16-hex Title ID so backups and
+/// restores strictly isolate this title without touching any other game's NAND saves.
+pub(crate) fn switch_save_title_id(game: &GameEntry) -> Result<Option<String>, String> {
+    if game.adapter != AdapterKind::Emulated
+        || (game.platform != "Switch" && game.platform != "Switch 2")
+    {
+        return Ok(None);
+    }
+    let code = game
+        .rom
+        .as_ref()
+        .map(|r| r.game_code.trim())
+        .filter(|c| c.len() == 16 && c.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or("NO_SAVES_DIR")?;
+    Ok(Some(code.to_ascii_uppercase()))
+}
+
+/// Returns every `<profile_or_device_uuid>/<title_id>` folder belonging strictly to `title_id`
+/// under a shared Switch NAND save root (`0000000000000000`).
+pub(crate) fn switch_title_save_dirs(saves_dir: &Path, title_id: &str) -> Vec<(String, String, PathBuf)> {
+    let Ok(profiles) = fs::read_dir(saves_dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for prof in profiles.flatten() {
+        let Ok(pft) = prof.file_type() else {
+            continue;
+        };
+        if !pft.is_dir() || pft.is_symlink() {
+            continue;
+        }
+        let Some(prof_name) = prof.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if prof_name.starts_with('.') {
+            continue;
+        }
+        let Ok(titles) = fs::read_dir(prof.path()) else {
+            continue;
+        };
+        for tid_entry in titles.flatten() {
+            let Ok(tft) = tid_entry.file_type() else {
+                continue;
+            };
+            if !tft.is_dir() || tft.is_symlink() {
+                continue;
+            }
+            let Some(tid_name) = tid_entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if tid_name.eq_ignore_ascii_case(title_id) {
+                out.push((prof_name.clone(), tid_name, tid_entry.path()));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    out
+}
+
 /// The files of one ROM in an emulator's saves folder.
-fn rom_save_files(dir: &Path, hash: &str) -> Vec<PathBuf> {
+pub(crate) fn rom_save_files(dir: &Path, hash: &str) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -343,25 +403,46 @@ fn write_backup_zip_within(
     let saves_dir = Path::new(saves_str);
 
     let rom_files = rom_hash(game)?.map(|hash| rom_save_files(saves_dir, &hash));
-    let roots = if rom_files.is_none() {
-        save_roots(game, saves_dir)
+    let switch_tid = switch_save_title_id(game)?;
+
+    let entries = if let Some(tid) = &switch_tid {
+        let dirs = switch_title_save_dirs(saves_dir, tid);
+        let has_files = dirs.iter().any(|(_, _, p)| has_any_files(p));
+        if !has_files {
+            return Err("NO_SAVE_FILES".into());
+        }
+        let mut all = Vec::new();
+        for (prof, tid_name, dir) in dirs {
+            for mut entry in backup_entries(&dir, None)? {
+                entry.name = format!("{prof}/{tid_name}/{}", entry.name);
+                all.push(entry);
+            }
+        }
+        if all.is_empty() {
+            return Err("NO_SAVE_FILES".into());
+        }
+        all
     } else {
-        vec![saves_dir.to_path_buf()]
-    };
-    let empty = match &rom_files {
-        Some(files) => files.is_empty(),
-        None if roots.len() > 1 => !has_any_in_roots(&roots),
-        None => !has_any_files(saves_dir),
-    };
-    if empty {
-        return Err("NO_SAVE_FILES".into());
-    }
-    // Listed before anything is written. A folder that cannot be read stops the backup: it was
-    // left out, and the backup said it was made
-    let entries = if rom_files.is_none() && roots.len() > 1 {
-        multi_backup_entries(&roots)?
-    } else {
-        backup_entries(saves_dir, rom_files.as_deref())?
+        let roots = if rom_files.is_none() {
+            save_roots(game, saves_dir)
+        } else {
+            vec![saves_dir.to_path_buf()]
+        };
+        let empty = match &rom_files {
+            Some(files) => files.is_empty(),
+            None if roots.len() > 1 => !has_any_in_roots(&roots),
+            None => !has_any_files(saves_dir),
+        };
+        if empty {
+            return Err("NO_SAVE_FILES".into());
+        }
+        // Listed before anything is written. A folder that cannot be read stops the backup: it was
+        // left out, and the backup said it was made
+        if rom_files.is_none() && roots.len() > 1 {
+            multi_backup_entries(&roots)?
+        } else {
+            backup_entries(saves_dir, rom_files.as_deref())?
+        }
     };
     if entries.len() > limits.files {
         return Err(format!("BACKUP_TOO_MANY_FILES|{}", limits.files));
@@ -532,6 +613,9 @@ pub(crate) fn restore_from_verified_zip(
     if let Some(hash) = rom_hash(game)? {
         return restore_rom_saves(game, target_zip, saves_dir, &hash);
     }
+    if let Some(tid) = switch_save_title_id(game)? {
+        return restore_switch_saves(game, target_zip, saves_dir, &tid);
+    }
 
     let saves_parent = saves_dir
         .parent()
@@ -687,6 +771,146 @@ fn restore_multi_roots(
     remove_dir_clean(&aside_dir);
     remove_dir_clean(staging_dir);
     Ok(())
+}
+
+/// Restores an emulated Switch 1 / Switch 2 game's saves inside the shared NAND save root
+/// (`.../nand/user/save/0000000000000000`): strictly replaces only `<profile_uuid>/<title_id>`
+/// folders matching this title, refusing cross-title archives and never touching any other game.
+fn restore_switch_saves(
+    game: &GameEntry,
+    zip_path: &Path,
+    saves_dir: &Path,
+    title_id: &str,
+) -> Result<Vec<SaveBackupInfo>, String> {
+    let saves_parent = saves_dir
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or("SAVES_DIR_INVALID")?;
+    let saves_name = saves_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .ok_or("SAVES_DIR_INVALID")?;
+
+    fs::create_dir_all(saves_dir).map_err(|e| e.to_string())?;
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let staging = saves_parent.join(format!(".{saves_name}.restore-staging-{nonce}"));
+    if let Err(e) = extract_backup_to_staging(zip_path, &staging, RESTORABLE) {
+        remove_dir_clean(&staging);
+        return Err(e);
+    }
+
+    // Validate that staging strictly holds `<profile_uuid>/<title_id>` folders for THIS title only
+    let mut staged_targets: Vec<(String, String, PathBuf)> = Vec::new();
+    let mut valid_layout = true;
+    if let Ok(profiles) = fs::read_dir(&staging) {
+        for prof in profiles.flatten() {
+            let Ok(pft) = prof.file_type() else {
+                valid_layout = false;
+                break;
+            };
+            if !pft.is_dir() || pft.is_symlink() {
+                valid_layout = false;
+                break;
+            }
+            let Some(prof_name) = prof.file_name().to_str().map(str::to_string) else {
+                valid_layout = false;
+                break;
+            };
+            let Ok(titles) = fs::read_dir(prof.path()) else {
+                valid_layout = false;
+                break;
+            };
+            for tid_entry in titles.flatten() {
+                let Ok(tft) = tid_entry.file_type() else {
+                    valid_layout = false;
+                    break;
+                };
+                let Some(tid_name) = tid_entry.file_name().to_str().map(str::to_string) else {
+                    valid_layout = false;
+                    break;
+                };
+                if !tft.is_dir() || tft.is_symlink() || !tid_name.eq_ignore_ascii_case(title_id) {
+                    valid_layout = false;
+                    break;
+                }
+                staged_targets.push((prof_name.clone(), tid_name, tid_entry.path()));
+            }
+            if !valid_layout {
+                break;
+            }
+        }
+    } else {
+        valid_layout = false;
+    }
+
+    if !valid_layout || staged_targets.is_empty() {
+        remove_dir_clean(&staging);
+        return Err("BACKUP_OTHER_ROM".into());
+    }
+
+    let current_targets = switch_title_save_dirs(saves_dir, title_id);
+    if current_targets.iter().any(|(_, _, p)| has_any_files(p)) {
+        if let Err(e) = create_save_backup(game, Some("pre-restore"), true) {
+            remove_dir_clean(&staging);
+            return Err(format!("RESTORE_SAFETY_BACKUP_FAILED|{e}"));
+        }
+    }
+
+    let aside = saves_parent.join(format!(".{saves_name}.restore-old-{nonce}"));
+    let mut moved_aside: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut placed_new: Vec<(PathBuf, PathBuf)> = Vec::new();
+
+    let rollback = |placed: &[(PathBuf, PathBuf)], old: &[(PathBuf, PathBuf)]| {
+        for (dst, src) in placed.iter().rev() {
+            let _ = retrying(|| fs::rename(dst, src));
+        }
+        for (saved_aside, orig) in old.iter().rev() {
+            let _ = retrying(|| fs::rename(saved_aside, orig));
+        }
+    };
+
+    // 1. Move all existing `<profile_uuid>/<title_id>` folders of THIS title aside (leaving every
+    //    other game's `<other_tid>` folder completely untouched)
+    for (prof_name, tid_name, orig_path) in &current_targets {
+        let aside_parent = aside.join(prof_name);
+        if let Err(e) = fs::create_dir_all(&aside_parent) {
+            rollback(&placed_new, &moved_aside);
+            remove_dir_clean(&aside);
+            remove_dir_clean(&staging);
+            return Err(format!("SAVES_RESTORE_FAILED|{e}"));
+        }
+        let aside_dst = aside_parent.join(tid_name);
+        if let Err(e) = retrying(|| fs::rename(orig_path, &aside_dst)) {
+            rollback(&placed_new, &moved_aside);
+            remove_dir_clean(&aside);
+            remove_dir_clean(&staging);
+            return Err(format!("SAVES_IN_USE|{e}"));
+        }
+        moved_aside.push((aside_dst, orig_path.clone()));
+    }
+
+    // 2. Move staged `<profile_uuid>/<title_id>` folders into place under `saves_dir`
+    for (prof_name, tid_name, staged_path) in &staged_targets {
+        let prof_dir = saves_dir.join(prof_name);
+        if let Err(e) = fs::create_dir_all(&prof_dir) {
+            rollback(&placed_new, &moved_aside);
+            remove_dir_clean(&aside);
+            remove_dir_clean(&staging);
+            return Err(format!("SAVES_RESTORE_FAILED|{e}"));
+        }
+        let dst = prof_dir.join(tid_name);
+        if let Err(e) = retrying(|| fs::rename(staged_path, &dst)) {
+            rollback(&placed_new, &moved_aside);
+            remove_dir_clean(&aside);
+            remove_dir_clean(&staging);
+            return Err(format!("SAVES_RESTORE_FAILED|{e}"));
+        }
+        placed_new.push((dst, staged_path.clone()));
+    }
+
+    remove_dir_clean(&aside);
+    remove_dir_clean(&staging);
+    Ok(list_save_backups(game))
 }
 
 /// Restores an emulated game's saves in the emulator's shared folder: only the files of its own
@@ -1127,6 +1351,98 @@ mod tests {
         assert_eq!(fs::read_to_string(game_dir.join("save-profiles/Lea/slot0.sav")).unwrap(), "lea-120h");
 
         let _ = fs::remove_dir_all(game_backups_dir(&entry.id));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn switch_nand_backups_and_restores_are_isolated_by_title_id() {
+        // BLUE-BE-01: Two Switch 2 games share the same portable NAND save root; backing up or
+        // restoring Title A must never capture, alter, or delete Title B's saves.
+        let root = std::env::temp_dir().join(format!("mango-sw2-saves-{}", uuid::Uuid::new_v4()));
+        let nand_root = root.join("user/nand/user/save/0000000000000000");
+        let profile = "11223344556677889900AABBCCDDEEFF";
+        let device = "00000000000000000000000000000000";
+        let tid_a = "040074A01BF12000";
+        let tid_b = "0400C3F00006E000";
+
+        let put = |rel: &str, bytes: &[u8]| {
+            let p = nand_root.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, bytes).unwrap();
+        };
+        put(&format!("{profile}/{tid_a}/save.dat"), b"dkb-v1");
+        put(&format!("{device}/{tid_a}/device.bin"), b"dkb-dev-v1");
+        put(&format!("{profile}/{tid_b}/kart.dat"), b"mkw-v1");
+        put(&format!("{device}/{tid_b}/kart_dev.bin"), b"mkw-dev-v1");
+
+        let mk_sw2 = |id: &str, tid: &str| -> GameEntry {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "name": id,
+                "platform": "Switch 2",
+                "adapter": "emulated",
+                "install_dir": root,
+                "data_dir": root.join("user"),
+                "exe_path": root.join("lichii.exe"),
+                "launch_args": [],
+                "launch_env": {},
+                "saves_dir": nand_root,
+                "accent_color": "#E60012",
+                "playtime_seconds": 0,
+                "settings_schema": [],
+                "prepare_args": [],
+                "manual": false,
+                "hidden": false,
+                "rom": {
+                    "path": root.join(format!("{tid}.nsp")),
+                    "game_code": tid,
+                    "crc32": "",
+                    "sha1": "",
+                    "sha256": ""
+                }
+            }))
+            .unwrap()
+        };
+
+        let game_a = mk_sw2("sw2-test-dkb", tid_a);
+        let game_b = mk_sw2("sw2-test-mkw", tid_b);
+
+        let backup_a = create_save_backup(&game_a, Some("before-boss"), false).unwrap();
+        let archive = zip::ZipArchive::new(fs::File::open(&backup_a.path).unwrap()).unwrap();
+        let mut entries: Vec<String> = archive.file_names().map(String::from).collect();
+        entries.sort();
+        assert_eq!(
+            entries,
+            vec![
+                format!("{device}/{tid_a}/device.bin"),
+                format!("{profile}/{tid_a}/save.dat"),
+            ]
+        );
+        drop(archive);
+
+        // Mutate both titles after backup
+        put(&format!("{profile}/{tid_a}/save.dat"), b"dkb-v2");
+        put(&format!("{device}/{tid_a}/device.bin"), b"dkb-dev-v2");
+        put(&format!("{profile}/{tid_b}/kart.dat"), b"mkw-v2-progress");
+        put(&format!("{device}/{tid_b}/kart_dev.bin"), b"mkw-dev-v2");
+
+        // Restoring Game A reverts only Game A; Game B stays bit-for-bit untouched
+        restore_save_backup(&game_a, Path::new(&backup_a.path)).unwrap();
+        assert_eq!(fs::read(nand_root.join(format!("{profile}/{tid_a}/save.dat"))).unwrap(), b"dkb-v1");
+        assert_eq!(fs::read(nand_root.join(format!("{device}/{tid_a}/device.bin"))).unwrap(), b"dkb-dev-v1");
+        assert_eq!(fs::read(nand_root.join(format!("{profile}/{tid_b}/kart.dat"))).unwrap(), b"mkw-v2-progress");
+        assert_eq!(fs::read(nand_root.join(format!("{device}/{tid_b}/kart_dev.bin"))).unwrap(), b"mkw-dev-v2");
+
+        // Cross-game backup path is refused by folder confinement AND cross-title archive is
+        // rejected with BACKUP_OTHER_ROM without touching Game B.
+        let err_path = restore_save_backup(&game_b, Path::new(&backup_a.path)).unwrap_err();
+        assert_eq!(err_path, "BACKUP_PATH_REFUSED");
+        let err_tid = restore_from_verified_zip(&game_b, Path::new(&backup_a.path)).unwrap_err();
+        assert_eq!(err_tid, "BACKUP_OTHER_ROM");
+        assert_eq!(fs::read(nand_root.join(format!("{profile}/{tid_b}/kart.dat"))).unwrap(), b"mkw-v2-progress");
+
+        let _ = fs::remove_dir_all(game_backups_dir(&game_a.id));
+        let _ = fs::remove_dir_all(game_backups_dir(&game_b.id));
         let _ = fs::remove_dir_all(&root);
     }
 }

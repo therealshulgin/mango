@@ -20,11 +20,17 @@ const SPECIAL_CHARS: &[char] = &[
     '!', '#', '$', '%', '^', '&', '*', '|', ';', '\'', '"', ',', '<', '>', '?', '`', '~', '=',
 ];
 
-/// Wraps `value` in double quotes when it contains any special character, matching Lichii & Eden.
+/// Wraps `value` in double quotes when it contains any special character, stripping line breaks
+/// and escaping embedded double quotes so untrusted paths cannot inject INI keys or sections.
 pub fn format_ini_value(value: &str) -> String {
-    let normalized = value.replace('\\', "/");
+    let stripped: String = value
+        .chars()
+        .filter(|&c| !matches!(c, '\r' | '\n' | '\0'))
+        .collect();
+    let normalized = stripped.replace('\\', "/");
     if normalized.chars().any(|c| SPECIAL_CHARS.contains(&c)) {
-        format!("\"{normalized}\"")
+        let escaped = normalized.replace('"', "\\\"");
+        format!("\"{escaped}\"")
     } else {
         normalized
     }
@@ -655,16 +661,21 @@ pub fn has_firmware(user_dir: &Path) -> bool {
 }
 
 /// Registers configured dump folders in `[UI]` `Paths\gamedirs` so Eden/Lichii see base games,
-/// updates, and DLCs without extra setup.
+/// updates, and DLCs without extra setup. Clears stale `Paths\gamedirs\*` entries first so removed
+/// folders do not linger in `qt-config.ini`.
 pub fn write_game_dirs(ini: &mut QtIni, dump_dirs: &[String]) {
+    let lines = ini.section_lines_mut("UI");
+    lines.retain(|line| {
+        let Some((k, _)) = line.split_once('=') else {
+            return true;
+        };
+        !k.trim().starts_with("Paths\\gamedirs\\")
+    });
     let valid: Vec<&str> = dump_dirs
         .iter()
         .map(String::as_str)
         .filter(|d| !d.trim().is_empty() && Path::new(d).is_dir())
         .collect();
-    if valid.is_empty() {
-        return;
-    }
     ini.set_raw("UI", "Paths\\gamedirs\\size", &valid.len().to_string());
     for (idx, dir) in valid.iter().enumerate() {
         let slot = idx + 1;
@@ -859,22 +870,33 @@ fn looks_like_firmware_dir(dir: &Path) -> bool {
 }
 
 /// Extracts `.nca` entries from a Switch firmware `.zip` archive into `dest_fw` (strictly
-/// flat-named, no path traversal, bounded to 1 GiB total). Returns `true` when >= 20 NCAs were
-/// extracted.
+/// flat-named, no path traversal, pre-counted <= 2 000 entries and streamed via `Read::take`
+/// bounded to 1 GiB actual written bytes). Returns `true` when >= 20 NCAs were extracted.
 pub(crate) fn extract_firmware_zip(zip_path: &Path, dest_fw: &Path) -> bool {
+    use std::io::Read;
+    const MAX_FIRMWARE_FILES: usize = 2_000;
     const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
-    let Ok(file) = fs::File::open(zip_path) else {
+    let Ok(mut file) = fs::File::open(zip_path) else {
         return false;
     };
+    let Ok(declared) = crate::updater::declared_zip_entries(&mut file) else {
+        return false;
+    };
+    if declared > MAX_FIRMWARE_FILES as u64 {
+        return false;
+    }
     let Ok(mut archive) = zip::ZipArchive::new(std::io::BufReader::new(file)) else {
         return false;
     };
+    if archive.len() > MAX_FIRMWARE_FILES {
+        return false;
+    }
     let mut nca_indices: Vec<(usize, String)> = Vec::new();
     for i in 0..archive.len() {
         let Ok(entry) = archive.by_index(i) else {
             continue;
         };
-        if entry.is_dir() {
+        if entry.is_dir() || entry.is_symlink() {
             continue;
         }
         let Some(fname) = Path::new(entry.name()).file_name().and_then(|n| n.to_str()) else {
@@ -900,19 +922,46 @@ pub(crate) fn extract_firmware_zip(zip_path: &Path, dest_fw: &Path) -> bool {
         let Ok(mut entry) = archive.by_index(idx) else {
             continue;
         };
-        total = total.saturating_add(entry.size());
-        if total > MAX_TOTAL_BYTES {
-            break;
-        }
+        let remaining = MAX_TOTAL_BYTES.saturating_sub(total);
+        let mut limited = (&mut entry).take(remaining.saturating_add(1));
         if let Ok(mut out) = fs::File::create(&dst) {
-            if std::io::copy(&mut entry, &mut out).is_ok() {
-                extracted += 1;
-            } else {
-                let _ = fs::remove_file(&dst);
+            match std::io::copy(&mut limited, &mut out) {
+                Ok(n) if total.saturating_add(n) <= MAX_TOTAL_BYTES => {
+                    total = total.saturating_add(n);
+                    extracted += 1;
+                }
+                _ => {
+                    drop(out);
+                    let _ = fs::remove_file(&dst);
+                    if total >= MAX_TOTAL_BYTES {
+                        break;
+                    }
+                    return false;
+                }
             }
         }
     }
     extracted >= 20
+}
+
+fn firmware_version_key(path: &Path) -> Vec<u32> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut nums = Vec::new();
+    let mut cur: Option<u32> = None;
+    for ch in name.chars() {
+        if let Some(d) = ch.to_digit(10) {
+            cur = Some(cur.unwrap_or(0).saturating_mul(10).saturating_add(d));
+        } else if let Some(n) = cur.take() {
+            nums.push(n);
+        }
+    }
+    if let Some(n) = cur {
+        nums.push(n);
+    }
+    nums
 }
 
 fn sync_firmware_from_dump_dirs(dump_dirs: &[String], dest_fw: &Path) {
@@ -941,8 +990,8 @@ fn sync_firmware_from_dump_dirs(dump_dirs: &[String], dest_fw: &Path) {
             }
         }
     }
-    // Prefer newest-named firmware zip (e.g. Firmware 20.0.1.zip > Firmware 19.0.1.zip)
-    zips.sort();
+    // Prefer highest numeric firmware version (e.g. Firmware 20.0.1.zip > Firmware 9.2.0.zip)
+    zips.sort_by(|a, b| firmware_version_key(a).cmp(&firmware_version_key(b)).then_with(|| a.cmp(b)));
     for zip_path in zips.into_iter().rev() {
         if extract_firmware_zip(&zip_path, dest_fw) {
             return;

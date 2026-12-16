@@ -193,10 +193,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   /**
-   * Closes the window, what was changed kept, however it is closed: a folder just added used to go
-   * with the cross or with B, without a word. Only "Cancel" gives it up. False when it stays.
+   * Flushes any unsaved General draft fields to disk without closing the modal.
+   * Returns false if a save is already running or was rejected by backend validation.
    */
-  const handleClose = async (): Promise<boolean> => {
+  const flushDraft = async (): Promise<boolean> => {
     if (savingRef.current) return false;
     // Only what was changed here: the rest may have changed behind (the graphics tab, a dump
     // folder added in the prepare wizard). The covers' key always: a search from here saves it
@@ -209,7 +209,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ...Object.fromEntries(changed.map((key) => [key, draft[key]])),
     };
     if (same(next, config)) {
-      onClose();
       return true;
     }
     const key = next.steamgriddb_api_key.trim();
@@ -217,9 +216,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     savingRef.current = true;
     const kept = await onSave(next, !same(next.scan_dirs, config.scan_dirs), keyChanged);
     savingRef.current = false;
-    // Refused (the address of a catalog that is not https): the window stays, to correct it
-    if (kept) onClose();
+    if (kept) setOpened(draft);
     else setActiveTab("general");
+    return kept;
+  };
+
+  /**
+   * Closes the window, what was changed kept, however it is closed: a folder just added used to go
+   * with the cross or with B, without a word. Only "Cancel" gives it up. False when it stays.
+   */
+  const handleClose = async (): Promise<boolean> => {
+    const kept = await flushDraft();
+    if (kept) onClose();
     return kept;
   };
   useImperativeHandle(ref, () => ({ close: handleClose }));
@@ -279,7 +287,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onToggleGameGlobal={onToggleGameGlobalGraphics}
               customPresets={config.custom_graphics_presets ?? []}
               onSaveCustomPresets={(next) =>
-                void onSave({ ...config, custom_graphics_presets: next }, false)
+                onLater((now) => ({ ...now, custom_graphics_presets: next }))
               }
               onToast={onToast}
               libraryVersion={libraryVersion}
@@ -347,6 +355,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 lang={lang}
                 draft={draft}
                 setDraft={setDraft}
+                onBeforeExport={flushDraft}
                 onProfileImported={(res) => {
                   const nextDraft: MangoConfig = {
                     ...res.config,
@@ -373,6 +382,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           style={{ borderTop: "1px solid var(--border-subtle)" }}
         >
           <button
+            type="button"
             onClick={() => {
               if (activeTab !== "general") {
                 handleClose();
@@ -392,6 +402,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
           {activeTab === "general" && (
             <button
+              type="button"
               onClick={() => {
                 sounds.confirm();
                 handleClose();

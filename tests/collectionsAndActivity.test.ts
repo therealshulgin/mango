@@ -7,6 +7,7 @@ import {
   createCollection,
   deleteCollection,
   renameCollection,
+  sanitizeCollectionColor,
   toggleGameInCollection,
 } from "../src/lib/collections";
 import type { GameEntry } from "../src/types/mango";
@@ -69,6 +70,20 @@ describe("Switch-style collections", () => {
       cols.map((c) => c.id),
       ["col-zelda-2"]
     );
+  });
+
+  it("sanitizes untrusted collection and accent colors to strict #RRGGBB", () => {
+    assert.equal(sanitizeCollectionColor("#10B981"), "#10B981");
+    assert.equal(sanitizeCollectionColor("#aabbcc"), "#aabbcc");
+    assert.equal(
+      sanitizeCollectionColor("url(http://thumb.localhost/https%3A%2F%2Fevil.example)"),
+      COLLECTION_COLORS[0]
+    );
+    assert.equal(sanitizeCollectionColor("#fff"), COLLECTION_COLORS[0]);
+    assert.equal(sanitizeCollectionColor("#12345678"), COLLECTION_COLORS[0]);
+    assert.equal(sanitizeCollectionColor(""), COLLECTION_COLORS[0]);
+    assert.equal(sanitizeCollectionColor(null), COLLECTION_COLORS[0]);
+    assert.equal(sanitizeCollectionColor(undefined), COLLECTION_COLORS[0]);
   });
 });
 

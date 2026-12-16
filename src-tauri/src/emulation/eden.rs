@@ -27,15 +27,8 @@ pub fn config_path(engine_dir: &Path) -> PathBuf {
     user_dir(engine_dir).join("config").join("qt-config.ini")
 }
 
-pub fn saves_dir(engine_dir: &Path, _title_id: &str) -> PathBuf {
-    user_dir(engine_dir)
-        .join("nand")
-        .join("user")
-        .join("save")
-        .join("0000000000000000")
-}
-
 /// Merges optional sparse per-game JSON overrides onto global `EdenSettings`.
+/// Never allows per-game overrides to redirect `custom_exe`.
 pub fn effective_settings(base: &EdenSettings, overrides: Option<&Value>) -> EdenSettings {
     let Some(obj) = overrides.and_then(Value::as_object) else {
         return base.clone();
@@ -48,10 +41,15 @@ pub fn effective_settings(base: &EdenSettings, overrides: Option<&Value>) -> Ede
     };
     if let Some(target) = merged.as_object_mut() {
         for (k, v) in obj {
+            if k.eq_ignore_ascii_case("custom_exe") {
+                continue;
+            }
             target.insert(k.clone(), v.clone());
         }
     }
-    serde_json::from_value(merged).unwrap_or_else(|_| base.clone())
+    let mut out: EdenSettings = serde_json::from_value(merged).unwrap_or_else(|_| base.clone());
+    out.custom_exe = base.custom_exe.clone();
+    out
 }
 
 fn scaling_filter_index(choice: &str) -> u8 {

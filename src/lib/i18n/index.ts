@@ -44,7 +44,7 @@ export function tCount(lang: Lang, key: CountKey, count: number): string {
  * names of its values in order. The last value takes the rest of the line, `|` included, and a
  * value named `detail` may itself be a coded error.
  */
-const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
+export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   UAC_CANCELLED: ["err.uacCancelled"],
   ALREADY_RUNNING: ["err.alreadyRunning"],
   NOT_RUNNING: ["err.notRunning"],

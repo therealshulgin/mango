@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api, formatBytes } from "../lib/api";
 import { isDeliberateConfirm } from "../lib/confirm";
+import { topDialog } from "../lib/dialog";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, ModListResponse } from "../types/mango";
@@ -36,6 +37,11 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
   const deleteTimerRef = useRef<number | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const hasModsDirRef = useRef(Boolean(data?.mods_dir));
+  hasModsDirRef.current = Boolean(data?.mods_dir);
   // When the deletion was armed: a double-click is not a confirmation
   const armedAtRef = useRef(0);
 
@@ -68,31 +74,43 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | null = null;
+    const canAcceptDrop = () =>
+      !disposed &&
+      !busyRef.current &&
+      hasModsDirRef.current &&
+      Boolean(rootRef.current && topDialog()?.contains(rootRef.current));
+
     getCurrentWebview()
       .onDragDropEvent(async (event) => {
         if (disposed) return;
         const payload = event.payload;
         if (payload.type === "over" || payload.type === "enter") {
-          setDragging(true);
+          if (canAcceptDrop()) setDragging(true);
         } else if (payload.type === "leave") {
           setDragging(false);
         } else if (payload.type === "drop") {
           setDragging(false);
+          if (!canAcceptDrop()) return;
           const paths = payload.paths ?? [];
           if (paths.length === 0) return;
+          busyRef.current = true;
           setBusy(true);
           try {
             let latest: ModListResponse | null = null;
             for (const p of paths) {
+              if (disposed) break;
               latest = await api.installModFromPath(game.id, p);
             }
-            if (latest) setData(latest);
-            sounds.confirm();
-            onToast(t(lang, "mods.installed"));
+            if (!disposed) {
+              if (latest) setData(latest);
+              sounds.confirm();
+              onToast(t(lang, "mods.installed"));
+            }
           } catch (e) {
-            onToast(formatBackendError(lang, e));
+            if (!disposed) onToast(formatBackendError(lang, e));
           } finally {
-            setBusy(false);
+            busyRef.current = false;
+            if (!disposed) setBusy(false);
           }
         }
       })
@@ -243,6 +261,7 @@ export const GameModsTab: React.FC<GameModsTabProps> = ({
 
   return (
     <div
+      ref={rootRef}
       className="space-y-4 rounded-2xl transition-all"
       style={
         dragging

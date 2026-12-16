@@ -89,9 +89,64 @@ pub async fn pads(engine_dir: &Path) -> Result<Vec<Pad>, String> {
     Ok(parse(&String::from_utf8_lossy(&output.stdout)))
 }
 
+/// Confines `--sdl-pads` strictly to real non-UNC `SDL3.dll` / `libSDL3.so*` libraries inside
+/// Mango's `engines/` directory or a registered library game's `install_dir`/`data_dir`.
+fn is_allowed_sdl_library(dll: &Path) -> bool {
+    let text = dll.to_string_lossy();
+    if text.starts_with(r"\\") || text.starts_with("//") {
+        return false;
+    }
+    if matches!(
+        dll.components().next(),
+        Some(std::path::Component::Prefix(p))
+            if matches!(
+                p.kind(),
+                std::path::Prefix::UNC(..) | std::path::Prefix::VerbatimUNC(..)
+            )
+    ) {
+        return false;
+    }
+    let Some(name) = dll.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let expected_name = if cfg!(windows) {
+        name.eq_ignore_ascii_case("SDL3.dll")
+    } else {
+        name == "libSDL3.so" || name == "libSDL3.so.0" || name.starts_with("libSDL3.so.")
+    };
+    if !expected_name {
+        return false;
+    }
+    if !std::fs::symlink_metadata(dll)
+        .map(|m| m.is_file() && !m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return false;
+    }
+    let Ok(canon) = std::fs::canonicalize(dll) else {
+        return false;
+    };
+    let mut allowed_roots = vec![crate::config::engines_dir()];
+    for g in crate::config::load_library() {
+        if !g.install_dir.trim().is_empty() {
+            allowed_roots.push(PathBuf::from(&g.install_dir));
+        }
+        if !g.data_dir.trim().is_empty() {
+            allowed_roots.push(PathBuf::from(&g.data_dir));
+        }
+    }
+    allowed_roots
+        .iter()
+        .filter_map(|r| std::fs::canonicalize(r).ok())
+        .any(|root| crate::guards::path_starts_with_ci(&canon, &root))
+}
+
 /// The probe itself: loads `dll`, lists the controllers as ares does, prints one line each.
 pub fn print_pads(dll: &Path) {
     use std::io::Write;
+    if !is_allowed_sdl_library(dll) {
+        return;
+    }
     let lines = probe(dll).unwrap_or_default();
     let mut out = std::io::stdout();
     for (identity, mapping) in lines {

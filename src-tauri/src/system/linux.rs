@@ -51,6 +51,11 @@ pub(crate) fn is_program(path: &Path) -> bool {
     program_kind(path).is_some()
 }
 
+/// A native binary or AppImage (never a shell script), suitable for custom emulators.
+pub(crate) fn is_native_binary(path: &Path) -> bool {
+    matches!(program_kind(path), Some(Program::Binary | Program::AppImage))
+}
+
 /// Whether `path` carries the right to be started.
 pub(crate) fn may_run(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;

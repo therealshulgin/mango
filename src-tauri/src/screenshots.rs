@@ -2,8 +2,8 @@
 //! Read-only discovery plus canonicalized deletion strictly confined to known screenshot folders.
 
 use crate::emulation::engine::{self, ARES, CEMU, DOLPHIN, EDEN, GOPHER64, LICHII};
-use crate::emulation::{dolphin, eden, lichii};
-use crate::guards::path_starts_with_ci;
+use crate::emulation::{cemu, dolphin, switch_user_dir};
+use crate::guards::{path_starts_with_ci, stays_in_root_on_disk};
 use crate::models::{AdapterKind, GameEntry, MangoConfig};
 use crate::scanner::path_key;
 use chrono::{DateTime, Utc};
@@ -50,17 +50,14 @@ fn is_image_file(path: &Path) -> bool {
         })
 }
 
-fn engine_dir_of(pin: &engine::EnginePin, custom: Option<&str>) -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Some(exe) = custom.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(p) = Path::new(exe).parent() {
-            dirs.push(p.to_path_buf());
-        }
-    }
-    if let Some(p) = engine::exe_path(pin).parent() {
-        dirs.push(p.to_path_buf());
-    }
-    dirs
+fn is_non_symlink_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|m| m.is_dir() && !m.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
+fn engine_dir_of(pin: &engine::EnginePin) -> PathBuf {
+    engine::engine_dir(pin)
 }
 
 /// Collects every managed emulator and recomp screenshot directory Mango is allowed to inspect.
@@ -69,6 +66,12 @@ pub(crate) fn screenshot_roots(config: &MangoConfig, library: &[GameEntry]) -> V
     let mut seen: HashSet<String> = HashSet::new();
 
     let mut push = |root: ScreenshotRoot| {
+        if fs::symlink_metadata(&root.dir)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return;
+        }
         let key = path_key(&root.dir);
         if seen.insert(key) {
             out.push(root);
@@ -77,70 +80,85 @@ pub(crate) fn screenshot_roots(config: &MangoConfig, library: &[GameEntry]) -> V
 
     let emu = &config.emulator_settings;
 
-    for dir in engine_dir_of(&LICHII, emu.lichii.custom_exe.as_deref()) {
+    let lichii_dir = engine_dir_of(&LICHII);
+    let lichii_custom = engine::resolve_custom_exe(emu.lichii.custom_exe.as_deref());
+    for user in [
+        switch_user_dir("Switch 2", lichii_custom.as_deref(), &lichii_dir),
+        lichii_dir.join("user"),
+    ] {
         push(ScreenshotRoot {
-            dir: lichii::user_dir(&dir).join("screenshots"),
+            dir: user.join("screenshots"),
             source: "Lichii".into(),
             platform: Some("Switch 2".into()),
             game_id: None,
             game_name: None,
         });
     }
-    for dir in engine_dir_of(&EDEN, emu.eden.custom_exe.as_deref()) {
+
+    let eden_dir = engine_dir_of(&EDEN);
+    let eden_custom = engine::resolve_custom_exe(emu.eden.custom_exe.as_deref());
+    for user in [
+        switch_user_dir("Switch", eden_custom.as_deref(), &eden_dir),
+        eden_dir.join("user"),
+    ] {
         push(ScreenshotRoot {
-            dir: eden::user_dir(&dir).join("screenshots"),
+            dir: user.join("screenshots"),
             source: "Eden".into(),
             platform: Some("Switch".into()),
             game_id: None,
             game_name: None,
         });
     }
-    for dir in engine_dir_of(&DOLPHIN, None) {
+
+    let dolphin_dir = engine_dir_of(&DOLPHIN);
+    push(ScreenshotRoot {
+        dir: dolphin::user_dir(&dolphin_dir).join("ScreenShots"),
+        source: "Dolphin".into(),
+        platform: None,
+        game_id: None,
+        game_name: None,
+    });
+
+    let cemu_dir = engine_dir_of(&CEMU);
+    for cemu_shots in [
+        cemu_dir.join("screenshots"),
+        cemu::data_dir(&cemu_dir).join("screenshots"),
+    ] {
         push(ScreenshotRoot {
-            dir: dolphin::user_dir(&dir).join("ScreenShots"),
-            source: "Dolphin".into(),
-            platform: None,
-            game_id: None,
-            game_name: None,
-        });
-    }
-    for dir in engine_dir_of(&CEMU, None) {
-        push(ScreenshotRoot {
-            dir: dir.join("screenshots"),
+            dir: cemu_shots,
             source: "Cemu".into(),
             platform: Some("Wii U".into()),
             game_id: None,
             game_name: None,
         });
     }
-    for dir in engine_dir_of(&GOPHER64, None) {
-        push(ScreenshotRoot {
-            dir: dir.join("portable_data").join("screenshots"),
-            source: "gopher64".into(),
-            platform: Some("N64".into()),
-            game_id: None,
-            game_name: None,
-        });
-    }
-    for dir in engine_dir_of(&ARES, None) {
-        push(ScreenshotRoot {
-            dir: dir.join("screenshots"),
-            source: "ares".into(),
-            platform: Some("SNES".into()),
-            game_id: None,
-            game_name: None,
-        });
-    }
 
-    // Recomp game screenshot folders (only non-emulated entries)
+    push(ScreenshotRoot {
+        dir: engine_dir_of(&GOPHER64).join("portable_data").join("screenshots"),
+        source: "gopher64".into(),
+        platform: Some("N64".into()),
+        game_id: None,
+        game_name: None,
+    });
+
+    push(ScreenshotRoot {
+        dir: engine_dir_of(&ARES).join("screenshots"),
+        source: "ares".into(),
+        platform: Some("SNES".into()),
+        game_id: None,
+        game_name: None,
+    });
+
+    // Recomp game screenshot folders (only non-emulated entries, strictly confined to game roots)
     for g in library.iter().filter(|g| g.adapter != AdapterKind::Emulated) {
         for base in [&g.install_dir, &g.data_dir] {
             if base.trim().is_empty() {
                 continue;
             }
+            let base_path = Path::new(base);
             for sub in ["screenshots", "Screenshots", "ScreenShots"] {
-                let candidate = Path::new(base).join(sub);
-                if candidate.is_dir() {
+                let candidate = base_path.join(sub);
+                if is_non_symlink_dir(&candidate) && stays_in_root_on_disk(&candidate, base_path) {
                     push(ScreenshotRoot {
                         dir: candidate,
                         source: g.name.clone(),
@@ -314,10 +332,15 @@ fn delete_in_roots(roots: &[PathBuf], raw_path: &Path) -> Result<(), String> {
         return Err("PATH_NOT_ALLOWED".into());
     }
     let canon = fs::canonicalize(raw_path).map_err(|_| "PATH_NOT_ALLOWED".to_string())?;
-    let allowed = roots
-        .iter()
-        .filter_map(|r| fs::canonicalize(r).ok())
-        .any(|root_canon| path_starts_with_ci(&canon, &root_canon));
+    let allowed = roots.iter().any(|r| {
+        if !is_non_symlink_dir(r) {
+            return false;
+        }
+        let Ok(root_canon) = fs::canonicalize(r) else {
+            return false;
+        };
+        path_starts_with_ci(&canon, &root_canon) && stays_in_root_on_disk(raw_path, r)
+    });
     if !allowed {
         return Err("PATH_NOT_ALLOWED".into());
     }

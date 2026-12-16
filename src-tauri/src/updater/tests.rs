@@ -743,6 +743,34 @@ fn a_zip_s_entry_count_is_read_before_its_directory() {
     let hidden = file("hidden.zip", &[&junk, &zip_end(3, 0, &zip_end(60_000, 0, b""))]);
     assert_eq!(declared(&hidden), Ok(60_000));
     assert!(declared(&file("not.zip", &[b"MZ, not an archive"])).is_err());
+
+    // BLUE-BE-06 (1): A real Stored PNG containing an embedded `PK\x05\x06\xFF\xFF` sequence
+    // near the end of the archive must NOT fool declared_zip_entries.
+    let stored_eocd = dir.join("stored-png-eocd.zip");
+    {
+        let mut w = zip::ZipWriter::new(fs::File::create(&stored_eocd).unwrap());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        w.start_file("art/cover.png", opts).unwrap();
+        let mut png_payload = b"\x89PNG\r\n\x1a\nfake-image-body".to_vec();
+        png_payload.extend_from_slice(b"PK\x05\x06\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00");
+        w.write_all(&png_payload).unwrap();
+        w.finish().unwrap();
+    }
+    assert_eq!(declared(&stored_eocd), Ok(1));
+
+    // BLUE-BE-06 (2): Spoofed ZIP64 where 32-bit EOCD claims total=1 (< 0xFFFF) while ZIP64_END
+    // declares 50,000 entries must be caught before ZipArchive::new.
+    let spoofed64 = file(
+        "spoofed64.zip",
+        &[&junk, &zip64_end(50_000, 100), &zip_end(1, 0, b"")],
+    );
+    assert_eq!(declared(&spoofed64), Ok(50_000));
+    assert_eq!(
+        extract_zip_clean(&spoofed64, &dir.join("spoofed64")).unwrap_err(),
+        "ZIP_TOO_MANY_FILES|40000"
+    );
+
     let _ = fs::remove_dir_all(&dir);
 }
 

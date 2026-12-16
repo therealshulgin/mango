@@ -1,5 +1,13 @@
-import { useEffect, type MouseEvent, type RefObject } from "react";
+import { useEffect, useRef, type MouseEvent, type RefObject } from "react";
 import { sounds } from "./sounds";
+
+export type DialogDirection = "left" | "right" | "up" | "down";
+
+export interface DialogHandlers {
+  onBack?: () => boolean;
+  onDirection?: (dir: DialogDirection) => boolean;
+  onTab?: (delta: -1 | 1) => boolean;
+}
 
 export const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -7,9 +15,15 @@ export const FOCUSABLE =
 // Open dialogs, innermost last. Only the top one traps focus and receives
 // controller navigation.
 const stack: HTMLElement[] = [];
+const handlersMap = new WeakMap<HTMLElement, RefObject<DialogHandlers | undefined>>();
 
 export function topDialog(): HTMLElement | null {
   return stack.length > 0 ? stack[stack.length - 1] : null;
+}
+
+export function topDialogHandlers(): DialogHandlers | undefined {
+  const top = topDialog();
+  return top ? handlersMap.get(top)?.current : undefined;
 }
 
 export function focusables(root: HTMLElement): HTMLElement[] {
@@ -126,13 +140,21 @@ export function closeOnBackdrop(onClose: () => void) {
 /**
  * Dialog behaviour shared by every modal: initial focus on the dialog,
  * Tab trapped inside it, focus restored to the opener on close.
+ * Optional `handlers` lets a modal intercept controller Back / D-Pad / L-R when it is on top.
  */
-export function useDialog(ref: RefObject<HTMLElement | null>) {
+export function useDialog(
+  ref: RefObject<HTMLElement | null>,
+  handlers?: DialogHandlers
+) {
+  const handlersRef = useRef<DialogHandlers | undefined>(handlers);
+  handlersRef.current = handlers;
+
   useEffect(() => {
     const root = ref.current;
     if (!root) return;
     const previous = document.activeElement as HTMLElement | null;
     stack.push(root);
+    handlersMap.set(root, handlersRef);
     root.focus({ preventScroll: true });
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -167,6 +189,7 @@ export function useDialog(ref: RefObject<HTMLElement | null>) {
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
+      handlersMap.delete(root);
       const idx = stack.lastIndexOf(root);
       if (idx >= 0) stack.splice(idx, 1);
       if (previous && document.contains(previous)) {

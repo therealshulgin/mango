@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import type { MainTab } from "../components/TopBar";
 import { api } from "../lib/api";
 import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
@@ -115,6 +115,46 @@ export function useSettingsActions({
     [runAutoFetchArtwork, setScanning, showToast, updateLib]
   );
 
+  // Serializes every config/emulator save in strict FIFO order and guards rollback against
+  // clobbering newer optimistic updates when rapid clicks overlap.
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const saveSeqRef = useRef(0);
+
+  const enqueueConfigSave = useCallback(
+    (
+      next: MangoConfig,
+      prev: MangoConfig,
+      errLang: Lang,
+      run: () => Promise<unknown>,
+      onRollback?: () => void
+    ): Promise<boolean> => {
+      configRef.current = next;
+      setConfig(next);
+      const seq = ++saveSeqRef.current;
+
+      const task = saveQueueRef.current.then(async () => {
+        try {
+          await run();
+          return true;
+        } catch (e) {
+          if (seq === saveSeqRef.current) {
+            configRef.current = prev;
+            setConfig(prev);
+            onRollback?.();
+          }
+          showToast(formatBackendError(errLang, e));
+          return false;
+        }
+      });
+      saveQueueRef.current = task.then(
+        () => undefined,
+        () => undefined
+      );
+      return task;
+    },
+    [configRef, setConfig, showToast]
+  );
+
   const persistConfig = useCallback<PersistConfig>(
     async (next, rescan = false, fetchArtwork = false) => {
       if (!configLoadedRef.current) return false;
@@ -129,16 +169,17 @@ export function useSettingsActions({
         (next.emulated_consoles.length > 0 &&
           JSON.stringify(next.dump_dirs) !== JSON.stringify(prev.dump_dirs));
       const scans = rescan || romsChanged;
-      setConfig(next);
       if (scans) setScanning(true);
-      try {
-        await api.saveConfig(next);
-      } catch (e) {
-        setConfig(prev);
-        if (scans) setScanning(false);
-        showToast(formatBackendError(nextLang, e));
-        return false;
-      }
+      const ok = await enqueueConfigSave(
+        next,
+        prev,
+        nextLang,
+        () => api.saveConfig(next),
+        () => {
+          if (scans) setScanning(false);
+        }
+      );
+      if (!ok) return false;
 
       // Saved: what follows goes on behind, each on its own
       if (catalogUrlChanged) {
@@ -162,11 +203,11 @@ export function useSettingsActions({
       catalogStatusRequestedRef,
       configLoadedRef,
       configRef,
+      enqueueConfigSave,
       refreshCatalog,
       refreshCatalogStatus,
       runAutoFetchArtwork,
       scanAgain,
-      setConfig,
       setScanning,
       showToast,
     ]
@@ -200,18 +241,14 @@ export function useSettingsActions({
       const key = draftCfg.steamgriddb_api_key;
       if (key !== prev.steamgriddb_api_key) {
         const withKey: MangoConfig = { ...prev, steamgriddb_api_key: key };
-        setConfig(withKey);
-        try {
-          await api.saveConfig(withKey);
-        } catch (e) {
-          setConfig(prev);
-          showToast(formatBackendError(nextLang, e));
-          return;
-        }
+        const ok = await enqueueConfigSave(withKey, prev, nextLang, () =>
+          api.saveConfig(withKey)
+        );
+        if (!ok) return;
       }
       await runAutoFetchArtwork(force, nextLang, false, provider);
     },
-    [configLoadedRef, configRef, runAutoFetchArtwork, setConfig, showToast]
+    [configLoadedRef, configRef, enqueueConfigSave, runAutoFetchArtwork]
   );
 
   const handleGlobalGraphicsChange = useCallback(
@@ -219,15 +256,9 @@ export function useSettingsActions({
       if (!configLoadedRef.current) return;
       const prev = configRef.current;
       const nextCfg = { ...prev, global_graphics: nextGfx };
-      setConfig(nextCfg);
-      try {
-        await api.saveConfig(nextCfg);
-      } catch (e) {
-        setConfig(prev);
-        showToast(formatBackendError(lang, e));
-      }
+      await enqueueConfigSave(nextCfg, prev, lang, () => api.saveConfig(nextCfg));
     },
-    [configLoadedRef, configRef, lang, setConfig, showToast]
+    [configLoadedRef, configRef, enqueueConfigSave, lang]
   );
 
   const handleApplyGlobalGraphicsAll = useCallback(
@@ -253,15 +284,11 @@ export function useSettingsActions({
       if (!configLoadedRef.current) return;
       const prev = configRef.current;
       const nextCfg: MangoConfig = { ...prev, emulator_settings: nextEmu };
-      setConfig(nextCfg);
-      try {
-        await api.saveEmulatorSettings(nextEmu, console ?? null);
-      } catch (e) {
-        setConfig(prev);
-        showToast(formatBackendError(lang, e));
-      }
+      await enqueueConfigSave(nextCfg, prev, lang, () =>
+        api.saveEmulatorSettings(nextEmu, console ?? null)
+      );
     },
-    [configLoadedRef, configRef, lang, setConfig, showToast]
+    [configLoadedRef, configRef, enqueueConfigSave, lang]
   );
 
   const handleToggleGameGlobalGraphics = useCallback(

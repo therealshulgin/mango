@@ -140,7 +140,6 @@ export const api = {
     overrides: Record<string, unknown> | null
   ) => invoke<GameEntry[]>("set_game_emulator_overrides", { gameId, overrides }),
   syncSwitchKeys: () => invoke<EmulatorStatus[]>("sync_switch_keys"),
-  checkLichiiUpdate: () => invoke<LichiiReleaseInfo>("check_lichii_update"),
   checkEmulatorUpdate: (console: string) =>
     invoke<LichiiReleaseInfo>("check_emulator_update", { console }),
   updateLichiiEngine: () => invoke<LichiiReleaseInfo>("update_lichii_engine"),
@@ -339,14 +338,27 @@ export const api = {
     defaultName: string,
     extensions: string[]
   ): Promise<string | null> => {
-    const base = LINUX ? await homeDir().catch(() => undefined) : undefined;
-    const defaultPath = base ? `${base.replace(/\/+$/, "")}/${defaultName}` : defaultName;
-    const res = await saveDialog({
-      title,
-      defaultPath,
-      filters: extensions.length > 0 ? [{ name: title, extensions }] : [],
-    });
-    return typeof res === "string" ? res : null;
+    if (picking) {
+      tellPicking();
+      return null;
+    }
+    picking = true;
+    const telling = window.setInterval(() => {
+      if (document.hasFocus()) tellPicking();
+    }, 1000);
+    try {
+      const base = LINUX ? await homeDir().catch(() => undefined) : undefined;
+      const defaultPath = base ? `${base.replace(/\/+$/, "")}/${defaultName}` : defaultName;
+      const res = await saveDialog({
+        title,
+        defaultPath,
+        filters: extensions.length > 0 ? [{ name: title, extensions }] : [],
+      });
+      return typeof res === "string" ? res : null;
+    } finally {
+      picking = false;
+      window.clearInterval(telling);
+    }
   },
 
   assetUrl: (filePath?: string | null): string | null => {

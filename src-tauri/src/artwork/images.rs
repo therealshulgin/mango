@@ -3,7 +3,7 @@
 use super::*;
 
 const MAX_IMAGE_SIDE: u32 = 8192;
-pub(super) const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+pub(crate) const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 
 fn image_limits() -> image::Limits {
     let mut limits = image::Limits::default();
@@ -25,7 +25,7 @@ fn check_dimensions(w: u32, h: u32) -> Result<(), String> {
 
 /// Decodes an in-memory image after checking its header dimensions, so a small file
 /// declaring a huge canvas cannot exhaust memory.
-pub(super) fn decode_image_bytes(bytes: &[u8]) -> Result<DynamicImage, String> {
+pub(crate) fn decode_image_bytes(bytes: &[u8]) -> Result<DynamicImage, String> {
     let probe = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
@@ -40,6 +40,24 @@ pub(super) fn decode_image_bytes(bytes: &[u8]) -> Result<DynamicImage, String> {
     reader
         .decode()
         .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))
+}
+
+/// Validates raw image bytes (size, dimensions and real decode), supporting `.ico` embedded PNG frames.
+pub(crate) fn validate_image_bytes(bytes: &[u8], ext: &str) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Err("IMAGE_EMPTY".into());
+    }
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err("IMAGE_FILE_TOO_LARGE".into());
+    }
+    if ext.eq_ignore_ascii_case("ico") {
+        if let Some(png_bytes) = extract_largest_ico_png(bytes) {
+            if decode_image_bytes(&png_bytes).is_ok() {
+                return Ok(());
+            }
+        }
+    }
+    decode_image_bytes(bytes).map(|_| ())
 }
 
 pub(super) fn read_image_file(path: &Path) -> Result<Vec<u8>, String> {

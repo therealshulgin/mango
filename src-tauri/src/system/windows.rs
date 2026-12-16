@@ -12,6 +12,25 @@ pub(crate) fn starts(name: &str) -> bool {
     lc.ends_with(".exe") || lc.ends_with(".cmd") || lc.ends_with(".bat")
 }
 
+/// A native binary executable (never a shell script or UNC share), suitable for custom emulators.
+pub(crate) fn is_native_binary(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    if text.starts_with(r"\\") || text.starts_with("//") {
+        return false;
+    }
+    if matches!(
+        path.components().next(),
+        Some(std::path::Component::Prefix(p))
+            if matches!(
+                p.kind(),
+                std::path::Prefix::UNC(..) | std::path::Prefix::VerbatimUNC(..)
+            )
+    ) {
+        return false;
+    }
+    is_program(path)
+}
+
 /// A program the player could start: never a script of the project's.
 pub(crate) fn is_program(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && path.is_file()
@@ -78,13 +97,18 @@ pub(crate) fn one_line(args: &[String]) -> String {
 }
 
 fn quoted(arg: &str) -> String {
-    if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\u{b}', '"', '&', '|', '<', '>', '^', '(', ')', ',', ';', '=']) {
-        return arg.to_string();
+    let clean: String = arg.chars().filter(|&c| !matches!(c, '\r' | '\n' | '\0')).collect();
+    if !clean.is_empty()
+        && !clean.contains([
+            ' ', '\t', '\u{b}', '"', '&', '|', '<', '>', '^', '(', ')', ',', ';', '=', '%', '!',
+        ])
+    {
+        return clean;
     }
-    let mut out = String::with_capacity(arg.len() + 2);
+    let mut out = String::with_capacity(clean.len() + 2);
     out.push('"');
     let mut backslashes = 0usize;
-    for c in arg.chars() {
+    for c in clean.chars() {
         match c {
             '\\' => backslashes += 1,
             '"' => {

@@ -15,3 +15,22 @@ declare module "node:assert/strict" {
   };
   export default assert;
 }
+
+declare module "node:fs" {
+  const fs: {
+    readFileSync(path: string, encoding: "utf8"): string;
+  };
+  export default fs;
+}
+
+declare module "node:path" {
+  const path: {
+    resolve(...segments: string[]): string;
+    join(...segments: string[]): string;
+  };
+  export default path;
+}
+
+declare const process: {
+  cwd(): string;
+};

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { formatArgs, parseArgs } from "../lib/args";
 import { isDeliberateConfirm } from "../lib/confirm";
+import { sanitizeCollectionColor } from "../lib/collections";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
@@ -185,7 +186,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
         <div
           className="px-6 pt-5 pb-4 relative overflow-hidden shrink-0"
           style={{
-            background: `linear-gradient(135deg, ${game.accent_color}28 0%, transparent 75%)`,
+            background: `linear-gradient(135deg, ${sanitizeCollectionColor(game.accent_color)}28 0%, transparent 75%)`,
             borderBottom: "1px solid var(--border-subtle)",
           }}
         >

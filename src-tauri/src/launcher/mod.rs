@@ -121,6 +121,12 @@ pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<Stri
 async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), String> {
     let exe_path = Path::new(&game.exe_path);
     let work_dir = how.folder.as_deref().unwrap_or_else(|| resolve_working_directory(exe_path, game));
+    let safe_game_env: HashMap<String, String> = game
+        .launch_env
+        .iter()
+        .filter(|(k, _)| crate::guards::is_safe_game_env_key(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
     #[cfg(not(windows))]
     let mut cmd = {
         let cfg = crate::config::load_config();
@@ -134,16 +140,17 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
             system::let_run(&launch.program);
             let mut c = Command::new(&launch.program);
             system::own_env(c.as_std_mut());
+            // Apply filtered game env FIRST so Proton's own `STEAM_COMPAT_*` always takes precedence.
             c.current_dir(work_dir)
                 .args(&launch.args)
-                .envs(&launch.env)
-                .envs(&game.launch_env);
+                .envs(&safe_game_env)
+                .envs(&launch.env);
             c
         } else {
             system::let_run(exe_path);
             let mut c = Command::new(exe_path);
             system::own_env(c.as_std_mut());
-            c.current_dir(work_dir).args(&game.launch_args).envs(&game.launch_env);
+            c.current_dir(work_dir).args(&game.launch_args).envs(&safe_game_env);
             c
         }
     };
@@ -152,7 +159,7 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
         system::let_run(exe_path);
         let mut c = Command::new(exe_path);
         system::own_env(c.as_std_mut());
-        c.current_dir(work_dir).args(&game.launch_args).envs(&game.launch_env);
+        c.current_dir(work_dir).args(&game.launch_args).envs(&safe_game_env);
         c
     };
     #[cfg(windows)]
@@ -176,7 +183,7 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
         #[cfg(windows)]
         Err(e) if e.raw_os_error() == Some(elevated::NEEDS_ELEVATION) => {
             let (child, pid) =
-                elevated::spawn_elevated(exe_path, work_dir, &game.launch_args, &game.launch_env).await?;
+                elevated::spawn_elevated(exe_path, work_dir, &game.launch_args, &safe_game_env).await?;
             Ok((child, pid, true))
         }
         Err(e) => {
@@ -306,6 +313,11 @@ pub async fn launch_game_process(
             })
             .await;
         }
+        // Reserve `BUSY_GAMES` (canonical order: BUSY_GAMES -> state.running) before releasing
+        // `state.running` so auto-sync cannot race with a user-initiated restore/backup/launch.
+        let _sync_game_guard = crate::guards::acquire_game_op(&gid).ok();
+        let _sync_engine_guard = crate::guards::engine_op_key(&game)
+            .and_then(|k| crate::guards::acquire_game_op(&k).ok());
         let ended = lock_recover(&state.running).remove(&gid);
         let played = ended.as_ref().map(|r| r.started_at.elapsed()).unwrap_or_default();
         let elapsed = played.as_secs();
@@ -343,14 +355,18 @@ pub async fn launch_game_process(
                 .filter(|s| !s.trim().is_empty())
         };
         if let Some(dir) = sync_target {
-            let game_for_sync = game.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                if let Err(e) = crate::save_sync::push_game_saves(&game_for_sync, Path::new(&dir)) {
-                    eprintln!("[mango] auto save sync skipped for {}: {e}", game_for_sync.name);
-                }
-            })
-            .await;
+            if _sync_game_guard.is_some() {
+                let game_for_sync = game.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Err(e) = crate::save_sync::push_game_saves(&game_for_sync, Path::new(&dir)) {
+                        eprintln!("[mango] auto save sync skipped for {}: {e}", game_for_sync.name);
+                    }
+                })
+                .await;
+            }
         }
+        drop(_sync_engine_guard);
+        drop(_sync_game_guard);
         played::forget(&gid);
 
         let _ = app_clone.emit(

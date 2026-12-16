@@ -5,16 +5,21 @@
 //! + `meta.json` (SHA-256 + RFC 3339 timestamp). Pulling verifies the archive's checksum and creates
 //! an automatic `pre-restore` local safety backup before touching any save files.
 
-use crate::backups::{export_backup_zip, restore_from_verified_zip, sanitize_game_id};
-use crate::config::write_atomic;
-use crate::models::{GameEntry, SaveSyncStatus};
+use crate::backups::{
+    export_backup_zip, restore_from_verified_zip, rom_save_files, sanitize_game_id,
+    switch_save_title_id, switch_title_save_dirs,
+};
+use crate::config::{backups_dir, write_atomic};
+use crate::models::{AdapterKind, GameEntry, SaveSyncStatus};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
+
+const MAX_SYNC_ZIP_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB (matches backups::RESTORABLE)
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SyncMeta {
@@ -46,22 +51,86 @@ fn file_sha256(path: &Path) -> Result<String, String> {
     Ok(digest.iter().map(|b| format!("{b:02X}")).collect())
 }
 
+/// Copies `src` to `dst` in a single read pass while computing its exact byte size and SHA-256
+/// digest, eliminating any TOCTOU window between checksum verification and archive extraction.
+fn copy_and_hash_limited(src: &Path, dst: &Path, max_bytes: u64) -> Result<(u64, String), String> {
+    let mut reader =
+        File::open(src).map_err(|e| format!("FILE_READ_FAILED|{}|{e}", src.display()))?;
+    let mut writer =
+        File::create(dst).map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", dst.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("FILE_READ_FAILED|{}|{e}", src.display()))?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+        if total > max_bytes {
+            return Err("BACKUP_TOO_LARGE".into());
+        }
+        hasher.update(&buf[..n]);
+        writer
+            .write_all(&buf[..n])
+            .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", dst.display()))?;
+    }
+    let _ = writer.sync_all();
+    let digest = hasher.finalize();
+    Ok((total, digest.iter().map(|b| format!("{b:02X}")).collect()))
+}
+
+fn is_hex64(raw: &str) -> bool {
+    raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn latest_local_save_mtime(game: &GameEntry) -> Option<DateTime<Utc>> {
     let saves = game.saves_dir.as_deref().filter(|s| !s.trim().is_empty())?;
+    let saves_path = Path::new(saves);
     let mut newest: Option<std::time::SystemTime> = None;
+    let mut observe = |p: &Path| {
+        if let Some(mtime) = fs::metadata(p).ok().and_then(|m| m.modified().ok()) {
+            if newest.is_none_or(|n| mtime > n) {
+                newest = Some(mtime);
+            }
+        }
+    };
+
+    // Scope Switch 1 / Switch 2 emulated games to their own Title ID folders inside the shared NAND
+    if game.adapter == AdapterKind::Emulated
+        && (game.platform == "Switch" || game.platform == "Switch 2")
+    {
+        let tid = switch_save_title_id(game).ok().flatten()?;
+        for (_, _, dir) in switch_title_save_dirs(saves_path, &tid) {
+            for entry in WalkDir::new(dir).follow_links(false).into_iter().flatten() {
+                if !entry.path_is_symlink() && entry.file_type().is_file() {
+                    observe(entry.path());
+                }
+            }
+        }
+        return newest.map(DateTime::<Utc>::from);
+    }
+
+    // Scope N64 emulated games to their own ROM save files
+    if game.adapter == AdapterKind::Emulated && game.platform == crate::emulation::library::PLATFORM
+    {
+        let hash = game.rom.as_ref().and_then(|r| r.sha256.as_deref())?;
+        for file in rom_save_files(saves_path, hash) {
+            observe(&file);
+        }
+        return newest.map(DateTime::<Utc>::from);
+    }
+
     for root in std::iter::once(saves).chain(game.extra_saves_paths.iter().map(String::as_str)) {
         let p = Path::new(root);
         if !p.exists() {
             continue;
         }
         for entry in WalkDir::new(p).follow_links(false).into_iter().flatten() {
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            if let Some(mtime) = entry.metadata().ok().and_then(|m| m.modified().ok()) {
-                if newest.is_none_or(|n| mtime > n) {
-                    newest = Some(mtime);
-                }
+            if !entry.path_is_symlink() && entry.file_type().is_file() {
+                observe(entry.path());
             }
         }
     }
@@ -160,8 +229,9 @@ pub fn push_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncSta
     Ok(inspect_sync_status(game, Some(sync_root)))
 }
 
-/// Verifies `<sync_root>/<safe_game_id>/latest.zip` against `meta.json` and restores it safely
-/// (Mango creates an automatic `pre-restore` local backup first before replacing local saves).
+/// Verifies `<sync_root>/<safe_game_id>/latest.zip` against `meta.json` in fail-closed mode via
+/// a single-pass local staging copy (zero TOCTOU against Syncthing/OneDrive), then restores safely
+/// after creating a mandatory `pre-restore` local safety backup.
 pub fn pull_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncStatus, String> {
     if sync_root.as_os_str().is_empty() {
         return Err("SYNC_DIR_NOT_SET".into());
@@ -172,15 +242,38 @@ pub fn pull_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncSta
         return Err("SYNC_NO_REMOTE".into());
     }
     let meta_path = slot.join("meta.json");
-    if let Ok(text) = fs::read_to_string(&meta_path) {
-        if let Ok(meta) = serde_json::from_str::<SyncMeta>(&text) {
-            let actual = file_sha256(&zip_path)?;
-            if !actual.eq_ignore_ascii_case(&meta.sha256) {
-                return Err("SYNC_CHECKSUM_MISMATCH".into());
-            }
-        }
+    let text = fs::read_to_string(&meta_path).map_err(|_| "SYNC_CHECKSUM_MISMATCH".to_string())?;
+    let meta: SyncMeta =
+        serde_json::from_str(&text).map_err(|_| "SYNC_CHECKSUM_MISMATCH".to_string())?;
+    if !is_hex64(&meta.sha256)
+        || sanitize_game_id(&meta.game_id) != sanitize_game_id(&game.id)
+        || meta.size_bytes == 0
+    {
+        return Err("SYNC_CHECKSUM_MISMATCH".into());
     }
-    restore_from_verified_zip(game, &zip_path)?;
+
+    // Freeze `latest.zip` into a private local temp file outside `sync_root` in one pass while
+    // checking both byte length and SHA-256, so the sync daemon cannot mutate it mid-restore.
+    let stage_root = backups_dir();
+    fs::create_dir_all(&stage_root)
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", stage_root.display()))?;
+    let staged_zip = stage_root.join(format!(
+        ".sync-pull-{}.zip",
+        uuid::Uuid::new_v4().simple()
+    ));
+
+    let res = (|| -> Result<(), String> {
+        let (actual_size, actual_sha) =
+            copy_and_hash_limited(&zip_path, &staged_zip, MAX_SYNC_ZIP_BYTES)?;
+        if actual_size != meta.size_bytes || !actual_sha.eq_ignore_ascii_case(&meta.sha256) {
+            return Err("SYNC_CHECKSUM_MISMATCH".into());
+        }
+        restore_from_verified_zip(game, &staged_zip)?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(&staged_zip);
+    res?;
+
     Ok(inspect_sync_status(game, Some(sync_root)))
 }
 
@@ -274,6 +367,113 @@ mod tests {
             "SYNC_CHECKSUM_MISMATCH"
         );
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn switch_nand_sync_push_and_pull_isolate_titles_bit_for_bit() {
+        // BLUE-BE-01: Sync push/pull on Switch 2 Game A never touches Game B on shared NAND
+        let root = std::env::temp_dir().join(format!("mango-sync-sw2-{}", uuid::Uuid::new_v4()));
+        let sync_dir = root.join("cloud");
+        let pc_nand = root.join("pc/user/nand/user/save/0000000000000000");
+        let deck_nand = root.join("deck/user/nand/user/save/0000000000000000");
+        let prof = "AABBCCDDEEFF00112233445566778899";
+        let dev = "00000000000000000000000000000000";
+        let tid_a = "040074A01BF12000";
+        let tid_b = "0400C3F00006E000";
+
+        let put = |base: &Path, rel: &str, data: &[u8]| {
+            let p = base.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, data).unwrap();
+        };
+        put(&pc_nand, &format!("{prof}/{tid_a}/slot.sav"), b"pc-dkb");
+        put(&pc_nand, &format!("{dev}/{tid_a}/dev.sav"), b"pc-dkb-dev");
+        put(&pc_nand, &format!("{prof}/{tid_b}/mkw.sav"), b"pc-mkw");
+        put(&deck_nand, &format!("{prof}/{tid_a}/slot.sav"), b"deck-dkb-old");
+        put(&deck_nand, &format!("{prof}/{tid_b}/mkw.sav"), b"deck-mkw-keep");
+
+        let mk_game = |id: &str, nand: &Path, tid: &str| -> GameEntry {
+            let mut g = sample_game(id, nand);
+            g.adapter = AdapterKind::Emulated;
+            g.rom = Some(crate::models::RomRef {
+                path: nand.join(format!("{tid}.nsp")).to_string_lossy().into_owned(),
+                game_code: tid.into(),
+                sha256: None,
+                size: 0,
+                modified: 0,
+                discs: Vec::new(),
+                updates: Vec::new(),
+                dlcs: Vec::new(),
+                patch_version: None,
+            });
+            g
+        };
+
+        let pc_a = mk_game("sw2-sync-dkb", &pc_nand, tid_a);
+        let deck_a = mk_game("sw2-sync-dkb", &deck_nand, tid_a);
+
+        push_game_saves(&pc_a, &sync_dir).unwrap();
+        pull_game_saves(&deck_a, &sync_dir).unwrap();
+
+        assert_eq!(fs::read(deck_nand.join(format!("{prof}/{tid_a}/slot.sav"))).unwrap(), b"pc-dkb");
+        assert_eq!(fs::read(deck_nand.join(format!("{dev}/{tid_a}/dev.sav"))).unwrap(), b"pc-dkb-dev");
+        assert_eq!(
+            fs::read(deck_nand.join(format!("{prof}/{tid_b}/mkw.sav"))).unwrap(),
+            b"deck-mkw-keep",
+            "Title B on shared NAND must remain intact after pulling Title A"
+        );
+
+        let _ = fs::remove_dir_all(crate::backups::game_backups_dir(&deck_a.id));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pull_game_saves_is_fail_closed_on_missing_or_tampered_meta() {
+        // BLUE-BE-03: Missing, corrupt, mismatched game_id, or mismatched size_bytes meta.json
+        // must reject pull_game_saves before modifying any local save file.
+        let root = std::env::temp_dir().join(format!("mango-sync-failclosed-{}", uuid::Uuid::new_v4()));
+        let sync_dir = root.join("cloud");
+        let pc_saves = root.join("pc/saves");
+        let deck_saves = root.join("deck/saves");
+        fs::create_dir_all(&pc_saves).unwrap();
+        fs::create_dir_all(&deck_saves).unwrap();
+        fs::write(pc_saves.join("slot1.sav"), b"remote-data").unwrap();
+        fs::write(deck_saves.join("slot1.sav"), b"local-keep").unwrap();
+
+        let pc_game = sample_game("failclosed-game", &pc_saves);
+        let deck_game = sample_game("failclosed-game", &deck_saves);
+        push_game_saves(&pc_game, &sync_dir).unwrap();
+
+        let slot = slot_dir(&sync_dir, "failclosed-game");
+        let meta_path = slot.join("meta.json");
+        let orig_meta: SyncMeta = serde_json::from_slice(&fs::read(&meta_path).unwrap()).unwrap();
+
+        // 1. Missing meta.json
+        fs::remove_file(&meta_path).unwrap();
+        assert_eq!(pull_game_saves(&deck_game, &sync_dir).unwrap_err(), "SYNC_CHECKSUM_MISMATCH");
+        assert_eq!(fs::read(deck_saves.join("slot1.sav")).unwrap(), b"local-keep");
+
+        // 2. Corrupt JSON
+        fs::write(&meta_path, b"{not valid json").unwrap();
+        assert_eq!(pull_game_saves(&deck_game, &sync_dir).unwrap_err(), "SYNC_CHECKSUM_MISMATCH");
+        assert_eq!(fs::read(deck_saves.join("slot1.sav")).unwrap(), b"local-keep");
+
+        // 3. Wrong game_id
+        let mut wrong_id = orig_meta.clone();
+        wrong_id.game_id = "other-game".into();
+        fs::write(&meta_path, serde_json::to_vec(&wrong_id).unwrap()).unwrap();
+        assert_eq!(pull_game_saves(&deck_game, &sync_dir).unwrap_err(), "SYNC_CHECKSUM_MISMATCH");
+        assert_eq!(fs::read(deck_saves.join("slot1.sav")).unwrap(), b"local-keep");
+
+        // 4. Wrong size_bytes
+        let mut wrong_size = orig_meta;
+        wrong_size.size_bytes += 1;
+        fs::write(&meta_path, serde_json::to_vec(&wrong_size).unwrap()).unwrap();
+        assert_eq!(pull_game_saves(&deck_game, &sync_dir).unwrap_err(), "SYNC_CHECKSUM_MISMATCH");
+        assert_eq!(fs::read(deck_saves.join("slot1.sav")).unwrap(), b"local-keep");
+
+        let _ = fs::remove_dir_all(crate::backups::game_backups_dir(&deck_game.id));
         let _ = fs::remove_dir_all(&root);
     }
 }

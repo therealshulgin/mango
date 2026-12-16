@@ -19,17 +19,16 @@ pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame
         "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
         encoded
     );
-    let resp: Value = client
+    let http_resp = client
         .get(&url)
         .header("Authorization", format!("Bearer {}", api_key.trim()))
         .send()
         .await
         .map_err(|e| e.to_string())?
         .error_for_status()
-        .map_err(|e| format!("SGDB_FAILED|{}", e))?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("SGDB_FAILED|{}", e))?;
+    let body = crate::net::read_body_limited(http_resp, 2 * 1024 * 1024).await?;
+    let resp: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
 
     let mut games = Vec::new();
     if let Some(arr) = resp.get("data").and_then(|v| v.as_array()) {
@@ -89,7 +88,8 @@ pub async fn sgdb_get_assets(api_key: &str, sgdb_game_id: u64) -> Result<Vec<Ste
             .send()
             .await;
         if let Ok(ok_resp) = resp {
-            if let Ok(json) = ok_resp.json::<Value>().await {
+            if let Ok(body) = crate::net::read_body_limited(ok_resp, 2 * 1024 * 1024).await {
+                if let Ok(json) = serde_json::from_slice::<Value>(&body) {
                 if let Some(arr) = json.get("data").and_then(|v| v.as_array()) {
                     for item in arr {
                         let Some(id) = item.get("id").and_then(|v| v.as_u64()) else {
@@ -123,6 +123,7 @@ pub async fn sgdb_get_assets(api_key: &str, sgdb_game_id: u64) -> Result<Vec<Ste
                             });
                         }
                     }
+                }
                 }
             }
         }
@@ -238,16 +239,15 @@ async fn nintendo_search(
         encoded
     );
 
-    let resp: Value = client
+    let http_resp = client
         .get(&url)
         .send()
         .await
         .map_err(|e| format!("ESHOP_FAILED|{}", e))?
         .error_for_status()
-        .map_err(|e| format!("ESHOP_FAILED|{}", e))?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("ESHOP_FAILED|{}", e))?;
+    let body = crate::net::read_body_limited(http_resp, 2 * 1024 * 1024).await?;
+    let resp: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
 
     let target_norm = normalize_title_for_match(&cleaned);
     let want_sw2 = preferred_platform

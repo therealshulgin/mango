@@ -26,6 +26,7 @@ interface PreferencesSectionProps {
   lang: Lang;
   draft: MangoConfig;
   setDraft: React.Dispatch<React.SetStateAction<MangoConfig>>;
+  onBeforeExport?: () => Promise<boolean>;
   onProfileImported?: (result: ProfileImportResult) => void;
   onToast?: (msg: string) => void;
 }
@@ -35,6 +36,7 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
   lang,
   draft,
   setDraft,
+  onBeforeExport,
   onProfileImported,
   onToast,
 }) => {
@@ -70,6 +72,7 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
         ].map((opt) => (
           <button
             key={opt.id}
+            type="button"
             onClick={() => {
               sounds.tick();
               setDraft({ ...draft, language: opt.id });
@@ -108,6 +111,7 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
         ].map((opt) => (
           <button
             key={opt.id}
+            type="button"
             onClick={() =>
               setDraft({ ...draft, controller_layout: opt.id })
             }
@@ -467,6 +471,10 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
             if (!dest) return;
             setProfileBusy(true);
             try {
+              if (onBeforeExport) {
+                const flushed = await onBeforeExport();
+                if (!flushed) return;
+              }
               const res = await api.exportProfile(dest);
               sounds.confirm();
               onToast?.(

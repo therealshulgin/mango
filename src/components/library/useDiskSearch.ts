@@ -1,30 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api, isWithin } from "../../lib/api";
+import { gamesOf } from "../../lib/dumps";
 import type { Platform } from "../../lib/platforms";
 import type { DumpFolder } from "../../types/mango";
 import { useFolderChoices } from "../setup/useFolderChoices";
 
-/** The games of a console in a folder, of those its emulator plays. */
-function gamesOf(folder: DumpFolder, platform: Platform): number {
-  switch (platform) {
-    case "N64":
-      return folder.n64_roms;
-    case "SNES":
-      return folder.snes_roms ?? 0;
-    case "GameCube":
-      return folder.gamecube ?? 0;
-    case "Wii":
-      return folder.wii ?? 0;
-    case "Wii U":
-      return folder.wiiu ?? 0;
-    case "Switch":
-      return (folder.packages ?? 0) + (folder.extracted ?? 0);
-    case "Switch 2":
-      return (folder.nup ?? 0) + (folder.extracted ?? 0);
-    default:
-      return 0;
-  }
-}
+export { gamesOf };
 
 /** Looks for the games of a console on the disks, outside the dump folders already kept. */
 export function useDiskSearch(platform: Platform, dumpDirs: string[]) {

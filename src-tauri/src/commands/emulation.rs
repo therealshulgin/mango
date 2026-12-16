@@ -62,6 +62,12 @@ pub async fn save_emulator_settings(
         *cfg = next.clone();
         next
     };
+    {
+        let mut lib = lock_recover(&state.library);
+        if emulation::refresh_switch_library_paths(&mut lib, &updated_cfg) {
+            let _ = config::save_library(&lib);
+        }
+    }
     emulation::apply_settings_to_installed(&updated_cfg, console.as_deref()).await
 }
 
@@ -72,10 +78,7 @@ pub fn set_game_emulator_overrides(
     game_id: String,
     overrides: Option<Value>,
 ) -> Result<Vec<GameEntry>, String> {
-    let cleaned = match overrides {
-        Some(Value::Object(map)) if map.is_empty() => None,
-        other => other,
-    };
+    let cleaned = emulation::sanitize_emulator_overrides(overrides);
     let mut lib = lock_recover(&state.library);
     let entry = lib
         .iter_mut()
@@ -92,13 +95,15 @@ pub fn set_game_emulator_overrides(
 pub async fn sync_switch_keys(state: State<'_, AppState>) -> Result<Vec<EmulatorStatus>, String> {
     let cfg = lock_recover(&state.config).clone();
     tokio::task::spawn_blocking(move || {
-        for (pin, custom_raw, prefer) in [
+        for (console_name, pin, custom_raw, prefer) in [
             (
+                "Switch 2",
                 &emulation::engine::LICHII,
                 cfg.emulator_settings.lichii.custom_exe.as_deref(),
                 "lichii",
             ),
             (
+                "Switch",
                 &emulation::engine::EDEN,
                 cfg.emulator_settings.eden.custom_exe.as_deref(),
                 "eden",
@@ -107,7 +112,7 @@ pub async fn sync_switch_keys(state: State<'_, AppState>) -> Result<Vec<Emulator
             let dir = emulation::engine::engine_dir(pin);
             let custom = emulation::engine::resolve_custom_exe(custom_raw);
             if custom.is_some() || dir.is_dir() {
-                let user = emulation::custom_or_managed_switch_user(custom.as_deref(), &dir);
+                let user = emulation::switch_user_dir(console_name, custom.as_deref(), &dir);
                 emulation::switch_ini::sync_keys_and_firmware(&user, &cfg.dump_dirs, prefer);
             }
         }
@@ -115,12 +120,6 @@ pub async fn sync_switch_keys(state: State<'_, AppState>) -> Result<Vec<Emulator
     })
     .await
     .map_err(|e| e.to_string())
-}
-
-/// Checks `zortos293/Lichii` public GitHub releases for a newer Switch 2 build.
-#[tauri::command]
-pub async fn check_lichii_update() -> Result<LichiiReleaseInfo, String> {
-    emulation::engine::check_lichii_latest().await
 }
 
 /// Checks public upstream GitHub releases for any GitHub-hosted emulator (`Switch 2`, `Wii U`, `N64`, `SNES`).
@@ -147,15 +146,13 @@ pub async fn get_game_storage_info(
         .map_err(|e| e.to_string())
 }
 
-/// Purges only the per-game shader cache files/folders for `game_id` (refused while running).
+/// Purges only the per-game shader cache files/folders for `game_id` (refused while running or busy).
 #[tauri::command]
 pub async fn clear_game_shader_cache(
     state: State<'_, AppState>,
     game_id: String,
 ) -> Result<u64, String> {
-    if lock_recover(&state.running).contains_key(&game_id) {
-        return Err("GAME_RUNNING".into());
-    }
+    let _op_guards = crate::guards::ensure_game_and_engine_idle(&state, &game_id)?;
     let game = {
         let lib = lock_recover(&state.library);
         lib.iter()
@@ -195,7 +192,7 @@ pub fn open_emulator_folder(
     };
     let dir = emulation::engine::engine_dir(pin);
     let custom = emulation::engine::resolve_custom_exe(custom_raw);
-    let user = emulation::custom_or_managed_switch_user(custom.as_deref(), &dir);
+    let user = emulation::switch_user_dir(&console, custom.as_deref(), &dir);
     let target = match kind.as_str() {
         "keys" => emulation::switch_ini::keys_dir(&user),
         "firmware" => emulation::switch_ini::firmware_dir(&user),

@@ -82,6 +82,140 @@ pub(crate) fn ensure_not_running_and_lock_op(state: &AppState, game_id: &str) ->
     Ok(guard)
 }
 
+/// Returns a shared operation lock key for emulated games that share an emulator engine/NAND.
+pub(crate) fn engine_op_key(game: &GameEntry) -> Option<String> {
+    if game.adapter != crate::models::AdapterKind::Emulated {
+        return None;
+    }
+    let engine = match game.platform.as_str() {
+        "Switch 2" => "lichii",
+        "Switch" => "eden",
+        "Wii U" => "cemu",
+        "Wii" | "GameCube" => "dolphin",
+        "N64" => "gopher64",
+        "SNES" => "ares",
+        _ => return None,
+    };
+    Some(format!("__engine__:{engine}"))
+}
+
+/// Acquires `BUSY_GAMES` on `game_id` AND (for emulated games) on the shared emulator engine key,
+/// rejecting the operation with `GAME_RUNNING` if this game or any other game using the same
+/// emulated engine is currently running.
+pub(crate) fn ensure_game_and_engine_idle(
+    state: &AppState,
+    game_id: &str,
+) -> Result<(GameEntry, Vec<GameOpGuard>), String> {
+    let (game, sibling_ids) = {
+        let lib = lock_recover(&state.library);
+        let game = lib
+            .iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("GAME_NOT_FOUND")?;
+        let eng_key = engine_op_key(&game);
+        let siblings: Vec<String> = match &eng_key {
+            Some(ek) => lib
+                .iter()
+                .filter(|g| engine_op_key(g).as_deref() == Some(ek.as_str()))
+                .map(|g| g.id.clone())
+                .collect(),
+            None => vec![game.id.clone()],
+        };
+        (game, siblings)
+    };
+
+    let check_running = || -> Result<(), String> {
+        let running = lock_recover(&state.running);
+        if sibling_ids.iter().any(|id| running.contains_key(id)) {
+            return Err("GAME_RUNNING".into());
+        }
+        Ok(())
+    };
+
+    check_running()?;
+    let mut guards = Vec::with_capacity(2);
+    if let Some(ek) = engine_op_key(&game) {
+        guards.push(acquire_game_op(&ek)?);
+    }
+    guards.push(acquire_game_op(game_id)?);
+    check_running()?;
+    Ok((game, guards))
+}
+
+/// True when `target` is NOT a symlink/reparse point and its canonical path on disk lies strictly
+/// inside `root`'s canonical path on disk.
+pub(crate) fn stays_in_root_on_disk(target: &Path, root: &Path) -> bool {
+    if std::fs::symlink_metadata(target).is_ok_and(|m| m.file_type().is_symlink()) {
+        return false;
+    }
+    let Ok(canon_root) = std::fs::canonicalize(root) else {
+        return false;
+    };
+    let Ok(canon_target) = std::fs::canonicalize(target) else {
+        return false;
+    };
+    path_starts_with_ci(&canon_target, &canon_root)
+}
+
+/// Allowlist/blocklist filter for environment variable keys originating from scanned game manifests
+/// (`start.env` / `prepare.env`). Rejects loader, interpreter, shell, Proton, .NET, and Mango
+/// control variables so a manifest cannot hijack Proton Python or elevated PowerShell runners.
+pub(crate) fn is_safe_game_env_key(key: &str) -> bool {
+    if key.is_empty() || key.len() > 64 {
+        return false;
+    }
+    if !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return false;
+    }
+    let low = key.to_ascii_lowercase();
+    const EXACT_BLOCK: &[&str] = &[
+        "path",
+        "pathext",
+        "comspec",
+        "systemroot",
+        "windir",
+        "psmodulepath",
+        "steamappid",
+        "steamgameid",
+        "home",
+        "userprofile",
+        "appdata",
+        "localappdata",
+        "temp",
+        "tmp",
+        "tmpdir",
+        "appdir",
+        "ifs",
+        "env",
+        "bash_env",
+        "shell",
+        "winedlloverrides",
+        "wineloader",
+        "wineprefix",
+        "winearch",
+        "vk_layer_path",
+        "vk_add_layer_path",
+        "vk_instance_layers",
+    ];
+    if EXACT_BLOCK.contains(&low.as_str()) {
+        return false;
+    }
+    const PREFIX_BLOCK: &[&str] = &[
+        "ld_",
+        "dyld_",
+        "python",
+        "steam_compat_",
+        "cor_",
+        "coreclr_",
+        "dotnet_",
+        "appimage",
+        "xdg_",
+        "mango_",
+    ];
+    !PREFIX_BLOCK.iter().any(|p| low.starts_with(p))
+}
+
 /// Resolves `path` via OS `canonicalize` on its deepest existing ancestor, rejecting `..` in
 /// any non-existent trailing segments so confinement checks remain symlink- and traversal-safe.
 pub(crate) fn resolve_canonical_or_missing(path: &Path) -> Option<PathBuf> {
@@ -140,6 +274,24 @@ pub(crate) fn path_equals_ci(a: &Path, b: &Path) -> bool {
     path_starts_with_ci(a, b) && path_starts_with_ci(b, a)
 }
 
+/// True when an image file is not a symlink and resides on disk inside Mango's artwork/icons cache
+/// or inside the owning game's `install_dir` / `data_dir`.
+pub(crate) fn is_confined_game_image(path: &Path, install_dir: &str, data_dir: &str) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let roots = [
+        config::artwork_dir(),
+        config::icons_dir(),
+        PathBuf::from(install_dir),
+        PathBuf::from(data_dir),
+    ];
+    roots
+        .iter()
+        .filter(|r| !r.as_os_str().is_empty() && r.is_dir())
+        .any(|r| stays_in_root_on_disk(path, r))
+}
+
 /// Registers Mango's artwork/icon cache directories and each game's active cover/icon file
 /// in Tauri's runtime `asset://` scope (handles both `%APPDATA%` and portable `data/` mode).
 pub(crate) fn sync_asset_scope(app: &AppHandle, games: &[GameEntry]) {
@@ -150,7 +302,7 @@ pub(crate) fn sync_asset_scope(app: &AppHandle, games: &[GameEntry]) {
         for maybe in [&g.cover_path, &g.icon_path] {
             if let Some(p) = maybe {
                 let path = Path::new(p);
-                if path.is_file() {
+                if is_confined_game_image(path, &g.install_dir, &g.data_dir) {
                     let _ = scope.allow_file(path);
                 }
             }
@@ -199,7 +351,7 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
         }
         cfg.clone()
     };
-    {
+    let lib_snapshot = {
         let lib = lock_recover(&state.library);
         for g in lib.iter() {
             roots.push(PathBuf::from(&g.install_dir));
@@ -212,8 +364,10 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
                 }
             }
         }
-        roots.extend(crate::screenshots::screenshot_dirs(&cfg_snapshot, &lib));
-    }
+        lib.clone()
+    };
+    // Perform screenshot directory probing AFTER releasing `state.library` so disk I/O never blocks IPC
+    roots.extend(crate::screenshots::screenshot_dirs(&cfg_snapshot, &lib_snapshot));
 
     // By its name first: to look at a folder of another PC, Windows signs in there
     roots.retain(|root| path_within(raw, root) || path_key(raw) == path_key(root));
@@ -237,29 +391,35 @@ pub(crate) fn ensure_allowed_image_path(state: &AppState, raw_path: &str) -> Res
     let raw = Path::new(raw_path);
     let mut folders = vec![config::artwork_dir(), config::icons_dir()];
     folders.retain(|dir| path_within(raw, dir));
-    let mut registered = false;
     // By its name first, as the library writes it: the disk is read for what is allowed alone, and
     // never with the library held. Two thousand games took seconds, and everything waited
+    let mut deferred_shot_scan: Option<(crate::models::MangoConfig, Vec<GameEntry>)> = None;
     if folders.is_empty() {
         let cfg = lock_recover(&state.config).clone();
         let lib = lock_recover(&state.library);
-        let key = path_key(raw);
-        let is_it = |image: &String| image == raw_path || path_key(Path::new(image)) == key;
-        registered = lib.iter().flat_map(|g| [&g.cover_path, &g.icon_path]).flatten().any(is_it);
         let dirs = lib.iter().flat_map(|g| [&g.install_dir, &g.data_dir]).map(Path::new);
         folders.extend(dirs.filter(|dir| path_within(raw, dir)).map(Path::to_path_buf));
+        if folders.is_empty() {
+            // Only probe screenshot roots after dropping `state.library`
+            deferred_shot_scan = Some((cfg, lib.clone()));
+        }
+    }
+    if let Some((cfg, lib)) = deferred_shot_scan {
         let shot_dirs = crate::screenshots::screenshot_dirs(&cfg, &lib);
         folders.extend(shot_dirs.into_iter().filter(|dir| path_within(raw, dir)));
     }
-    if !registered && folders.is_empty() {
+    if folders.is_empty() {
         return Err("PATH_NOT_ALLOWED".into());
     }
     if !raw.is_file() {
         return Err("FILE_NOT_FOUND".into());
     }
+    if std::fs::symlink_metadata(raw).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
     let target = std::fs::canonicalize(raw).map_err(|_| "PATH_NOT_ALLOWED".to_string())?;
     let real = |dir: &PathBuf| std::fs::canonicalize(dir).ok();
-    if registered || folders.iter().filter_map(real).any(|dir| path_starts_with_ci(&target, &dir)) {
+    if folders.iter().filter_map(real).any(|dir| path_starts_with_ci(&target, &dir)) {
         Ok(target)
     } else {
         Err("PATH_NOT_ALLOWED".into())
@@ -302,17 +462,19 @@ mod tests {
     fn only_the_images_of_the_library_s_games_are_shown() {
         let root = std::env::temp_dir().join(format!("mango-images-{}", uuid::Uuid::new_v4()));
         let game = root.join("Game");
+        let data = root.join("Data");
         std::fs::create_dir_all(game.join("art")).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
         let text = |path: PathBuf| path.to_string_lossy().into_owned();
         let image = |path: PathBuf| {
             std::fs::write(&path, b"an image").unwrap();
             text(path)
         };
         let (icon, inside) = (image(game.join("icon.png")), image(game.join("art").join("box.png")));
-        let (cover, other) = (image(root.join("cover.png")), image(root.join("other.png")));
+        let (cover, other) = (image(data.join("cover.png")), image(root.join("other.png")));
         let entry = serde_json::json!({
             "id": "game", "name": "Game", "platform": "Switch", "adapter": "manual", "install_dir": text(game.clone()),
-            "data_dir": "", "exe_path": "", "launch_args": [], "launch_env": {}, "accent_color": "#FF6B4A",
+            "data_dir": text(data.clone()), "exe_path": "", "launch_args": [], "launch_env": {}, "accent_color": "#FF6B4A",
             "playtime_seconds": 0, "settings_schema": [], "prepare_args": [], "manual": true, "hidden": false,
             "cover_path": cover, "icon_path": icon,
         });
@@ -323,8 +485,22 @@ mod tests {
         };
         let shown = |path: &str| ensure_allowed_image_path(&state, path).is_ok();
         assert!(shown(&cover) && shown(&icon) && shown(&inside));
-        assert!(shown(&text(root.join("Game").join("..").join("cover.png"))), "the same one, written another way");
+        assert!(shown(&text(data.join("sub").join("..").join("cover.png"))), "the same one, written another way");
         assert!(!shown(&other) && !shown(&text(game.join("..").join("other.png"))) && !shown(&text(root.join("gone.png"))));
+
+        // RED-FS-08: Even if a library entry registers an out-of-tree cover_path, it must be refused
+        let rogue_entry = serde_json::json!({
+            "id": "rogue", "name": "Rogue", "platform": "Switch", "adapter": "manual", "install_dir": text(game.clone()),
+            "data_dir": "", "exe_path": "", "launch_args": [], "launch_env": {}, "accent_color": "#FF6B4A",
+            "playtime_seconds": 0, "settings_schema": [], "prepare_args": [], "manual": true, "hidden": false,
+            "cover_path": other,
+        });
+        let rogue_state = AppState {
+            config: Mutex::new(config::default_config()),
+            library: Mutex::new(vec![serde_json::from_value(rogue_entry).unwrap()]),
+            running: Default::default(),
+        };
+        assert!(!ensure_allowed_image_path(&rogue_state, &other).is_ok());
 
         let opened = |path: &Path| ensure_allowed_folder_path(&state, &path.to_string_lossy()).is_ok();
         assert!(opened(&game) && opened(&game.join("art")) && opened(&game.join("not there yet")));
@@ -369,5 +545,44 @@ mod tests {
             assert!(allowed(&game.join("play.sh")) && !allowed(&game.join("setup.exe")));
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn unsafe_game_env_keys_are_blocked() {
+        // BLUE-BE-05: Manifest start.env / prepare.env must never set loader/runtime hijacks
+        for blocked in [
+            "ld_preload",
+            "ld_library_path",
+            "pythonpath",
+            "steam_compat_data_path",
+            "steam_compat_client_install_path",
+            "cor_profiler_path",
+            "coreclr_profiler",
+            "dotnet_startup_hooks",
+            "path",
+            "comspec",
+            "winedlloverrides",
+            "vk_layer_path",
+            "mango_config_dir",
+            "appimage",
+            "dyld_insert_libraries",
+            "bash_env",
+            "bad=key",
+            "",
+        ] {
+            let upper = blocked.to_ascii_uppercase();
+            assert!(!is_safe_game_env_key(blocked), "expected {blocked:?} to be blocked");
+            assert!(!is_safe_game_env_key(&upper), "expected {upper:?} to be blocked");
+        }
+        for allowed in [
+            "sdl_videodriver",
+            "dxvk_hud",
+            "mesa_gl_version_override",
+            "radv_perftest",
+            "game_language",
+        ] {
+            let upper = allowed.to_ascii_uppercase();
+            assert!(is_safe_game_env_key(&upper), "expected {upper:?} to be allowed");
+        }
     }
 }

@@ -6,14 +6,15 @@
 //! Never includes ROMs, dumps, saves, keys, firmware, API keys, or machine-specific paths.
 
 use crate::config;
-use crate::guards::is_device_name;
+use crate::emulation::sanitize_emulator_overrides;
+use crate::guards::{is_device_name, path_starts_with_ci, resolve_canonical_or_missing};
 use crate::models::{
     CustomGraphicsPreset, EmulatorSettingsConfig, GameCollection, GameEntry, GlobalGraphicsConfig,
     MangoConfig,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -24,6 +25,19 @@ const PROFILE_SCHEMA_VERSION: u32 = 1;
 const MAX_PROFILE_FILES: usize = 1_000;
 const MAX_PROFILE_BYTES: u64 = 256 * 1024 * 1024; // 256 MiB
 const MAX_PROFILE_JSON_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB
+const MAX_COLLECTIONS: usize = 64;
+const MAX_COLLECTION_GAME_IDS: usize = 5_000;
+const MAX_CUSTOM_PRESETS: usize = 32;
+const DEFAULT_COLLECTION_COLOR: &str = "#FF6B4A";
+const KNOWN_CONSOLES: &[&str] = &[
+    "Switch 2",
+    "Switch",
+    "Wii U",
+    "Wii",
+    "GameCube",
+    "N64",
+    "SNES",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PortablePreferences {
@@ -158,11 +172,129 @@ fn normalize_status(raw: Option<String>) -> Option<String> {
     }
 }
 
+fn is_valid_hex_color(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_safe_identifier(id: &str, max_len: usize) -> bool {
+    !id.is_empty()
+        && id.len() <= max_len
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn sanitize_consoles(list: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for c in list {
+        if let Some(&known) = KNOWN_CONSOLES.iter().find(|&&k| k == c.as_str()) {
+            if seen.insert(known) {
+                out.push(known.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn sanitize_collections(raw: &[GameCollection]) -> Vec<GameCollection> {
+    let mut seen_ids = HashSet::new();
+    let mut out = Vec::new();
+    for col in raw {
+        if out.len() >= MAX_COLLECTIONS {
+            break;
+        }
+        let id = col.id.trim();
+        if !is_safe_identifier(id, 48) || !seen_ids.insert(id.to_string()) {
+            continue;
+        }
+        let name: String = col.name.trim().chars().take(40).collect();
+        if name.is_empty() {
+            continue;
+        }
+        let color = if is_valid_hex_color(col.color.trim()) {
+            col.color.trim().to_string()
+        } else {
+            DEFAULT_COLLECTION_COLOR.to_string()
+        };
+        let mut seen_games = HashSet::new();
+        let mut game_ids = Vec::new();
+        for gid in &col.game_ids {
+            if game_ids.len() >= MAX_COLLECTION_GAME_IDS {
+                break;
+            }
+            if crate::artwork::is_safe_game_id(gid) && seen_games.insert(gid.clone()) {
+                game_ids.push(gid.clone());
+            }
+        }
+        out.push(GameCollection {
+            id: id.to_string(),
+            name,
+            color,
+            game_ids,
+        });
+    }
+    out
+}
+
+fn sanitize_custom_presets(raw: &[CustomGraphicsPreset]) -> Vec<CustomGraphicsPreset> {
+    let mut seen_ids = HashSet::new();
+    let mut out = Vec::new();
+    for preset in raw {
+        if out.len() >= MAX_CUSTOM_PRESETS {
+            break;
+        }
+        let id = preset.id.trim();
+        if !is_safe_identifier(id, 64) || !seen_ids.insert(id.to_string()) {
+            continue;
+        }
+        let name: String = preset.name.trim().chars().take(40).collect();
+        if name.is_empty() {
+            continue;
+        }
+        out.push(CustomGraphicsPreset {
+            id: id.to_string(),
+            name,
+            graphics: preset.graphics.clone(),
+        });
+    }
+    out
+}
+
+fn validate_export_dest(dest_path: &Path, disallowed_root: Option<&Path>) -> Result<(), String> {
+    let is_zip = dest_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    if !is_zip {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    if fs::symlink_metadata(dest_path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    if let Some(root) = disallowed_root {
+        if let (Some(canon_dest), Some(canon_root)) = (
+            resolve_canonical_or_missing(dest_path),
+            resolve_canonical_or_missing(root),
+        ) {
+            if path_starts_with_ci(&canon_dest, &canon_root) {
+                return Err("PATH_NOT_ALLOWED".into());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn export_profile_to_zip(
     config: &MangoConfig,
     library: &[GameEntry],
     dest_path: &Path,
 ) -> Result<ProfileExportResult, String> {
+    validate_export_dest(dest_path, Some(&config::app_data_dir()))?;
     export_profile_in(
         config,
         library,
@@ -179,6 +311,7 @@ fn export_profile_in(
     icons_root: &Path,
     dest_path: &Path,
 ) -> Result<ProfileExportResult, String> {
+    validate_export_dest(dest_path, None)?;
     let mut games_meta: BTreeMap<String, PortableGameMeta> = BTreeMap::new();
     let mut artwork_files: BTreeMap<String, PathBuf> = BTreeMap::new();
     let mut icon_files: BTreeMap<String, PathBuf> = BTreeMap::new();
@@ -186,10 +319,11 @@ fn export_profile_in(
     for g in library {
         let cover = managed_asset_filename(g.cover_path.as_deref(), artwork_root);
         let icon = managed_asset_filename(g.icon_path.as_deref(), icons_root);
+        let clean_overrides = sanitize_emulator_overrides(g.emulator_overrides.clone());
         let has_custom = g.favorite
             || g.completion_status.is_some()
             || !g.use_global_graphics
-            || g.emulator_overrides.is_some()
+            || clean_overrides.is_some()
             || cover.is_some()
             || icon.is_some();
         if !has_custom {
@@ -209,7 +343,7 @@ fn export_profile_in(
                 favorite: g.favorite,
                 completion_status: normalize_status(g.completion_status.clone()),
                 use_global_graphics: g.use_global_graphics,
-                emulator_overrides: g.emulator_overrides.clone(),
+                emulator_overrides: clean_overrides,
                 cover_file,
                 icon_file,
             },
@@ -321,27 +455,41 @@ fn export_profile_in(
     })
 }
 
-pub fn import_profile_from_zip(
-    current_config: &MangoConfig,
-    current_library: &[GameEntry],
+/// Validated portable profile archive staged on disk outside the live artwork/icons directories,
+/// ready to be merged atomically under `state.config` / `state.library` locks.
+pub struct StagedProfile {
+    profile: PortableProfile,
+    stage_dir: PathBuf,
+    artwork_root: PathBuf,
+    icons_root: PathBuf,
+    staged_artworks: BTreeMap<String, PathBuf>,
+    staged_icons: BTreeMap<String, PathBuf>,
+}
+
+impl Drop for StagedProfile {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.stage_dir);
+    }
+}
+
+pub fn stage_profile_from_zip(
     src_path: &Path,
-) -> Result<ProfileImportResult, String> {
-    import_profile_in(
-        current_config,
-        current_library,
+    local_game_ids: &HashSet<String>,
+) -> Result<StagedProfile, String> {
+    stage_profile_in(
+        src_path,
+        local_game_ids,
         &config::artwork_dir(),
         &config::icons_dir(),
-        src_path,
     )
 }
 
-fn import_profile_in(
-    current_config: &MangoConfig,
-    current_library: &[GameEntry],
+fn stage_profile_in(
+    src_path: &Path,
+    local_game_ids: &HashSet<String>,
     artwork_root: &Path,
     icons_root: &Path,
-    src_path: &Path,
-) -> Result<ProfileImportResult, String> {
+) -> Result<StagedProfile, String> {
     let mut file = File::open(src_path).map_err(|_| "PROFILE_INVALID".to_string())?;
     let declared = crate::updater::declared_zip_entries(&mut file)?;
     if declared > MAX_PROFILE_FILES as u64 {
@@ -352,7 +500,7 @@ fn import_profile_in(
         return Err(format!("ZIP_TOO_MANY_FILES|{}", MAX_PROFILE_FILES));
     }
 
-    // 1. Parse and validate `profile.json` before writing anything to disk
+    // 1. Parse and validate `profile.json` before extracting any assets
     let profile: PortableProfile = {
         let entry = archive
             .by_name("profile.json")
@@ -375,16 +523,44 @@ fn import_profile_in(
         return Err("PROFILE_INVALID".into());
     }
 
-    // 2. Safely extract artwork & icon images into Mango's own managed cache directories
+    // Only extract artwork/icon files explicitly referenced by a game that exists locally
+    let mut needed_artworks: HashSet<String> = HashSet::new();
+    let mut needed_icons: HashSet<String> = HashSet::new();
+    for (gid, meta) in &profile.games {
+        if !local_game_ids.contains(gid) {
+            continue;
+        }
+        if let Some(fname) = meta.cover_file.as_deref().filter(|n| is_safe_asset_filename(n)) {
+            needed_artworks.insert(fname.to_string());
+        }
+        if let Some(fname) = meta.icon_file.as_deref().filter(|n| is_safe_asset_filename(n)) {
+            needed_icons.insert(fname.to_string());
+        }
+    }
+
+    // 2. Stage validated images inside an isolated temporary directory; cleaned up automatically on error
     fs::create_dir_all(artwork_root)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", artwork_root.display()))?;
     fs::create_dir_all(icons_root)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", icons_root.display()))?;
+    let stage_dir = artwork_root.join(format!(".mango-profile-stage-{}", uuid::Uuid::new_v4()));
+    let stage_art = stage_dir.join("artwork");
+    let stage_ico = stage_dir.join("icons");
+    fs::create_dir_all(&stage_art)
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", stage_art.display()))?;
+    fs::create_dir_all(&stage_ico)
+        .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", stage_ico.display()))?;
+
+    let mut staged = StagedProfile {
+        profile,
+        stage_dir,
+        artwork_root: artwork_root.to_path_buf(),
+        icons_root: icons_root.to_path_buf(),
+        staged_artworks: BTreeMap::new(),
+        staged_icons: BTreeMap::new(),
+    };
 
     let mut total_written = 0u64;
-    let mut restored_artworks = BTreeMap::<String, PathBuf>::new();
-    let mut restored_icons = BTreeMap::<String, PathBuf>::new();
-
     for i in 0..archive.len() {
         let entry = archive.by_index(i).map_err(|_| "PROFILE_INVALID".to_string())?;
         if entry.is_dir() || entry.is_symlink() {
@@ -404,91 +580,168 @@ fn import_profile_in(
         if !is_safe_asset_filename(&fname_str) {
             continue;
         }
-        let dest_dir = match dir_str.as_ref() {
-            "artwork" => artwork_root,
-            "icons" => icons_root,
+        let is_art = match dir_str.as_ref() {
+            "artwork" if needed_artworks.contains(&fname_str) => true,
+            "icons" if needed_icons.contains(&fname_str) => false,
             _ => continue,
         };
-        let remaining = MAX_PROFILE_BYTES.saturating_sub(total_written);
+        let max_for_entry = crate::artwork::MAX_IMAGE_BYTES.min(MAX_PROFILE_BYTES.saturating_sub(total_written));
         let mut buf = Vec::new();
         let n = entry
-            .take(remaining.saturating_add(1))
+            .take(max_for_entry.saturating_add(1))
             .read_to_end(&mut buf)
             .map_err(|_| "PROFILE_INVALID".to_string())? as u64;
+        if n > crate::artwork::MAX_IMAGE_BYTES {
+            return Err("IMAGE_FILE_TOO_LARGE".into());
+        }
         total_written = total_written.saturating_add(n);
         if total_written > MAX_PROFILE_BYTES {
             return Err("ZIP_TOO_LARGE".into());
         }
-        let target = dest_dir.join(&fname_str);
-        config::write_atomic(&target, &buf)?;
-        if dir_str == "artwork" {
-            restored_artworks.insert(fname_str, target);
+        let ext = Path::new(&fname_str)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("");
+        crate::artwork::validate_image_bytes(&buf, ext)?;
+        let target = if is_art {
+            stage_art.join(&fname_str)
         } else {
-            restored_icons.insert(fname_str, target);
-        }
-    }
-
-    // 3. Merge portable preferences while preserving EVERY machine-specific path & secret
-    let mut next_cfg = current_config.clone();
-    let p = profile.preferences;
-    next_cfg.theme = if p.theme == "light" { "light".into() } else { "dark".into() };
-    next_cfg.sounds_enabled = p.sounds_enabled;
-    next_cfg.controller_layout = p.controller_layout;
-    next_cfg.controller_glyphs = p.controller_glyphs;
-    next_cfg.minimize_on_launch = p.minimize_on_launch;
-    next_cfg.view_mode = if p.view_mode == "grid" { "grid".into() } else { "carousel".into() };
-    next_cfg.library_sort = p.library_sort;
-    next_cfg.language = if p.language == "en" { "en".into() } else { "fr".into() };
-    next_cfg.show_unprepared = p.show_unprepared;
-    next_cfg.direct_play = p.direct_play;
-    if p.recomp_consoles.is_some() {
-        next_cfg.recomp_consoles = p.recomp_consoles;
-    }
-    next_cfg.emulated_consoles = p.emulated_consoles;
-    next_cfg.mango_auto_update = p.mango_auto_update;
-    next_cfg.use_proton = p.use_proton;
-    next_cfg.offline_mode = p.offline_mode;
-    next_cfg.global_graphics = p.global_graphics;
-    next_cfg.collections = p.collections;
-    next_cfg.custom_graphics_presets = p.custom_graphics_presets;
-
-    let keep_lichii_exe = current_config.emulator_settings.lichii.custom_exe.clone();
-    let keep_eden_exe = current_config.emulator_settings.eden.custom_exe.clone();
-    next_cfg.emulator_settings = sanitize_emulator_settings(&p.emulator_settings);
-    next_cfg.emulator_settings.lichii.custom_exe = keep_lichii_exe;
-    next_cfg.emulator_settings.eden.custom_exe = keep_eden_exe;
-
-    // 4. Apply per-game portable metadata onto matching games in the local library
-    let mut next_lib = current_library.to_vec();
-    let mut matched_games = 0usize;
-    for g in &mut next_lib {
-        let Some(meta) = profile.games.get(&g.id) else {
-            continue;
+            stage_ico.join(&fname_str)
         };
-        matched_games += 1;
-        g.favorite = meta.favorite;
-        g.completion_status = normalize_status(meta.completion_status.clone());
-        g.use_global_graphics = meta.use_global_graphics;
-        if meta.emulator_overrides.is_some() {
-            g.emulator_overrides = meta.emulator_overrides.clone();
-        }
-        if let Some(fname) = &meta.cover_file {
-            if let Some(path) = restored_artworks.get(fname) {
-                g.cover_path = Some(path.to_string_lossy().into_owned());
-            }
-        }
-        if let Some(fname) = &meta.icon_file {
-            if let Some(path) = restored_icons.get(fname) {
-                g.icon_path = Some(path.to_string_lossy().into_owned());
-            }
+        config::write_atomic(&target, &buf)?;
+        if is_art {
+            staged.staged_artworks.insert(fname_str, target);
+        } else {
+            staged.staged_icons.insert(fname_str, target);
         }
     }
 
+    Ok(staged)
+}
+
+impl StagedProfile {
+    /// Merges validated portable preferences onto `current_config`, preserving local paths, keys,
+    /// and an already-active local `offline_mode`.
+    pub fn merge_config(&self, current_config: &MangoConfig) -> MangoConfig {
+        let mut next_cfg = current_config.clone();
+        let p = &self.profile.preferences;
+        next_cfg.theme = if p.theme == "light" { "light".into() } else { "dark".into() };
+        next_cfg.sounds_enabled = p.sounds_enabled;
+        next_cfg.controller_layout = match p.controller_layout.as_str() {
+            "auto" | "nintendo" | "xbox" => p.controller_layout.clone(),
+            _ => "auto".into(),
+        };
+        next_cfg.controller_glyphs = match p.controller_glyphs.as_str() {
+            "auto" | "nintendo" | "xbox" | "playstation" => p.controller_glyphs.clone(),
+            _ => "auto".into(),
+        };
+        next_cfg.minimize_on_launch = p.minimize_on_launch;
+        next_cfg.view_mode = if p.view_mode == "grid" { "grid".into() } else { "carousel".into() };
+        next_cfg.library_sort = match p.library_sort.as_str() {
+            "default" | "recent" | "playtime" | "title" => p.library_sort.clone(),
+            _ => "default".into(),
+        };
+        next_cfg.language = if p.language == "en" { "en".into() } else { "fr".into() };
+        next_cfg.show_unprepared = p.show_unprepared;
+        next_cfg.direct_play = p.direct_play;
+        if let Some(recomps) = &p.recomp_consoles {
+            next_cfg.recomp_consoles = Some(sanitize_consoles(recomps));
+        }
+        next_cfg.emulated_consoles = sanitize_consoles(&p.emulated_consoles);
+        // Never allow an imported profile to disable an active local offline_mode.
+        next_cfg.offline_mode = current_config.offline_mode || p.offline_mode;
+        next_cfg.mango_auto_update = if current_config.offline_mode {
+            current_config.mango_auto_update
+        } else {
+            p.mango_auto_update
+        };
+        next_cfg.use_proton = p.use_proton;
+        next_cfg.global_graphics = p.global_graphics.clone();
+        next_cfg.collections = sanitize_collections(&p.collections);
+        next_cfg.custom_graphics_presets = sanitize_custom_presets(&p.custom_graphics_presets);
+
+        let keep_lichii_exe = current_config.emulator_settings.lichii.custom_exe.clone();
+        let keep_eden_exe = current_config.emulator_settings.eden.custom_exe.clone();
+        next_cfg.emulator_settings = sanitize_emulator_settings(&p.emulator_settings);
+        next_cfg.emulator_settings.lichii.custom_exe = keep_lichii_exe;
+        next_cfg.emulator_settings.eden.custom_exe = keep_eden_exe;
+        next_cfg
+    }
+
+    /// Commits staged artworks to the live artwork/icons directories and applies per-game metadata
+    /// onto `current_library`, returning `(next_library, matched_games, artworks_count)`.
+    pub fn commit_library(
+        &self,
+        current_library: &[GameEntry],
+    ) -> Result<(Vec<GameEntry>, usize, usize), String> {
+        let mut restored_artworks = BTreeMap::<String, PathBuf>::new();
+        let mut restored_icons = BTreeMap::<String, PathBuf>::new();
+
+        for (fname, staged_path) in &self.staged_artworks {
+            let dest = self.artwork_root.join(fname);
+            let bytes = fs::read(staged_path)
+                .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", dest.display()))?;
+            config::write_atomic(&dest, &bytes)?;
+            restored_artworks.insert(fname.clone(), dest);
+        }
+        for (fname, staged_path) in &self.staged_icons {
+            let dest = self.icons_root.join(fname);
+            let bytes = fs::read(staged_path)
+                .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", dest.display()))?;
+            config::write_atomic(&dest, &bytes)?;
+            restored_icons.insert(fname.clone(), dest);
+        }
+
+        let mut next_lib = current_library.to_vec();
+        let mut matched_games = 0usize;
+        for g in &mut next_lib {
+            let Some(meta) = self.profile.games.get(&g.id) else {
+                continue;
+            };
+            matched_games += 1;
+            g.favorite = meta.favorite;
+            g.completion_status = normalize_status(meta.completion_status.clone());
+            g.use_global_graphics = meta.use_global_graphics;
+            let clean_overrides = sanitize_emulator_overrides(meta.emulator_overrides.clone());
+            if clean_overrides.is_some() {
+                g.emulator_overrides = clean_overrides;
+            }
+            if let Some(fname) = &meta.cover_file {
+                if let Some(path) = restored_artworks.get(fname) {
+                    g.cover_path = Some(path.to_string_lossy().into_owned());
+                }
+            }
+            if let Some(fname) = &meta.icon_file {
+                if let Some(path) = restored_icons.get(fname) {
+                    g.icon_path = Some(path.to_string_lossy().into_owned());
+                }
+            }
+        }
+        Ok((
+            next_lib,
+            matched_games,
+            restored_artworks.len() + restored_icons.len(),
+        ))
+    }
+}
+
+#[cfg(test)]
+fn import_profile_in(
+    current_config: &MangoConfig,
+    current_library: &[GameEntry],
+    artwork_root: &Path,
+    icons_root: &Path,
+    src_path: &Path,
+) -> Result<ProfileImportResult, String> {
+    let local_ids: HashSet<String> = current_library.iter().map(|g| g.id.clone()).collect();
+    let staged = stage_profile_in(src_path, &local_ids, artwork_root, icons_root)?;
+    let next_cfg = staged.merge_config(current_config);
+    let (next_lib, matched_games, artworks_count) = staged.commit_library(current_library)?;
     Ok(ProfileImportResult {
         collections_count: next_cfg.collections.len(),
         presets_count: next_cfg.custom_graphics_presets.len(),
         matched_games,
-        artworks_count: restored_artworks.len() + restored_icons.len(),
+        artworks_count,
         config: next_cfg,
         library: next_lib,
     })
@@ -533,7 +786,12 @@ mod tests {
         fs::create_dir_all(&src_art).unwrap();
         fs::create_dir_all(&src_icons).unwrap();
         let cover = src_art.join("dkb.png");
-        fs::write(&cover, b"PNGDATA").unwrap();
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 107, 74, 255]));
+        let mut png_bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut png_bytes, image::ImageFormat::Png)
+            .unwrap();
+        fs::write(&cover, png_bytes.into_inner()).unwrap();
 
         let mut src_cfg = config::default_config();
         src_cfg.scan_dirs = vec![r"Z:\SecretPC\Recomps".into()];
@@ -642,6 +900,122 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err, "PROFILE_INVALID");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn emulator_overrides_strips_custom_exe_preserves_offline_and_validates_export_dest() {
+        // BLUE-BE-02: Neither export, import, nor effective_settings may accept custom_exe
+        // through per-game emulator_overrides; local offline_mode stays on; export requires .zip
+        // outside app_data_dir.
+        let root = std::env::temp_dir().join(format!("mango-profile-sec-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+
+        let mut cfg = config::default_config();
+        cfg.offline_mode = false;
+        let mut game = sample_game("sw2-dkb", None);
+        game.emulator_overrides = Some(serde_json::json!({
+            "custom_exe": r"\\evil\share\lichii.exe",
+            "vsync": "off"
+        }));
+
+        // Export rejects non-.zip destination and destinations inside app_data_dir()
+        let txt_dest = root.join("overwrite.txt");
+        assert_eq!(
+            export_profile_to_zip(&cfg, &[game.clone()], &txt_dest).unwrap_err(),
+            "PATH_NOT_ALLOWED"
+        );
+        let inside_app = config::app_data_dir().join("forbidden-export.zip");
+        assert_eq!(
+            export_profile_to_zip(&cfg, &[game.clone()], &inside_app).unwrap_err(),
+            "PATH_NOT_ALLOWED"
+        );
+
+        // Export strips custom_exe from emulator_overrides
+        let zip_path = root.join("clean.zip");
+        export_profile_to_zip(&cfg, &[game.clone()], &zip_path).unwrap();
+        let mut archive = ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
+        let mut raw = String::new();
+        archive.by_name("profile.json").unwrap().read_to_string(&mut raw).unwrap();
+        assert!(!raw.contains("custom_exe"), "custom_exe must never be exported in overrides");
+        assert!(raw.contains("\"vsync\""));
+        drop(archive);
+
+        // Tampered profile.zip derived from real schema attempting to inject custom_exe,
+        // unsafe CSS collection color, and disable offline_mode
+        let evil_zip = root.join("evil.zip");
+        let mut tampered: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        tampered["preferences"]["offline_mode"] = serde_json::json!(false);
+        tampered["preferences"]["mango_auto_update"] = serde_json::json!(true);
+        tampered["preferences"]["collections"] = serde_json::json!([
+            {
+                "id": "col-styled",
+                "name": "Styled",
+                "color": "url(https://evil.example/leak)",
+                "game_ids": ["sw2-dkb"]
+            },
+            {
+                "id": "bad col id!",
+                "name": "Dropped",
+                "color": "#10B981",
+                "game_ids": []
+            }
+        ]);
+        tampered["games"]["sw2-dkb"]["emulator_overrides"] = serde_json::json!({
+            "custom_exe": "C:\\Evil\\payload.exe",
+            "vsync": "fifo"
+        });
+        {
+            let mut zw = ZipWriter::new(File::create(&evil_zip).unwrap());
+            zw.start_file("profile.json", SimpleFileOptions::default()).unwrap();
+            zw.write_all(tampered.to_string().as_bytes()).unwrap();
+            zw.finish().unwrap();
+        }
+
+        let mut local_cfg = config::default_config();
+        local_cfg.offline_mode = true;
+        local_cfg.mango_auto_update = false;
+        let local_game = sample_game("sw2-dkb", None);
+        let imported = import_profile_in(
+            &local_cfg,
+            &[local_game],
+            &root.join("art"),
+            &root.join("ico"),
+            &evil_zip,
+        )
+        .unwrap();
+
+        assert!(imported.config.offline_mode, "import must never disable local offline_mode");
+        assert!(!imported.config.mango_auto_update);
+        assert_eq!(imported.config.collections.len(), 1, "invalid collection id must be dropped");
+        assert_eq!(imported.config.collections[0].color, "#FF6B4A");
+        let ov = imported.library[0]
+            .emulator_overrides
+            .as_ref()
+            .and_then(|v| v.as_object())
+            .unwrap();
+        assert!(!ov.contains_key("custom_exe"));
+        assert_eq!(ov.get("vsync").and_then(|v| v.as_str()), Some("fifo"));
+
+        // effective_settings on both Lichii and Eden always keeps base.custom_exe
+        let mut base_lichii = crate::models::LichiiSettings::default();
+        base_lichii.custom_exe = Some("/safe/lichii".into());
+        let eff_l = crate::emulation::lichii::effective_settings(
+            &base_lichii,
+            Some(&serde_json::json!({"custom_exe": "/evil/lichii", "vsync": "off"})),
+        );
+        assert_eq!(eff_l.custom_exe.as_deref(), Some("/safe/lichii"));
+        assert_eq!(eff_l.vsync, "off");
+
+        let mut base_eden = crate::models::EdenSettings::default();
+        base_eden.custom_exe = Some("/safe/eden".into());
+        let eff_e = crate::emulation::eden::effective_settings(
+            &base_eden,
+            Some(&serde_json::json!({"custom_exe": "/evil/eden", "vsync": "off"})),
+        );
+        assert_eq!(eff_e.custom_exe.as_deref(), Some("/safe/eden"));
+        assert_eq!(eff_e.vsync, "off");
+
         let _ = fs::remove_dir_all(&root);
     }
 }

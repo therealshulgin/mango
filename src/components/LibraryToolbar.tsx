@@ -1,5 +1,6 @@
 import React from "react";
 import { ArrowUpDown, Dices, Flag, Layers, Star } from "lucide-react";
+import { sanitizeCollectionColor } from "../lib/collections";
 import { t, type Lang, type TranslationKey } from "../lib/i18n";
 import { nextSortMode, type LibrarySortMode } from "../lib/librarySort";
 import {
@@ -36,6 +37,7 @@ interface LibraryToolbarProps {
   showStatusFilter: boolean;
   onChangeStatusFilter: (next: StatusFilterValue) => void;
   collections: GameCollection[];
+  collectionCounts?: Record<string, number>;
   activeCollectionId: string | null;
   onSelectCollection: (id: string | null) => void;
   onOpenCollections: () => void;
@@ -55,6 +57,7 @@ export const LibraryToolbar: React.FC<LibraryToolbarProps> = ({
   showStatusFilter,
   onChangeStatusFilter,
   collections,
+  collectionCounts,
   activeCollectionId,
   onSelectCollection,
   onOpenCollections,
@@ -165,6 +168,8 @@ export const LibraryToolbar: React.FC<LibraryToolbarProps> = ({
 
       {collections.map((col) => {
         const active = activeCollectionId === col.id;
+        const safeColor = sanitizeCollectionColor(col.color);
+        const count = collectionCounts ? (collectionCounts[col.id] ?? 0) : col.game_ids.length;
         return (
           <button
             key={col.id}
@@ -179,9 +184,9 @@ export const LibraryToolbar: React.FC<LibraryToolbarProps> = ({
             style={
               active
                 ? {
-                    background: `${col.color}2e`,
+                    background: `${safeColor}2e`,
                     color: "var(--text-primary)",
-                    border: `1px solid ${col.color}`,
+                    border: `1px solid ${safeColor}`,
                   }
                 : {
                     background: "var(--bg-surface)",
@@ -192,11 +197,11 @@ export const LibraryToolbar: React.FC<LibraryToolbarProps> = ({
           >
             <span
               className="w-2 h-2 rounded-full shrink-0"
-              style={{ background: col.color }}
+              style={{ background: safeColor }}
             />
             <span className="max-w-[120px] truncate">{col.name}</span>
             <span className="tabular-nums text-[10px]" style={{ opacity: active ? 0.9 : 0.6 }}>
-              {col.game_ids.length}
+              {count}
             </span>
           </button>
         );

@@ -40,16 +40,71 @@ pub fn is_fullscreen(cfg: &CemuSettings, display: &Display) -> bool {
     }
 }
 
-/// Where Cemu keeps everything once this folder is beside its exe: settings, caches and the console's
-/// own storage.
+/// Where Cemu keeps everything once this folder is beside its exe on Windows: settings, caches
+/// and the console's own storage. On Linux, system/Flatpak Cemu uses XDG or Flatpak sandbox dirs.
 pub fn data_dir(engine_dir: &Path) -> PathBuf {
-    engine_dir.join("portable")
+    #[cfg(windows)]
+    {
+        engine_dir.join("portable")
+    }
+    #[cfg(not(windows))]
+    {
+        let is_flatpak = matches!(
+            super::linux_engines::detect_linux_engine("Wii U", None, None),
+            Some(super::linux_engines::LinuxEngineCommand::Flatpak { .. })
+        );
+        linux_dirs(engine_dir, is_flatpak).1
+    }
+}
+
+/// Resolves `(config_dir, data_dir)` for Cemu on Linux (native XDG vs Flathub Flatpak) or portable
+/// folder on Windows.
+pub fn config_and_data_dirs(engine_dir: &Path, is_flatpak: bool) -> (PathBuf, PathBuf) {
+    #[cfg(windows)]
+    {
+        let _ = is_flatpak;
+        let portable = engine_dir.join("portable");
+        (portable.clone(), portable)
+    }
+    #[cfg(not(windows))]
+    {
+        linux_dirs(engine_dir, is_flatpak)
+    }
+}
+
+#[cfg(not(windows))]
+fn linux_dirs(engine_dir: &Path, is_flatpak: bool) -> (PathBuf, PathBuf) {
+    if is_flatpak {
+        if let Some(home) = dirs::home_dir() {
+            let base = home.join(".var").join("app").join("info.cemu.Cemu");
+            return (
+                base.join("config").join("Cemu"),
+                base.join("data").join("Cemu"),
+            );
+        }
+    }
+    let cfg = dirs::config_dir()
+        .map(|d| d.join("Cemu"))
+        .unwrap_or_else(|| engine_dir.join("portable"));
+    let data = dirs::data_local_dir()
+        .map(|d| d.join("Cemu"))
+        .unwrap_or_else(|| engine_dir.join("portable"));
+    (cfg, data)
 }
 
 /// One game's saves, in the console's storage: `title` is a game's ID, "0005000010143600".
 pub fn saves_dir(engine_dir: &Path, title: &str) -> PathBuf {
+    saves_dir_in(&data_dir(engine_dir), title)
+}
+
+pub fn saves_dir_in(data_root: &Path, title: &str) -> PathBuf {
     let (kind, game) = title.split_at_checked(8).unwrap_or((title, ""));
-    data_dir(engine_dir).join("mlc01").join("usr").join("save").join(kind).join(game.to_lowercase())
+    data_root
+        .join("mlc01")
+        .join("usr")
+        .join("save")
+        .join(kind)
+        .join(game.to_lowercase())
 }
 
 /// The GamePad, then four controllers.
@@ -399,7 +454,7 @@ mod tests {
 
     #[test]
     fn a_game_has_its_saves_and_its_command() {
-        let saves = saves_dir(Path::new("cemu"), "000500001019E600");
+        let saves = saves_dir_in(&Path::new("cemu").join("portable"), "000500001019E600");
         assert!(saves.ends_with(Path::new("portable/mlc01/usr/save/00050000/1019e600")), "{}", saves.display());
         assert_eq!(launch_args("WWHD.wua", true), ["-f", "-g", "WWHD.wua"]);
         assert_eq!(launch_args("WWHD.wua", false), ["-g", "WWHD.wua"]);

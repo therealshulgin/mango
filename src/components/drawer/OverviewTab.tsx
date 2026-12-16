@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Check, Flag, FolderOpen, Hammer, HardDrive, Layers, Package, Plus, Trash2 } from "lucide-react";
 import { api, formatBytes, formatPlaytime } from "../../lib/api";
+import { sanitizeCollectionColor } from "../../lib/collections";
 import { formatBackendError, t, type Lang, type TranslationKey } from "../../lib/i18n";
 import { COMPLETION_STATUSES, STATUS_COLORS, normalizeCompletionStatus } from "../../lib/libraryStatus";
 import { EMULATION_ENGINES, type Platform } from "../../lib/platforms";
@@ -575,6 +576,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           <div className="flex flex-wrap gap-1.5">
             {collections.map((col) => {
               const inCol = col.game_ids.includes(game.id);
+              const safeColor = sanitizeCollectionColor(col.color);
               return (
                 <button
                   key={col.id}
@@ -588,8 +590,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                   style={
                     inCol
                       ? {
-                          background: `${col.color}2b`,
-                          border: `1px solid ${col.color}`,
+                          background: `${safeColor}2b`,
+                          border: `1px solid ${safeColor}`,
                           color: "var(--text-primary)",
                         }
                       : {
@@ -601,7 +603,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 >
                   <span
                     className="w-2 h-2 rounded-full"
-                    style={{ background: col.color }}
+                    style={{ background: safeColor }}
                   />
                   <span>{col.name}</span>
                   {inCol && <Check className="w-3 h-3" />}

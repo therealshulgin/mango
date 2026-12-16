@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import type { MainTab } from "../components/TopBar";
 import type { CatalogGroup } from "../lib/catalogGroups";
-import { activateFocused, topDialog } from "../lib/dialog";
+import { activateFocused, topDialog, topDialogHandlers } from "../lib/dialog";
 import { useGamepad, type PadAction } from "../lib/gamepad";
 import {
   enterGrid,
@@ -182,6 +182,10 @@ export function useAppNavigation({
       }
 
       if (action === "back") {
+        // Give the topmost modal (e.g. Album lightbox) first chance to handle Back internally
+        if (topDialogHandlers()?.onBack?.()) {
+          return;
+        }
         // The prepare wizard first: it opens on its own after a catalog install, over a game
         // sheet the player may have opened meanwhile
         if (runtimeOpen) {
@@ -198,6 +202,8 @@ export function useAppNavigation({
         } else if (artworkGame) {
           sounds.back();
           setArtworkGameId(null);
+        } else if (settingsOpen) {
+          closeSettings();
         } else if (detailGame) {
           sounds.back();
           setDetailGameId(null);
@@ -210,8 +216,6 @@ export function useAppNavigation({
         } else if (updatesOpen) {
           sounds.back();
           setUpdatesOpen(false);
-        } else if (settingsOpen) {
-          closeSettings();
         } else if (addOpen) {
           sounds.back();
           setAddOpen(false);
@@ -228,10 +232,13 @@ export function useAppNavigation({
       if (anyModalOpen) {
         const dlg = topDialog();
         if (!dlg) return;
-        if (action === "left" || action === "up") {
-          if (moveInWindow(dlg, -1)) sounds.tick();
-        } else if (action === "right" || action === "down") {
-          if (moveInWindow(dlg, 1)) sounds.tick();
+        const handlers = topDialogHandlers();
+        if (isDirection(action)) {
+          if (handlers?.onDirection?.(action)) return;
+          const delta = action === "left" || action === "up" ? -1 : 1;
+          if (moveInWindow(dlg, delta)) sounds.tick();
+        } else if (action === "prevTab" || action === "nextTab") {
+          handlers?.onTab?.(action === "nextTab" ? 1 : -1);
         } else if (action === "confirm") {
           activateFocused(dlg);
         }

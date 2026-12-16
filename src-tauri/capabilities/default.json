@@ -4,7 +4,9 @@
   "description": "Default capabilities for Mango",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:app:allow-version",
+    "core:event:default",
+    "core:path:default",
     "dialog:allow-open",
     "dialog:allow-save",
     { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://*" }] }

@@ -42,7 +42,9 @@ pub fn settings_path(engine_dir: &Path) -> PathBuf {
 
 /// One game's own saves folder: ares puts a "Super Famicom" folder in it.
 pub fn saves_dir(engine_dir: &Path, game_id: &str) -> PathBuf {
-    engine_dir.join("saves").join(game_id)
+    engine_dir
+        .join("saves")
+        .join(crate::backups::sanitize_game_id(game_id))
 }
 
 /// ares's name for the console.

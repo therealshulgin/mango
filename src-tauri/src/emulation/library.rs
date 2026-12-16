@@ -22,7 +22,7 @@ pub struct Console {
     read: fn(&Path) -> Option<RomId>,
     /// The engine's program.
     engine_exe: fn() -> PathBuf,
-    /// Where the engine, from its exe's folder, keeps a game's data and saves, and how it starts it.
+    /// Where the engine, from its exe's path, keeps a game's data and saves, and how it starts it.
     files: fn(Option<&Path>, &FoundRom) -> EngineFiles,
 }
 
@@ -308,37 +308,56 @@ fn wii_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     }
 }
 
-/// Cemu keeps per-game saves in MLC storage and Graphic Packs in `graphicPacks/`.
+/// Cemu keeps per-game saves in MLC storage. `graphicPacks/` is shared globally across all Wii U
+/// titles so it is intentionally NOT exposed as a per-game `mods_dir`.
 fn wiiu_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
         saves_dir: dir.map(|d| cemu::saves_dir(d, &found.rom.game_code)),
-        mods_dir: dir.map(|d| d.join("graphicPacks")),
+        mods_dir: None,
         launch_args: cemu::launch_args(&found.path.to_string_lossy(), true),
     }
 }
 
-fn switch1_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
-    let mods = dir.and_then(|d| {
-        let code = found.rom.game_code.trim();
-        is_switch_title_id(code).then(|| eden::user_dir(d).join("load").join(code.to_ascii_uppercase()))
-    });
+fn switch1_files(exe_or_dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    let managed = engine::engine_dir(&EDEN);
+    let user = match exe_or_dir {
+        Some(p) if p.is_file() => super::switch_user_dir("Switch", Some(p), &managed),
+        Some(d) => eden::user_dir(d),
+        None => super::switch_user_dir("Switch", None, &managed),
+    };
+    let code = found.rom.game_code.trim();
+    let mods = is_switch_title_id(code).then(|| user.join("load").join(code.to_ascii_uppercase()));
+    let saves = user
+        .join("nand")
+        .join("user")
+        .join("save")
+        .join("0000000000000000");
     EngineFiles {
-        data_dir: dir.map(eden::user_dir),
-        saves_dir: dir.map(|d| eden::saves_dir(d, &found.rom.game_code)),
+        data_dir: Some(user),
+        saves_dir: Some(saves),
         mods_dir: mods,
         launch_args: eden::launch_args(&found.path.to_string_lossy(), true),
     }
 }
 
-fn switch2_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
-    let mods = dir.and_then(|d| {
-        let code = found.rom.game_code.trim();
-        is_switch_title_id(code).then(|| lichii::user_dir(d).join("load").join(code.to_ascii_uppercase()))
-    });
+fn switch2_files(exe_or_dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    let managed = engine::engine_dir(&LICHII);
+    let user = match exe_or_dir {
+        Some(p) if p.is_file() => super::switch_user_dir("Switch 2", Some(p), &managed),
+        Some(d) => lichii::user_dir(d),
+        None => super::switch_user_dir("Switch 2", None, &managed),
+    };
+    let code = found.rom.game_code.trim();
+    let mods = is_switch_title_id(code).then(|| user.join("load").join(code.to_ascii_uppercase()));
+    let saves = user
+        .join("nand")
+        .join("user")
+        .join("save")
+        .join("0000000000000000");
     EngineFiles {
-        data_dir: dir.map(lichii::user_dir),
-        saves_dir: dir.map(|d| lichii::saves_dir(d, &found.rom.game_code)),
+        data_dir: Some(user),
+        saves_dir: Some(saves),
         mods_dir: mods,
         launch_args: lichii::launch_args(&found.path.to_string_lossy(), true),
     }
@@ -381,7 +400,15 @@ pub fn scan_with_roms(config: &MangoConfig, existing: &[GameEntry]) -> Vec<GameE
     archives::learn(known.map(|(rom, platform)| (rom.path.as_str(), (rom.size, rom.modified), platform)));
     for console in emulated {
         let found = find_roms(console, &config.dump_dirs, &library);
-        let engine_exe = (console.engine_exe)().to_string_lossy().into_owned();
+        let custom_exe = match console.platform {
+            "Switch 2" => engine::resolve_custom_exe(config.emulator_settings.lichii.custom_exe.as_deref()),
+            "Switch" => engine::resolve_custom_exe(config.emulator_settings.eden.custom_exe.as_deref()),
+            _ => None,
+        };
+        let engine_exe = custom_exe
+            .unwrap_or_else(console.engine_exe)
+            .to_string_lossy()
+            .into_owned();
         refresh_console(&mut library, console, found, &engine_exe);
     }
     archives::keep();
@@ -538,8 +565,17 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let title = found.rom.name.clone().unwrap_or_else(|| rom::display_name(&file_name));
-    let engine_dir = Path::new(engine_exe).parent().filter(|p| !p.as_os_str().is_empty());
-    let files = (console.files)(engine_dir, found);
+    let engine_ref = if console.platform == "Switch" || console.platform == "Switch 2" {
+        let p = Path::new(engine_exe);
+        if p.is_file() {
+            Some(p)
+        } else {
+            p.parent().filter(|d| !d.as_os_str().is_empty())
+        }
+    } else {
+        Path::new(engine_exe).parent().filter(|p| !p.as_os_str().is_empty())
+    };
+    let files = (console.files)(engine_ref, found);
     let text = |p: PathBuf| p.to_string_lossy().into_owned();
     GameEntry {
         id: found.rom.id.clone(),

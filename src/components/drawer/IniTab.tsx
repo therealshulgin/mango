@@ -38,6 +38,7 @@ export const IniTab: React.FC<IniTabProps> = ({
             {t(lang, "gfx.iniBannerTitle")}
           </span>
           <button
+            type="button"
             onClick={() => {
               sounds.tick();
               onToggleGlobalGraphics(!game.use_global_graphics);
@@ -71,6 +72,7 @@ export const IniTab: React.FC<IniTabProps> = ({
             : t(lang, "gfx.iniBannerOff")}
         </div>
         <button
+          type="button"
           onClick={() => {
             sounds.tick();
             onClose();

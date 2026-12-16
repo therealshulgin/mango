@@ -8,10 +8,10 @@ use crate::front;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_TIMEOUT};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, STILL_ACTIVE, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE,
+    GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 
 /// A program that ended before this long was a launcher more than a game: what it started may take as long
@@ -26,6 +26,7 @@ const POLL: Duration = Duration::from_millis(250);
 pub struct Held {
     pid: u32,
     handle: HANDLE,
+    can_wait: bool,
 }
 
 // SAFETY: a handle is a number that any thread may use
@@ -35,14 +36,25 @@ unsafe impl Sync for Held {}
 
 impl Held {
     pub fn new(pid: u32) -> Option<Self> {
-        // SAFETY: a question about a process, whose handle is closed when this goes
+        // SAFETY: a question about a process, whose handle is closed when this goes.
+        // Medium-integrity processes cannot open High-integrity (UAC-elevated) processes with
+        // `PROCESS_SYNCHRONIZE`, so fall back to `PROCESS_QUERY_LIMITED_INFORMATION` alone.
         let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        (!handle.is_null()).then_some(Held { pid, handle })
+        if !handle.is_null() {
+            return Some(Held { pid, handle, can_wait: true });
+        }
+        let query_only = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        (!query_only.is_null()).then_some(Held { pid, handle: query_only, can_wait: false })
     }
 
     fn running(&self) -> bool {
-        // SAFETY: an open handle
-        unsafe { WaitForSingleObject(self.handle, 0) == WAIT_TIMEOUT }
+        if self.can_wait {
+            // SAFETY: an open handle with PROCESS_SYNCHRONIZE
+            return unsafe { WaitForSingleObject(self.handle, 0) == WAIT_TIMEOUT };
+        }
+        let mut code: u32 = 0;
+        // SAFETY: an open handle with PROCESS_QUERY_LIMITED_INFORMATION
+        unsafe { GetExitCodeProcess(self.handle, &mut code) != 0 && code == STILL_ACTIVE as u32 }
     }
 
     /// Where its file is.

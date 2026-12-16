@@ -35,29 +35,27 @@ const ShotThumb: React.FC<{ shot: ScreenshotItem; onClick: () => void }> = ({
   onClick,
 }) => {
   const [src, setSrc] = useState<string>(() => api.thumbUrl(shot.path));
-  const [fallbackStep, setFallbackStep] = useState(0);
+  const [fallbackUsed, setFallbackUsed] = useState(false);
+  const pathRef = useRef(shot.path);
+  pathRef.current = shot.path;
 
   useEffect(() => {
     setSrc(api.thumbUrl(shot.path));
-    setFallbackStep(0);
+    setFallbackUsed(false);
   }, [shot.path]);
 
   const handleError = () => {
-    if (fallbackStep === 0) {
-      setFallbackStep(1);
-      const asset = api.assetUrl(shot.path);
-      if (asset) {
-        setSrc(asset);
-        return;
-      }
-    }
-    if (fallbackStep <= 1) {
-      setFallbackStep(2);
-      api
-        .readImageDataUrl(shot.path)
-        .then(setSrc)
-        .catch(() => setSrc(""));
-    }
+    if (fallbackUsed) return;
+    setFallbackUsed(true);
+    const requestedPath = shot.path;
+    api
+      .readImageDataUrl(requestedPath)
+      .then((dataUrl) => {
+        if (pathRef.current === requestedPath) setSrc(dataUrl);
+      })
+      .catch(() => {
+        if (pathRef.current === requestedPath) setSrc("");
+      });
   };
 
   return (
@@ -100,7 +98,6 @@ const ShotThumb: React.FC<{ shot: ScreenshotItem; onClick: () => void }> = ({
 /** Switch-style Screenshot Album gathering captures across emulators and recomps. */
 export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  useDialog(panelRef);
 
   const [shots, setShots] = useState<ScreenshotItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -109,16 +106,18 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
   const [viewerSrc, setViewerSrc] = useState<string>("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const deleteArmedAtRef = useRef(0);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const list = await api.listScreenshots();
-      setShots(list);
+      if (seq === loadSeqRef.current) setShots(list);
     } catch (e) {
-      onToast(formatBackendError(lang, e));
+      if (seq === loadSeqRef.current) onToast(formatBackendError(lang, e));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [lang, onToast]);
 
@@ -151,14 +150,54 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
       ? filtered[viewerIdx]
       : null;
 
+  useDialog(panelRef, {
+    onBack: () => {
+      if (viewerIdx === null) return false;
+      sounds.back();
+      setViewerIdx(null);
+      return true;
+    },
+    onDirection: (dir) => {
+      if (viewerIdx === null) return false;
+      if (dir === "left") {
+        if (viewerIdx > 0) {
+          sounds.tick();
+          setViewerIdx(viewerIdx - 1);
+        }
+        return true;
+      }
+      if (dir === "right") {
+        if (viewerIdx < filtered.length - 1) {
+          sounds.tick();
+          setViewerIdx(viewerIdx + 1);
+        }
+        return true;
+      }
+      return false;
+    },
+  });
+
+  // Always load the full-res lightbox via IPC data URL with cancellation: no asset:// 403s
+  // and no stale previous image flashing when stepping quickly or deleting.
   useEffect(() => {
     setConfirmDelete(false);
     if (!activeShot) {
       setViewerSrc("");
       return;
     }
-    const asset = api.assetUrl(activeShot.path);
-    setViewerSrc(asset || api.thumbUrl(activeShot.path));
+    let cancelled = false;
+    setViewerSrc("");
+    api
+      .readImageDataUrl(activeShot.path)
+      .then((dataUrl) => {
+        if (!cancelled) setViewerSrc(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setViewerSrc("");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeShot]);
 
   useEffect(() => {
@@ -293,17 +332,15 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
         {activeShot ? (
           <div className="flex-1 flex flex-col min-h-0 p-5 gap-4 overflow-y-auto">
             <div className="relative flex-1 min-h-[260px] rounded-2xl overflow-hidden bg-black/90 flex items-center justify-center">
-              <img
-                src={viewerSrc}
-                alt={activeShot.game_name || activeShot.file_name}
-                onError={() => {
-                  api
-                    .readImageDataUrl(activeShot.path)
-                    .then(setViewerSrc)
-                    .catch(() => {});
-                }}
-                className="max-h-[56vh] max-w-full object-contain"
-              />
+              {viewerSrc ? (
+                <img
+                  src={viewerSrc}
+                  alt={activeShot.game_name || activeShot.file_name}
+                  className="max-h-[56vh] max-w-full object-contain"
+                />
+              ) : (
+                <Loader2 className="w-6 h-6 animate-spin text-white/60" />
+              )}
               {viewerIdx !== null && viewerIdx > 0 && (
                 <button
                   type="button"

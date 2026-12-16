@@ -22,12 +22,26 @@ pub enum LinuxEngineCommand {
 impl LinuxEngineCommand {
     /// Executable path + prefix arguments placed before the emulator's own CLI flags.
     pub fn split(&self) -> (String, Vec<String>) {
+        self.split_with_filesystems(&[])
+    }
+
+    /// Executable path + prefix arguments granting Flatpak access to `extra_fs` paths (ROMs, user
+    /// config, saves) when launching a Flatpak-packaged emulator.
+    pub fn split_with_filesystems(&self, extra_fs: &[&Path]) -> (String, Vec<String>) {
         match self {
             Self::Binary(path) => (path.to_string_lossy().into_owned(), Vec::new()),
-            Self::Flatpak { flatpak_bin, app_id } => (
-                flatpak_bin.to_string_lossy().into_owned(),
-                vec!["run".into(), "--branch=stable".into(), (*app_id).into()],
-            ),
+            Self::Flatpak { flatpak_bin, app_id } => {
+                let mut args = vec!["run".into(), "--branch=stable".into()];
+                let mut seen = std::collections::HashSet::new();
+                for path in extra_fs {
+                    let s = path.to_string_lossy();
+                    if !s.is_empty() && seen.insert(s.to_string()) {
+                        args.push(format!("--filesystem={s}"));
+                    }
+                }
+                args.push((*app_id).into());
+                (flatpak_bin.to_string_lossy().into_owned(), args)
+            }
         }
     }
 

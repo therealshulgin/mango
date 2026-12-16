@@ -117,14 +117,20 @@ pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
 
     let mut most: Option<u64> = None;
     for i in (0..tail.len().saturating_sub(21)).filter(|&i| &tail[i..i + 4] == END) {
+        let comment_len = le(&tail[i + 20..i + 22]) as usize;
+        // Require the EOCD's declared comment length to land exactly at EOF so embedded `PK\x05\x06`
+        // bytes inside `Stored` assets (e.g. PNG/ICO files) cannot forge false entry counts and
+        // trailing bytes after an EOCD are rejected.
+        if i + 22 + comment_len != tail.len() {
+            continue;
+        }
         let at = start + i as u64;
         let (on_disk, total) = (le(&tail[i + 8..i + 10]), le(&tail[i + 10..i + 12]));
         let mut count = on_disk.max(total);
-        // A count or a directory offset too big for these fields: the ZIP64 record says
-        let may_be_zip64 = total == 0xFFFF || le(&tail[i + 16..i + 20]) == 0xFFFF_FFFF;
+        // Always inspect a ZIP64 locator immediately preceding the EOCD, even when the 16/32-bit
+        // fields are below 0xFFFF / 0xFFFF_FFFF, matching `zip` crate 2.6.x behavior.
         let mut locator = [0u8; 4];
-        let zip64 = may_be_zip64
-            && at >= 20
+        let zip64 = at >= 20
             && read_at(file, at - 20, &mut locator)
             && locator == ZIP64_LOCATOR;
         if zip64 {
@@ -138,7 +144,7 @@ pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
             if !standard {
                 return Err("ZIP_INVALID".into());
             }
-            count = le(&record[24..32]).max(le(&record[32..40]));
+            count = count.max(le(&record[24..32])).max(le(&record[32..40]));
         }
         most = Some(most.map_or(count, |m| m.max(count)));
     }
@@ -394,8 +400,10 @@ impl OverlayJournal {
         if id_of(target).is_some_and(|id| self.written.remove(&id)) {
             return fs::remove_file(target).map_err(failed);
         }
-        // On Linux, a link is moved itself, wherever it leads
-        let previous = if target.is_file() || cfg!(not(windows)) && target.is_symlink() {
+        // Move symlinks aside on every OS (Windows included, even dangling file symlinks) so
+        // `fs::copy` never follows an existing link to write outside the game folder.
+        let is_symlink = fs::symlink_metadata(target).is_ok_and(|m| m.file_type().is_symlink());
+        let previous = if target.is_file() || is_symlink {
             if let Ok(meta) = fs::metadata(target) {
                 let mut perms = meta.permissions();
                 if cfg!(windows) && perms.readonly() {

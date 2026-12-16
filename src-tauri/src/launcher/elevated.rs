@@ -4,13 +4,24 @@
 use super::{lock_recover, stop::stop_failure, AppState};
 use crate::config::app_data_dir;
 use crate::system::{one_line, tool};
+use base64::Engine;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
+
+/// Encodes a PowerShell script as UTF-16LE Base64 for `-EncodedCommand` (no `.ps1` file on disk).
+fn encode_powershell_command(script: &str) -> String {
+    let bytes: Vec<u8> = script
+        .encode_utf16()
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
 
 /// Cleans up temporary UAC specification files on drop.
 struct TempFilesGuard(Vec<PathBuf>);
@@ -66,13 +77,11 @@ try {
   exit 1
 }"#;
 
-/// Static runner executed INSIDE the elevated PowerShell session when `launch_env` is non-empty,
-/// because `ShellExecuteEx("runas")` does not inherit environment variables from an unelevated caller.
-/// Its working directory is escaped like `PS_ELEVATE_DIRECT`'s.
-const PS_ELEVATED_ENV_RUNNER: &str = r#"param([string]$SpecPath)
-$ErrorActionPreference = 'Stop'
+/// Static runner body executed INSIDE the elevated PowerShell session via `-EncodedCommand`
+/// when `launch_env` is non-empty, because `ShellExecuteEx("runas")` does not inherit environment
+/// variables from an unelevated caller. Reads `$SpecPath` (held read-only by the caller during UAC).
+const PS_ELEVATED_ENV_RUNNER_BODY: &str = r#"$ErrorActionPreference = 'Stop'
 $raw = [System.IO.File]::ReadAllText($SpecPath, [System.Text.Encoding]::UTF8)
-Remove-Item -LiteralPath $SpecPath -Force -ErrorAction SilentlyContinue
 $spec = $raw | ConvertFrom-Json
 if ($spec.env) {
   foreach ($prop in $spec.env.PSObject.Properties) {
@@ -94,9 +103,7 @@ if ($gp) { try { $pidVal = [int]$gp.Id } catch {} }
 if ($gp) { $gp.WaitForExit() }
 "#;
 
-/// Static outer watcher that elevates `PS_ELEVATED_ENV_RUNNER`, retrieves the real game PID, and waits.
-/// The runner may take its time to start, on a slow disk or under an antivirus: after 5 s, its files
-/// went before it had read them.
+/// Static outer watcher that elevates the encoded env runner, retrieves the real game PID, and waits.
 const PS_ELEVATE_WITH_ENV_OUTER: &str = r#"$ErrorActionPreference = 'Stop'
 try {
   $p = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $env:MANGO_ELEV_ARGS -Verb RunAs -WindowStyle Hidden -PassThru
@@ -111,8 +118,14 @@ try {
     if ($p -and $p.HasExited) { break }
     Start-Sleep -Milliseconds 50
   }
-  if ($gp -le 0 -and $p) { try { $gp = [int]$p.Id } catch {} }
-  Remove-Item -LiteralPath $env:MANGO_RUNNER_FILE -Force -ErrorAction SilentlyContinue
+  if ($gp -le 0) {
+    if ($p -and $p.HasExited) {
+      $code = 1
+      try { if ($p.ExitCode -ne 0) { $code = [int]$p.ExitCode } } catch {}
+      exit $code
+    }
+    if ($p) { try { $gp = [int]$p.Id } catch {} }
+  }
   [Console]::Out.WriteLine("STARTED:$gp")
   [Console]::Out.Flush()
   if ($p) { $p.WaitForExit() }
@@ -141,12 +154,11 @@ try {
   exit 1223
 }"#;
 
-/// Static runner executed INSIDE the elevated PowerShell session when stopping an elevated game
-/// gracefully (R2-EXEC-07): sends `WM_CLOSE` to visible non-console windows of the game and its
-/// children, waits up to `$GraceMs` for the process to flush its save and exit, and only forces
-/// termination if no window could be asked or the grace period expires.
-const PS_ELEVATED_CLOSE_RUNNER: &str = r#"param([uint32]$TargetPid, [int]$GraceMs)
-$ErrorActionPreference = 'Stop'
+/// Static runner body executed INSIDE the elevated PowerShell session via `-EncodedCommand` when
+/// stopping an elevated game gracefully (R2-EXEC-07): sends `WM_CLOSE` to visible non-console
+/// windows of the game and its children, waits up to `$GraceMs` for the process to flush its save
+/// and exit, and only forces termination if no window could be asked or the grace period expires.
+const PS_ELEVATED_CLOSE_RUNNER_BODY: &str = r#"$ErrorActionPreference = 'Stop'
 $proc = $null
 try {
   $proc = [System.Diagnostics.Process]::GetProcessById([int]$TargetPid)
@@ -306,7 +318,7 @@ if ($p -and $p.ExitCode -ne 0 -and $p.ExitCode -ne 128) {
 }
 "#;
 
-/// Static outer script that elevates `PS_ELEVATED_CLOSE_RUNNER` with a single UAC prompt.
+/// Static outer script that elevates the encoded close runner with a single UAC prompt.
 const PS_ELEVATED_CLOSE_OUTER: &str = r#"$ErrorActionPreference = 'Stop'
 try {
   $p = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $env:MANGO_CLOSE_ARGS -Verb RunAs -WindowStyle Hidden -Wait -PassThru
@@ -323,12 +335,26 @@ try {
   [Console]::Error.WriteLine($_.Exception.Message)
   if ($native -eq 1223) { exit 1223 }
   exit 1
-} finally {
-  Remove-Item -LiteralPath $env:MANGO_RUNNER_FILE -Force -ErrorAction SilentlyContinue
 }"#;
 
 /// The error Windows gives for a program that asks for an administrator.
 pub(super) const NEEDS_ELEVATION: i32 = 740;
+
+fn build_env_runner_encoded(spec_path: &Path) -> String {
+    let b64_path = base64::engine::general_purpose::STANDARD
+        .encode(spec_path.to_string_lossy().as_bytes());
+    let script = format!(
+        "$SpecPath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{b64_path}'))\n{PS_ELEVATED_ENV_RUNNER_BODY}"
+    );
+    encode_powershell_command(&script)
+}
+
+fn build_close_runner_encoded(pid: u32, grace_ms: i32) -> String {
+    let script = format!(
+        "[uint32]$TargetPid = {pid}\n[int]$GraceMs = {grace_ms}\n{PS_ELEVATED_CLOSE_RUNNER_BODY}"
+    );
+    encode_powershell_command(&script)
+}
 
 /// Launches an executable requiring Windows elevation (`os error 740`) via `RunAs`,
 /// waits for UAC confirmation (Windows gives it 120 s), captures the real game PID, and stays alive
@@ -339,16 +365,23 @@ pub(super) async fn spawn_elevated(
     launch_args: &[String],
     launch_env: &HashMap<String, String>,
 ) -> Result<(tokio::process::Child, u32), String> {
+    // Refuse automatic UAC elevation on batch scripts (`.cmd`/`.bat`).
+    if exe_path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
+    {
+        return Err("ELEVATION_FAILED|script".into());
+    }
+
     let clean_env: HashMap<String, String> = launch_env
         .iter()
-        .filter(|(k, _)| {
-            !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        })
+        .filter(|(k, _)| crate::guards::is_safe_game_env_key(k))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
 
     let formatted_args = one_line(launch_args);
     let mut temp_guard = TempFilesGuard(Vec::new());
+    let mut _spec_lock: Option<fs::File> = None;
 
     let mut ps = Command::new(tool("powershell.exe"));
     ps.kill_on_drop(true)
@@ -371,7 +404,6 @@ pub(super) async fn spawn_elevated(
         let dir = app_data_dir();
         let nonce = uuid::Uuid::new_v4().simple().to_string();
         let spec_path = dir.join(format!(".uac-spec-{}.json", nonce));
-        let runner_path = dir.join(format!(".uac-runner-{}.ps1", nonce));
         let pid_path = dir.join(format!(".uac-pid-{}.txt", nonce));
 
         let spec = ElevatedLaunchSpec {
@@ -383,24 +415,28 @@ pub(super) async fn spawn_elevated(
         };
         let spec_json = serde_json::to_string(&spec).map_err(|e| e.to_string())?;
         fs::write(&spec_path, spec_json).map_err(|e| e.to_string())?;
-        fs::write(&runner_path, PS_ELEVATED_ENV_RUNNER).map_err(|e| {
-            let _ = fs::remove_file(&spec_path);
-            e.to_string()
-        })?;
+        // Hold read-only share lock (`FILE_SHARE_READ = 1`, no write/delete sharing) during UAC
+        // so nothing can tamper with the spec JSON while the elevation prompt is open.
+        let lock_handle = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&spec_path)
+            .map_err(|e| {
+                let _ = fs::remove_file(&spec_path);
+                e.to_string()
+            })?;
+        _spec_lock = Some(lock_handle);
         temp_guard.0.push(spec_path.clone());
-        temp_guard.0.push(runner_path.clone());
         temp_guard.0.push(pid_path.clone());
 
+        let encoded = build_env_runner_encoded(&spec_path);
         let elev_args = one_line(&[
             "-NoProfile".into(),
             "-NonInteractive".into(),
-            "-ExecutionPolicy".into(),
-            "Bypass".into(),
             "-WindowStyle".into(),
             "Hidden".into(),
-            "-File".into(),
-            runner_path.to_string_lossy().to_string(),
-            spec_path.to_string_lossy().to_string(),
+            "-EncodedCommand".into(),
+            encoded,
         ]);
 
         ps.args([
@@ -412,8 +448,7 @@ pub(super) async fn spawn_elevated(
             PS_ELEVATE_WITH_ENV_OUTER,
         ])
         .env("MANGO_ELEV_ARGS", &elev_args)
-        .env("MANGO_PID_FILE", pid_path.as_os_str())
-        .env("MANGO_RUNNER_FILE", runner_path.as_os_str());
+        .env("MANGO_PID_FILE", pid_path.as_os_str());
     }
 
     ps.creation_flags(0x08000000);
@@ -431,6 +466,9 @@ pub(super) async fn spawn_elevated(
     let mut reader = BufReader::new(stdout).lines();
     let first_line = tokio::time::timeout(Duration::from_secs(155), reader.next_line()).await;
 
+    // Release read-only spec lock BEFORE `temp_guard` removes `.uac-spec-*.json`.
+    drop(_spec_lock);
+
     match first_line {
         Ok(Ok(Some(line))) if line.trim().starts_with("STARTED:") => {
             let parsed_pid = line
@@ -441,7 +479,6 @@ pub(super) async fn spawn_elevated(
             let pid = parsed_pid
                 .or_else(|| child.id().filter(|&p| p > 0))
                 .unwrap_or(0);
-            // Temp files are removed by the runner/outer script; clean any remnants now
             drop(temp_guard);
             Ok((child, pid))
         }
@@ -483,25 +520,15 @@ pub(super) async fn close_elevated(
     pid: u32,
     grace: Duration,
 ) -> Result<(), String> {
-    let dir = app_data_dir();
-    let _ = fs::create_dir_all(&dir);
-    let nonce = uuid::Uuid::new_v4().simple().to_string();
-    let runner_path = dir.join(format!(".uac-close-{}.ps1", nonce));
-    fs::write(&runner_path, PS_ELEVATED_CLOSE_RUNNER).map_err(|e| format!("STOP_FAILED|{}", e))?;
-    let _guard = TempFilesGuard(vec![runner_path.clone()]);
-
     let grace_ms = grace.as_millis().min(i32::MAX as u128) as i32;
+    let encoded = build_close_runner_encoded(pid, grace_ms);
     let close_args = one_line(&[
         "-NoProfile".into(),
         "-NonInteractive".into(),
-        "-ExecutionPolicy".into(),
-        "Bypass".into(),
         "-WindowStyle".into(),
         "Hidden".into(),
-        "-File".into(),
-        runner_path.to_string_lossy().to_string(),
-        pid.to_string(),
-        grace_ms.to_string(),
+        "-EncodedCommand".into(),
+        encoded,
     ]);
 
     let mut ps = Command::new(tool("powershell.exe"));
@@ -515,7 +542,6 @@ pub(super) async fn close_elevated(
             PS_ELEVATED_CLOSE_OUTER,
         ])
         .env("MANGO_CLOSE_ARGS", &close_args)
-        .env("MANGO_RUNNER_FILE", runner_path.as_os_str())
         .creation_flags(0x08000000);
 
     let out = ps.output().await.map_err(|e| format!("STOP_FAILED|{}", e))?;
@@ -594,7 +620,6 @@ mod tests {
     fn an_elevated_launch_with_its_environment_starts_in_a_folder_with_brackets() {
         let (root, game) = game_folder_with_brackets();
         let spec_path = root.join("spec.json");
-        let runner_path = root.join("runner.ps1");
         let pid_path = root.join("pid.txt");
         let (exe, cwd) = (program(), game.to_string_lossy().to_string());
         let spec = ElevatedLaunchSpec {
@@ -605,14 +630,18 @@ mod tests {
             pid_file: pid_path.to_string_lossy().to_string(),
         };
         fs::write(&spec_path, serde_json::to_string(&spec).unwrap()).unwrap();
-        fs::write(&runner_path, PS_ELEVATED_ENV_RUNNER).unwrap();
+        let _spec_lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&spec_path)
+            .unwrap();
+        let encoded = build_env_runner_encoded(&spec_path);
         let out = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&runner_path)
-            .arg(&spec_path)
+            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
             .creation_flags(0x08000000)
             .output()
             .unwrap();
+        drop(_spec_lock);
         let pid = fs::read_to_string(&pid_path).unwrap_or_default();
         let _ = fs::remove_dir_all(&root);
         assert!(
@@ -626,8 +655,6 @@ mod tests {
     fn elevated_close_lets_a_windowed_game_write_its_save_and_kills_windowless_processes() {
         let root = std::env::temp_dir().join(format!("mango-elev-close-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
-        let runner_path = root.join("close.ps1");
-        fs::write(&runner_path, PS_ELEVATED_CLOSE_RUNNER).unwrap();
 
         // 1. A windowed process that writes a save file 400 ms after receiving WM_CLOSE
         let ready = root.join("ready.txt");
@@ -662,11 +689,9 @@ $f.Add_FormClosing({{ Start-Sleep -Milliseconds 400; [System.IO.File]::WriteAllT
         }
         assert!(shown, "test window did not open");
 
+        let encoded_win = build_close_runner_encoded(fake_game.id(), 6000);
         let out = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&runner_path)
-            .arg(fake_game.id().to_string())
-            .arg("6000")
+            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_win])
             .creation_flags(0x08000000)
             .output()
             .unwrap();
@@ -684,11 +709,9 @@ $f.Add_FormClosing({{ Start-Sleep -Milliseconds 400; [System.IO.File]::WriteAllT
             .creation_flags(0x08000000)
             .spawn()
             .unwrap();
+        let encoded_bg = build_close_runner_encoded(bg.id(), 2000);
         let out = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&runner_path)
-            .arg(bg.id().to_string())
-            .arg("2000")
+            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_bg])
             .creation_flags(0x08000000)
             .output()
             .unwrap();

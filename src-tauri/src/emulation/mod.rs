@@ -2,11 +2,12 @@
 //!
 //! The rule: a console enters Mango only if a mature emulator can be driven
 //! invisibly. The game starts in one click, straight in full screen; the controllers work
-//! without setup, Switch ones included; quitting the game hands back to Mango. For the N64,
-//! the engine is gopher64 (GPL-3.0), for the SNES ares (ISC), for the GameCube Dolphin (GPL-2.0), for
-//! the Wii U Cemu (MPL-2.0), each downloaded from its own releases, never bundled. On Linux, Mango
-//! emulates the N64 alone: ares has no build for it, Dolphin's comes as a Flatpak, and Cemu's Linux
-//! files were tampered with in May 2026.
+//! without setup, Switch ones included; quitting the game hands back to Mango. Engines are
+//! downloaded on demand from their official releases and never bundled with Mango:
+//! Lichii (GPL-3.0-or-later, Switch 2), Eden (GPL-3.0-or-later, Switch), Cemu (MPL-2.0, Wii U),
+//! Dolphin (GPL-2.0-or-later, Wii & GameCube), gopher64 (GPL-3.0, N64), and ares (ISC, SNES).
+//! On Linux / Steam Deck, Mango supports Switch 2, Switch, Wii U, Wii, GameCube, and N64
+//! (ares currently publishes Windows builds only).
 
 pub mod ares;
 pub mod cache;
@@ -42,7 +43,40 @@ use std::path::Path;
 use tauri::{AppHandle, Manager};
 
 /// One engine operation at a time: installing it, or getting it ready for a game.
-static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Sanitizes per-game emulator setting overrides: accepts only a flat JSON object of at most 64
+/// scalar entries (`bool`, `number`, or short `string` <= 128 chars) and ALWAYS strips `custom_exe`
+/// so per-game overrides (and imported portable profiles) can never redirect executables or keys.
+pub fn sanitize_emulator_overrides(raw: Option<Value>) -> Option<Value> {
+    let map = raw?.as_object()?.clone();
+    let mut clean = serde_json::Map::new();
+    for (k, v) in map {
+        if clean.len() >= 64 {
+            break;
+        }
+        if k.is_empty()
+            || k.len() > 64
+            || k.eq_ignore_ascii_case("custom_exe")
+            || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            continue;
+        }
+        let ok_val = match &v {
+            Value::Bool(_) | Value::Number(_) => true,
+            Value::String(s) => s.len() <= 128 && !s.chars().any(|c| c.is_control()),
+            _ => false,
+        };
+        if ok_val {
+            clean.insert(k, v);
+        }
+    }
+    if clean.is_empty() {
+        None
+    } else {
+        Some(Value::Object(clean))
+    }
+}
 
 /// The engine Mango installs or drives for a console it emulates.
 pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
@@ -105,28 +139,32 @@ pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
         let (has_keys, has_firmware, keys_dir, firmware_dir, firmware_count, cfg_path) =
             match console.platform {
                 "Switch 2" => {
-                    let u = custom_or_managed_switch_user(custom.as_deref(), &dir);
+                    let u = switch_user_dir("Switch 2", custom.as_deref(), &dir);
                     (
                         Some(switch_ini::has_keys(&u)),
                         Some(switch_ini::has_firmware(&u)),
                         Some(switch_ini::keys_dir(&u).to_string_lossy().into_owned()),
                         Some(switch_ini::firmware_dir(&u).to_string_lossy().into_owned()),
                         Some(switch_ini::firmware_count(&u)),
-                        u.join("config").join("qt-config.ini"),
+                        switch_config_path("Switch 2", custom.as_deref(), &dir),
                     )
                 }
                 "Switch" => {
-                    let u = custom_or_managed_switch_user(custom.as_deref(), &dir);
+                    let u = switch_user_dir("Switch", custom.as_deref(), &dir);
                     (
                         Some(switch_ini::has_keys(&u)),
                         Some(switch_ini::has_firmware(&u)),
                         Some(switch_ini::keys_dir(&u).to_string_lossy().into_owned()),
                         Some(switch_ini::firmware_dir(&u).to_string_lossy().into_owned()),
                         Some(switch_ini::firmware_count(&u)),
-                        u.join("config").join("qt-config.ini"),
+                        switch_config_path("Switch", custom.as_deref(), &dir),
                     )
                 }
-                "Wii U" => (None, None, None, None, None, cemu::data_dir(&dir).join("settings.xml")),
+                "Wii U" => {
+                    let is_flatpak = version == "Flatpak";
+                    let (cemu_cfg_dir, _) = cemu::config_and_data_dirs(&dir, is_flatpak);
+                    (None, None, None, None, None, cemu_cfg_dir.join("settings.xml"))
+                }
                 "GameCube" | "Wii" => (
                     None,
                     None,
@@ -157,17 +195,150 @@ pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
     out
 }
 
-/// Resolves the portable `user/` folder for Lichii/Eden: uses `<custom_exe_dir>/user` if a custom
-/// executable is set and already carries a portable `user/` folder, otherwise uses Mango's managed
-/// `<engine_dir>/user`.
-pub(crate) fn custom_or_managed_switch_user(custom_exe: Option<&Path>, engine_dir: &Path) -> std::path::PathBuf {
-    if let Some(custom_dir) = custom_exe.and_then(Path::parent) {
-        let portable = custom_dir.join("user");
-        if portable.is_dir() {
-            return portable;
+fn is_appimage_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("appimage"))
+}
+
+fn is_system_bin_dir(dir: &Path) -> bool {
+    #[cfg(not(windows))]
+    {
+        let s = dir.to_string_lossy();
+        ["/usr", "/bin", "/sbin", "/opt", "/snap", "/nix"]
+            .iter()
+            .any(|p| s == *p || s.starts_with(&format!("{p}/")))
+    }
+    #[cfg(windows)]
+    {
+        let _ = dir;
+        false
+    }
+}
+
+fn switch_app_name(console: &str) -> &'static str {
+    if console == "Switch 2" {
+        "lichii"
+    } else {
+        "eden"
+    }
+}
+
+/// Unified Switch `user/` resolver for Lichii & Eden:
+/// - For a local writable non-AppImage `custom_exe`, targets `<custom_dir>/user` (even before the
+///   folder is created) so portable mode activates on first run and matches `scan_with_roms`.
+/// - For an AppImage or read-only Linux system binary (`/usr/bin/eden`), targets the real XDG
+///   application data directory instead of an unused `engines/*/user`.
+/// - Otherwise uses Mango's managed `<engine_dir>/user`.
+pub(crate) fn switch_user_dir(
+    console: &str,
+    custom_exe: Option<&Path>,
+    engine_dir: &Path,
+) -> std::path::PathBuf {
+    let app_name = switch_app_name(console);
+    if let Some(exe) = custom_exe {
+        if let Some(custom_dir) = exe.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let portable = custom_dir.join("user");
+            if portable.is_dir() {
+                return portable;
+            }
+            if !is_appimage_path(exe)
+                && !is_system_bin_dir(custom_dir)
+                && std::fs::metadata(custom_dir).is_ok_and(|m| m.is_dir() && !m.permissions().readonly())
+            {
+                return portable;
+            }
+        }
+        return dirs::data_local_dir()
+            .or_else(dirs::config_dir)
+            .map(|d| d.join(app_name))
+            .unwrap_or_else(|| engine_dir.join("user"));
+    }
+    #[cfg(not(windows))]
+    {
+        let pin = if console == "Switch 2" {
+            &engine::LICHII
+        } else {
+            &engine::EDEN
+        };
+        let managed_exe = engine::is_installed(pin).then(|| engine::exe_path(pin));
+        if managed_exe.is_none() {
+            if let Some(linux_engines::LinuxEngineCommand::Binary(sys_exe)) =
+                linux_engines::detect_linux_engine(console, None, None)
+            {
+                return switch_user_dir(console, Some(&sys_exe), engine_dir);
+            }
         }
     }
     engine_dir.join("user")
+}
+
+/// Resolves the `qt-config.ini` path corresponding to `switch_user_dir`.
+pub(crate) fn switch_config_path(
+    console: &str,
+    custom_exe: Option<&Path>,
+    engine_dir: &Path,
+) -> std::path::PathBuf {
+    let user = switch_user_dir(console, custom_exe, engine_dir);
+    if user.file_name().is_some_and(|n| n == "user") {
+        return user.join("config").join("qt-config.ini");
+    }
+    let app_name = switch_app_name(console);
+    dirs::config_dir()
+        .map(|d| d.join(app_name).join("qt-config.ini"))
+        .unwrap_or_else(|| user.join("config").join("qt-config.ini"))
+}
+
+/// Updates `exe_path`, `data_dir`, `saves_dir`, `mods_dir` and `logs_dir` on all emulated Switch 1 /
+/// Switch 2 entries in `library` when `custom_exe` changes in emulator settings.
+pub(crate) fn refresh_switch_library_paths(library: &mut [GameEntry], config: &MangoConfig) -> bool {
+    let mut changed = false;
+    for g in library.iter_mut() {
+        if !library::is_emulated(g) {
+            continue;
+        }
+        let (pin, custom_raw) = match g.platform.as_str() {
+            "Switch 2" => (&engine::LICHII, config.emulator_settings.lichii.custom_exe.as_deref()),
+            "Switch" => (&engine::EDEN, config.emulator_settings.eden.custom_exe.as_deref()),
+            _ => continue,
+        };
+        let custom = engine::resolve_custom_exe(custom_raw);
+        let dir = engine::engine_dir(pin);
+        let user = switch_user_dir(&g.platform, custom.as_deref(), &dir);
+        let next_exe = custom
+            .unwrap_or_else(|| engine::exe_path(pin))
+            .to_string_lossy()
+            .into_owned();
+        let next_data = user.to_string_lossy().into_owned();
+        let next_saves = Some(
+            user.join("nand")
+                .join("user")
+                .join("save")
+                .join("0000000000000000")
+                .to_string_lossy()
+                .into_owned(),
+        );
+        let next_mods = g.rom.as_ref().and_then(|r| {
+            let code = r.game_code.trim();
+            (code.len() == 16 && code.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| user.join("load").join(code.to_ascii_uppercase()).to_string_lossy().into_owned())
+        });
+        let next_logs = Some(user.join("log").to_string_lossy().into_owned());
+        if g.exe_path != next_exe
+            || g.data_dir != next_data
+            || g.saves_dir != next_saves
+            || g.mods_dir != next_mods
+            || g.logs_dir != next_logs
+        {
+            g.exe_path = next_exe;
+            g.data_dir = next_data;
+            g.saves_dir = next_saves;
+            g.mods_dir = next_mods;
+            g.logs_dir = next_logs;
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Persists Mango's emulator settings immediately to the on-disk config files of every installed
@@ -191,9 +362,9 @@ pub async fn apply_settings_to_installed(
         let custom = engine::resolve_custom_exe(config.emulator_settings.lichii.custom_exe.as_deref());
         let dir = engine::engine_dir(&engine::LICHII);
         if custom.is_some() || engine::is_installed(&engine::LICHII) || dir.is_dir() {
-            let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
+            let user = switch_user_dir(library::SWITCH2.platform, custom.as_deref(), &dir);
             switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
-            let cfg_file = user.join("config").join("qt-config.ini");
+            let cfg_file = switch_config_path(library::SWITCH2.platform, custom.as_deref(), &dir);
             let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
             let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
             let pads = probe_sdl_pads_if_available().await;
@@ -216,9 +387,9 @@ pub async fn apply_settings_to_installed(
         let custom = engine::resolve_custom_exe(config.emulator_settings.eden.custom_exe.as_deref());
         let dir = engine::engine_dir(&engine::EDEN);
         if custom.is_some() || engine::is_installed(&engine::EDEN) || dir.is_dir() {
-            let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
+            let user = switch_user_dir(library::SWITCH.platform, custom.as_deref(), &dir);
             switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
-            let cfg_file = user.join("config").join("qt-config.ini");
+            let cfg_file = switch_config_path(library::SWITCH.platform, custom.as_deref(), &dir);
             let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
             let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
             let pads = probe_sdl_pads_if_available().await;
@@ -239,8 +410,14 @@ pub async fn apply_settings_to_installed(
     // Wii U (Cemu)
     if wants(library::WIIU.platform) {
         let dir = engine::engine_dir(&engine::CEMU);
-        if engine::is_installed(&engine::CEMU) || (cfg!(not(windows)) && dir.is_dir()) {
-            let data = cemu::data_dir(&dir);
+        #[cfg(windows)]
+        let cemu_cfg_dir = engine::is_installed(&engine::CEMU).then(|| cemu::data_dir(&dir));
+        #[cfg(not(windows))]
+        let cemu_cfg_dir = linux_engines::detect_linux_engine("Wii U", None, None).map(|cmd| {
+            let is_fp = matches!(cmd, linux_engines::LinuxEngineCommand::Flatpak { .. });
+            cemu::config_and_data_dirs(&dir, is_fp).0
+        });
+        if let Some(cfg_dir) = cemu_cfg_dir {
             let xml = cemu::settings_with_options(
                 &display,
                 &screen,
@@ -248,7 +425,7 @@ pub async fn apply_settings_to_installed(
                 &config.emulator_settings.cemu,
                 &config.global_graphics,
             );
-            write_atomic(&data.join("settings.xml"), xml.as_bytes())?;
+            write_atomic(&cfg_dir.join("settings.xml"), xml.as_bytes())?;
             updated.push(library::WIIU.platform.to_string());
         }
     }
@@ -433,7 +610,11 @@ pub async fn prepare_launch(
     app: &AppHandle,
     mut game: GameEntry,
     config: &MangoConfig,
+    other_emulated_running: bool,
 ) -> Result<GameEntry, String> {
+    if !crate::artwork::is_safe_game_id(&game.id) {
+        return Err("INVALID_GAME_ID".into());
+    }
     let rom = game.rom.clone().ok_or("EMU_ROM_MISSING")?;
     if !Path::new(&rom.path).exists() {
         return Err(format!("EMU_ROM_MISSING|{}", rom.path));
@@ -441,7 +622,7 @@ pub async fn prepare_launch(
     // A library brought from Windows may hold games of a console that nothing plays here
     let pin = engine_for(&game.platform).ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", game.platform))?;
     let _engine = ENGINE_LOCK.lock().await;
-    let rom = unpacked::ready(app, &game, rom).await?;
+    let rom = unpacked::ready(app, &game, rom, other_emulated_running).await?;
     let defaults = GlobalGraphicsConfig::default();
     let graphics = if game.use_global_graphics {
         &config.global_graphics
@@ -550,19 +731,6 @@ async fn prepare_dolphin(
     is_wii: bool,
 ) -> Result<GameEntry, String> {
     let pin = &engine::DOLPHIN;
-    #[cfg(windows)]
-    let (exe_str, prefix_args) = {
-        check_runtime(pin)?;
-        let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
-        (exe.to_string_lossy().into_owned(), Vec::<String>::new())
-    };
-    #[cfg(not(windows))]
-    let (exe_str, prefix_args) = {
-        let _ = app;
-        let cmd = linux_engines::detect_linux_engine(&game.platform, None, None)
-            .ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", pin.name))?;
-        cmd.split()
-    };
     let dir = engine::engine_dir(pin);
     let user = dolphin::user_dir(&dir);
     let config = user.join("Config");
@@ -575,6 +743,28 @@ async fn prepare_dolphin(
         std::fs::create_dir_all(&gc_saves)
             .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", gc_saves.display(), e))?;
         gc_saves
+    };
+    #[cfg(windows)]
+    let (exe_str, prefix_args) = {
+        check_runtime(pin)?;
+        let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+        (exe.to_string_lossy().into_owned(), Vec::<String>::new())
+    };
+    #[cfg(not(windows))]
+    let (exe_str, prefix_args) = {
+        let _ = app;
+        let cmd = linux_engines::detect_linux_engine(&game.platform, None, None)
+            .ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", pin.name))?;
+        let mut extra_fs: Vec<&Path> = vec![&user, &saves];
+        if let Some(rom_dir) = Path::new(&rom.path).parent().filter(|p| !p.as_os_str().is_empty()) {
+            extra_fs.push(rom_dir);
+        }
+        for disc in &rom.discs {
+            if let Some(d_dir) = Path::new(disc).parent().filter(|p| !p.as_os_str().is_empty()) {
+                extra_fs.push(d_dir);
+            }
+        }
+        cmd.split_with_filesystems(&extra_fs)
     };
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     for (name, text) in dolphin::settings_with_options(&plugged, display, screen, language, cfg, global) {
@@ -608,21 +798,28 @@ async fn prepare_wiiu(
     global: &GlobalGraphicsConfig,
 ) -> Result<GameEntry, String> {
     let pin = &engine::CEMU;
+    let dir = engine::engine_dir(pin);
     #[cfg(windows)]
-    let (exe_str, prefix_args) = {
+    let (exe_str, prefix_args, cfg_dir, data_dir) = {
         let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
-        (exe.to_string_lossy().into_owned(), Vec::<String>::new())
+        let (c, d) = cemu::config_and_data_dirs(&dir, false);
+        (exe.to_string_lossy().into_owned(), Vec::<String>::new(), c, d)
     };
     #[cfg(not(windows))]
-    let (exe_str, prefix_args) = {
+    let (exe_str, prefix_args, cfg_dir, data_dir) = {
         let _ = app;
         let cmd = linux_engines::detect_linux_engine(&game.platform, None, None)
             .ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", pin.name))?;
-        cmd.split()
+        let is_flatpak = matches!(cmd, linux_engines::LinuxEngineCommand::Flatpak { .. });
+        let (c, d) = cemu::config_and_data_dirs(&dir, is_flatpak);
+        let mut extra_fs: Vec<&Path> = Vec::new();
+        if let Some(rom_dir) = Path::new(&rom.path).parent().filter(|p| !p.as_os_str().is_empty()) {
+            extra_fs.push(rom_dir);
+        }
+        let (exe, prefix) = cmd.split_with_filesystems(&extra_fs);
+        (exe, prefix, c, d)
     };
-    let dir = engine::engine_dir(pin);
-    let data = cemu::data_dir(&dir);
-    let profiles = data.join("controllerProfiles");
+    let profiles = cfg_dir.join("controllerProfiles");
     std::fs::create_dir_all(&profiles).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", profiles.display(), e))?;
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     for (name, text) in cemu::profiles(&plugged) {
@@ -633,14 +830,14 @@ async fn prepare_wiiu(
         }
     }
     let xml = cemu::settings_with_options(display, screen, language, cfg, global);
-    write_atomic(&data.join("settings.xml"), xml.as_bytes())?;
+    write_atomic(&cfg_dir.join("settings.xml"), xml.as_bytes())?;
     let fullscreen = cemu::is_fullscreen(cfg, display);
     let mut launch_args = prefix_args;
     launch_args.extend(cemu::launch_args(&rom.path, fullscreen));
     game.exe_path = exe_str;
     game.launch_args = launch_args;
     game.launch_env.clear();
-    game.saves_dir = Some(cemu::saves_dir(&dir, &rom.game_code).to_string_lossy().into_owned());
+    game.saves_dir = Some(cemu::saves_dir_in(&data_dir, &rom.game_code).to_string_lossy().into_owned());
     Ok(game)
 }
 
@@ -671,12 +868,16 @@ async fn prepare_switch(
         }
     };
     let dir = engine::engine_dir(pin);
-    let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
-    std::fs::create_dir_all(user.join("config"))
+    let user = switch_user_dir("Switch", custom.as_deref(), &dir);
+    let cfg_file = switch_config_path("Switch", custom.as_deref(), &dir);
+    if let Some(parent) = cfg_file.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", parent.display(), e))?;
+    }
+    std::fs::create_dir_all(&user)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
     switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
 
-    let cfg_file = user.join("config").join("qt-config.ini");
     let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     let pads = probe_sdl_pads_if_available().await;
@@ -686,6 +887,7 @@ async fn prepare_switch(
 
     let fullscreen = eden::is_fullscreen(cfg, global);
     game.exe_path = exe.to_string_lossy().into_owned();
+    game.data_dir = user.to_string_lossy().into_owned();
     game.launch_args = eden::launch_args(&rom.path, fullscreen);
     game.launch_env.clear();
     game.saves_dir = Some(
@@ -722,23 +924,26 @@ async fn prepare_switch2(
     };
     #[cfg(not(windows))]
     let exe = {
+        let _ = app;
         let managed = engine::is_installed(pin).then(|| engine::exe_path(pin));
         match linux_engines::detect_linux_engine("Switch 2", custom.as_deref(), managed.as_deref()) {
             Some(linux_engines::LinuxEngineCommand::Binary(p)) => p,
-            _ => {
-                // Attempt to fetch Lichii's latest Linux build from GitHub automatically
-                engine::update_lichii_latest(app).await?;
-                engine::exe_path(pin)
-            }
+            // Require explicit installation via EmulatorsView rather than silently downloading
+            // an unpinned Linux release on first game launch.
+            _ => return Err(format!("EMU_ENGINE_FAILED|{}", pin.name)),
         }
     };
     let dir = engine::engine_dir(pin);
-    let user = custom_or_managed_switch_user(custom.as_deref(), &dir);
-    std::fs::create_dir_all(user.join("config"))
+    let user = switch_user_dir("Switch 2", custom.as_deref(), &dir);
+    let cfg_file = switch_config_path("Switch 2", custom.as_deref(), &dir);
+    if let Some(parent) = cfg_file.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", parent.display(), e))?;
+    }
+    std::fs::create_dir_all(&user)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
     switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
 
-    let cfg_file = user.join("config").join("qt-config.ini");
     let mut ini = switch_ini::QtIni::load_or_empty(&cfg_file);
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     let pads = probe_sdl_pads_if_available().await;
@@ -748,6 +953,7 @@ async fn prepare_switch2(
 
     let fullscreen = lichii::is_fullscreen(cfg, global);
     game.exe_path = exe.to_string_lossy().into_owned();
+    game.data_dir = user.to_string_lossy().into_owned();
     game.launch_args = lichii::launch_args(&rom.path, fullscreen);
     game.launch_env = lichii::launch_env(cfg);
     game.saves_dir = Some(
@@ -804,5 +1010,24 @@ mod tests {
         assert_eq!(d, Display { fullscreen: false, widescreen: true, vsync: false, upscale: 2, height: Some(720) });
         let d = display_for(&graphics("borderless", "1440p", "21:9", "fast"), 1080);
         assert_eq!(d, Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4, height: Some(1440) });
+    }
+
+    #[test]
+    fn switch_user_dir_uses_sibling_user_folder_even_before_it_exists() {
+        // BLUE-BE-04: custom_exe pointing to an external Lichii/Eden without a pre-existing `user/`
+        // directory still resolves its portable user dir & qt-config.ini next to the executable.
+        let root = std::env::temp_dir().join(format!("mango-sw-udir-{}", uuid::Uuid::new_v4()));
+        let ext_dir = root.join("external-lichii");
+        let managed_dir = root.join("managed-lichii");
+        std::fs::create_dir_all(&ext_dir).unwrap();
+        let custom_exe = ext_dir.join(if cfg!(windows) { "lichii.exe" } else { "lichii" });
+        std::fs::write(&custom_exe, b"bin").unwrap();
+
+        let user = switch_user_dir("Switch 2", Some(&custom_exe), &managed_dir);
+        assert_eq!(user, ext_dir.join("user"));
+        let cfg_ini = switch_config_path("Switch 2", Some(&custom_exe), &managed_dir);
+        assert_eq!(cfg_ini, ext_dir.join("user").join("config").join("qt-config.ini"));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

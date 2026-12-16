@@ -31,13 +31,7 @@ pub async fn set_mod_enabled(
     mod_name: String,
     enabled: bool,
 ) -> Result<ModListResponse, String> {
-    let game = {
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .find(|g| g.id == game_id)
-            .cloned()
-            .ok_or("GAME_NOT_FOUND")?
-    };
+    let (game, _op_guards) = ensure_game_and_engine_idle(&state, &game_id)?;
     tokio::task::spawn_blocking(move || mods::set_mod_enabled(&game, &mod_name, enabled))
         .await
         .map_err(|e| e.to_string())?
@@ -49,13 +43,7 @@ pub async fn reorder_game_mods(
     game_id: String,
     ordered_names: Vec<String>,
 ) -> Result<ModListResponse, String> {
-    let game = {
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .find(|g| g.id == game_id)
-            .cloned()
-            .ok_or("GAME_NOT_FOUND")?
-    };
+    let (game, _op_guards) = ensure_game_and_engine_idle(&state, &game_id)?;
     tokio::task::spawn_blocking(move || mods::reorder_game_mods(&game, ordered_names))
         .await
         .map_err(|e| e.to_string())?
@@ -67,14 +55,7 @@ pub async fn install_mod_from_path(
     game_id: String,
     source_path: String,
 ) -> Result<ModListResponse, String> {
-    let _op_guard = ensure_not_running_and_lock_op(&state, &game_id)?;
-    let game = {
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .find(|g| g.id == game_id)
-            .cloned()
-            .ok_or("GAME_NOT_FOUND")?
-    };
+    let (game, _op_guards) = ensure_game_and_engine_idle(&state, &game_id)?;
     tokio::task::spawn_blocking(move || mods::install_mod_from_path(&game, Path::new(&source_path)))
         .await
         .map_err(|e| e.to_string())?
@@ -86,14 +67,7 @@ pub async fn delete_game_mod(
     game_id: String,
     mod_name: String,
 ) -> Result<ModListResponse, String> {
-    let _op_guard = ensure_not_running_and_lock_op(&state, &game_id)?;
-    let game = {
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .find(|g| g.id == game_id)
-            .cloned()
-            .ok_or("GAME_NOT_FOUND")?
-    };
+    let (game, _op_guards) = ensure_game_and_engine_idle(&state, &game_id)?;
     tokio::task::spawn_blocking(move || mods::delete_game_mod(&game, &mod_name))
         .await
         .map_err(|e| e.to_string())?
@@ -122,13 +96,7 @@ pub async fn create_save_backup(
     game_id: String,
     label: Option<String>,
 ) -> Result<SaveBackupInfo, String> {
-    let game = {
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .find(|g| g.id == game_id)
-            .cloned()
-            .ok_or("GAME_NOT_FOUND")?
-    };
+    let (game, _op_guards) = ensure_game_and_engine_idle(&state, &game_id)?;
     tokio::task::spawn_blocking(move || {
         backups::create_save_backup(&game, label.as_deref(), false)
     })
@@ -142,14 +110,7 @@ pub async fn restore_save_backup(
     game_id: String,
     backup_path: String,
 ) -> Result<Vec<SaveBackupInfo>, String> {
-    let _op_guard = ensure_not_running_and_lock_op(&state, &game_id)?;
-    let game = {
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .find(|g| g.id == game_id)
-            .cloned()
-            .ok_or("GAME_NOT_FOUND")?
-    };
+    let (game, _op_guards) = ensure_game_and_engine_idle(&state, &game_id)?;
     tokio::task::spawn_blocking(move || {
         backups::restore_save_backup(&game, Path::new(&backup_path))
     })
@@ -163,13 +124,7 @@ pub async fn delete_save_backup(
     game_id: String,
     backup_path: String,
 ) -> Result<Vec<SaveBackupInfo>, String> {
-    let game = {
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .find(|g| g.id == game_id)
-            .cloned()
-            .ok_or("GAME_NOT_FOUND")?
-    };
+    let (game, _op_guards) = ensure_game_and_engine_idle(&state, &game_id)?;
     tokio::task::spawn_blocking(move || {
         backups::delete_save_backup(&game, Path::new(&backup_path))
     })
@@ -207,18 +162,12 @@ pub async fn push_save_sync(
     state: State<'_, AppState>,
     game_id: String,
 ) -> Result<crate::models::SaveSyncStatus, String> {
+    let (game, _op_guards) = ensure_game_and_engine_idle(&state, &game_id)?;
     let sync_dir = lock_recover(&state.config)
         .save_sync_dir
         .clone()
         .filter(|s| !s.trim().is_empty())
         .ok_or("SYNC_DIR_NOT_SET")?;
-    let game = {
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .find(|g| g.id == game_id)
-            .cloned()
-            .ok_or("GAME_NOT_FOUND")?
-    };
     tokio::task::spawn_blocking(move || {
         crate::save_sync::push_game_saves(&game, Path::new(&sync_dir))
     })
@@ -231,19 +180,12 @@ pub async fn pull_save_sync(
     state: State<'_, AppState>,
     game_id: String,
 ) -> Result<crate::models::SaveSyncStatus, String> {
-    let _op_guard = ensure_not_running_and_lock_op(&state, &game_id)?;
+    let (game, _op_guards) = ensure_game_and_engine_idle(&state, &game_id)?;
     let sync_dir = lock_recover(&state.config)
         .save_sync_dir
         .clone()
         .filter(|s| !s.trim().is_empty())
         .ok_or("SYNC_DIR_NOT_SET")?;
-    let game = {
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .find(|g| g.id == game_id)
-            .cloned()
-            .ok_or("GAME_NOT_FOUND")?
-    };
     tokio::task::spawn_blocking(move || {
         crate::save_sync::pull_game_saves(&game, Path::new(&sync_dir))
     })

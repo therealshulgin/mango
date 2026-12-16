@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { dumpsOf } from "../src/lib/dumps";
+import { dumpsOf, gamesOf } from "../src/lib/dumps";
 import {
   DEFAULT_EMULATOR_SETTINGS,
   EMULATOR_SCHEMA,
@@ -109,5 +109,34 @@ describe("platforms, Wii support, and emulator schemas", () => {
       keys: true,
     });
     assert.equal(summary, "1 GameCube game · 3 Wii games · prod.keys");
+
+    // BLUE-CI-05 & RED-FE-08: gamesOf counts playable dumps for all 7 platforms, including
+    // .nsp/.xci packages for Switch 2 (Lichii).
+    const fullFolder = {
+      path: "/dumps",
+      n64_roms: 12,
+      snes_roms: 8,
+      gamecube: 4,
+      wii: 3,
+      wiiu: 2,
+      wiiu_locked: 1,
+      nup: 1,
+      packages: 5,
+      iso: 0,
+      extracted: 2,
+      keys: true,
+    };
+    const expected: Record<string, number> = {
+      N64: 12,
+      SNES: 8,
+      GameCube: 4,
+      Wii: 3,
+      "Wii U": 2,
+      Switch: 7,
+      "Switch 2": 8,
+    };
+    for (const platform of PLATFORMS) {
+      assert.equal(gamesOf(fullFolder, platform), expected[platform], `gamesOf mismatch for ${platform}`);
+    }
   });
 });

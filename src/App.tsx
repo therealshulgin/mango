@@ -63,9 +63,9 @@ import { useShownGames } from "./hooks/useShownGames";
 import { useToast } from "./hooks/useToast";
 import { useUpdates } from "./hooks/useUpdates";
 import { useWaiting } from "./hooks/useWaiting";
-import { api, isWebUrl } from "./lib/api";
+import { api, isWebUrl, samePath } from "./lib/api";
 import { gameKey, installedGame } from "./lib/catalogGroups";
-import { toggleGameInCollection } from "./lib/collections";
+import { sanitizeCollectionColor, toggleGameInCollection } from "./lib/collections";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { mergeEmulatorSettings } from "./lib/emulators";
 import { skipsProjectScreen } from "./lib/direct";
@@ -212,6 +212,7 @@ export default function App() {
     unpreparedCount,
     shownGames,
     favoriteCount,
+    collectionCounts,
     hasAnyStatus,
     libraryPlatformCounts,
     libraryKindCounts,
@@ -338,6 +339,11 @@ export default function App() {
           .map((g) => g.repo?.toLowerCase())
           .filter((r): r is string => Boolean(r))
       ),
+    [library]
+  );
+
+  const libraryGameIds = useMemo(
+    () => new Set(library.filter((g) => !g.hidden).map((g) => g.id)),
     [library]
   );
 
@@ -548,11 +554,15 @@ export default function App() {
     [config.global_graphics]
   );
 
-  const ambientAccent = focusedGame?.accent_color || "#FF6B4A";
+  const ambientAccent = sanitizeCollectionColor(focusedGame?.accent_color);
 
   const handleToggleLang = () => {
     sounds.tick();
-    persistConfig({ ...config, language: lang === "fr" ? "en" : "fr" });
+    const now = configRef.current;
+    persistConfig({
+      ...now,
+      language: resolveLang(now.language) === "fr" ? "en" : "fr",
+    });
   };
 
   return (
@@ -582,24 +592,27 @@ export default function App() {
         theme={config.theme}
         onToggleTheme={() => {
           sounds.tick();
+          const now = configRef.current;
           persistConfig({
-            ...config,
-            theme: config.theme === "dark" ? "light" : "dark",
+            ...now,
+            theme: now.theme === "dark" ? "light" : "dark",
           });
         }}
         soundsEnabled={config.sounds_enabled}
         onToggleSounds={() => {
-          const next = !config.sounds_enabled;
+          const now = configRef.current;
+          const next = !now.sounds_enabled;
           sounds.enabled = next;
           if (next) sounds.tick();
-          persistConfig({ ...config, sounds_enabled: next });
+          persistConfig({ ...now, sounds_enabled: next });
         }}
         viewMode={config.view_mode}
         onToggleViewMode={() => {
           sounds.tick();
+          const now = configRef.current;
           persistConfig({
-            ...config,
-            view_mode: config.view_mode === "carousel" ? "grid" : "carousel",
+            ...now,
+            view_mode: now.view_mode === "carousel" ? "grid" : "carousel",
           });
         }}
         scanning={scanning}
@@ -686,6 +699,7 @@ export default function App() {
                 setSelectedIdx(0);
               }}
               collections={config.collections ?? []}
+              collectionCounts={collectionCounts}
               activeCollectionId={activeCollectionId}
               onSelectCollection={(id) => {
                 setActiveCollectionId(id);
@@ -744,7 +758,13 @@ export default function App() {
           dumpDirs={config.dump_dirs}
           onAddDumpDirs={(dirs) => {
             const now = configRef.current;
-            void persistConfig({ ...now, dump_dirs: [...now.dump_dirs, ...dirs] });
+            const fresh = dirs.filter(
+              (d, i) =>
+                !now.dump_dirs.some((existing) => samePath(existing, d)) &&
+                !dirs.slice(0, i).some((prev) => samePath(prev, d))
+            );
+            if (fresh.length === 0) return;
+            void persistConfig({ ...now, dump_dirs: [...now.dump_dirs, ...fresh] });
           }}
           setCatalogPlatform={setCatalogPlatform}
           setActiveTab={setActiveTab}
@@ -823,7 +843,10 @@ export default function App() {
         config={config}
         padName={padName}
         unpreparedCount={unpreparedCount}
-        persistConfig={persistConfig}
+        onToggleUnprepared={() => {
+          const now = configRef.current;
+          void persistConfig({ ...now, show_unprepared: !now.show_unprepared });
+        }}
       />
 
       {/* First launch, drawers & lazy modals */}
@@ -933,7 +956,6 @@ export default function App() {
                   overrides
                 );
                 updateLib(refreshed);
-                showToast(t(lang, "toast.changesSaved"));
               } catch (e) {
                 showToast(formatBackendError(lang, e));
               }
@@ -1029,9 +1051,14 @@ export default function App() {
             }
           }}
           onProfileImported={(res) => {
+            const prev = configRef.current;
+            const consolesChanged =
+              JSON.stringify(prev.emulated_consoles) !== JSON.stringify(res.config.emulated_consoles) ||
+              JSON.stringify(prev.recomp_consoles) !== JSON.stringify(res.config.recomp_consoles);
             configRef.current = res.config;
             setConfig(res.config);
             updateLib(res.library);
+            if (consolesChanged) void handleScan();
           }}
           onToast={showToast}
         />
@@ -1078,6 +1105,7 @@ export default function App() {
         <CollectionsModal
           lang={lang}
           collections={config.collections ?? []}
+          libraryGameIds={libraryGameIds}
           onSave={handleSaveCollections}
           onClose={() => {
             sounds.back();

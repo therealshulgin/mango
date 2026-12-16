@@ -39,7 +39,9 @@ pub fn user_dir(engine_dir: &Path) -> PathBuf {
 
 /// One GameCube game's own saves folder, a memory card of which each save is a file.
 pub fn saves_dir(engine_dir: &Path, game_id: &str) -> PathBuf {
-    engine_dir.join("saves").join(game_id)
+    engine_dir
+        .join("saves")
+        .join(crate::backups::sanitize_game_id(game_id))
 }
 
 /// One Wii game's NAND save folder in Dolphin: `user/Wii/title/00010000/<hex4>/data`, where `<hex4>`
@@ -270,8 +272,8 @@ fn main_settings(
         _ => display.fullscreen,
     };
     let backend = match cfg.backend.as_str() {
-        "d3d12" => "D3D12",
-        "d3d11" => "D3D",
+        "d3d12" if cfg!(windows) => "D3D12",
+        "d3d11" if cfg!(windows) => "D3D",
         "opengl" => "OGL",
         _ => "Vulkan",
     };
@@ -599,7 +601,10 @@ mod tests {
         let files = settings_with_options(&[], &DISPLAY, &Screen::default(), "fr", &custom, &def_global);
         let main = &files[1].1;
         let gfx = &files[2].1;
-        assert_eq!(line(main, "Core", "GFXBackend"), "D3D12");
+        assert_eq!(
+            line(main, "Core", "GFXBackend"),
+            if cfg!(windows) { "D3D12" } else { "Vulkan" }
+        );
         assert_eq!(line(main, "Core", "CPUThread"), "False");
         assert_eq!(line(main, "Core", "FastDiscSpeed"), "True");
         assert_eq!(line(main, "Core", "EnableCheats"), "True");

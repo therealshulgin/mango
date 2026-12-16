@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -77,6 +77,18 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
   const [saving, setSaving] = useState(false);
 
   const normalized = useMemo(() => mergeEmulatorSettings(settings), [settings]);
+  const latestSettingsRef = useRef<EmulatorSettingsConfig>(normalized);
+  const onSaveSettingsRef = useRef(onSaveSettings);
+  onSaveSettingsRef.current = onSaveSettings;
+  const [rangeDraft, setRangeDraft] = useState<Record<string, number>>({});
+  const pendingRangesRef = useRef<
+    Map<string, { timer: number; platform: Platform; emuKey: EmulatorKey; key: string; value: number }>
+  >(new Map());
+
+  useEffect(() => {
+    latestSettingsRef.current = normalized;
+  }, [normalized]);
+
   const emuKey: EmulatorKey = PLATFORM_TO_EMULATOR_KEY[selected];
   const current = normalized[emuKey] as unknown as Record<string, unknown>;
   const groups = EMULATOR_SCHEMA[selected] ?? [];
@@ -96,29 +108,156 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
     loadStatuses();
   }, [loadStatuses]);
 
+  const commitField = useCallback(
+    async (platform: Platform, targetEmuKey: EmulatorKey, key: string, value: unknown) => {
+      const base = latestSettingsRef.current;
+      const baseSection = base[targetEmuKey] as unknown as Record<string, unknown>;
+      const nextAll: EmulatorSettingsConfig = {
+        ...base,
+        [targetEmuKey]: { ...baseSection, [key]: value },
+      } as EmulatorSettingsConfig;
+      latestSettingsRef.current = nextAll;
+      setSaving(true);
+      try {
+        await onSaveSettingsRef.current(nextAll, platform);
+      } finally {
+        setSaving(false);
+      }
+    },
+    []
+  );
+
+  const flushPendingRange = useCallback(
+    (compoundKey?: string) => {
+      const entries = compoundKey
+        ? (() => {
+            const item = pendingRangesRef.current.get(compoundKey);
+            return item ? [[compoundKey, item] as const] : [];
+          })()
+        : Array.from(pendingRangesRef.current.entries());
+      if (entries.length === 0) return;
+
+      const byPlatform = new Map<Platform, Array<{ emuKey: EmulatorKey; key: string; value: number }>>();
+      for (const [k, item] of entries) {
+        window.clearTimeout(item.timer);
+        pendingRangesRef.current.delete(k);
+        const list = byPlatform.get(item.platform) ?? [];
+        list.push({ emuKey: item.emuKey, key: item.key, value: item.value });
+        byPlatform.set(item.platform, list);
+      }
+
+      setRangeDraft((prev) => {
+        const next = { ...prev };
+        for (const [k] of entries) delete next[k];
+        return next;
+      });
+
+      for (const [platform, updates] of byPlatform) {
+        let nextAll = latestSettingsRef.current;
+        for (const u of updates) {
+          const sec = nextAll[u.emuKey] as unknown as Record<string, unknown>;
+          nextAll = {
+            ...nextAll,
+            [u.emuKey]: { ...sec, [u.key]: u.value },
+          } as EmulatorSettingsConfig;
+        }
+        latestSettingsRef.current = nextAll;
+        setSaving(true);
+        void Promise.resolve(onSaveSettingsRef.current(nextAll, platform)).finally(() =>
+          setSaving(false)
+        );
+      }
+    },
+    []
+  );
+
+  // Flush any debounced slider changes on unmount so dragging then closing never drops them
+  useEffect(() => {
+    const pending = pendingRangesRef.current;
+    return () => {
+      const entries = Array.from(pending.entries());
+      if (entries.length === 0) return;
+      const byPlatform = new Map<Platform, Array<{ emuKey: EmulatorKey; key: string; value: number }>>();
+      for (const [k, item] of entries) {
+        window.clearTimeout(item.timer);
+        pending.delete(k);
+        const list = byPlatform.get(item.platform) ?? [];
+        list.push({ emuKey: item.emuKey, key: item.key, value: item.value });
+        byPlatform.set(item.platform, list);
+      }
+      for (const [platform, updates] of byPlatform) {
+        let nextAll = latestSettingsRef.current;
+        for (const u of updates) {
+          const sec = nextAll[u.emuKey] as unknown as Record<string, unknown>;
+          nextAll = {
+            ...nextAll,
+            [u.emuKey]: { ...sec, [u.key]: u.value },
+          } as EmulatorSettingsConfig;
+        }
+        latestSettingsRef.current = nextAll;
+        void onSaveSettingsRef.current(nextAll, platform);
+      }
+    };
+  }, []);
+
+  const scheduleRangeField = (key: string, value: number) => {
+    const compoundKey = `${emuKey}:${key}`;
+    setRangeDraft((prev) => ({ ...prev, [compoundKey]: value }));
+    const existing = pendingRangesRef.current.get(compoundKey);
+    if (existing) window.clearTimeout(existing.timer);
+    const platformForTimer = selected;
+    const emuKeyForTimer = emuKey;
+    const timer = window.setTimeout(() => {
+      flushPendingRange(compoundKey);
+    }, 200);
+    pendingRangesRef.current.set(compoundKey, {
+      timer,
+      platform: platformForTimer,
+      emuKey: emuKeyForTimer,
+      key,
+      value,
+    });
+  };
+
   const updateField = async (key: string, value: unknown) => {
-    const nextSection = { ...current, [key]: value };
-    const nextAll: EmulatorSettingsConfig = {
-      ...normalized,
-      [emuKey]: nextSection,
-    } as EmulatorSettingsConfig;
-    setSaving(true);
-    try {
-      await onSaveSettings(nextAll, selected);
-    } finally {
-      setSaving(false);
+    const compoundKey = `${emuKey}:${key}`;
+    const existing = pendingRangesRef.current.get(compoundKey);
+    if (existing) {
+      window.clearTimeout(existing.timer);
+      pendingRangesRef.current.delete(compoundKey);
+      setRangeDraft((prev) => {
+        if (!(compoundKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[compoundKey];
+        return next;
+      });
     }
+    await commitField(selected, emuKey, key, value);
   };
 
   const handleResetConsole = async () => {
     sounds.back();
+    for (const [k, item] of Array.from(pendingRangesRef.current.entries())) {
+      if (item.emuKey === emuKey) {
+        window.clearTimeout(item.timer);
+        pendingRangesRef.current.delete(k);
+      }
+    }
+    setRangeDraft((prev) => {
+      const next = { ...prev };
+      for (const k of Object.keys(next)) {
+        if (k.startsWith(`${emuKey}:`)) delete next[k];
+      }
+      return next;
+    });
     const nextAll: EmulatorSettingsConfig = {
-      ...normalized,
+      ...latestSettingsRef.current,
       [emuKey]: { ...DEFAULT_EMULATOR_SETTINGS[emuKey] },
     } as EmulatorSettingsConfig;
+    latestSettingsRef.current = nextAll;
     setSaving(true);
     try {
-      await onSaveSettings(nextAll, selected);
+      await onSaveSettingsRef.current(nextAll, selected);
       onToast(
         t(lang, "emu.resetDone", {
           engine: EMULATION_ENGINES[selected] ?? selected,
@@ -132,14 +271,16 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
   const handleInstallEngine = async () => {
     sounds.confirm();
     setBusyAction("install");
+    const targetPlatform = selected;
     try {
-      await api.installEmulationEngine(selected);
+      await api.installEmulationEngine(targetPlatform);
       loadStatuses();
+      flushPendingRange();
       // Immediately persist current Mango settings into the freshly installed engine
-      await onSaveSettings(normalized, selected);
+      await onSaveSettingsRef.current(latestSettingsRef.current, targetPlatform);
       onToast(
         t(lang, "emu.installedToast", {
-          engine: EMULATION_ENGINES[selected] ?? selected,
+          engine: EMULATION_ENGINES[targetPlatform] ?? targetPlatform,
         })
       );
     } catch (e) {
@@ -204,7 +345,8 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
       const info = await api.updateLichiiEngine();
       setEngineReleases((prev) => ({ ...prev, "Switch 2": info }));
       loadStatuses();
-      await onSaveSettings(normalized, "Switch 2");
+      flushPendingRange();
+      await onSaveSettingsRef.current(latestSettingsRef.current, "Switch 2");
       onToast(
         t(lang, "emu.buildUpdated", {
           engine: "Lichii",
@@ -285,7 +427,13 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
     }
 
     if (field.kind === "range") {
-      const num = typeof rawVal === "number" ? rawVal : field.min ?? 0;
+      const compoundKey = `${emuKey}:${field.key}`;
+      const num =
+        compoundKey in rangeDraft
+          ? rangeDraft[compoundKey]
+          : typeof rawVal === "number"
+            ? rawVal
+            : field.min ?? 0;
       const min = field.min ?? 0;
       const max = field.max ?? 100;
       const step = field.step ?? 1;
@@ -337,7 +485,10 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
               max={max}
               step={step}
               value={num}
-              onChange={(e) => updateField(field.key, Number(e.target.value))}
+              onChange={(e) => scheduleRangeField(field.key, Number(e.target.value))}
+              onPointerUp={() => flushPendingRange(compoundKey)}
+              onKeyUp={() => flushPendingRange(compoundKey)}
+              onBlur={() => flushPendingRange(compoundKey)}
               className="flex-1 accent-[#FF6B4A] cursor-pointer"
             />
             <button

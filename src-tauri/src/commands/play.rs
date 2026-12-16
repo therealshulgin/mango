@@ -48,7 +48,21 @@ pub(crate) async fn start_game(
 
     // An emulated game: the engine gets the controllers and Mango's settings, then plays the ROM
     if emulation::library::is_emulated(&game) {
-        let game = emulation::prepare_launch(&app, game, &config).await?;
+        drop(_starting);
+        let _emu_guards = ensure_game_and_engine_idle(&state, &game_id)?;
+        let other_emulated_running = {
+            let running_ids: std::collections::HashSet<String> =
+                lock_recover(&state.running).keys().cloned().collect();
+            let lib = lock_recover(&state.library);
+            lib.iter()
+                .any(|g| emulation::library::is_emulated(g) && running_ids.contains(&g.id))
+        };
+        let game = emulation::prepare_launch(&app, game, &config, other_emulated_running).await?;
+        if matches!(game.platform.as_str(), "GameCube" | "Wii") {
+            let dolphin_dir = emulation::engine::engine_dir(&emulation::engine::DOLPHIN);
+            let _ = std::fs::create_dir_all(&dolphin_dir);
+            how.folder = Some(dolphin_dir);
+        }
         // Minus and Plus together are Mango's to watch: ares quits with Home or Escape only, and
         // Dolphin by itself would show its window once more
         #[cfg(windows)]
@@ -204,7 +218,10 @@ pub async fn list_screenshots(
         use tauri::Manager;
         let scope = app.asset_protocol_scope();
         for dir in &dirs {
-            if dir.is_dir() {
+            let safe_dir = std::fs::symlink_metadata(dir)
+                .map(|m| m.is_dir() && !m.file_type().is_symlink())
+                .unwrap_or(false);
+            if safe_dir {
                 let _ = scope.allow_directory(dir, true);
             }
         }
