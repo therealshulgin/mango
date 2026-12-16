@@ -336,7 +336,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
 
               {/* Language, Controller & Interface */}
-              <PreferencesSection lang={lang} draft={draft} setDraft={setDraft} />
+              <PreferencesSection lang={lang} draft={draft} setDraft={setDraft} onToast={onToast} />
 
               {/* System / Portable Environment Strip */}
               {sysDiag && <SystemStrip lang={lang} sysDiag={sysDiag} />}

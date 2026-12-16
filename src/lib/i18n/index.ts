@@ -170,6 +170,8 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   ESHOP_FAILED: ["err.eshopFailed", "detail"],
   DESKTOP_NOT_FOUND: ["err.desktopNotFound"],
   SHORTCUT_FAILED: ["err.shortcutFailed", "detail"],
+  STEAM_NOT_FOUND: ["err.steamNotFound"],
+  SHORTCUTS_VDF_INVALID: ["err.shortcutsVdfInvalid"],
   ELEVATION_FAILED: ["err.elevationFailed", "detail"],
   UAC_TIMEOUT: ["err.uacTimeout"],
   GAME_STARTING: ["err.gameStarting"],

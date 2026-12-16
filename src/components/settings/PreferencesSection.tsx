@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Gamepad2, Globe } from "lucide-react";
+import { Gamepad2, Globe, MonitorUp } from "lucide-react";
 import { api } from "../../lib/api";
 import { confirmsOnRight } from "../../lib/gamepad";
-import { t, type Lang } from "../../lib/i18n";
+import { formatBackendError, t, type Lang } from "../../lib/i18n";
 import { sounds } from "../../lib/sounds";
 import { LINUX } from "../../lib/system";
 import type { LinuxEnvironment, MangoConfig } from "../../types/mango";
@@ -11,6 +11,7 @@ interface PreferencesSectionProps {
   lang: Lang;
   draft: MangoConfig;
   setDraft: React.Dispatch<React.SetStateAction<MangoConfig>>;
+  onToast?: (msg: string) => void;
 }
 
 /** Interface language, controller layout, and the sound, launch and library switches. */
@@ -18,8 +19,10 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
   lang,
   draft,
   setDraft,
+  onToast,
 }) => {
   const [linuxEnv, setLinuxEnv] = useState<LinuxEnvironment | null>(null);
+  const [addingSteam, setAddingSteam] = useState(false);
 
   useEffect(() => {
     if (!LINUX) return;
@@ -235,6 +238,50 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
           )}
         </div>
       )}
+    </div>
+
+    <div
+      className="sm:col-span-2 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3"
+      style={{
+        background: "var(--bg-canvas)",
+        border: "1px solid var(--border-subtle)",
+      }}
+    >
+      <div className="space-y-0.5 min-w-0">
+        <div className="text-xs font-bold flex items-center gap-1.5">
+          <MonitorUp className="w-4 h-4 text-[var(--violet)]" />
+          <span>{t(lang, "set.steamTitle")}</span>
+        </div>
+        <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+          {t(lang, "set.steamDesc")}
+        </div>
+      </div>
+      <button
+        type="button"
+        disabled={addingSteam}
+        data-settings-add-steam="true"
+        onClick={async () => {
+          sounds.confirm();
+          setAddingSteam(true);
+          try {
+            const res = await api.addMangoToSteam();
+            const key = res.updated_profiles > 1 ? "toast.addedToSteamMany" : "toast.addedToSteam";
+            onToast?.(t(lang, key, { count: res.updated_profiles }));
+          } catch (e) {
+            onToast?.(formatBackendError(lang, e));
+          } finally {
+            setAddingSteam(false);
+          }
+        }}
+        className="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition-all disabled:opacity-50 shrink-0"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid var(--border-strong)",
+          color: "var(--text-primary)",
+        }}
+      >
+        {t(lang, "set.addToSteam")}
+      </button>
     </div>
   </section>
   );

@@ -1362,3 +1362,11 @@ pub struct LinuxEnvironment {
     pub is_steam_deck: bool,
     pub protons: Vec<crate::launcher::proton::ProtonRuntime>,
 }
+
+/// Result of registering or updating Mango as a non-Steam shortcut in Steam.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SteamShortcutResult {
+    pub updated_profiles: usize,
+    pub app_id: u32,
+    pub steam_root: String,
+}

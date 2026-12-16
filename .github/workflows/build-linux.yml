@@ -48,10 +48,11 @@ jobs:
             gstreamer1.0-plugins-base \
             gstreamer1.0-plugins-good
 
-      - name: Frontend dependencies, lint and build
+      - name: Frontend dependencies, lint, tests and build
         run: |
           npm ci
           npm run lint
+          npm test
           npm run build
 
       - name: Rust version
@@ -112,3 +113,91 @@ jobs:
           path: src-tauri/target/release/bundle/appimage/Mango-x86_64.AppImage
           retention-days: 14
           if-no-files-found: error
+
+  smoke-test-linux:
+    name: Smoke-test AppImage on Ubuntu 24.04 & Arch (SteamOS base)
+    needs: appimage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Download Mango-x86_64.AppImage
+        uses: actions/download-artifact@v5
+        with:
+          name: Mango-x86_64.AppImage
+          path: smoke
+
+      - name: Install headless X11 / WebKitGTK test runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb \
+            dbus-x11 \
+            libwebkit2gtk-4.1-0 \
+            libgtk-3-0 \
+            libayatana-appindicator3-1 \
+            librsvg2-2
+
+      - name: Audit extracted AppImage libraries (ldd + wayland-server invariant)
+        run: |
+          chmod +x smoke/Mango-x86_64.AppImage
+          (cd smoke && ./Mango-x86_64.AppImage --appimage-extract >/dev/null)
+          test ! -e smoke/squashfs-root/usr/lib/libwayland-server.so.0
+          missing=$(LD_LIBRARY_PATH="$PWD/smoke/squashfs-root/usr/lib" ldd smoke/squashfs-root/usr/bin/mango | grep "not found" || true)
+          if [ -n "$missing" ]; then
+            echo "Missing shared libraries in AppImage:" >&2
+            echo "$missing" >&2
+            exit 1
+          fi
+          smoke/Mango-x86_64.AppImage --version
+
+      - name: Boot AppImage headlessly under Xvfb with synthetic Steam Deck / Proton / dumps
+        run: |
+          work="$RUNNER_TEMP/mango-smoke"
+          rm -rf "$work"
+          mkdir -p "$work/data" "$work/dumps/Wii" "$work/steam/compatibilitytools.d/GE-Proton9-20"
+          cp smoke/Mango-x86_64.AppImage "$work/Mango-x86_64.AppImage"
+          touch "$work/portable.txt"
+          printf '#!/usr/bin/env python3\n' > "$work/steam/compatibilitytools.d/GE-Proton9-20/proton"
+          chmod +x "$work/steam/compatibilitytools.d/GE-Proton9-20/proton"
+          cat > "$work/data/config.json" <<EOF
+          {
+            "setup_done": true,
+            "language": "en",
+            "theme": "dark",
+            "sounds_enabled": false,
+            "mango_auto_update": false,
+            "use_proton": true,
+            "scan_dirs": [],
+            "dump_dirs": ["$work/dumps"],
+            "recomp_consoles": ["Switch", "Switch 2"],
+            "emulated_consoles": ["Wii", "N64"]
+          }
+          EOF
+
+          set +e
+          timeout 8s xvfb-run -a dbus-run-session env \
+            APPIMAGE_EXTRACT_AND_RUN=1 \
+            STEAM_DIR="$work/steam" \
+            GAMESCOPE_WAYLAND_DISPLAY="gamescope-0" \
+            SteamDeck=1 \
+            "$work/Mango-x86_64.AppImage" > "$work/boot.log" 2>&1
+          rc=$?
+          set -e
+          cat "$work/boot.log" || true
+          # 124 means timeout terminated a healthy running app cleanly (not an early crash!)
+          if [ "$rc" -ne 124 ] && [ "$rc" -ne 0 ]; then
+            echo "AppImage exited unexpectedly with code $rc" >&2
+            exit 1
+          fi
+          python3 -c "import json; json.load(open('$work/data/config.json'))"
+
+      - name: Verify AppImage CLI runs on Arch Linux (SteamOS glibc baseline)
+        run: |
+          docker run --rm \
+            -v "$PWD/smoke:/work:ro" \
+            -e APPIMAGE_EXTRACT_AND_RUN=1 \
+            archlinux:latest \
+            /work/Mango-x86_64.AppImage --version

@@ -286,7 +286,8 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
         ));
     }
 
-    if cfg!(windows) {
+    #[cfg(windows)]
+    {
         out.push_str("\n### Upscaling Runtimes\n");
         out.push_str(&format!(
             "- `nvngx_dlss.dll`: {}\n",
@@ -311,6 +312,34 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
             } else {
                 "Not present".into()
             }
+        ));
+    }
+    #[cfg(not(windows))]
+    {
+        let protons: Vec<(String, String)> = crate::launcher::proton::detect_protons()
+            .into_iter()
+            .map(|p| (p.name, p.kind))
+            .collect();
+        let linux_emus: Vec<(&str, &str)> = ["GameCube", "Wii U", "Switch", "Switch 2"]
+            .into_iter()
+            .filter_map(|console| {
+                let cmd = crate::emulation::linux_engines::resolve_linux_engine_live(
+                    console, None, None,
+                )?;
+                let kind = match cmd {
+                    crate::emulation::linux_engines::LinuxEngineCommand::Flatpak { .. } => {
+                        "flatpak"
+                    }
+                    crate::emulation::linux_engines::LinuxEngineCommand::Binary(_) => "system",
+                };
+                Some((console, kind))
+            })
+            .collect();
+        out.push_str(&format_linux_diagnostic_section(
+            crate::system::in_gamescope(),
+            crate::system::is_steam_deck(),
+            &protons,
+            &linux_emus,
         ));
     }
 
@@ -359,4 +388,60 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
     }
 
     out
+}
+
+/// Formats anonymized Linux / Steam Deck details (names & kinds only, never personal paths).
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn format_linux_diagnostic_section(
+    in_gamescope: bool,
+    is_steam_deck: bool,
+    protons: &[(String, String)],
+    emulators: &[(&str, &str)],
+) -> String {
+    let mut out = String::from("\n### Linux & Steam Deck Environment\n");
+    out.push_str(&format!(
+        "- **Gamescope / Game Mode**: {} | **Steam Deck**: {}\n",
+        if in_gamescope { "Yes" } else { "No" },
+        if is_steam_deck { "Yes" } else { "No" }
+    ));
+    if protons.is_empty() {
+        out.push_str("- **Proton runtimes**: None detected\n");
+    } else {
+        let list: Vec<String> = protons
+            .iter()
+            .take(6)
+            .map(|(name, kind)| format!("`{}` ({})", anonymize_user(name), kind))
+            .collect();
+        out.push_str(&format!("- **Proton runtimes**: {}\n", list.join(", ")));
+    }
+    if emulators.is_empty() {
+        out.push_str("- **System / Flatpak emulators**: None detected\n");
+    } else {
+        let list: Vec<String> = emulators
+            .iter()
+            .map(|(id, src)| format!("`{id}` ({src})"))
+            .collect();
+        out.push_str(&format!("- **System / Flatpak emulators**: {}\n", list.join(", ")));
+    }
+    out
+}
+
+#[cfg(test)]
+mod linux_report_tests {
+    use super::*;
+
+    #[test]
+    fn linux_diagnostic_section_formats_proton_and_emulators_without_paths() {
+        let md = format_linux_diagnostic_section(
+            true,
+            true,
+            &[("GE-Proton9-20".into(), "ge".into())],
+            &[("dolphin", "flatpak"), ("cemu", "flatpak")],
+        );
+        assert!(md.contains("Gamescope / Game Mode**: Yes"));
+        assert!(md.contains("Steam Deck**: Yes"));
+        assert!(md.contains("`GE-Proton9-20` (ge)"));
+        assert!(md.contains("`dolphin` (flatpak)"));
+        assert!(!md.contains("/home/"));
+    }
 }

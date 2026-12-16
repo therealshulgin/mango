@@ -184,3 +184,10 @@ pub async fn create_shortcut(
         .await
         .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn add_mango_to_steam() -> Result<crate::models::SteamShortcutResult, String> {
+    tokio::task::spawn_blocking(crate::steam_shortcut::add_current_mango_to_steam)
+        .await
+        .map_err(|e| e.to_string())?
+}

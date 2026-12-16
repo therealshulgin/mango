@@ -741,6 +741,8 @@ export const fr = {
   "err.eshopFailed": "Recherche eShop impossible : {detail}",
   "err.desktopNotFound": "Dossier Bureau introuvable.",
   "err.shortcutFailed": "Création du raccourci impossible : {detail}",
+  "err.steamNotFound": "Aucune installation Steam ou profil utilisateur Steam détecté sur cet ordinateur.",
+  "err.shortcutsVdfInvalid": "Le fichier shortcuts.vdf de Steam est illisible : aucune modification n'a été écrite.",
   "err.elevationFailed": "Lancement en administrateur impossible : {detail}",
   "err.uacTimeout": "Lancement annulé : la demande d'administrateur est restée sans réponse.",
   "err.gameStarting": "Le jeu est encore en train de démarrer. Réessayer dans un instant.",
@@ -992,4 +994,9 @@ export const fr = {
   "set.useProton": "Lancer les recomp' Windows via Steam Proton",
   "set.protonDetected": "Proton prêt : {name} ({count} détecté(s))",
   "set.protonNone": "Aucun runtime Steam Proton détecté pour l'instant.",
+  "set.steamTitle": "Steam & Steam Deck",
+  "set.steamDesc": "Ajoute Mango comme jeu non-Steam (Big Picture & Mode Jeu SteamOS) avec son icône.",
+  "set.addToSteam": "Ajouter Mango à Steam",
+  "toast.addedToSteam": "Mango ajouté à Steam ({count} profil) · redémarrez Steam pour le voir.",
+  "toast.addedToSteamMany": "Mango ajouté à Steam ({count} profils) · redémarrez Steam pour le voir.",
 } as const;

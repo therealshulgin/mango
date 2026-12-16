@@ -730,3 +730,9 @@ export interface LinuxEnvironment {
   is_steam_deck: boolean;
   protons: ProtonRuntime[];
 }
+
+export interface SteamShortcutResult {
+  updated_profiles: number;
+  app_id: number;
+  steam_root: string;
+}

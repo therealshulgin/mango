@@ -28,6 +28,7 @@ mod recomp_setup;
 mod runtimes;
 mod scanner;
 mod self_update;
+mod steam_shortcut;
 mod system;
 mod updater;
 #[cfg(test)]
@@ -202,6 +203,7 @@ pub fn run() {
             commands::settings::apply_global_graphics_all,
             commands::settings::set_game_use_global_graphics,
             commands::play::create_shortcut,
+            commands::play::add_mango_to_steam,
             commands::artwork::read_image_data_url,
             commands::saves::list_game_mods,
             commands::saves::set_mod_enabled,

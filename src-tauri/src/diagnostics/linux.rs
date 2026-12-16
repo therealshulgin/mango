@@ -102,6 +102,8 @@ pub(super) fn os_info() -> String {
         Some(format!("Linux {}", kernel.trim())),
         set("XDG_CURRENT_DESKTOP"),
         set("XDG_SESSION_TYPE"),
+        crate::system::in_gamescope().then(|| "Gamescope".to_string()),
+        crate::system::is_steam_deck().then(|| "Steam Deck".to_string()),
         set("APPIMAGE").map(|_| "AppImage".to_string()),
     ];
     format!("{} ({})", parts.into_iter().flatten().collect::<Vec<_>>().join(", "), std::env::consts::ARCH)

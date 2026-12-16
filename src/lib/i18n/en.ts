@@ -741,6 +741,8 @@ export const en: Record<keyof typeof fr, string> = {
   "err.eshopFailed": "eShop search failed: {detail}",
   "err.desktopNotFound": "Desktop folder not found.",
   "err.shortcutFailed": "Could not create the shortcut: {detail}",
+  "err.steamNotFound": "No Steam installation or user profile was found on this PC.",
+  "err.shortcutsVdfInvalid": "Steam's shortcuts.vdf could not be parsed: nothing was modified.",
   "err.elevationFailed": "Could not start as administrator: {detail}",
   "err.uacTimeout": "Launch cancelled: the administrator prompt got no answer.",
   "err.gameStarting": "The game is still starting. Try again in a moment.",
@@ -992,4 +994,9 @@ export const en: Record<keyof typeof fr, string> = {
   "set.useProton": "Run Windows-only recomps with Steam Proton",
   "set.protonDetected": "Proton ready: {name} ({count} found)",
   "set.protonNone": "No Steam Proton runtime detected yet.",
+  "set.steamTitle": "Steam & Steam Deck",
+  "set.steamDesc": "Register Mango as a non-Steam app (Big Picture & SteamOS Game Mode) with its icon.",
+  "set.addToSteam": "Add Mango to Steam",
+  "toast.addedToSteam": "Mango added to Steam ({count} profile) · restart Steam to see it.",
+  "toast.addedToSteamMany": "Mango added to Steam ({count} profiles) · restart Steam to see it.",
 };

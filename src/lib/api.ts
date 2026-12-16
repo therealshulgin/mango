@@ -34,6 +34,7 @@ import type {
   SaveBackupInfo,
   SteamGridAsset,
   SteamGridGame,
+  SteamShortcutResult,
   SystemDiagnostics,
   UpdateInfo,
 } from "../types/mango";
@@ -237,6 +238,7 @@ export const api = {
 
   createShortcut: (gameId: string, roundedIcon = true) =>
     invoke<string>("create_shortcut", { gameId, roundedIcon }),
+  addMangoToSteam: () => invoke<SteamShortcutResult>("add_mango_to_steam"),
   readImageDataUrl: (path: string) =>
     invoke<string>("read_image_data_url", { path }),
 
