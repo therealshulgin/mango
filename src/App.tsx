@@ -1,11 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import { ActivityModal } from "./components/ActivityModal";
-import { AddGameModal } from "./components/AddGameModal";
-import { ArtworkPickerModal } from "./components/ArtworkPickerModal";
-import { CatalogGameSheet } from "./components/CatalogGameSheet";
-import { CatalogView } from "./components/CatalogView";
-import { CollectionsModal } from "./components/CollectionsModal";
-import { GameDetailDrawer } from "./components/GameDetailDrawer";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { HintBar } from "./components/HintBar";
 import { CarouselView } from "./components/library/CarouselView";
 import { EmptyLibrary } from "./components/library/EmptyLibrary";
@@ -14,14 +7,46 @@ import { PlatformEmpty } from "./components/library/PlatformEmpty";
 import { KindFilter, type GameKind } from "./components/KindFilter";
 import { LibraryToolbar } from "./components/LibraryToolbar";
 import { PlatformFilter } from "./components/PlatformFilter";
-import { PrepareWizardModal } from "./components/PrepareWizardModal";
-import { RuntimeModal } from "./components/RuntimeModal";
-import { SetupGuide } from "./components/setup/SetupGuide";
-import { SettingsModal } from "./components/SettingsModal";
 import { TopBar, type MainTab } from "./components/TopBar";
 import { UpdateBanner } from "./components/UpdateBanner";
-import { UpdatesModal } from "./components/UpdatesModal";
 import { WindowBoundary } from "./components/WindowBoundary";
+
+const ActivityModal = lazy(() =>
+  import("./components/ActivityModal").then((m) => ({ default: m.ActivityModal }))
+);
+const AddGameModal = lazy(() =>
+  import("./components/AddGameModal").then((m) => ({ default: m.AddGameModal }))
+);
+const ArtworkPickerModal = lazy(() =>
+  import("./components/ArtworkPickerModal").then((m) => ({ default: m.ArtworkPickerModal }))
+);
+const CatalogGameSheet = lazy(() =>
+  import("./components/CatalogGameSheet").then((m) => ({ default: m.CatalogGameSheet }))
+);
+const CatalogView = lazy(() =>
+  import("./components/CatalogView").then((m) => ({ default: m.CatalogView }))
+);
+const CollectionsModal = lazy(() =>
+  import("./components/CollectionsModal").then((m) => ({ default: m.CollectionsModal }))
+);
+const GameDetailDrawer = lazy(() =>
+  import("./components/GameDetailDrawer").then((m) => ({ default: m.GameDetailDrawer }))
+);
+const PrepareWizardModal = lazy(() =>
+  import("./components/PrepareWizardModal").then((m) => ({ default: m.PrepareWizardModal }))
+);
+const RuntimeModal = lazy(() =>
+  import("./components/RuntimeModal").then((m) => ({ default: m.RuntimeModal }))
+);
+const SettingsModal = lazy(() =>
+  import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }))
+);
+const SetupGuide = lazy(() =>
+  import("./components/setup/SetupGuide").then((m) => ({ default: m.SetupGuide }))
+);
+const UpdatesModal = lazy(() =>
+  import("./components/UpdatesModal").then((m) => ({ default: m.UpdatesModal }))
+);
 import { useAppBootstrap } from "./hooks/useAppBootstrap";
 import { useAppModals } from "./hooks/useAppModals";
 import { useAppNavigation } from "./hooks/useAppNavigation";
@@ -622,36 +647,38 @@ export default function App() {
 
       {/* Main Content Area */}
       {activeTab === "catalog" ? (
-        <CatalogView
-          lang={lang}
-          catalog={shownCatalog}
-          catalogMeta={catalogMeta}
-          catalogStatus={catalogStatus}
-          platformFilter={catalogPlatform}
-          onPlatformFilterChange={setCatalogPlatform}
-          platforms={catalogConsoles}
-          refreshingCatalog={refreshingCatalog || checkingCatalogStatus}
-          library={library}
-          search={search}
-          defaultInstallDir={config.default_install_dir}
-          installingId={installingCatalogId}
-          busy={pipelineBusy}
-          containerRef={catalogContainerRef}
-          onInstall={handleInstallCatalog}
-          onOpenGame={(key) => {
-            sounds.confirm();
-            setOpenGameKey(key);
-          }}
-          onRefreshCatalog={handleRefreshCatalog}
-          onToast={showToast}
-          onChangeDefaultInstallDir={async () => {
-            const dir = await api.pickFolder(t(lang, "set.pickDefaultInstall"));
-            if (dir) {
-              persistConfig({ ...configRef.current, default_install_dir: dir });
-              showToast(t(lang, "toast.defaultInstallDir", { dir }));
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <CatalogView
+            lang={lang}
+            catalog={shownCatalog}
+            catalogMeta={catalogMeta}
+            catalogStatus={catalogStatus}
+            platformFilter={catalogPlatform}
+            onPlatformFilterChange={setCatalogPlatform}
+            platforms={catalogConsoles}
+            refreshingCatalog={refreshingCatalog || checkingCatalogStatus}
+            library={library}
+            search={search}
+            defaultInstallDir={config.default_install_dir}
+            installingId={installingCatalogId}
+            busy={pipelineBusy}
+            containerRef={catalogContainerRef}
+            onInstall={handleInstallCatalog}
+            onOpenGame={(key) => {
+              sounds.confirm();
+              setOpenGameKey(key);
+            }}
+            onRefreshCatalog={handleRefreshCatalog}
+            onToast={showToast}
+            onChangeDefaultInstallDir={async () => {
+              const dir = await api.pickFolder(t(lang, "set.pickDefaultInstall"));
+              if (dir) {
+                persistConfig({ ...configRef.current, default_install_dir: dir });
+                showToast(t(lang, "toast.defaultInstallDir", { dir }));
+              }
+            }}
+          />
+        </Suspense>
       ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search && !favoritesOnly && !activeCollectionId ? (
         // A console part of the library without any game yet: point to its catalog part
         <PlatformEmpty
@@ -743,7 +770,8 @@ export default function App() {
         persistConfig={persistConfig}
       />
 
-      {/* First launch, over everything but the progress banner and the toasts */}
+      {/* First launch, drawers & lazy modals */}
+      <Suspense fallback={null}>
       {setup.open && (
         <SetupGuide
           lang={lang}
@@ -1044,6 +1072,7 @@ export default function App() {
       {runtimeEngine && (
         <RuntimeModal lang={lang} engine={runtimeEngine} onInstall={installRuntime} onClose={closeRuntime} />
       )}
+      </Suspense>
 
       {/* Live Update / Install Progress Banner (above modals) */}
       {progressEv && (
