@@ -57,6 +57,7 @@ import { useAppBootstrap } from "./hooks/useAppBootstrap";
 import { useAppModals } from "./hooks/useAppModals";
 import { useAppNavigation } from "./hooks/useAppNavigation";
 import { useLibraryActions } from "./hooks/useLibraryActions";
+import { useLibraryComfort } from "./hooks/useLibraryComfort";
 import { useLibrarySelection } from "./hooks/useLibrarySelection";
 import { useMangoUpdate } from "./hooks/useMangoUpdate";
 import { useRuntime } from "./hooks/useRuntime";
@@ -68,7 +69,7 @@ import { useUpdates } from "./hooks/useUpdates";
 import { useWaiting } from "./hooks/useWaiting";
 import { api, isWebUrl, samePath } from "./lib/api";
 import { gameKey, installedGame } from "./lib/catalogGroups";
-import { sanitizeCollectionColor, toggleGameInCollection } from "./lib/collections";
+import { sanitizeCollectionColor } from "./lib/collections";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { mergeEmulatorSettings } from "./lib/emulators";
 import { skipsProjectScreen } from "./lib/direct";
@@ -76,7 +77,7 @@ import { isNintendoPad } from "./lib/gamepad";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import { normalizeSortMode, type LibrarySortMode } from "./lib/librarySort";
-import { pickRandomIndex, type StatusFilterValue } from "./lib/libraryStatus";
+import type { StatusFilterValue } from "./lib/libraryStatus";
 import {
   isConsoleShown,
   playHints,
@@ -87,11 +88,8 @@ import { sounds } from "./lib/sounds";
 import type {
   CatalogItemStatus,
   CatalogResponse,
-  CompletionStatus,
-  GameCollection,
   GameEntry,
   LaunchSessionOptions,
-  LinuxGameOptions,
   MangoConfig,
   ProgressEvent,
   SaveSyncStatus,
@@ -474,81 +472,27 @@ export default function App() {
 
   const pipelineBusy = Boolean(updatingGameId || installingCatalogId);
 
-  const handleToggleFavorite = useCallback(
-    async (game: GameEntry) => {
-      sounds.tick();
-      try {
-        const lib = await api.toggleGameFavorite(game.id);
-        updateLib(lib);
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, showToast, updateLib]
-  );
-
-  const handleSetCompletionStatus = useCallback(
-    async (gameId: string, status: CompletionStatus | null) => {
-      try {
-        const lib = await api.setGameCompletionStatus(gameId, status);
-        updateLib(lib);
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, showToast, updateLib]
-  );
-
-  const handlePickRandomGame = useCallback(() => {
-    const nextIdx = pickRandomIndex(visibleGames.length, selectedIdx);
-    if (nextIdx < 0) return;
-    setSelectedIdx(nextIdx);
-    const picked = visibleGames[nextIdx];
-    if (picked) {
-      showToast(t(lang, "toast.randomPicked", { name: picked.name }));
-    }
-  }, [visibleGames, selectedIdx, setSelectedIdx, showToast, lang]);
-
-  const handleChangeSortMode = useCallback(
-    (mode: LibrarySortMode) => {
-      setSelectedIdx(0);
-      void persistConfig({ ...configRef.current, library_sort: mode });
-    },
-    [persistConfig, setSelectedIdx]
-  );
-
-  const handleSaveCollections = useCallback(
-    (next: GameCollection[]) => {
-      void persistConfig({ ...configRef.current, collections: next });
-    },
-    [persistConfig]
-  );
-
-  const handleToggleGameCollection = useCallback(
-    (collectionId: string, gameId: string) => {
-      const next = toggleGameInCollection(
-        configRef.current.collections ?? [],
-        collectionId,
-        gameId
-      );
-      void persistConfig({ ...configRef.current, collections: next });
-    },
-    [persistConfig]
-  );
-
-  const handleChangeLinuxGameOptions = useCallback(
-    (gameId: string, opts: LinuxGameOptions) => {
-      const now = configRef.current;
-      const map = { ...(now.linux_game_options ?? {}) };
-      if (!opts.mangohud && opts.gamescope_fps == null) {
-        delete map[gameId];
-      } else {
-        map[gameId] = opts;
-      }
-      void persistConfig({ ...now, linux_game_options: map });
-    },
-    [persistConfig]
-  );
+  const {
+    handleToggleFavorite,
+    handleSetCompletionStatus,
+    handlePickRandomGame,
+    handleChangeSortMode,
+    handleSaveCollections,
+    handleToggleGameCollection,
+    handleChangeLinuxGameOptions,
+    handleAddGameToSteam,
+    handleRemoveGame,
+  } = useLibraryComfort({
+    lang,
+    showToast,
+    updateLib,
+    persistConfig,
+    configRef,
+    visibleGames,
+    selectedIdx,
+    setSelectedIdx,
+    setDetailGameId,
+  });
 
   const openDetailForGame = useCallback(
     (gameId: string, tab: DrawerTab = "overview") => {
@@ -563,43 +507,6 @@ export default function App() {
       setDetailInitialTab("overview");
     }
   }, [detailGame]);
-
-  const handleAddGameToSteam = useCallback(
-    async (game: GameEntry) => {
-      sounds.confirm();
-      try {
-        const res = await api.addGameToSteam(game.id);
-        showToast(
-          t(
-            lang,
-            res.updated_profiles > 1
-              ? "toast.gameAddedToSteamMany"
-              : "toast.gameAddedToSteam",
-            { name: game.name, count: res.updated_profiles }
-          )
-        );
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, showToast]
-  );
-
-  const handleRemoveGame = useCallback(
-    async (game: GameEntry) => {
-      try {
-        sounds.back();
-        const removedName = game.name;
-        const lib = await api.removeGame(game.id);
-        updateLib(lib);
-        setDetailGameId(null);
-        showToast(t(lang, "toast.removed", { name: removedName }));
-      } catch (e) {
-        showToast(formatBackendError(lang, e));
-      }
-    },
-    [lang, setDetailGameId, showToast, updateLib]
-  );
 
   const { padName, onPageControls } = useAppNavigation({
     setupOpen: setup.open,
