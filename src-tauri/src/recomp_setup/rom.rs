@@ -2,6 +2,7 @@
 //! checked as the project will, and put beside its exe.
 
 use super::*;
+use crate::dumps::archives::GameFile;
 
 const ROM_EXTENSIONS: [&str; 2] = ["sfc", "smc"];
 
@@ -72,49 +73,21 @@ pub fn is_wanted(rom: &[u8], wanted: &RomWanted) -> bool {
         && wanted.sha256.as_deref().is_none_or(|s| sha256_hex(rom).eq_ignore_ascii_case(s))
 }
 
-fn is_zip(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-}
-
 /// Bigger than any SNES ROM with its copier header: never read.
 const MAX_ROM: u64 = crate::emulation::snes::MAX_ROM_SIZE + 512;
 
-/// The ROM a dump file holds, without a copier header: a `.sfc`, a `.smc`, or a `.zip` of one.
+/// The ROM a dump file holds, without a copier header: a `.sfc`, a `.smc`, or an archive of one.
 fn rom_in(path: &Path) -> Option<Vec<u8>> {
-    let data = if is_zip(path) {
-        let mut archive = crate::emulation::snes::open_zip(path)?;
-        let index = crate::emulation::snes::zipped_rom(&mut archive)?;
-        let entry = archive.by_index(index).ok()?;
-        if entry.size() > MAX_ROM {
-            return None;
-        }
-        let mut data = Vec::with_capacity(entry.size() as usize);
-        entry.take(MAX_ROM).read_to_end(&mut data).ok()?;
-        data
-    } else {
-        let file = std::fs::File::open(path).ok()?;
-        if file.metadata().ok()?.len() > MAX_ROM {
-            return None;
-        }
-        let mut data = Vec::new();
-        file.take(MAX_ROM).read_to_end(&mut data).ok()?;
-        data
-    };
-    Some(headerless(&data).to_vec())
+    let rom = GameFile::at(path).filter(|rom| rom.size <= MAX_ROM)?;
+    Some(headerless(&rom.start(rom.size)?).to_vec())
 }
 
-/// The CRC-32 of the ROM a dump file holds. A zip tells it without being unpacked, unless its ROM
+/// The CRC-32 of the ROM a dump file holds. An archive tells it without being unpacked, unless its ROM
 /// carries a copier header.
 fn crc_in(path: &Path) -> Option<u32> {
-    if is_zip(path) {
-        let mut archive = crate::emulation::snes::open_zip(path)?;
-        let index = crate::emulation::snes::zipped_rom(&mut archive)?;
-        let entry = archive.by_index_raw(index).ok()?;
-        if entry.size() % 1024 != 512 {
-            return Some(entry.crc32());
-        }
-    }
-    rom_in(path).map(|rom| crc32(&rom))
+    let rom = GameFile::at(path)?;
+    let told = rom.crc32.filter(|_| rom.size % 1024 != 512);
+    told.or_else(|| rom_in(path).map(|rom| crc32(&rom)))
 }
 
 /// What each file of the dump folders was found to hold, kept between sessions: the 1,847 zips of
@@ -375,8 +348,14 @@ mod tests {
         let mut headered = vec![0u8; 512];
         headered.extend_from_slice(&rom);
         std::fs::write(loose.join("Test Game (USA).smc"), &headered).unwrap();
-        let (found, _) = search(&want, vec![loose.join("Test Game (USA).smc")], &mut Index::default());
-        assert_eq!(found.as_deref(), Some(&rom[..]));
+        // In a .7z, with the header or without
+        use crate::dumps::archives::tests::sevenzipped;
+        sevenzipped(&loose.join("a.7z"), &[("Test Game (USA).sfc", &rom)], false);
+        sevenzipped(&loose.join("b.7z"), &[("Test Game (USA).smc", &headered)], false);
+        for name in ["Test Game (USA).smc", "a.7z", "b.7z"] {
+            let (found, _) = search(&want, vec![loose.join(name)], &mut Index::default());
+            assert_eq!(found.as_deref(), Some(&rom[..]), "{name}");
+        }
     }
 
     #[test]

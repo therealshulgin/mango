@@ -138,6 +138,7 @@ const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]> = {
   BACKUP_NOT_FOUND: ["err.backupNotFound"],
   BACKUP_PATH_REFUSED: ["err.backupPathRefused"],
   BACKUP_OTHER_ROM: ["err.backupOtherRom"],
+  ARCHIVE_UNREADABLE: ["err.archiveUnreadable", "path"],
   ZIP_UNSAFE_PATH: ["err.zipUnsafePath"],
   SAVES_DIR_INVALID: ["err.savesDirInvalid"],
   RESTORE_SAFETY_BACKUP_FAILED: ["err.restoreSafetyBackupFailed", "detail"],

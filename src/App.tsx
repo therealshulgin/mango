@@ -636,10 +636,16 @@ export default function App() {
       ) : visibleGames.length === 0 && libraryPlatform !== "all" && !search ? (
         // A console part of the library without any game yet: point to its catalog part
         <PlatformEmpty
+          key={libraryPlatform}
           lang={lang}
           libraryPlatform={libraryPlatform}
           inCatalog={catalogConsoles.includes(libraryPlatform)}
           emulated={isConsoleShown(config, { platform: libraryPlatform, adapter: "emulated" })}
+          dumpDirs={config.dump_dirs}
+          onAddDumpDirs={(dirs) => {
+            const now = configRef.current;
+            void persistConfig({ ...now, dump_dirs: [...now.dump_dirs, ...dirs] });
+          }}
           setCatalogPlatform={setCatalogPlatform}
           setActiveTab={setActiveTab}
           onOpenSettings={() => {

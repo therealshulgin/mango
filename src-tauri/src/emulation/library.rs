@@ -4,7 +4,7 @@
 use super::engine::{self, ARES, CEMU, DOLPHIN, EDEN, GOPHER64, LICHII};
 use super::rom::{self, RomHeader};
 use super::{ares, cemu, dolphin, eden, gopher64, lichii, snes, switch_ini};
-use crate::dumps::wiiu;
+use crate::dumps::{archives, wiiu};
 use crate::models::{AdapterKind, GameEntry, MangoConfig, RomRef};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -47,7 +47,7 @@ pub const SNES: Console = Console {
 pub const GAMECUBE: Console = Console {
     platform: "GameCube",
     accent: "#5650A8",
-    candidates: crate::dumps::disc_images,
+    candidates: crate::dumps::gamecube_discs,
     read: read_gamecube,
     engine_exe: gamecube_exe,
     files: gamecube_files,
@@ -292,16 +292,8 @@ pub struct FoundRom {
     pub discs: Vec<PathBuf>,
 }
 
-fn stamp_of(path: &Path) -> (u64, u64) {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return (0, 0);
-    };
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_secs());
-    (meta.len(), modified)
+pub(super) fn stamp_of(path: &Path) -> (u64, u64) {
+    std::fs::metadata(path).map(|meta| crate::dumps::stamp_in(&meta)).unwrap_or_default()
 }
 
 pub fn is_emulated(game: &GameEntry) -> bool {
@@ -316,11 +308,14 @@ pub fn scan_with_roms(config: &MangoConfig, existing: &[GameEntry]) -> Vec<GameE
     if emulated.is_empty() {
         return library;
     }
+    let known = library.iter().filter_map(|game| game.rom.as_ref().map(|rom| (rom, game.platform.as_str())));
+    archives::learn(known.map(|(rom, platform)| (rom.path.as_str(), (rom.size, rom.modified), platform)));
     for console in emulated {
         let found = find_roms(console, &config.dump_dirs, &library);
         let engine_exe = (console.engine_exe)().to_string_lossy().into_owned();
         refresh_console(&mut library, console, found, &engine_exe);
     }
+    archives::keep();
     leave_with_their_folder(&mut library, &config.dump_dirs);
     crate::scanner::sort_library(&mut library);
     library

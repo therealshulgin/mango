@@ -34,6 +34,12 @@ sha2 = "0.11"
 ring = "0.17"
 # Already built for zip: the header of a GameCube disc kept as .gcz, and Linux's .tar.gz releases
 flate2 = "1"
+# Dolphin is published as a .7z, and games are kept so. Pinned: its interface changes with each version
+sevenz-rust2 = { version = "=0.28.0", default-features = false }
+
+[dev-dependencies]
+# The tests make the archives they read
+sevenz-rust2 = { version = "=0.28.0", default-features = false, features = ["compress"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
@@ -52,8 +58,6 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Input_XboxController",
   "Win32_UI_WindowsAndMessaging",
 ] }
-# Dolphin is published as a .7z. Pinned: its interface changes with each version
-sevenz-rust2 = { version = "=0.28.0", default-features = false }
 
 [target.'cfg(not(windows))'.dependencies]
 libc = "0.2"

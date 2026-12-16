@@ -99,8 +99,8 @@ pub(super) fn walk(
                     .map(|e| e.to_string_lossy().to_string())
                     .unwrap_or_default();
                 if extensions.contains(&ext) || file_names.contains(&lower) {
-                    let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-                    out.push(found(entry.path(), false, ext, size));
+                    let (size, modified) = entry.metadata().map(|meta| stamp_in(&meta)).unwrap_or_default();
+                    out.push(Found { modified, ..found(entry.path(), false, ext, size) });
                 }
             }
         }
@@ -116,6 +116,12 @@ pub(super) fn walk(
         queue.extend(subdirs.into_iter().map(|d| (d, depth + 1)));
     }
     out
+}
+
+/// What tells a file that has changed: its size, and when it was last written to, in seconds.
+pub(crate) fn stamp_in(meta: &std::fs::Metadata) -> (u64, u64) {
+    let modified = meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
+    (meta.len(), modified.map_or(0, |since| since.as_secs()))
 }
 
 pub(super) fn found(path: PathBuf, folder: bool, ext: String, size: u64) -> Found {
@@ -144,6 +150,7 @@ pub(super) fn found(path: PathBuf, folder: bool, ext: String, size: u64) -> Foun
         wiiu: false,
         ext,
         size,
+        modified: 0,
         name,
     }
 }

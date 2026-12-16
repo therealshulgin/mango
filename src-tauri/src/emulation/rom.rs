@@ -1,12 +1,14 @@
 //! What Mango reads from an N64 ROM: its identity, a readable title and its save files.
 
+use crate::dumps::archives::GameFile;
 use crate::dumps::n64_to_z64;
 use sha2::{Digest, Sha256};
-use std::io::Read;
 use std::path::Path;
 
 /// Bytes read for the library: the header is enough for the identity and the title.
 const HEADER_SIZE: usize = 0x40;
+/// More than a cartridge holds: what says it is bigger is not read whole.
+const MAX_ROM_SIZE: u64 = 128 * 1024 * 1024;
 
 /// What the library keeps of an N64 ROM's header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,19 +49,15 @@ pub fn header_from(head: Vec<u8>) -> Option<RomHeader> {
     })
 }
 
+/// The header of the ROM at `path`, alone or in an archive.
 pub fn read_header(path: &Path) -> Option<RomHeader> {
-    let mut head = Vec::with_capacity(HEADER_SIZE);
-    std::fs::File::open(path)
-        .ok()?
-        .take(HEADER_SIZE as u64)
-        .read_to_end(&mut head)
-        .ok()?;
-    header_from(head)
+    header_from(GameFile::at(path)?.start(HEADER_SIZE as u64)?)
 }
 
 /// SHA-256 of a whole ROM in .z64 order, uppercase hex: gopher64 names its saves after it.
 pub fn sha256_z64(path: &Path) -> Option<String> {
-    let data = n64_to_z64(std::fs::read(path).ok()?)?;
+    let rom = GameFile::at(path).filter(|rom| rom.size <= MAX_ROM_SIZE)?;
+    let data = n64_to_z64(rom.start(rom.size)?)?;
     Some(super::engine::hex_upper(&Sha256::digest(&data)))
 }
 
@@ -241,6 +239,27 @@ mod tests {
         let mut n64 = z64;
         n64.chunks_exact_mut(4).for_each(|c| c.reverse());
         assert_eq!(header_from(n64), Some(header));
+    }
+
+    #[test]
+    fn a_rom_in_an_archive_is_the_same_game() {
+        use crate::dumps::archives::tests::{sevenzipped, zipped};
+        let dir = std::env::temp_dir().join(format!("mango-rom-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut rom = head("SUPER MARIO 64", "NSMP", 0xA03C_F036, 0xBCC1_C5D2);
+        rom.resize(0x4000, 7);
+        let mut little = rom.clone();
+        little.chunks_exact_mut(4).for_each(|c| c.reverse());
+        let (alone, zip, seven) = (dir.join("a.z64"), dir.join("b.zip"), dir.join("c.7z"));
+        std::fs::write(&alone, &rom).unwrap();
+        zipped(&zip, &[("Super Mario 64 (Europe).n64", &little)]);
+        sevenzipped(&seven, &[("Notes.txt", b"hello"), ("Super Mario 64 (Europe).z64", &rom)], true);
+        for path in [&zip, &seven] {
+            assert_eq!(read_header(path), read_header(&alone), "{}", path.display());
+            // Its saves are named after it
+            assert_eq!(sha256_z64(path), sha256_z64(&alone), "{}", path.display());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

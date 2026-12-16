@@ -1,10 +1,10 @@
-//! What Mango reads from an SNES ROM, a `.sfc` or `.smc` file or the one such file of a `.zip`: its
+//! What Mango reads from an SNES ROM, a `.sfc` or `.smc` file or the one such file of an archive: its
 //! identity and title, from the header the cartridge carries.
 
-use std::io::{Read, Seek};
+use crate::dumps::archives::GameFile;
 use std::path::Path;
 
-/// File extensions of an SNES ROM, alone or in a `.zip`.
+/// File extensions of an SNES ROM, alone or in an archive.
 pub const ROM_EXTENSIONS: [&str; 2] = ["sfc", "smc"];
 /// The largest cartridge holds 6 MB (ExHiROM); a copier header adds 512 bytes.
 pub const MAX_ROM_SIZE: u64 = 12 * 1024 * 1024;
@@ -58,16 +58,12 @@ fn score(block: &[u8]) -> i32 {
     score
 }
 
-/// The header of a ROM whose first bytes are `head`, and whose whole size is `size`; `tail`, when
-/// given, holds the bytes from 0x40FFC0 on, for an ExHiROM.
-fn header_from(head: &[u8], tail: Option<&[u8]>, size: u64) -> Option<SnesHeader> {
+/// The header of a ROM whose first bytes are `head`, and whose whole size is `size`.
+fn header_from(head: &[u8], size: u64) -> Option<SnesHeader> {
     let skip = if size % 1024 == COPIER_HEADER { COPIER_HEADER } else { 0 };
     let data_size = size - skip;
     let block_at = |at: u64| -> Option<&[u8]> {
         let start = (skip + at) as usize;
-        if at == HEADER_AT[2] {
-            return tail.filter(|t| t.len() >= HEADER_LEN).map(|t| &t[..HEADER_LEN]);
-        }
         head.get(start..start + HEADER_LEN)
     };
     let (_, block) = HEADER_AT
@@ -89,82 +85,25 @@ fn header_from(head: &[u8], tail: Option<&[u8]>, size: u64) -> Option<SnesHeader
     })
 }
 
-/// Reads the header from a ROM of `size` bytes, given as a reader from its start.
-fn read_from(mut rom: impl Read, size: u64) -> Option<SnesHeader> {
-    if !(MIN_ROM_SIZE..=MAX_ROM_SIZE).contains(&size) {
-        return None;
-    }
-    let head_len = (COPIER_HEADER + HEADER_AT[1]) as usize + HEADER_LEN;
-    let mut head = Vec::with_capacity(head_len);
-    (&mut rom).take(head_len as u64).read_to_end(&mut head).ok()?;
-    // An ExHiROM keeps its header past 4 MB
-    let tail = if size > HEADER_AT[2] + COPIER_HEADER {
-        let skip = if size % 1024 == COPIER_HEADER { COPIER_HEADER } else { 0 };
-        let to = skip + HEADER_AT[2] - head.len() as u64;
-        std::io::copy(&mut (&mut rom).take(to), &mut std::io::sink()).ok()?;
-        let mut tail = Vec::with_capacity(HEADER_LEN);
-        rom.take(HEADER_LEN as u64).read_to_end(&mut tail).ok()?;
-        Some(tail)
-    } else {
-        None
-    };
-    header_from(&head, tail.as_deref(), size)
+/// How much of a ROM of `size` bytes holds every place its header may be at: an ExHiROM keeps it past 4 MB.
+fn head_len(size: u64) -> u64 {
+    let last = if size > HEADER_AT[2] + COPIER_HEADER { HEADER_AT[2] } else { HEADER_AT[1] };
+    COPIER_HEADER + last + HEADER_LEN as u64
 }
 
-fn has_rom_extension(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, ext)| ROM_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
-}
-
-/// The SNES ROM in a `.zip`: its only `.sfc` or `.smc` file. `None` for an archive holding none, or
-/// several (a collection, a hack with its original).
-pub(crate) fn zipped_rom<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Option<usize> {
-    let mut roms = (0..archive.len()).filter(|&i| {
-        archive
-            .name_for_index(i)
-            .is_some_and(|name| !name.ends_with('/') && has_rom_extension(name))
-    });
-    let first = roms.next()?;
-    roms.next().is_none().then_some(first)
-}
-
-/// An archive that may hold a ROM, its pictures and its notes: not one of gigabytes, nor one that says it
-/// holds millions of files, for which the zip crate would first take the memory.
-pub(crate) fn open_zip(path: &Path) -> Option<zip::ZipArchive<std::io::BufReader<std::fs::File>>> {
-    let mut file = std::fs::File::open(path).ok()?;
-    if file.metadata().ok()?.len() > 16 * MAX_ROM_SIZE || crate::updater::declared_zip_entries(&mut file).ok()? > 10_000 {
-        return None;
-    }
-    zip::ZipArchive::new(std::io::BufReader::new(file)).ok()
-}
-
-/// A `.zip` holding one SNES ROM, by its name: nothing is unpacked.
-pub fn is_rom_zip(path: &Path) -> bool {
-    open_zip(path).is_some_and(|mut archive| zipped_rom(&mut archive).is_some())
-}
-
-/// The header of an SNES ROM file, zipped or not.
+/// The header of an SNES ROM file, alone or in an archive.
 pub fn read_header(path: &Path) -> Option<SnesHeader> {
-    let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
-    if ext == "zip" {
-        let mut archive = open_zip(path)?;
-        let index = zipped_rom(&mut archive)?;
-        let rom = archive.by_index(index).ok()?;
-        let size = rom.size();
-        return read_from(rom, size);
-    }
-    if !has_rom_extension(&path.to_string_lossy()) {
+    let rom = GameFile::at(path)?;
+    if !ROM_EXTENSIONS.contains(&rom.ext.as_str()) || !(MIN_ROM_SIZE..=MAX_ROM_SIZE).contains(&rom.size) {
         return None;
     }
-    let file = std::fs::File::open(path).ok()?;
-    let size = file.metadata().ok()?.len();
-    read_from(std::io::BufReader::new(file), size)
+    header_from(&rom.start(head_len(rom.size))?, rom.size)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
+    use crate::dumps::archives::tests::{sevenzipped, zipped};
 
     /// A ROM of `size` bytes with a valid header at `at`.
     fn rom(size: usize, at: usize, title: &str, map_mode: u8) -> Vec<u8> {
@@ -185,36 +124,33 @@ mod tests {
         dir
     }
 
-    fn zipped(dir: &Path, name: &str, files: &[(&str, &[u8])]) -> std::path::PathBuf {
-        let path = dir.join(name);
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        for (inner, data) in files {
-            zip.start_file(*inner, zip::write::SimpleFileOptions::default()).unwrap();
-            zip.write_all(data).unwrap();
-        }
-        zip.finish().unwrap();
-        path
+    /// As the library reads it from a file.
+    fn read(data: &[u8]) -> Option<SnesHeader> {
+        let dir = temp_dir();
+        let path = dir.join("game.sfc");
+        std::fs::write(&path, data).unwrap();
+        let header = read_header(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        header
     }
 
     #[test]
     fn lorom_hirom_and_exhirom_headers_are_found() {
-        let lorom = header_from(&rom(0x80000, 0x7FC0, "SUPER MARIOWORLD", 0x20), None, 0x80000).unwrap();
+        let lorom = header_from(&rom(0x80000, 0x7FC0, "SUPER MARIOWORLD", 0x20), 0x80000).unwrap();
         assert_eq!(lorom.title, "SUPER MARIOWORLD");
         let hirom = rom(0x40_0000, 0xFFC0, "DONKEY KONG COUNTRY", 0x31);
-        assert_eq!(header_from(&hirom, None, 0x40_0000).unwrap().title, "DONKEY KONG COUNTRY");
+        assert_eq!(header_from(&hirom, 0x40_0000).unwrap().title, "DONKEY KONG COUNTRY");
         let exhirom = rom(0x60_0000, 0x40_FFC0, "TALES OF PHANTASIA", 0x35);
-        let read = read_from(std::io::Cursor::new(&exhirom), exhirom.len() as u64).unwrap();
-        assert_eq!(read.title, "TALES OF PHANTASIA");
+        assert_eq!(read(&exhirom).unwrap().title, "TALES OF PHANTASIA");
         // Not a cartridge's header
-        assert!(header_from(&vec![0u8; 0x80000], None, 0x80000).is_none());
+        assert!(header_from(&vec![0u8; 0x80000], 0x80000).is_none());
     }
 
     #[test]
     fn a_copier_header_changes_nothing_of_the_game() {
         let plain = rom(0x80000, 0x7FC0, "F-ZERO", 0x20);
         let with_copier = [vec![0u8; 512], plain.clone()].concat();
-        let a = read_from(std::io::Cursor::new(&plain), plain.len() as u64).unwrap();
-        let b = read_from(std::io::Cursor::new(&with_copier), with_copier.len() as u64).unwrap();
+        let (a, b) = (read(&plain).unwrap(), read(&with_copier).unwrap());
         assert_eq!(a, b);
         assert_eq!(a.game_id(), b.game_id());
         assert!(a.game_id().starts_with("snes-") && a.game_id().len() == 21);
@@ -226,14 +162,19 @@ mod tests {
         let data = rom(0x80000, 0x7FC0, "SUPER METROID", 0x30);
         let plain = dir.join("Super Metroid (Japan, USA) (En,Ja).sfc");
         std::fs::write(&plain, &data).unwrap();
-        let zip = zipped(&dir, "Super Metroid (Japan, USA) (En,Ja).zip", &[("Super Metroid (Japan, USA) (En,Ja).sfc", &data)]);
-        let (a, b) = (read_header(&plain).unwrap(), read_header(&zip).unwrap());
-        assert_eq!(a.game_id(), b.game_id());
-        // A zip of something else, or of several ROMs, is no game
-        let other = zipped(&dir, "readme.zip", &[("readme.txt", b"hello")]);
+        let (zip, seven, other) = (dir.join("a.zip"), dir.join("b.7z"), dir.join("c.zip"));
+        zipped(&zip, &[("Super Metroid (Japan, USA) (En,Ja).sfc", &data)]);
+        sevenzipped(&seven, &[("Super Metroid (Japan, USA) (En,Ja).sfc", &data)], false);
+        let id = read_header(&plain).unwrap().game_id();
+        assert_eq!([&zip, &seven].map(|path| read_header(path).unwrap().game_id()), [id.clone(), id]);
+        // An archive of something else, or of several ROMs, is no game
+        zipped(&other, &[("readme.txt", b"hello")]);
         assert!(read_header(&other).is_none());
-        let two = zipped(&dir, "two.zip", &[("a.sfc", &data), ("b.smc", &data)]);
-        assert!(read_header(&two).is_none());
+        zipped(&other, &[("a.sfc", &data), ("b.smc", &data)]);
+        assert!(read_header(&other).is_none());
+        // Another console's
+        zipped(&other, &[("a.z64", &data)]);
+        assert!(read_header(&other).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -248,7 +189,7 @@ mod tests {
         let (mut read, mut missed, mut ids) = (0, Vec::new(), std::collections::HashMap::new());
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let path = entry.path();
-            if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip") || has_rom_extension(&path.to_string_lossy())) {
+            if !path.extension().is_some_and(|e| ["zip", "7z", "sfc", "smc"].iter().any(|x| e.eq_ignore_ascii_case(x))) {
                 continue;
             }
             match read_header(&path) {
@@ -274,7 +215,7 @@ mod tests {
         let usa = rom(0x80000, 0x7FC0, "SUPER MARIOWORLD", 0x20);
         let mut rev1 = usa.clone();
         rev1[0x7FC0 + 0x1B] = 1;
-        let id = |data: &[u8]| header_from(data, None, data.len() as u64).unwrap().game_id();
+        let id = |data: &[u8]| header_from(data, data.len() as u64).unwrap().game_id();
         assert_ne!(id(&usa), id(&rev1));
     }
 }

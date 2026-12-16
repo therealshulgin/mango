@@ -1,8 +1,9 @@
 //! What a GameCube disc image tells of itself: its game, its disc number and its title, from the
 //! disc's own header, wherever its format keeps it. A few hundred bytes are read, whatever its size.
 
+use super::archives::{is_archive, GameFile};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// The formats a GameCube disc is kept in. Other consoles' discs share them: the header tells.
@@ -25,22 +26,36 @@ pub(crate) struct Disc {
     pub(crate) title: String,
 }
 
-/// The GameCube disc an image holds. `None` for another console's disc, or any other file.
+/// What has to be read of an image in an archive to find the disc's header: a GCZ keeps it past the list of
+/// its blocks, a megabyte for a whole disc.
+const HEAD_IN_ARCHIVE: u64 = 0x9000;
+const GCZ_HEAD_IN_ARCHIVE: u64 = 4 * 1024 * 1024;
+
+/// The GameCube disc an image holds, alone or in an archive. `None` for another console's disc, or any
+/// other file.
 pub(crate) fn read_disc(path: &Path) -> Option<Disc> {
-    let mut file = File::open(path).ok()?;
-    let start = read_at(&mut file, 0)?;
+    if is_archive(path) {
+        let image = GameFile::at(path).filter(|image| DISC_EXTENSIONS.contains(&image.ext.as_str()))?;
+        let head = if image.ext == "gcz" { GCZ_HEAD_IN_ARCHIVE } else { HEAD_IN_ARCHIVE };
+        return disc_in(&mut Cursor::new(image.start(head)?));
+    }
+    disc_in(&mut File::open(path).ok()?)
+}
+
+fn disc_in(file: &mut (impl Read + Seek)) -> Option<Disc> {
+    let start = read_at(file, 0)?;
     let header = match start.get(..4)? {
         // Both keep the header as it is, for programs that only list games
-        b"RVZ\x01" | b"WIA\x01" => read_at(&mut file, 0x58)?,
-        b"CISO" => read_at(&mut file, 0x8000)?,
-        [0x01, 0xC0, 0x0B, 0xB1] => gcz_header(&mut file, &start)?,
+        b"RVZ\x01" | b"WIA\x01" => read_at(file, 0x58)?,
+        b"CISO" => read_at(file, 0x8000)?,
+        [0x01, 0xC0, 0x0B, 0xB1] => gcz_header(file, &start)?,
         // .iso, .gcm, and NKit's images, which start like the disc
         _ => start,
     };
     disc_from(&header)
 }
 
-fn read_at(file: &mut File, at: u64) -> Option<Vec<u8>> {
+fn read_at(file: &mut (impl Read + Seek), at: u64) -> Option<Vec<u8>> {
     file.seek(SeekFrom::Start(at)).ok()?;
     let mut data = vec![0u8; HEADER_LEN];
     file.read_exact(&mut data).ok()?;
@@ -48,7 +63,7 @@ fn read_at(file: &mut File, at: u64) -> Option<Vec<u8>> {
 }
 
 /// The disc's header in a GCZ's first block, which is packed with zlib unless its pointer says not.
-fn gcz_header(file: &mut File, start: &[u8]) -> Option<Vec<u8>> {
+fn gcz_header(file: &mut (impl Read + Seek), start: &[u8]) -> Option<Vec<u8>> {
     const AS_IT_IS: u64 = 1 << 63;
     let blocks = u64::from(super::headers::u32_at(start, 0x1C)?);
     let first = super::headers::u64_at(start, 0x20)?;

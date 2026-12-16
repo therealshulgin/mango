@@ -29,8 +29,10 @@ const MAX_SOURCE_LEN: usize = 2048;
 
 /// Downloads of covers running at once.
 static DOWNLOADS: Semaphore = Semaphore::const_new(4);
-/// Thumbnails being decoded, reduced and encoded at once.
-static IMAGE_WORK: Semaphore = Semaphore::const_new(4);
+/// Thumbnails being decoded, reduced and encoded at once, the library's then the catalog's. Each has its turns:
+/// the first time, two thousand games of the library kept the catalog without a cover for 40 s.
+static LIBRARY_WORK: Semaphore = Semaphore::const_new(4);
+static CATALOG_WORK: Semaphore = Semaphore::const_new(4);
 
 /// Media types a thumbnail may have, with the extension it is kept under.
 const FORMATS: [(&str, &str); 3] = [
@@ -234,7 +236,7 @@ async fn remote_thumbnail_in(dir: PathBuf, url: &str, side: u32) -> Result<Thumb
             .map_err(|e| format!("DOWNLOAD_FAILED|{}", e))?;
         crate::net::read_body_limited(resp, MAX_IMAGE_BYTES as usize).await?
     };
-    let _permit = IMAGE_WORK.acquire().await.map_err(|e| e.to_string())?;
+    let _permit = CATALOG_WORK.acquire().await.map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
         let thumb = make_thumbnail(&bytes, side)?;
         store(&dir, &key, &thumb);
@@ -263,7 +265,7 @@ async fn local_thumbnail_in(dir: PathBuf, path: PathBuf, side: u32) -> Result<Th
     if let Some(hit) = read_cached(&dir, &key).await {
         return Ok(hit);
     }
-    let _permit = IMAGE_WORK.acquire().await.map_err(|e| e.to_string())?;
+    let _permit = LIBRARY_WORK.acquire().await.map_err(|e| e.to_string())?;
     if let Some(hit) = read_cached(&dir, &key).await {
         return Ok(hit);
     }

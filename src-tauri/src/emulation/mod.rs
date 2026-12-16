@@ -27,6 +27,7 @@ pub mod rom;
 pub mod sdl;
 pub mod snes;
 pub mod switch_ini;
+mod unpacked;
 #[cfg(windows)]
 pub mod vcredist;
 #[cfg(windows)]
@@ -358,6 +359,7 @@ pub async fn prepare_launch(
     // A library brought from Windows may hold games of a console that nothing plays here
     let pin = engine_for(&game.platform).ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", game.platform))?;
     let _engine = ENGINE_LOCK.lock().await;
+    let rom = unpacked::ready(app, &game, rom).await?;
     let defaults = GlobalGraphicsConfig::default();
     let graphics = if game.use_global_graphics {
         &config.global_graphics

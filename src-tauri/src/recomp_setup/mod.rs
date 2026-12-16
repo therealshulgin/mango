@@ -17,7 +17,6 @@ use crate::updater::{emit_progress, emit_warning, ProgressText};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::AppHandle;
@@ -34,6 +33,8 @@ use self::first::{player_data, write_first_settings};
 use self::pads::give_player_one;
 pub use self::rom::is_sound;
 use self::rom::{name_rom_in_cfg, place_rom};
+#[cfg(test)]
+pub(crate) use self::rom::crc32;
 pub use self::saves::{is_place as is_saves_place, known as known_saves};
 pub use self::wiiu::lay_manifest;
 

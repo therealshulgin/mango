@@ -16,6 +16,10 @@ const FOLDER_WORDS: &[&str] = &[
     "n64", "snes", "sfc", "switch", "switch2", "nintendo", "gamecube", "wiiu",
 ];
 
+/// How long archives never seen are opened to be counted: two thousand take a hard disk 15 s, and a whole
+/// arcade set holds many more. The library opens the others.
+const OPENING: Duration = Duration::from_secs(30);
+
 /// More folders than this side by side, their names telling nothing (one per game), are offered
 /// as the folder that holds them.
 const MAX_SIBLINGS: usize = 3;
@@ -34,15 +38,17 @@ pub(super) fn is_installed_game(dir: &Path) -> bool {
 /// The dumps below `roots`, known by their extensions (nothing is opened), installed games aside.
 fn dumps_below(roots: &[PathBuf], reach: &Reach) -> Vec<Found> {
     let text = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
-    let mut extensions = text(&["nup", "xci", "xcz", "nsp", "nsz", "z64", "n64", "v64", "sfc", "smc", "zip", "wua"]);
+    let mut extensions = text(&["nup", "xci", "xcz", "nsp", "nsz", "z64", "n64", "v64", "sfc", "smc", "wua"]);
+    extensions.extend(text(&archives::ARCHIVE_EXTENSIONS));
     extensions.extend(text(&DISC_EXTENSIONS));
     extensions.extend(text(&LOCKED_EXTENSIONS));
     walk(roots, &extensions, &text(&["prod.keys"]), true, reach, is_installed_game)
 }
 
 impl DumpFolder {
-    /// Counts `found` in. The zips and discs among `known`, the library's, are not opened again.
-    fn add(&mut self, found: &Found, known: &HashSet<PathBuf>) {
+    /// Counts `found` in. The discs among `known`, the library's, are not opened again, nor an archive seen
+    /// before; past `until`, no new one is.
+    fn add(&mut self, found: &Found, known: &HashSet<PathBuf>, until: Instant) {
         match found.ext.as_str() {
             _ if found.wiiu => self.wiiu += 1,
             _ if found.folder => self.extracted += 1,
@@ -60,10 +66,15 @@ impl DumpFolder {
             // Another console's disc
             ext if DISC_EXTENSIONS.contains(&ext) => {}
             "sfc" | "smc" => self.snes_roms += 1,
-            "zip" if known.contains(&found.path) || crate::emulation::snes::is_rom_zip(&found.path) => {
-                self.snes_roms += 1
+            ext if archives::ARCHIVE_EXTENSIONS.contains(&ext) => {
+                let stamp = (found.size, found.modified);
+                match archives::console_of(&found.path, stamp, Instant::now() < until).as_deref() {
+                    Some("N64") => self.n64_roms += 1,
+                    Some("SNES") => self.snes_roms += 1,
+                    Some("GameCube") => self.gamecube += 1,
+                    _ => {}
+                }
             }
-            "zip" => {}
             _ if (0x1000..=N64_ROM_MAX_SIZE).contains(&found.size) => self.n64_roms += 1,
             _ => {}
         }
@@ -103,14 +114,16 @@ pub fn discover_folders() -> Vec<DumpFolder> {
     group(&dumps_below(&roots, &DISCOVERY), &roots)
 }
 
-/// What is in one folder, the player's choice, as far as the wizard will look. The zips among
-/// `known`, the ROMs the library has, are not opened again: two thousand of them take a hard disk
-/// 15 s.
+/// What is in one folder, the player's choice, as far as the wizard will look. The discs among
+/// `known`, the games the library has, are not read again.
 pub fn dumps_in(folder: &Path, known: &HashSet<PathBuf>) -> DumpFolder {
     let mut all = DumpFolder { path: folder.to_string_lossy().to_string(), ..Default::default() };
-    for found in &dumps_below(&[folder.to_path_buf()], &WIZARD) {
-        all.add(found, known);
+    let found = dumps_below(&[folder.to_path_buf()], &WIZARD);
+    let until = Instant::now() + OPENING;
+    for found in &found {
+        all.add(found, known, until);
     }
+    archives::keep();
     all
 }
 
@@ -121,6 +134,7 @@ fn group(found: &[Found], roots: &[PathBuf]) -> Vec<DumpFolder> {
     let mut unnamed: BTreeMap<PathBuf, DumpFolder> = BTreeMap::new();
     // The first launch: no library yet
     let known = HashSet::new();
+    let until = Instant::now() + OPENING;
     for f in found {
         let Some(root) = roots.iter().find(|r| f.path.starts_with(r)) else {
             continue;
@@ -136,12 +150,13 @@ fn group(found: &[Found], roots: &[PathBuf]) -> Vec<DumpFolder> {
             p.file_name().is_some_and(|name| named_for_dumps(&name.to_string_lossy()))
         });
         match (named, above.first()) {
-            (Some(dir), _) => groups.entry(dir.to_path_buf()).or_default().add(f, &known),
-            (None, Some(dir)) => unnamed.entry(dir.to_path_buf()).or_default().add(f, &known),
+            (Some(dir), _) => groups.entry(dir.to_path_buf()).or_default().add(f, &known, until),
+            (None, Some(dir)) => unnamed.entry(dir.to_path_buf()).or_default().add(f, &known, until),
             (None, None) => {}
         }
     }
 
+    archives::keep();
     unnamed.retain(|_, dumps| dumps.is_sure());
 
     let mut siblings: HashMap<PathBuf, usize> = HashMap::new();
@@ -328,11 +343,22 @@ mod tests {
     }
 
     #[test]
-    fn a_zip_the_library_plays_is_counted_without_being_opened() {
-        let disk = Disk::with(&[r"SNES\Known.zip", r"SNES\Other.zip", r"SNES\Loose.sfc"]);
-        let folder = disk.0.join("SNES");
-        assert_eq!(dumps_in(&folder, &HashSet::new()).snes_roms, 1, "neither is a zip that can be read");
-        assert_eq!(dumps_in(&folder, &HashSet::from([folder.join("Known.zip")])).snes_roms, 2);
+    fn an_archive_is_counted_for_the_console_of_its_game() {
+        use crate::dumps::archives::tests::{sevenzipped, zipped};
+        use crate::dumps::discs::tests::header;
+        let disk = Disk::with(&[r"ROMs\Broken.zip", r"ROMs\Known.zip", r"ROMs\Loose.sfc"]);
+        let folder = disk.0.join("ROMs");
+        zipped(&folder.join("Mario.zip"), &[("Mario.z64", b"rom")]);
+        sevenzipped(&folder.join("Zelda.7z"), &[("Zelda.smc", b"rom"), ("notes.txt", b"hello")], true);
+        sevenzipped(&folder.join("Sunshine.7z"), &[("Sunshine.iso", &header("GMSP01", 0, 0, "Sunshine"))], false);
+        zipped(&folder.join("Another console.zip"), &[("Game.iso", &[0u8; 0x9000])]);
+        zipped(&folder.join("Photos.zip"), &[("a.png", b"png")]);
+        // Known to the library, whatever it holds: not opened
+        let known = folder.join("Known.zip");
+        let stamp = stamp_in(&std::fs::metadata(&known).unwrap());
+        archives::learn([(known.to_string_lossy().as_ref(), stamp, "SNES")].into_iter());
+        let found = dumps_in(&folder, &HashSet::new());
+        assert_eq!((found.n64_roms, found.snes_roms, found.gamecube, found.iso), (1, 3, 1, 0));
     }
 
     #[test]

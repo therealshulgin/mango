@@ -29,11 +29,13 @@ pub(crate) mod wiiu;
 mod needs;
 mod score;
 mod discover;
+pub(crate) mod archives;
 #[cfg(test)]
 mod tests;
 
 #[allow(unused_imports)]
 use self::walk::*;
+pub(crate) use self::walk::stamp_in;
 #[allow(unused_imports)]
 use self::names::*;
 #[allow(unused_imports)]
@@ -58,6 +60,8 @@ struct Found {
     wiiu: bool,
     ext: String,
     size: u64,
+    /// When it was last changed, in seconds.
+    modified: u64,
     /// The file or folder name, lowercase.
     name: String,
     /// Its name (without extension) and the names of the two folders above it.
@@ -93,40 +97,54 @@ enum N64Order {
 /// Largest file taken for an N64 ROM: cartridges hold 64 MB at most, homebrew a little more.
 const N64_ROM_MAX_SIZE: u64 = 128 * 1024 * 1024;
 
-/// The N64 ROMs of the dump folders, subfolders included: files with an N64 extension and an
-/// N64 header, in any byte order. Zipped ROMs are not opened, installed games not entered.
-pub(crate) fn n64_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
-    let roots = distinct_roots(dump_dirs);
-    let extensions: HashSet<String> = N64_EXTENSIONS.iter().map(|e| e.to_string()).collect();
-    walk(&roots, &extensions, &HashSet::new(), false, &LIBRARY, discover::is_installed_game)
-        .into_iter()
-        .filter(|f| !f.folder && (0x1000..=N64_ROM_MAX_SIZE).contains(&f.size))
-        .filter(|f| n64_game_code(&f.path).is_some())
-        .map(|f| f.path)
-        .collect()
-}
+/// A dual-layer disc holds no more, and a GameCube one much less: a bigger archive is something else.
+const DISC_ARCHIVE_MAX_SIZE: u64 = 3 * 1024 * 1024 * 1024;
 
-/// The files of the dump folders, subfolders included, that may be an SNES ROM: `.sfc` and `.smc`
-/// files, and `.zip` files small enough to hold one. Their content is read by the library, installed
-/// games are not entered.
-pub(crate) fn snes_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
-    use crate::emulation::snes::{MAX_ROM_SIZE, MIN_ROM_SIZE};
-    let roots = distinct_roots(dump_dirs);
-    let extensions: HashSet<String> = ["sfc", "smc", "zip"].iter().map(|e| e.to_string()).collect();
-    walk(&roots, &extensions, &HashSet::new(), false, &LIBRARY, discover::is_installed_game)
+/// The files of the dump folders, subfolders included, with one of these extensions and a fitting size, and
+/// the archives up to `packed` bytes that hold a game of `console`. Installed games are not entered.
+fn games_of(
+    dump_dirs: &[String],
+    console: &str,
+    extensions: &[&str],
+    sizes: std::ops::RangeInclusive<u64>,
+    packed: u64,
+) -> Vec<PathBuf> {
+    let wanted = extensions.iter().chain(&archives::ARCHIVE_EXTENSIONS).map(|e| e.to_string()).collect();
+    let files = walk(&distinct_roots(dump_dirs), &wanted, &HashSet::new(), false, &LIBRARY, discover::is_installed_game);
+    files
         .into_iter()
         .filter(|f| !f.folder)
-        .filter(|f| match f.ext.as_str() {
-            // A zip may be smaller than its ROM, never much bigger
-            "zip" => (64..=MAX_ROM_SIZE + 0x10_0000).contains(&f.size),
-            _ => (MIN_ROM_SIZE..=MAX_ROM_SIZE).contains(&f.size),
+        .filter(|f| match archives::is_archive(&f.path) {
+            // It may be smaller than its game, never much bigger
+            true => (64..=packed).contains(&f.size) && archives::console_of(&f.path, (f.size, f.modified), true).as_deref() == Some(console),
+            false => sizes.contains(&f.size),
         })
         .map(|f| f.path)
         .collect()
 }
 
-/// The disc images of the dump folders, subfolders included, that may be a GameCube game's: their
-/// header is read by the library, installed games are not entered.
+/// The N64 ROMs of the dump folders: files with an N64 extension and an N64 header, in any byte
+/// order, alone or in an archive.
+pub(crate) fn n64_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
+    let mut roms = games_of(dump_dirs, "N64", N64_EXTENSIONS, 0x1000..=N64_ROM_MAX_SIZE, N64_ROM_MAX_SIZE);
+    roms.retain(|path| archives::is_archive(path) || n64_game_code(path).is_some());
+    roms
+}
+
+/// The files of the dump folders that may be an SNES ROM, alone or in an archive. Their content is read by
+/// the library.
+pub(crate) fn snes_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
+    use crate::emulation::snes::{MAX_ROM_SIZE, MIN_ROM_SIZE, ROM_EXTENSIONS};
+    games_of(dump_dirs, "SNES", &ROM_EXTENSIONS, MIN_ROM_SIZE..=MAX_ROM_SIZE, MAX_ROM_SIZE + 0x10_0000)
+}
+
+/// The disc images of the dump folders that may be a GameCube game's, alone or in an archive. Their header is
+/// read by the library.
+pub(crate) fn gamecube_discs(dump_dirs: &[String]) -> Vec<PathBuf> {
+    games_of(dump_dirs, "GameCube", &discs::DISC_EXTENSIONS, 0..=u64::MAX, DISC_ARCHIVE_MAX_SIZE)
+}
+
+/// The same, those in an archive left out: a recomp reads its disc by itself.
 pub(crate) fn disc_images(dump_dirs: &[String]) -> Vec<PathBuf> {
     let roots = distinct_roots(dump_dirs);
     let extensions: HashSet<String> = discs::DISC_EXTENSIONS.iter().map(|e| e.to_string()).collect();
