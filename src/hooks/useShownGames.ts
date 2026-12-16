@@ -83,7 +83,7 @@ export function useShownGames({
   useEffect(() => {
     if (libraryPlatform !== "all" && !consoles.includes(libraryPlatform)) setLibraryPlatform("all");
     if (catalogPlatform !== "all" && !catalogConsoles.includes(catalogPlatform)) setCatalogPlatform("all");
-  }, [consoles, catalogConsoles, libraryPlatform, catalogPlatform]);
+  }, [consoles, catalogConsoles, libraryPlatform, catalogPlatform, setLibraryPlatform, setCatalogPlatform]);
 
   const visibleGames = useMemo(() => {
     const q = search.trim().toLowerCase();

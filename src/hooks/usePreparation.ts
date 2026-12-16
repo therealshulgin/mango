@@ -94,7 +94,16 @@ export function usePreparation({
         setUpdatingGameId(null);
       }
     },
-    [lang, showToast, updateLib]
+    [
+      lang,
+      opLockRef,
+      progressTargetRef,
+      setProgressEv,
+      setProgressLogs,
+      setUpdatingGameId,
+      showToast,
+      updateLib,
+    ]
   );
 
   // From the wizard: what was filled in is kept until it goes through
@@ -107,7 +116,7 @@ export function usePreparation({
       lastTries.set(game.id, { inputs, options: optionIds });
       void run(game, () => api.runPrepareWizard(game.id, inputs, optionIds));
     },
-    [run]
+    [opLockRef, run, setDetailGameId, setPrepareGameId]
   );
 
   // After an update or a reinstall, with the files and options of the last preparation

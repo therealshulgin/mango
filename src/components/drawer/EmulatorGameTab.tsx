@@ -45,10 +45,11 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
     () => mergeEmulatorSettings(emulatorSettings),
     [emulatorSettings]
   );
-  const baseValues = (emuKey ? normalized[emuKey] : {}) as unknown as Record<
-    string,
-    unknown
-  >;
+  const baseValues = useMemo(
+    () =>
+      (emuKey ? normalized[emuKey] : {}) as unknown as Record<string, unknown>,
+    [emuKey, normalized]
+  );
   const overrides = useMemo<Record<string, unknown>>(
     () =>
       game.emulator_overrides && typeof game.emulator_overrides === "object"

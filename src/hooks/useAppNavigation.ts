@@ -120,7 +120,7 @@ export function useAppNavigation({
       .gridTemplateColumns.split(" ")
       .filter(Boolean).length;
     return Math.max(1, cols);
-  }, []);
+  }, [gridRef]);
 
   /** The game a direction leads to in the library, or -1 past the last one on that side. */
   const nextGame = useCallback(
@@ -147,7 +147,7 @@ export function useAppNavigation({
       leaveControls();
       if (activeTab === "catalog" && cat) enterGrid([cat], from, direction);
     },
-    [activeTab]
+    [activeTab, catalogContainerRef]
   );
 
   // Unified Nintendo Switch 2 navigation handler (Keyboard + Gamepad)
@@ -331,6 +331,15 @@ export function useAppNavigation({
       focusedGame,
       runningIds,
       handleLaunch,
+      catalogContainerRef,
+      setActiveTab,
+      setAddOpen,
+      setArtworkGameId,
+      setDetailGameId,
+      setOpenGameKey,
+      setPrepareGameId,
+      setSelectedIdx,
+      setUpdatesOpen,
     ]
   );
 

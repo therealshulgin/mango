@@ -13,14 +13,18 @@ export function useFolderChoices<T extends { path: string }>() {
   const [rows, setRows] = useState<FolderChoice<T>[]>([]);
 
   /** Found by Mango: kept unless the player turns them down. One already listed is left as it is. */
-  const addFound = useCallback((found: T[]) => {
-    setRows((prev) => [
-      ...prev,
-      ...found
-        .filter((f) => !prev.some((r) => samePath(r.path, f.path)))
-        .map((f) => ({ path: f.path, on: true, found: f })),
-    ]);
-  }, []);
+  const addFound = useCallback(
+    (found: T[], listed?: (candidate: string, existing: string) => boolean) => {
+      const matches = listed ?? samePath;
+      setRows((prev) => [
+        ...prev,
+        ...found
+          .filter((f) => !prev.some((r) => matches(f.path, r.path)))
+          .map((f) => ({ path: f.path, on: true, found: f })),
+      ]);
+    },
+    []
+  );
 
   /** Picked by the player: kept from now on, even turned down before, then looked into. */
   const addPicked = useCallback(

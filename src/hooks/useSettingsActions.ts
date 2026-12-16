@@ -73,7 +73,7 @@ export function useSettingsActions({
     } finally {
       setCheckingCatalogStatus(false);
     }
-  }, []);
+  }, [setCatalogStatus, setCheckingCatalogStatus]);
 
   /** Reads the catalog again where it is published, and says so, or why it could not. */
   const refreshCatalog = useCallback(
@@ -94,7 +94,7 @@ export function useSettingsActions({
         setRefreshingCatalog(false);
       }
     },
-    [showToast]
+    [catalogSeqRef, setCatalogMeta, setRefreshingCatalog, showToast]
   );
 
   const scanAgain = useCallback(
@@ -112,7 +112,7 @@ export function useSettingsActions({
       }
       await runAutoFetchArtwork(false, activeLang, true, "auto");
     },
-    [showToast, runAutoFetchArtwork, updateLib]
+    [runAutoFetchArtwork, setScanning, showToast, updateLib]
   );
 
   const persistConfig = useCallback<PersistConfig>(
@@ -157,7 +157,19 @@ export function useSettingsActions({
       else if (fetchArtwork) runAutoFetchArtwork(false, nextLang, false, "auto");
       return true;
     },
-    [showToast, runAutoFetchArtwork, refreshCatalog, refreshCatalogStatus, scanAgain]
+    [
+      askForRuntime,
+      catalogStatusRequestedRef,
+      configLoadedRef,
+      configRef,
+      refreshCatalog,
+      refreshCatalogStatus,
+      runAutoFetchArtwork,
+      scanAgain,
+      setConfig,
+      setScanning,
+      showToast,
+    ]
   );
 
   useEffect(() => {
@@ -165,7 +177,7 @@ export function useSettingsActions({
       catalogStatusRequestedRef.current = true;
       refreshCatalogStatus(false);
     }
-  }, [activeTab, refreshCatalogStatus]);
+  }, [activeTab, catalogStatusRequestedRef, refreshCatalogStatus]);
 
   const handleRefreshCatalog = useCallback(async () => {
     sounds.tick();
@@ -199,7 +211,7 @@ export function useSettingsActions({
       }
       await runAutoFetchArtwork(force, nextLang, false, provider);
     },
-    [runAutoFetchArtwork, showToast]
+    [configLoadedRef, configRef, runAutoFetchArtwork, setConfig, showToast]
   );
 
   const handleGlobalGraphicsChange = useCallback(
@@ -215,7 +227,7 @@ export function useSettingsActions({
         showToast(formatBackendError(lang, e));
       }
     },
-    [lang, showToast]
+    [configLoadedRef, configRef, lang, setConfig, showToast]
   );
 
   const handleApplyGlobalGraphicsAll = useCallback(
@@ -249,7 +261,7 @@ export function useSettingsActions({
         showToast(formatBackendError(lang, e));
       }
     },
-    [lang, showToast]
+    [configLoadedRef, configRef, lang, setConfig, showToast]
   );
 
   const handleToggleGameGlobalGraphics = useCallback(

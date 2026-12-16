@@ -1,16 +1,14 @@
 import React, { useCallback } from "react";
 import { api, baseName, samePath } from "../lib/api";
-import { formatBackendError, t, tCount, type Lang } from "../lib/i18n";
+import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { isConsoleShown } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
-import { sortByUpdate } from "../lib/updates";
 import type {
   AddManualGameRequest,
   CatalogItem,
   GameEntry,
   MangoConfig,
   ProgressEvent,
-  UpdateInfo,
 } from "../types/mango";
 import { usePreparation, wasStopped, type Preparation } from "./usePreparation";
 import type { AskForRuntime } from "./useRuntime";
@@ -23,12 +21,11 @@ interface UseLibraryActionsParams {
   showToast: (msg: string) => void;
   lang: Lang;
   runAutoFetchArtwork: (force: boolean, activeLang: Lang, silentIfZero?: boolean, provider?: "auto" | "nintendo" | "steamgriddb") => Promise<void>;
-  setCheckingUpdates: React.Dispatch<React.SetStateAction<boolean>>;
-  setUpdates: React.Dispatch<React.SetStateAction<Record<string, UpdateInfo>>>;
+  markUpToDate: (gameId: string) => void;
   setPrepareGameId: React.Dispatch<React.SetStateAction<string | null>>;
   runningIds: Set<string>;
   launchingRef: React.RefObject<Set<string>>;
-  launchTimersRef: React.RefObject<number[]>;
+  launchTimersRef: React.RefObject<Set<number>>;
   opLockRef: React.RefObject<string | null>;
   progressTargetRef: React.RefObject<string | null>;
   setDetailGameId: React.Dispatch<React.SetStateAction<string | null>>;
@@ -51,8 +48,7 @@ export function useLibraryActions({
   showToast,
   lang,
   runAutoFetchArtwork,
-  setCheckingUpdates,
-  setUpdates,
+  markUpToDate,
   setPrepareGameId,
   runningIds,
   launchingRef,
@@ -82,30 +78,7 @@ export function useLibraryActions({
     } finally {
       setScanning(false);
     }
-  }, [lang, showToast, runAutoFetchArtwork, updateLib]);
-
-  const handleCheckUpdates = useCallback(async () => {
-    sounds.tick();
-    setCheckingUpdates(true);
-    try {
-      const map = await api.checkAllUpdates();
-      setUpdates(map);
-      // As the updates window counts them: a console turned off has none
-      const shown = (await api.getLibrary()).filter((g) => isConsoleShown(configRef.current, g));
-      const { tracked, pending, unchecked } = sortByUpdate(shown, map);
-      showToast(
-        pending.length > 0
-          ? t(lang, "toast.updatesAvailable", { count: pending.length })
-          : unchecked.length > 0
-            ? tCount(lang, "toast.notChecked", unchecked.length)
-            : t(lang, tracked.length > 0 ? "toast.allUpToDate" : "upd.noTrackedGames")
-      );
-    } catch (e) {
-      showToast(formatBackendError(lang, e));
-    } finally {
-      setCheckingUpdates(false);
-    }
-  }, [lang, showToast]);
+  }, [configRef, lang, showToast, runAutoFetchArtwork, setScanning, updateLib]);
 
   const handleLaunch = useCallback(
     async (game: GameEntry, projectScreen = false) => {
@@ -135,14 +108,21 @@ export function useLibraryActions({
       } finally {
         const timerId = window.setTimeout(() => {
           launchingRef.current.delete(game.id);
-          launchTimersRef.current = launchTimersRef.current.filter(
-            (id) => id !== timerId
-          );
+          launchTimersRef.current.delete(timerId);
         }, 600);
-        launchTimersRef.current.push(timerId);
+        launchTimersRef.current.add(timerId);
       }
     },
-    [lang, runningIds, showToast, askForRuntime]
+    [
+      askForRuntime,
+      lang,
+      launchTimersRef,
+      launchingRef,
+      runningIds,
+      setDetailGameId,
+      setPrepareGameId,
+      showToast,
+    ]
   );
 
   const { handleStartPrepare, prepareAgain } = usePreparation({
@@ -187,7 +167,7 @@ export function useLibraryActions({
       showToast(message);
       setPrepareGameId((current) => current ?? game.id);
     },
-    [showToast]
+    [setPrepareGameId, setProgressEv, showToast]
   );
 
   // A recomp just put in place (installed, reinstalled, updated): into the library, then prepared
@@ -233,13 +213,7 @@ export function useLibraryActions({
       });
       try {
         const updated = await api.runUpdatePipeline(game.id);
-        setUpdates((prev) => {
-          const copy = { ...prev };
-          if (copy[game.id]) {
-            copy[game.id] = { ...copy[game.id], has_update: false };
-          }
-          return copy;
-        });
+        markUpToDate(game.id);
         return updated;
       } catch (e) {
         // TotK and DKB are built by the update itself: stopped, the previous release is back
@@ -264,7 +238,16 @@ export function useLibraryActions({
         setUpdatingGameId(null);
       }
     },
-    [lang, showToast]
+    [
+      lang,
+      markUpToDate,
+      opLockRef,
+      progressTargetRef,
+      setProgressEv,
+      setProgressLogs,
+      setUpdatingGameId,
+      showToast,
+    ]
   );
 
   const handleRunUpdate = useCallback(
@@ -328,7 +311,17 @@ export function useLibraryActions({
       });
       runAutoFetchArtwork(false, lang, true, "auto");
     },
-    [lang, showToast, runAutoFetchArtwork, welcomeInstalled]
+    [
+      lang,
+      opLockRef,
+      progressTargetRef,
+      runAutoFetchArtwork,
+      setInstallingCatalogId,
+      setProgressEv,
+      setProgressLogs,
+      showToast,
+      welcomeInstalled,
+    ]
   );
 
   // A game whose files went missing: the same recomp put back into its own folder, with its id,
@@ -356,9 +349,7 @@ export function useLibraryActions({
       try {
         entry = await api.reinstallGame(game.id);
         // The latest release is what got installed
-        setUpdates((prev) =>
-          prev[game.id] ? { ...prev, [game.id]: { ...prev[game.id], has_update: false } } : prev
-        );
+        markUpToDate(game.id);
       } catch (e) {
         setProgressEv({
           game_id: game.id,
@@ -382,7 +373,17 @@ export function useLibraryActions({
         prepare: t(lang, "toast.reinstalledPrepare", { name }),
       });
     },
-    [lang, showToast, welcomeInstalled]
+    [
+      lang,
+      markUpToDate,
+      opLockRef,
+      progressTargetRef,
+      setProgressEv,
+      setProgressLogs,
+      setUpdatingGameId,
+      showToast,
+      welcomeInstalled,
+    ]
   );
 
   const handleCreateShortcut = useCallback(
@@ -469,7 +470,16 @@ export function useLibraryActions({
         askToPrepare(toAsk, t(lang, "toast.updatedPrepare", { name: toAsk.name }));
       }
     },
-    [runUpdate, prepareAgain, askToPrepare, lang, showToast]
+    [
+      askToPrepare,
+      lang,
+      opLockRef,
+      prepareAgain,
+      runUpdate,
+      setPrepareGameId,
+      showToast,
+      updateLib,
+    ]
   );
 
   // Adds a dump folder from the prepare wizard, which then looks through it
@@ -484,7 +494,7 @@ export function useLibraryActions({
     }
     sounds.confirm();
     persistConfig({ ...current, dump_dirs: [...dirs, dir] });
-  }, [lang, persistConfig, showToast]);
+  }, [configRef, lang, persistConfig, showToast]);
 
   return {
     handleLaunch,
@@ -494,7 +504,6 @@ export function useLibraryActions({
     handleStop,
     handleRunUpdate,
     handleCreateShortcut,
-    handleCheckUpdates,
     handleUpdateAll,
     handleAddManual,
     handleAddDumpDir,

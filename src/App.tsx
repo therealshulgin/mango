@@ -31,6 +31,7 @@ import { useRuntime } from "./hooks/useRuntime";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
 import { useShownGames } from "./hooks/useShownGames";
+import { useUpdates } from "./hooks/useUpdates";
 import { useWaiting } from "./hooks/useWaiting";
 import { api, isWebUrl, onPickerAwaited } from "./lib/api";
 import { gameKey, groupCatalog, installedGame, recompOf } from "./lib/catalogGroups";
@@ -49,14 +50,12 @@ import {
   type PlatformFilterValue,
 } from "./lib/platforms";
 import { sounds } from "./lib/sounds";
-import { sortByUpdate } from "./lib/updates";
 import type {
   CatalogItemStatus,
   CatalogResponse,
   GameEntry,
   MangoConfig,
   ProgressEvent,
-  UpdateInfo,
 } from "./types/mango";
 
 export default function App() {
@@ -80,7 +79,6 @@ export default function App() {
   const [checkingCatalogStatus, setCheckingCatalogStatus] = useState(false);
   const catalogStatusRequestedRef = useRef(false);
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set());
-  const [updates, setUpdates] = useState<Record<string, UpdateInfo>>({});
 
   const [activeTab, setActiveTab] = useState<MainTab>("library");
   const [libraryPlatform, setLibraryPlatform] = useState<PlatformFilterValue>("all");
@@ -94,7 +92,6 @@ export default function App() {
 
   // From the start: the first scan begins as soon as the settings are read
   const [scanning, setScanning] = useState(true);
-  const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [fetchingArtwork, setFetchingArtwork] = useState(false);
   const [updatingGameId, setUpdatingGameId] = useState<string | null>(null);
   const [installingCatalogId, setInstallingCatalogId] = useState<string | null>(
@@ -112,7 +109,6 @@ export default function App() {
   >(undefined);
   const settingsRef = useRef<SettingsWindow | null>(null);
   const closeSettings = useCallback(() => settingsRef.current?.close(), []);
-  const [updatesOpen, setUpdatesOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
 
   const [progressEv, setProgressEv] = useState<ProgressEvent | null>(null);
@@ -127,7 +123,7 @@ export default function App() {
   const opLockRef = useRef<string | null>(null);
   const progressTargetRef = useRef<string | null>(null);
   const launchingRef = useRef<Set<string>>(new Set());
-  const launchTimersRef = useRef<number[]>([]);
+  const launchTimersRef = useRef<Set<number>>(new Set());
 
   const lang: Lang = resolveLang(config.language);
   const langRef = useRef<Lang>(lang);
@@ -176,13 +172,15 @@ export default function App() {
   ]);
 
   useEffect(() => {
+    const launchTimers = launchTimersRef.current;
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
-      for (const id of launchTimersRef.current) {
+      for (const id of launchTimers) {
         window.clearTimeout(id);
       }
+      launchTimers.clear();
     };
   }, []);
 
@@ -260,6 +258,43 @@ export default function App() {
     sounds.enabled = config.sounds_enabled;
   }, [config.theme, config.sounds_enabled, lang]);
 
+  const {
+    consoles,
+    consoleGames,
+    unpreparedCount,
+    shownGames,
+    libraryPlatformCounts,
+    libraryKindCounts,
+    kindFilterShown,
+    shownCatalog,
+    catalogConsoles,
+    visibleGames,
+    projectLabels,
+  } = useShownGames({
+    library,
+    config,
+    catalog,
+    search,
+    libraryPlatform,
+    setLibraryPlatform,
+    libraryKind,
+    catalogPlatform,
+    setCatalogPlatform,
+  });
+
+  const {
+    updates,
+    setUpdates,
+    checkingUpdates,
+    setCheckingUpdates,
+    updatesOpen,
+    setUpdatesOpen,
+    updateCount,
+    handleCheckUpdates,
+    handleCheckOneUpdate,
+    markUpToDate,
+  } = useUpdates({ configRef, consoleGames, lang, showToast });
+
   useAppBootstrap({
     catalogSeqRef,
     setCatalogMeta,
@@ -291,30 +326,6 @@ export default function App() {
       ),
     [library]
   );
-
-  const {
-    consoles,
-    consoleGames,
-    unpreparedCount,
-    shownGames,
-    libraryPlatformCounts,
-    libraryKindCounts,
-    kindFilterShown,
-    shownCatalog,
-    catalogConsoles,
-    visibleGames,
-    projectLabels,
-  } = useShownGames({
-    library,
-    config,
-    catalog,
-    search,
-    libraryPlatform,
-    setLibraryPlatform,
-    libraryKind,
-    catalogPlatform,
-    setCatalogPlatform,
-  });
 
   const openGroup = useMemo(() => {
     if (!openGameKey) return null;
@@ -383,7 +394,6 @@ export default function App() {
     handleStop,
     handleRunUpdate,
     handleCreateShortcut,
-    handleCheckUpdates,
     handleUpdateAll,
     handleAddManual,
     handleAddDumpDir,
@@ -394,8 +404,7 @@ export default function App() {
     showToast,
     lang,
     runAutoFetchArtwork,
-    setCheckingUpdates,
-    setUpdates,
+    markUpToDate,
     setPrepareGameId,
     runningIds,
     launchingRef,
@@ -474,13 +483,6 @@ export default function App() {
   });
 
   const mangoUpdate = useMangoUpdate(configLoaded, config.mango_auto_update ?? true, lang, showToast);
-
-  // As the updates window counts them: a game taken out of the library, or of a console turned
-  // off, is no longer one
-  const updateCount = useMemo(
-    () => sortByUpdate(consoleGames, updates).pending.length,
-    [consoleGames, updates]
-  );
 
   const activeGraphicsCount = useMemo(
     () => countActiveGraphicsOverrides(config.global_graphics),
@@ -756,21 +758,7 @@ export default function App() {
                 : undefined
             }
             onStop={() => handleStop(detailGame)}
-            onCheckUpdate={async () => {
-              try {
-                const info = await api.checkGameUpdate(detailGame.id);
-                setUpdates((prev) => ({ ...prev, [detailGame.id]: info }));
-                showToast(
-                  info.has_update
-                    ? t(lang, "toast.newVersion", { ver: info.latest_version })
-                    : t(lang, "toast.alreadyUpToDate", {
-                        ver: info.latest_version,
-                      })
-                );
-              } catch (e) {
-                showToast(formatBackendError(lang, e));
-              }
-            }}
+            onCheckUpdate={() => handleCheckOneUpdate(detailGame.id)}
             onRunUpdate={() => handleRunUpdate(detailGame)}
             onOpenArtwork={() => {
               sounds.confirm();

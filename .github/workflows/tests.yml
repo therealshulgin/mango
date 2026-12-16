@@ -46,10 +46,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
 
-      # Types first (tsc), then the build: Tauri embeds it, and does not compile without it
+      # Types first (tsc), hooks lint, then the build: Tauri embeds it, and does not compile without it
       - name: Interface
         run: |
           npm ci
+          npm run lint
           npm run build
 
       - name: Rust version

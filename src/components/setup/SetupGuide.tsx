@@ -92,6 +92,8 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
   const [folder, setFolder] = useState(config.default_install_dir);
   const dumps = useFolderChoices<DumpFolder>();
   const recomps = useFolderChoices<DiscoveredFolder>();
+  const { addFound: addDumpFound } = dumps;
+  const { addFound: addRecompFound } = recomps;
   const [dumpsSearched, setDumpsSearched] = useState(false);
   const [recompsSearched, setRecompsSearched] = useState(false);
   const [emulated, setEmulated] = useState<string[]>(config.emulated_consoles);
@@ -114,7 +116,7 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
     return () => {
       left = true;
     };
-  }, [step]);
+  }, [step, drives.length, config.default_install_dir]);
 
   // Started with the first screen, to be ready for the second
   const dumpSearch = useRef<Promise<DumpFolder[]> | null>(null);
@@ -127,13 +129,13 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
     let left = false;
     dumpSearch.current?.then((found) => {
       if (left) return;
-      dumps.addFound(found);
+      addDumpFound(found);
       setDumpsSearched(true);
     });
     return () => {
       left = true;
     };
-  }, [step, dumpsSearched]);
+  }, [step, dumpsSearched, addDumpFound]);
 
   useEffect(() => {
     if (step !== RECOMPS || recompsSearched) return;
@@ -144,13 +146,13 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
       if (left) return;
       const found = await api.discoverRecompFolders().catch(() => []);
       if (left) return;
-      recomps.addFound(found);
+      addRecompFound(found);
       setRecompsSearched(true);
     })();
     return () => {
       left = true;
     };
-  }, [step, recompsSearched]);
+  }, [step, recompsSearched, addRecompFound]);
 
   // The install folder may hold recomps already, under a name the search does not know
   useEffect(() => {
@@ -159,16 +161,15 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
     api
       .inspectRecompFolder(folder)
       .then((here) => {
-        const listed = recomps.rows.some(
-          (r) => isWithin(here.path, r.path) || isWithin(r.path, here.path)
-        );
-        if (!left && here.game_count > 0 && !listed) recomps.addFound([here]);
+        if (!left && here.game_count > 0) {
+          addRecompFound([here], (a, b) => isWithin(a, b) || isWithin(b, a));
+        }
       })
       .catch(() => {});
     return () => {
       left = true;
     };
-  }, [step, recompsSearched]);
+  }, [step, recompsSearched, folder, addRecompFound]);
 
   const pickFolder = async (title: TranslationKey, onPicked: (dir: string) => unknown) => {
     const dir = await api.pickFolder(t(lang, title));

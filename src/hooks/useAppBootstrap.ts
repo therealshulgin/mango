@@ -231,5 +231,24 @@ export function useAppBootstrap({
       unlistenStatus?.();
       unlistenArtwork?.();
     };
-  }, [showToast, runAutoFetchArtwork, updateLib, setScanning]);
+  }, [
+    catalogSeqRef,
+    configLoadedRef,
+    configRef,
+    langRef,
+    progressTargetRef,
+    runAutoFetchArtwork,
+    setCatalogMeta,
+    setCheckingUpdates,
+    setConfig,
+    setConfigLoaded,
+    setLibrary,
+    setProgressEv,
+    setProgressLogs,
+    setRunningIds,
+    setScanning,
+    setUpdates,
+    showToast,
+    updateLib,
+  ]);
 }
