@@ -44,13 +44,6 @@ impl LinuxEngineCommand {
             }
         }
     }
-
-    pub fn display_source(&self) -> String {
-        match self {
-            Self::Binary(path) => path.to_string_lossy().into_owned(),
-            Self::Flatpak { app_id, .. } => format!("flatpak:{app_id}"),
-        }
-    }
 }
 
 /// Official Flathub Flatpak app ID for a console's emulator, if one exists.

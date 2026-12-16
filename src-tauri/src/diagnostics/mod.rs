@@ -15,6 +15,7 @@ use crate::graphics;
 use crate::models::{
     GameEntry, GameLogsResponse, GlobalGraphicsConfig, LogFileInfo, LogLine, SystemDiagnostics,
 };
+#[cfg(windows)]
 use crate::runtimes;
 use chrono::{DateTime, Utc};
 use std::collections::HashSet;
@@ -242,6 +243,8 @@ pub fn read_game_logs(
 /// Builds a clean, anonymized Markdown diagnostic report suitable for bug reports or Discord support.
 pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConfig) -> String {
     let sys = collect_system_diagnostics();
+    // The NVIDIA and AMD libraries a Windows game takes
+    #[cfg(windows)]
     let rt = runtimes::inspect_game_runtimes(game);
     let logs = read_game_logs(game, None, 200);
     let overrides = if game.use_global_graphics {
@@ -323,7 +326,7 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
         let linux_emus: Vec<(&str, &str)> = ["GameCube", "Wii U", "Switch", "Switch 2"]
             .into_iter()
             .filter_map(|console| {
-                let cmd = crate::emulation::linux_engines::resolve_linux_engine_live(
+                let cmd = crate::emulation::linux_engines::detect_linux_engine(
                     console, None, None,
                 )?;
                 let kind = match cmd {

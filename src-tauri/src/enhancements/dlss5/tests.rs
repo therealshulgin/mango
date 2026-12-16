@@ -309,6 +309,8 @@ fn rejects_incomplete_vault_and_honors_existing_vk_layer_path() {
     let _ = fs::remove_dir_all(&root);
 }
 
+// A Windows path: DLSS 5 is for Windows alone
+#[cfg(windows)]
 #[test]
 fn rposition_maps_nested_textures_under_parent_shaders_folder_cleanly() {
     let p = Path::new(r"C:\Games\Shaders\LumeniteFX\Textures\lut.png");

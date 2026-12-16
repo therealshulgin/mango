@@ -536,6 +536,8 @@ mod tests {
         };
         let shown = |path: &str| ensure_allowed_image_path(&state, path).is_ok();
         assert!(shown(&cover) && shown(&icon) && shown(&inside));
+        // Through a folder that is there: Linux, unlike Windows, does not pass a missing one
+        std::fs::create_dir_all(data.join("sub")).unwrap();
         assert!(shown(&text(data.join("sub").join("..").join("cover.png"))), "the same one, written another way");
         assert!(!shown(&other) && !shown(&text(game.join("..").join("other.png"))) && !shown(&text(root.join("gone.png"))));
 

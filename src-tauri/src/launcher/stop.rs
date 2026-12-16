@@ -61,6 +61,9 @@ pub async fn stop_game_process(app: &AppHandle, game_id: &str) -> Result<(), Str
     let Some((pid, elevated, asked)) = target else {
         return Err("NOT_RUNNING".into());
     };
+    // Only Windows starts a game as administrator
+    #[cfg(not(windows))]
+    let _ = elevated;
     if pid == 0 {
         return Err("GAME_STARTING".into());
     }
