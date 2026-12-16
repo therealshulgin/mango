@@ -15,39 +15,36 @@ import { PlatformFilter } from "./components/PlatformFilter";
 import { PrepareWizardModal } from "./components/PrepareWizardModal";
 import { RuntimeModal } from "./components/RuntimeModal";
 import { SetupGuide } from "./components/setup/SetupGuide";
-import {
-  SettingsModal,
-  type SettingsTab,
-  type SettingsWindow,
-} from "./components/SettingsModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { TopBar, type MainTab } from "./components/TopBar";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { UpdatesModal } from "./components/UpdatesModal";
 import { WindowBoundary } from "./components/WindowBoundary";
 import { useAppBootstrap } from "./hooks/useAppBootstrap";
+import { useAppModals } from "./hooks/useAppModals";
 import { useAppNavigation } from "./hooks/useAppNavigation";
 import { useLibraryActions } from "./hooks/useLibraryActions";
+import { useLibrarySelection } from "./hooks/useLibrarySelection";
 import { useMangoUpdate } from "./hooks/useMangoUpdate";
 import { useRuntime } from "./hooks/useRuntime";
 import { useSettingsActions } from "./hooks/useSettingsActions";
 import { useSetup } from "./hooks/useSetup";
 import { useShownGames } from "./hooks/useShownGames";
+import { useToast } from "./hooks/useToast";
 import { useUpdates } from "./hooks/useUpdates";
 import { useWaiting } from "./hooks/useWaiting";
-import { api, isWebUrl, onPickerAwaited } from "./lib/api";
-import { gameKey, groupCatalog, installedGame, recompOf } from "./lib/catalogGroups";
+import { api, isWebUrl } from "./lib/api";
+import { gameKey, installedGame } from "./lib/catalogGroups";
 import { DEFAULT_CONFIG } from "./lib/config";
 import { mergeEmulatorSettings } from "./lib/emulators";
-import { follow } from "./lib/follow";
 import { skipsProjectScreen } from "./lib/direct";
 import { isNintendoPad } from "./lib/gamepad";
 import { countActiveGraphicsOverrides } from "./lib/graphics";
-import { formatBackendError, localizeCatalogItem, resolveLang, t, type Lang } from "./lib/i18n";
+import { formatBackendError, resolveLang, t, type Lang } from "./lib/i18n";
 import { normalizeSortMode, type LibrarySortMode } from "./lib/librarySort";
 import {
   isConsoleShown,
   playHints,
-  recompConsoles,
   type Platform,
   type PlatformFilterValue,
 } from "./lib/platforms";
@@ -88,10 +85,7 @@ export default function App() {
   const [libraryKind, setLibraryKind] = useState<GameKind>("all");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [catalogPlatform, setCatalogPlatform] = useState<PlatformFilterValue>("all");
-  /** Game whose "choose a version" sheet is open (see catalogGroups.gameKey). */
-  const [openGameKey, setOpenGameKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [selectedIdx, setSelectedIdx] = useState(0);
 
   // From the start: the first scan begins as soon as the settings are read
   const [scanning, setScanning] = useState(true);
@@ -101,28 +95,12 @@ export default function App() {
     null
   );
 
-  // Target game IDs (never indices) so concurrent library re-sorts cannot retarget an open drawer/modal
-  const [detailGameId, setDetailGameId] = useState<string | null>(null);
-  const [artworkGameId, setArtworkGameId] = useState<string | null>(null);
-  const [prepareGameId, setPrepareGameId] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
-  const [settingsEmulatorPlatform, setSettingsEmulatorPlatform] = useState<
-    Platform | undefined
-  >(undefined);
-  const settingsRef = useRef<SettingsWindow | null>(null);
-  const closeSettings = useCallback(() => settingsRef.current?.close(), []);
-  const [addOpen, setAddOpen] = useState(false);
-
   const [progressEv, setProgressEv] = useState<ProgressEvent | null>(null);
   const [progressLogs, setProgressLogs] = useState<string[]>([]);
-  const [toast, setToast] = useState<string | null>(null);
 
   const carouselRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const catalogContainerRef = useRef<HTMLDivElement | null>(null);
-  const tileRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const toastTimerRef = useRef<number | null>(null);
   const opLockRef = useRef<string | null>(null);
   const progressTargetRef = useRef<string | null>(null);
   const launchingRef = useRef<Set<string>>(new Set());
@@ -132,124 +110,47 @@ export default function App() {
   const langRef = useRef<Lang>(lang);
   langRef.current = lang;
 
-  const detailGame = useMemo(
-    () => (detailGameId ? library.find((g) => g.id === detailGameId) ?? null : null),
-    [library, detailGameId]
-  );
-  /** An emulated game's recomp, when the recomps of its console are on: installed, it shows. */
-  const detailRecomp = useMemo(
-    () =>
-      detailGame && recompConsoles(config).includes(detailGame.platform)
-        ? recompOf(detailGame, catalog)
-        : undefined,
-    [detailGame, catalog, config]
-  );
-  const artworkGame = useMemo(
-    () => (artworkGameId ? library.find((g) => g.id === artworkGameId) ?? null : null),
-    [library, artworkGameId]
-  );
-  const prepareGame = useMemo(
-    () => (prepareGameId ? library.find((g) => g.id === prepareGameId) ?? null : null),
-    [library, prepareGameId]
-  );
+  const { toast, showToast } = useToast(lang);
 
-  /** A Wii U project downloads a compiler and builds the game: its wizard says so before. */
-  const prepareNote = useMemo(() => {
-    const repo = prepareGame?.platform === "Wii U" ? prepareGame.repo?.toLowerCase() : undefined;
-    const item = repo ? catalog.find((entry) => entry.repo.toLowerCase() === repo) : undefined;
-    return item ? localizeCatalogItem(lang, item).description : undefined;
-  }, [prepareGame, catalog, lang]);
-
-  // Close game-targeted modals if the entry disappears from the library
-  useEffect(() => {
-    if (detailGameId && !detailGame) setDetailGameId(null);
-    if (artworkGameId && !artworkGame) setArtworkGameId(null);
-    if (prepareGameId && !prepareGame) setPrepareGameId(null);
-  }, [
-    detailGameId,
+  const {
+    setDetailGameId,
     detailGame,
-    artworkGameId,
+    detailRecomp,
+    setArtworkGameId,
     artworkGame,
-    prepareGameId,
+    setPrepareGameId,
     prepareGame,
-  ]);
+    prepareNote,
+    setOpenGameKey,
+    openGroup,
+    setSettingsOpen,
+    settingsShown,
+    settingsTab,
+    setSettingsTab,
+    settingsEmulatorPlatform,
+    setSettingsEmulatorPlatform,
+    settingsRef,
+    closeSettings,
+    addOpen,
+    setAddOpen,
+  } = useAppModals({
+    library,
+    catalog,
+    catalogStatus,
+    config,
+    configLoaded,
+    lang,
+  });
 
   useEffect(() => {
     const launchTimers = launchTimersRef.current;
     return () => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-      }
       for (const id of launchTimers) {
         window.clearTimeout(id);
       }
       launchTimers.clear();
     };
   }, []);
-
-  // The game the player is on, kept when the library changes around it: a scan or an install may
-  // end while they choose one, and A would start another
-  const focusedIdRef = useRef<string | null>(null);
-  const keepFocusRef = useRef<string | null>(null);
-
-  const updateLib = useCallback((next: SetStateAction<GameEntry[]>) => {
-    keepFocusRef.current = focusedIdRef.current;
-    setLibrary(next);
-    setLibraryVersion((v) => v + 1);
-  }, []);
-
-  const showToast = useCallback((msg: string) => {
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    setToast(msg);
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-      toastTimerRef.current = null;
-    }, 3600);
-  }, []);
-
-  useEffect(() => {
-    onPickerAwaited(() => showToast(t(lang, "toast.pickerAwaited")));
-  }, [lang, showToast]);
-
-  const runAutoFetchArtwork = useCallback(
-    async (
-      force: boolean,
-      activeLang: Lang,
-      silentIfZero = false,
-      provider: "auto" | "nintendo" | "steamgriddb" = "auto"
-    ) => {
-      setFetchingArtwork(true);
-      if (!silentIfZero) {
-        showToast(t(activeLang, "toast.fetchingArtwork"));
-      }
-      try {
-        const res = await api.autoFetchMissingArtwork(force, provider);
-        updateLib(res.library);
-        if (res.updated_count > 0) {
-          showToast(
-            t(activeLang, "toast.artworkFetchedCount", {
-              count: res.updated_count,
-            })
-          );
-        } else if (!silentIfZero) {
-          if (res.failed.length > 0) {
-            showToast(t(activeLang, "toast.artworkNoneFound"));
-          } else {
-            showToast(t(activeLang, "toast.artworkAlreadyComplete"));
-          }
-        }
-      } catch (e) {
-        if (!silentIfZero) {
-          showToast(formatBackendError(activeLang, e));
-        }
-      } finally {
-        setFetchingArtwork(false);
-      }
-    },
-    [showToast, updateLib]
-  );
 
   // Apply dark / light Switch 2 theme attribute, document language + sync sounds
   useEffect(() => {
@@ -289,6 +190,65 @@ export default function App() {
     catalogPlatform,
     setCatalogPlatform,
   });
+
+  const {
+    selectedIdx,
+    setSelectedIdx,
+    tileRefs,
+    focusedGame,
+    rememberFocus,
+  } = useLibrarySelection({
+    visibleGames,
+    activeTab,
+    viewMode: config.view_mode,
+  });
+
+  const updateLib = useCallback(
+    (next: SetStateAction<GameEntry[]>) => {
+      rememberFocus();
+      setLibrary(next);
+      setLibraryVersion((v) => v + 1);
+    },
+    [rememberFocus]
+  );
+
+  const runAutoFetchArtwork = useCallback(
+    async (
+      force: boolean,
+      activeLang: Lang,
+      silentIfZero = false,
+      provider: "auto" | "nintendo" | "steamgriddb" = "auto"
+    ) => {
+      setFetchingArtwork(true);
+      if (!silentIfZero) {
+        showToast(t(activeLang, "toast.fetchingArtwork"));
+      }
+      try {
+        const res = await api.autoFetchMissingArtwork(force, provider);
+        updateLib(res.library);
+        if (res.updated_count > 0) {
+          showToast(
+            t(activeLang, "toast.artworkFetchedCount", {
+              count: res.updated_count,
+            })
+          );
+        } else if (!silentIfZero) {
+          if (res.failed.length > 0) {
+            showToast(t(activeLang, "toast.artworkNoneFound"));
+          } else {
+            showToast(t(activeLang, "toast.artworkAlreadyComplete"));
+          }
+        }
+      } catch (e) {
+        if (!silentIfZero) {
+          showToast(formatBackendError(activeLang, e));
+        }
+      } finally {
+        setFetchingArtwork(false);
+      }
+    },
+    [showToast, updateLib]
+  );
 
   const {
     updates,
@@ -334,36 +294,6 @@ export default function App() {
       ),
     [library]
   );
-
-  const openGroup = useMemo(() => {
-    if (!openGameKey) return null;
-    const items = catalog.filter((item) => gameKey(item) === openGameKey);
-    return items.length > 0 ? groupCatalog(items, catalogStatus)[0] : null;
-  }, [openGameKey, catalog, catalogStatus]);
-
-  useEffect(() => {
-    const kept = visibleGames.findIndex((g) => g.id === keepFocusRef.current);
-    keepFocusRef.current = null;
-    if (kept >= 0) setSelectedIdx(kept);
-  }, [visibleGames]);
-
-  // Clamp selectedIdx when list changes
-  useEffect(() => {
-    tileRefs.current.length = visibleGames.length;
-    if (selectedIdx >= visibleGames.length && visibleGames.length > 0) {
-      setSelectedIdx(visibleGames.length - 1);
-    }
-  }, [visibleGames.length, selectedIdx]);
-
-  const focusedGame = visibleGames[selectedIdx] ?? null;
-  focusedIdRef.current = focusedGame?.id ?? null;
-
-  // The page follows the focused tile, kept in the middle of the carousel
-  useEffect(() => {
-    if (activeTab !== "library") return;
-    const node = tileRefs.current[selectedIdx];
-    if (node) follow(node, config.view_mode === "carousel");
-  }, [selectedIdx, activeTab, config.view_mode]);
 
   const { runtimeEngine, askForRuntime, closeRuntime, installRuntime } = useRuntime(lang, showToast);
 
@@ -440,9 +370,6 @@ export default function App() {
     setActiveTab,
   });
 
-  // Opened before the settings are read, or when they cannot be: there is no window yet, and
-  // nothing for the keyboard and the controller to be held by
-  const settingsShown = settingsOpen && configLoaded;
   const anyModalOpen =
     setup.open ||
     Boolean(runtimeEngine) ||
@@ -474,7 +401,7 @@ export default function App() {
       setSelectedIdx(0);
       void persistConfig({ ...configRef.current, library_sort: mode });
     },
-    [persistConfig]
+    [persistConfig, setSelectedIdx]
   );
 
   const { padName, onPageControls } = useAppNavigation({

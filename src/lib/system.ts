@@ -2,7 +2,8 @@
  * Mango on Linux: no DLL to deploy, no SNES engine, disks known by the folder they are mounted on,
  * programs without an extension.
  */
-export const LINUX = /linux/i.test(navigator.userAgent);
+export const LINUX =
+  typeof navigator !== "undefined" && /linux/i.test(navigator.userAgent ?? "");
 
 /** A folder as this system writes one, for the examples. */
 export const exampleFolder = (name: string): string => (LINUX ? `~/${name}` : `D:\\${name.replace(/\//g, "\\")}`);
