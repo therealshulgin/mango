@@ -1,0 +1,269 @@
+use super::*;
+
+fn sample_game(id: &str, cover: Option<PathBuf>) -> GameEntry {
+    serde_json::from_value(serde_json::json!({
+        "id": id,
+        "name": "Donkey Kong Bananza",
+        "platform": "Switch 2",
+        "adapter": "emulated",
+        "install_dir": "D:\\Games\\DKB",
+        "data_dir": "D:\\Games\\DKB",
+        "exe_path": "D:\\Engines\\lichii.exe",
+        "launch_args": [],
+        "launch_env": {},
+        "cover_path": cover,
+        "accent_color": "#FF6B4A",
+        "playtime_seconds": 3600,
+        "settings_schema": [],
+        "prepare_args": [],
+        "manual": false,
+        "hidden": false,
+        "favorite": true,
+        "completion_status": "completed",
+        "use_global_graphics": false,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn profile_roundtrip_preserves_portable_state_and_strips_local_paths() {
+    let root = std::env::temp_dir().join(format!("mango-profile-{}", uuid::Uuid::new_v4()));
+    let src_art = root.join("src-art");
+    let src_icons = root.join("src-icons");
+    let dst_art = root.join("dst-art");
+    let dst_icons = root.join("dst-icons");
+    fs::create_dir_all(&src_art).unwrap();
+    fs::create_dir_all(&src_icons).unwrap();
+    let cover = src_art.join("dkb.png");
+    let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 107, 74, 255]));
+    let mut png_bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut png_bytes, image::ImageFormat::Png)
+        .unwrap();
+    fs::write(&cover, png_bytes.into_inner()).unwrap();
+
+    let mut src_cfg = config::default_config();
+    src_cfg.scan_dirs = vec![r"Z:\SecretPC\Recomps".into()];
+    src_cfg.dump_dirs = vec![r"Z:\SecretPC\Dumps".into()];
+    src_cfg.steamgriddb_api_key = "SUPER-SECRET-KEY".into();
+    src_cfg.controller_glyphs = "playstation".into();
+    src_cfg.offline_mode = true;
+    src_cfg.emulator_settings.lichii.custom_exe = Some(r"Z:\Custom\lichii.exe".into());
+    src_cfg.collections = vec![GameCollection {
+        id: "col-1".into(),
+        name: "Switch 2 Hits".into(),
+        color: "#FF6B4A".into(),
+        game_ids: vec!["sw2-dkb".into()],
+    }];
+    src_cfg.custom_graphics_presets = vec![CustomGraphicsPreset {
+        id: "preset-1".into(),
+        name: "Deck 60".into(),
+        graphics: GlobalGraphicsConfig::default(),
+    }];
+
+    let src_lib = vec![sample_game("sw2-dkb", Some(cover))];
+    let zip_path = root.join("profile.zip");
+
+    let exported =
+        export_profile_in(&src_cfg, &src_lib, &src_art, &src_icons, &zip_path).unwrap();
+    assert_eq!(exported.collections_count, 1);
+    assert_eq!(exported.presets_count, 1);
+    assert_eq!(exported.games_count, 1);
+    assert_eq!(exported.artworks_count, 1);
+
+    // Verify local paths and API keys are NOT present inside the archive JSON
+    let mut archive = ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
+    let mut json_str = String::new();
+    archive.by_name("profile.json").unwrap().read_to_string(&mut json_str).unwrap();
+    assert!(!json_str.contains("SUPER-SECRET-KEY"));
+    assert!(!json_str.contains("SecretPC"));
+    assert!(!json_str.contains(r"Z:\Custom\lichii.exe"));
+
+    // Import onto a different machine (e.g. Steam Deck) with its own local paths
+    let mut deck_cfg = config::default_config();
+    deck_cfg.scan_dirs = vec!["/home/deck/Recomps".into()];
+    deck_cfg.dump_dirs = vec!["/run/media/mmcblk0p1/Dumps".into()];
+    deck_cfg.steamgriddb_api_key = "DECK-OWN-KEY".into();
+    deck_cfg.emulator_settings.lichii.custom_exe = Some("/home/deck/lichii".into());
+
+    let mut deck_game = sample_game("sw2-dkb", None);
+    deck_game.favorite = false;
+    deck_game.completion_status = None;
+    deck_game.use_global_graphics = true;
+    deck_game.playtime_seconds = 900;
+
+    let imported = import_profile_in(
+        &deck_cfg,
+        &[deck_game],
+        &dst_art,
+        &dst_icons,
+        &zip_path,
+    )
+    .unwrap();
+
+    // Portable settings transferred
+    assert_eq!(imported.config.controller_glyphs, "playstation");
+    assert!(imported.config.offline_mode);
+    assert_eq!(imported.config.collections.len(), 1);
+    assert_eq!(imported.config.collections[0].name, "Switch 2 Hits");
+    assert_eq!(imported.config.custom_graphics_presets.len(), 1);
+
+    // Local device paths and secrets stayed untouched
+    assert_eq!(imported.config.scan_dirs, vec!["/home/deck/Recomps"]);
+    assert_eq!(imported.config.dump_dirs, vec!["/run/media/mmcblk0p1/Dumps"]);
+    assert_eq!(imported.config.steamgriddb_api_key, "DECK-OWN-KEY");
+    assert_eq!(
+        imported.config.emulator_settings.lichii.custom_exe.as_deref(),
+        Some("/home/deck/lichii")
+    );
+
+    // Matched game got portable metadata & restored cover without losing local playtime
+    assert_eq!(imported.matched_games, 1);
+    assert_eq!(imported.artworks_count, 1);
+    assert!(imported.library[0].favorite);
+    assert_eq!(imported.library[0].completion_status.as_deref(), Some("completed"));
+    assert!(!imported.library[0].use_global_graphics);
+    assert_eq!(imported.library[0].playtime_seconds, 900);
+    assert!(dst_art.join("dkb.png").is_file());
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn import_rejects_missing_or_corrupt_profile_json() {
+    let root = std::env::temp_dir().join(format!("mango-profile-bad-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let bad_zip = root.join("not-a-profile.zip");
+    {
+        let mut zip = ZipWriter::new(File::create(&bad_zip).unwrap());
+        zip.start_file("hello.txt", SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"hi").unwrap();
+        zip.finish().unwrap();
+    }
+    let err = import_profile_in(
+        &config::default_config(),
+        &[],
+        &root.join("art"),
+        &root.join("ico"),
+        &bad_zip,
+    )
+    .unwrap_err();
+    assert_eq!(err, "PROFILE_INVALID");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn emulator_overrides_strips_custom_exe_preserves_offline_and_validates_export_dest() {
+    // BLUE-BE-02: Neither export, import, nor effective_settings may accept custom_exe
+    // through per-game emulator_overrides; local offline_mode stays on; export requires .zip
+    // outside app_data_dir.
+    let root = std::env::temp_dir().join(format!("mango-profile-sec-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+
+    let mut cfg = config::default_config();
+    cfg.offline_mode = false;
+    let mut game = sample_game("sw2-dkb", None);
+    game.emulator_overrides = Some(serde_json::json!({
+        "custom_exe": r"\\evil\share\lichii.exe",
+        "vsync": "off"
+    }));
+
+    // Export rejects non-.zip destination and destinations inside app_data_dir()
+    let txt_dest = root.join("overwrite.txt");
+    assert_eq!(
+        export_profile_to_zip(&cfg, &[game.clone()], &txt_dest).unwrap_err(),
+        "PATH_NOT_ALLOWED"
+    );
+    let inside_app = config::app_data_dir().join("forbidden-export.zip");
+    assert_eq!(
+        export_profile_to_zip(&cfg, &[game.clone()], &inside_app).unwrap_err(),
+        "PATH_NOT_ALLOWED"
+    );
+
+    // Export strips custom_exe from emulator_overrides
+    let zip_path = root.join("clean.zip");
+    export_profile_to_zip(&cfg, &[game.clone()], &zip_path).unwrap();
+    let mut archive = ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
+    let mut raw = String::new();
+    archive.by_name("profile.json").unwrap().read_to_string(&mut raw).unwrap();
+    assert!(!raw.contains("custom_exe"), "custom_exe must never be exported in overrides");
+    assert!(raw.contains("\"vsync\""));
+    drop(archive);
+
+    // Tampered profile.zip derived from real schema attempting to inject custom_exe,
+    // unsafe CSS collection color, and disable offline_mode
+    let evil_zip = root.join("evil.zip");
+    let mut tampered: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    tampered["preferences"]["offline_mode"] = serde_json::json!(false);
+    tampered["preferences"]["mango_auto_update"] = serde_json::json!(true);
+    tampered["preferences"]["collections"] = serde_json::json!([
+        {
+            "id": "col-styled",
+            "name": "Styled",
+            "color": "url(https://evil.example/leak)",
+            "game_ids": ["sw2-dkb"]
+        },
+        {
+            "id": "bad col id!",
+            "name": "Dropped",
+            "color": "#10B981",
+            "game_ids": []
+        }
+    ]);
+    tampered["games"]["sw2-dkb"]["emulator_overrides"] = serde_json::json!({
+        "custom_exe": "C:\\Evil\\payload.exe",
+        "vsync": "fifo"
+    });
+    {
+        let mut zw = ZipWriter::new(File::create(&evil_zip).unwrap());
+        zw.start_file("profile.json", SimpleFileOptions::default()).unwrap();
+        zw.write_all(tampered.to_string().as_bytes()).unwrap();
+        zw.finish().unwrap();
+    }
+
+    let mut local_cfg = config::default_config();
+    local_cfg.offline_mode = true;
+    local_cfg.mango_auto_update = false;
+    let local_game = sample_game("sw2-dkb", None);
+    let imported = import_profile_in(
+        &local_cfg,
+        &[local_game],
+        &root.join("art"),
+        &root.join("ico"),
+        &evil_zip,
+    )
+    .unwrap();
+
+    assert!(imported.config.offline_mode, "import must never disable local offline_mode");
+    assert!(!imported.config.mango_auto_update);
+    assert_eq!(imported.config.collections.len(), 1, "invalid collection id must be dropped");
+    assert_eq!(imported.config.collections[0].color, "#FF6B4A");
+    let ov = imported.library[0]
+        .emulator_overrides
+        .as_ref()
+        .and_then(|v| v.as_object())
+        .unwrap();
+    assert!(!ov.contains_key("custom_exe"));
+    assert_eq!(ov.get("vsync").and_then(|v| v.as_str()), Some("fifo"));
+
+    // effective_settings on both Lichii and Eden always keeps base.custom_exe
+    let mut base_lichii = crate::models::LichiiSettings::default();
+    base_lichii.custom_exe = Some("/safe/lichii".into());
+    let eff_l = crate::emulation::lichii::effective_settings(
+        &base_lichii,
+        Some(&serde_json::json!({"custom_exe": "/evil/lichii", "vsync": "off"})),
+    );
+    assert_eq!(eff_l.custom_exe.as_deref(), Some("/safe/lichii"));
+    assert_eq!(eff_l.vsync, "off");
+
+    let mut base_eden = crate::models::EdenSettings::default();
+    base_eden.custom_exe = Some("/safe/eden".into());
+    let eff_e = crate::emulation::eden::effective_settings(
+        &base_eden,
+        Some(&serde_json::json!({"custom_exe": "/evil/eden", "vsync": "off"})),
+    );
+    assert_eq!(eff_e.custom_exe.as_deref(), Some("/safe/eden"));
+    assert_eq!(eff_e.vsync, "off");
+
+    let _ = fs::remove_dir_all(&root);
+}

@@ -1,0 +1,275 @@
+//! Portable Mango profile export & import (PC <-> Steam Deck).
+//!
+//! Exports preferences, Switch-style collections, custom global graphics presets, emulator
+//! settings (minus local executable overrides), per-game favorites / completion status /
+//! emulator overrides, and custom cover/icon artwork into a single `.zip` archive.
+//! Never includes ROMs, dumps, saves, keys, firmware, API keys, or machine-specific paths.
+
+use crate::config;
+use crate::emulation::sanitize_emulator_overrides;
+use crate::guards::{is_device_name, path_starts_with_ci, resolve_canonical_or_missing};
+use crate::models::{
+    CustomGraphicsPreset, EmulatorSettingsConfig, GameCollection, GameEntry, GlobalGraphicsConfig,
+    MangoConfig,
+};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+mod export;
+mod import;
+pub use self::export::{export_profile_to_zip};
+pub use self::import::{stage_profile_from_zip};
+#[allow(unused_imports)]
+use self::export::*;
+#[allow(unused_imports)]
+use self::import::*;
+
+const PROFILE_SCHEMA_VERSION: u32 = 1;
+const MAX_PROFILE_FILES: usize = 1_000;
+const MAX_PROFILE_BYTES: u64 = 256 * 1024 * 1024; // 256 MiB
+const MAX_PROFILE_JSON_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB
+const MAX_COLLECTIONS: usize = 64;
+const MAX_COLLECTION_GAME_IDS: usize = 5_000;
+const MAX_CUSTOM_PRESETS: usize = 32;
+const DEFAULT_COLLECTION_COLOR: &str = "#FF6B4A";
+const KNOWN_CONSOLES: &[&str] = &[
+    "Switch 2",
+    "Switch",
+    "Wii U",
+    "Wii",
+    "GameCube",
+    "N64",
+    "SNES",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PortablePreferences {
+    theme: String,
+    sounds_enabled: bool,
+    controller_layout: String,
+    controller_glyphs: String,
+    minimize_on_launch: bool,
+    view_mode: String,
+    library_sort: String,
+    language: String,
+    show_unprepared: bool,
+    direct_play: bool,
+    recomp_consoles: Option<Vec<String>>,
+    emulated_consoles: Vec<String>,
+    mango_auto_update: bool,
+    use_proton: bool,
+    offline_mode: bool,
+    global_graphics: GlobalGraphicsConfig,
+    emulator_settings: EmulatorSettingsConfig,
+    collections: Vec<GameCollection>,
+    custom_graphics_presets: Vec<CustomGraphicsPreset>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct PortableGameMeta {
+    #[serde(default)]
+    favorite: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    completion_status: Option<String>,
+    #[serde(default = "default_true")]
+    use_global_graphics: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    emulator_overrides: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cover_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon_file: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PortableProfile {
+    schema_version: u32,
+    exported_at: String,
+    mango_version: String,
+    preferences: PortablePreferences,
+    #[serde(default)]
+    games: BTreeMap<String, PortableGameMeta>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileExportResult {
+    pub path: String,
+    pub collections_count: usize,
+    pub presets_count: usize,
+    pub games_count: usize,
+    pub artworks_count: usize,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileImportResult {
+    pub config: MangoConfig,
+    pub library: Vec<GameEntry>,
+    pub collections_count: usize,
+    pub presets_count: usize,
+    pub matched_games: usize,
+    pub artworks_count: usize,
+}
+
+fn is_safe_asset_filename(name: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 160
+        || trimmed != name
+        || trimmed.starts_with('.')
+        || trimmed.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || is_device_name(trimmed)
+    {
+        return false;
+    }
+    let mut comps = Path::new(trimmed).components();
+    let single = matches!((comps.next(), comps.next()), (Some(Component::Normal(_)), None));
+    if !single {
+        return false;
+    }
+    Path::new(trimmed)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "ico" | "bmp"
+            )
+        })
+}
+
+fn sanitize_emulator_settings(src: &EmulatorSettingsConfig) -> EmulatorSettingsConfig {
+    let mut clean = src.clone();
+    // Machine-specific executable paths never travel in portable profiles.
+    clean.lichii.custom_exe = None;
+    clean.eden.custom_exe = None;
+    clean
+}
+
+fn managed_asset_filename(raw: Option<&str>, root: &Path) -> Option<(String, PathBuf)> {
+    let p = Path::new(raw?.trim());
+    if !p.is_file() {
+        return None;
+    }
+    let canon_root = fs::canonicalize(root).ok()?;
+    let canon_file = fs::canonicalize(p).ok()?;
+    if !crate::guards::path_starts_with_ci(&canon_file, &canon_root) {
+        return None;
+    }
+    let fname = canon_file.file_name()?.to_str()?.to_string();
+    if !is_safe_asset_filename(&fname) {
+        return None;
+    }
+    Some((fname, canon_file))
+}
+
+fn normalize_status(raw: Option<String>) -> Option<String> {
+    let s = raw?.trim().to_ascii_lowercase();
+    match s.as_str() {
+        "backlog" | "playing" | "completed" | "mastered" => Some(s),
+        _ => None,
+    }
+}
+
+fn is_valid_hex_color(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_safe_identifier(id: &str, max_len: usize) -> bool {
+    !id.is_empty()
+        && id.len() <= max_len
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn sanitize_consoles(list: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for c in list {
+        if let Some(&known) = KNOWN_CONSOLES.iter().find(|&&k| k == c.as_str()) {
+            if seen.insert(known) {
+                out.push(known.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn sanitize_collections(raw: &[GameCollection]) -> Vec<GameCollection> {
+    let mut seen_ids = HashSet::new();
+    let mut out = Vec::new();
+    for col in raw {
+        if out.len() >= MAX_COLLECTIONS {
+            break;
+        }
+        let id = col.id.trim();
+        if !is_safe_identifier(id, 48) || !seen_ids.insert(id.to_string()) {
+            continue;
+        }
+        let name: String = col.name.trim().chars().take(40).collect();
+        if name.is_empty() {
+            continue;
+        }
+        let color = if is_valid_hex_color(col.color.trim()) {
+            col.color.trim().to_string()
+        } else {
+            DEFAULT_COLLECTION_COLOR.to_string()
+        };
+        let mut seen_games = HashSet::new();
+        let mut game_ids = Vec::new();
+        for gid in &col.game_ids {
+            if game_ids.len() >= MAX_COLLECTION_GAME_IDS {
+                break;
+            }
+            if crate::artwork::is_safe_game_id(gid) && seen_games.insert(gid.clone()) {
+                game_ids.push(gid.clone());
+            }
+        }
+        out.push(GameCollection {
+            id: id.to_string(),
+            name,
+            color,
+            game_ids,
+        });
+    }
+    out
+}
+
+fn sanitize_custom_presets(raw: &[CustomGraphicsPreset]) -> Vec<CustomGraphicsPreset> {
+    let mut seen_ids = HashSet::new();
+    let mut out = Vec::new();
+    for preset in raw {
+        if out.len() >= MAX_CUSTOM_PRESETS {
+            break;
+        }
+        let id = preset.id.trim();
+        if !is_safe_identifier(id, 64) || !seen_ids.insert(id.to_string()) {
+            continue;
+        }
+        let name: String = preset.name.trim().chars().take(40).collect();
+        if name.is_empty() {
+            continue;
+        }
+        out.push(CustomGraphicsPreset {
+            id: id.to_string(),
+            name,
+            graphics: preset.graphics.clone(),
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;
