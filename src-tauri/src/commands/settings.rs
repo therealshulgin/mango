@@ -3,10 +3,10 @@
 use crate::guards::*;
 use crate::launcher::AppState;
 use crate::models::{
-    ApplyGraphicsResult, DllInfo, GameEntry, GameGraphicsPreview, GlobalGraphicsConfig,
-    RuntimeDeployResult, RuntimeOverview,
+    ApplyGraphicsResult, DllInfo, Dlss5ImportResult, Dlss5Status, GameEntry, GameGraphicsPreview,
+    GlobalGraphicsConfig, RuntimeDeployResult, RuntimeOverview,
 };
-use crate::{config, graphics, ini_editor, runtimes};
+use crate::{config, enhancements, graphics, ini_editor, runtimes};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use tauri::State;
@@ -101,6 +101,46 @@ pub async fn deploy_runtimes_all(
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn inspect_dlss5() -> Result<Dlss5Status, String> {
+    tokio::task::spawn_blocking(enhancements::dlss5::inspect_status)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn import_dlss5_path(path: String) -> Result<Dlss5ImportResult, String> {
+    if crate::emulation::switch_ini::is_unc_path(Path::new(&path)) {
+        return Err("PATH_NOT_ALLOWED".into());
+    }
+    let _engine = crate::emulation::ENGINE_LOCK.lock().await;
+    tokio::task::spawn_blocking(move || enhancements::dlss5::import_from_path(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn download_dlss5_open_source() -> Result<Dlss5ImportResult, String> {
+    enhancements::dlss5::download_open_source_components().await
+}
+
+#[tauri::command]
+pub async fn clear_dlss5_vault(state: State<'_, AppState>) -> Result<Dlss5Status, String> {
+    let emu_running = {
+        let running = lock_recover(&state.running);
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .any(|g| crate::emulation::library::is_emulated(g) && running.contains_key(&g.id))
+    };
+    if emu_running {
+        return Err("GAME_RUNNING".into());
+    }
+    let _engine = crate::emulation::ENGINE_LOCK.lock().await;
+    tokio::task::spawn_blocking(enhancements::dlss5::clear_vault)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

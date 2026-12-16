@@ -212,6 +212,14 @@ pub(crate) fn is_safe_game_env_key(key: &str) -> bool {
         "appimage",
         "xdg_",
         "mango_",
+        "vk_layer_",
+        "vk_add_",
+        "vk_implicit_",
+        "vk_instance_",
+        "vk_loader_",
+        "vk_icd_",
+        "vk_driver_",
+        "disable_vk_layer_",
     ];
     !PREFIX_BLOCK.iter().any(|p| low.starts_with(p))
 }

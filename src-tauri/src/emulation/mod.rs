@@ -686,16 +686,23 @@ fn screen_of(app: &AppHandle) -> Screen {
     }
 }
 
+/// Prepared emulator launch bundle ready for `launcher::launch_game_process`.
+pub struct PreparedEmulation {
+    pub game: GameEntry,
+    pub restore_switch_addons: Option<SwitchSessionRestore>,
+    pub trusted_env: std::collections::HashMap<String, String>,
+    pub restore_dlss5: Option<crate::enhancements::Dlss5SessionRestore>,
+}
+
 /// Gets an emulated game ready: engine installed, controllers given to the players, settings
-/// written. Returns the entry with the program and arguments to start, plus an optional
-/// temporary Switch session restore snapshot when launching without mods or with a docked override.
+/// written, and optional Vulkan DLSS 5 enhancement staged cleanly for this session.
 pub async fn prepare_launch(
     app: &AppHandle,
     mut game: GameEntry,
     config: &MangoConfig,
     other_emulated_running: bool,
     session: &crate::models::LaunchSessionOptions,
-) -> Result<(GameEntry, Option<SwitchSessionRestore>), String> {
+) -> Result<PreparedEmulation, String> {
     if !crate::artwork::is_safe_game_id(&game.id) {
         return Err("INVALID_GAME_ID".into());
     }
@@ -730,18 +737,25 @@ pub async fn prepare_launch(
     let overrides = game.emulator_overrides.clone();
     if game.platform == library::SNES.platform {
         let ares_cfg = ares::effective_settings(&config.emulator_settings.ares, overrides.as_ref());
-        return Ok((prepare_snes(app, game, &rom.path, &ares_cfg, &display).await?, None));
+        let prepared = prepare_snes(app, game, &rom.path, &ares_cfg, &display).await?;
+        return Ok(PreparedEmulation {
+            game: prepared,
+            restore_switch_addons: None,
+            trusted_env: std::collections::HashMap::new(),
+            restore_dlss5: None,
+        });
     }
     let language = match graphics.game_language.as_str() {
         "game" => &config.language,
         chosen => chosen,
     };
-    if game.platform == library::GAMECUBE.platform || game.platform == library::WII.platform {
-        let dolphin_cfg =
-            dolphin::effective_settings(&config.emulator_settings.dolphin, overrides.as_ref());
-        let is_wii = game.platform == library::WII.platform;
-        return Ok((
-            prepare_dolphin(
+
+    let (prepared_game, restore_switch_addons, dlss5_plan) =
+        if game.platform == library::GAMECUBE.platform || game.platform == library::WII.platform {
+            let dolphin_cfg =
+                dolphin::effective_settings(&config.emulator_settings.dolphin, overrides.as_ref());
+            let is_wii = game.platform == library::WII.platform;
+            let g = prepare_dolphin(
                 app,
                 game,
                 &rom,
@@ -753,77 +767,107 @@ pub async fn prepare_launch(
                 is_wii,
                 session.disc_index,
             )
-            .await?,
-            None,
-        ));
-    }
-    if game.platform == library::WIIU.platform {
-        let cemu_cfg = cemu::effective_settings(&config.emulator_settings.cemu, overrides.as_ref());
-        return Ok((
-            prepare_wiiu(app, game, &rom, &display, &screen, language, &cemu_cfg, graphics).await?,
-            None,
-        ));
-    }
-    if game.platform == library::SWITCH.platform {
-        let mut eden_cfg = eden::effective_settings(&config.emulator_settings.eden, overrides.as_ref());
-        let restore_docked = session
-            .switch_docked
-            .is_some()
-            .then(|| if eden_cfg.docked_mode { "true".into() } else { "false".into() });
-        if let Some(docked) = session.switch_docked {
-            eden_cfg.docked_mode = docked;
+            .await?;
+            (g, None, ("dolphin", dolphin_cfg.dlss5, dolphin_cfg.backend == "vulkan"))
+        } else if game.platform == library::WIIU.platform {
+            let cemu_cfg = cemu::effective_settings(&config.emulator_settings.cemu, overrides.as_ref());
+            let g = prepare_wiiu(app, game, &rom, &display, &screen, language, &cemu_cfg, graphics).await?;
+            (g, None, ("cemu", cemu_cfg.dlss5, cemu_cfg.graphics_api == "vulkan"))
+        } else if game.platform == library::SWITCH.platform {
+            let mut eden_cfg = eden::effective_settings(&config.emulator_settings.eden, overrides.as_ref());
+            let restore_docked = session
+                .switch_docked
+                .is_some()
+                .then(|| if eden_cfg.docked_mode { "true".into() } else { "false".into() });
+            if let Some(docked) = session.switch_docked {
+                eden_cfg.docked_mode = docked;
+            }
+            let (g, restore) = prepare_switch(
+                app,
+                game,
+                &rom,
+                config,
+                &eden_cfg,
+                graphics,
+                session.disable_mods,
+                restore_docked,
+            )
+            .await?;
+            (g, restore, ("eden", eden_cfg.dlss5, eden_cfg.backend == "vulkan"))
+        } else if game.platform == library::SWITCH2.platform {
+            let mut lichii_cfg =
+                lichii::effective_settings(&config.emulator_settings.lichii, overrides.as_ref());
+            let restore_docked = session
+                .switch_docked
+                .is_some()
+                .then(|| if lichii_cfg.docked_mode { "true".into() } else { "false".into() });
+            if let Some(docked) = session.switch_docked {
+                lichii_cfg.docked_mode = docked;
+            }
+            let (g, restore) = prepare_switch2(
+                app,
+                game,
+                &rom,
+                config,
+                &lichii_cfg,
+                graphics,
+                session.disable_mods,
+                restore_docked,
+            )
+            .await?;
+            (g, restore, ("lichii", lichii_cfg.dlss5, true))
+        } else {
+            let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+
+            // The controllers plugged in now go to players 1 to 4
+            let controllers = gopher64::list_controllers(&exe).await?;
+            let plan = gopher64::port_plan(&controllers);
+            for &(number, port) in &plan {
+                gopher64::assign_controller(&exe, number, port).await?;
+            }
+
+            let g64_cfg = gopher64::effective_settings(&config.emulator_settings.gopher64, overrides.as_ref());
+            let settings = gopher64::resolve(&g64_cfg, &display, plan.len());
+            write_engine_config(&engine::config_path(pin), &settings)?;
+
+            game.exe_path = exe.to_string_lossy().into_owned();
+            game.launch_args = gopher64::launch_args(&rom.path, settings.fullscreen);
+            game.launch_env.clear();
+            (game, None, ("gopher64", g64_cfg.dlss5, true))
+        };
+
+    let (engine_id, dlss5_on, is_vulkan) = dlss5_plan;
+    let exe_buf = std::path::PathBuf::from(&prepared_game.exe_path);
+    let dlss5_res = tokio::task::spawn_blocking(move || {
+        crate::enhancements::dlss5::prepare_for_launch(engine_id, &exe_buf, dlss5_on, is_vulkan)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+
+    let (trusted_env, restore_dlss5) = match dlss5_res {
+        Ok(pair) => pair,
+        Err(err) => {
+            // Roll back any Switch session restore while ENGINE_LOCK is still held (no deadlock!)
+            if let Some(snap) = restore_switch_addons {
+                let journal = pending_switch_restore_path();
+                let _ = tokio::task::spawn_blocking(move || {
+                    if apply_switch_restore(&snap).is_ok() {
+                        let _ = std::fs::remove_file(&journal);
+                    }
+                })
+                .await;
+            }
+            return Err(err);
         }
-        return prepare_switch(
-            app,
-            game,
-            &rom,
-            config,
-            &eden_cfg,
-            graphics,
-            session.disable_mods,
-            restore_docked,
-        )
-        .await;
-    }
-    if game.platform == library::SWITCH2.platform {
-        let mut lichii_cfg =
-            lichii::effective_settings(&config.emulator_settings.lichii, overrides.as_ref());
-        let restore_docked = session
-            .switch_docked
-            .is_some()
-            .then(|| if lichii_cfg.docked_mode { "true".into() } else { "false".into() });
-        if let Some(docked) = session.switch_docked {
-            lichii_cfg.docked_mode = docked;
-        }
-        return prepare_switch2(
-            app,
-            game,
-            &rom,
-            config,
-            &lichii_cfg,
-            graphics,
-            session.disable_mods,
-            restore_docked,
-        )
-        .await;
-    }
-    let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
+    };
 
-    // The controllers plugged in now go to players 1 to 4
-    let controllers = gopher64::list_controllers(&exe).await?;
-    let plan = gopher64::port_plan(&controllers);
-    for &(number, port) in &plan {
-        gopher64::assign_controller(&exe, number, port).await?;
-    }
-
-    let g64_cfg = gopher64::effective_settings(&config.emulator_settings.gopher64, overrides.as_ref());
-    let settings = gopher64::resolve(&g64_cfg, &display, plan.len());
-    write_engine_config(&engine::config_path(pin), &settings)?;
-
-    game.exe_path = exe.to_string_lossy().into_owned();
-    game.launch_args = gopher64::launch_args(&rom.path, settings.fullscreen);
-    game.launch_env.clear();
-    Ok((game, None))
+    Ok(PreparedEmulation {
+        game: prepared_game,
+        restore_switch_addons,
+        trusted_env,
+        restore_dlss5,
+    })
 }
 
 /// An SNES game: ares installed, the controllers plugged in now bound by their place, the game's

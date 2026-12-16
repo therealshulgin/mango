@@ -4,11 +4,13 @@ import type {
   DolphinSettings,
   EdenSettings,
   EmulatorSettingsConfig,
+  GlobalGraphicsConfig,
   Gopher64Settings,
   LichiiSettings,
 } from "../types/mango";
 import type { TranslationKey } from "./i18n";
 import type { Platform } from "./platforms";
+import { LINUX } from "./system";
 
 export type EmulatorKey = keyof EmulatorSettingsConfig;
 
@@ -90,6 +92,7 @@ export const DEFAULT_LICHII_SETTINGS: LichiiSettings = {
   volume: 100,
   vibration_enabled: true,
   motion_enabled: true,
+  dlss5: false,
 };
 
 export const DEFAULT_EDEN_SETTINGS: EdenSettings = {
@@ -130,6 +133,7 @@ export const DEFAULT_EDEN_SETTINGS: EdenSettings = {
   volume: 100,
   vibration_enabled: true,
   motion_enabled: true,
+  dlss5: false,
 };
 
 export const DEFAULT_CEMU_SETTINGS: CemuSettings = {
@@ -148,6 +152,7 @@ export const DEFAULT_CEMU_SETTINGS: CemuSettings = {
   volume: 100,
   console_language: "global",
   wiimote_profile: "nunchuk",
+  dlss5: false,
 };
 
 export const DEFAULT_DOLPHIN_SETTINGS: DolphinSettings = {
@@ -174,6 +179,7 @@ export const DEFAULT_DOLPHIN_SETTINGS: DolphinSettings = {
   volume: 100,
   console_language: "global",
   wiimote_profile: "nunchuk",
+  dlss5: false,
 };
 
 export const DEFAULT_GOPHER64_SETTINGS: Gopher64Settings = {
@@ -188,6 +194,7 @@ export const DEFAULT_GOPHER64_SETTINGS: Gopher64Settings = {
   disable_expansion_pak: false,
   rewind: false,
   deadzone: 5,
+  dlss5: false,
 };
 
 export const DEFAULT_ARES_SETTINGS: AresSettings = {
@@ -541,6 +548,14 @@ const LICHII_GROUPS: EmuSettingGroup[] = [
         kind: "toggle",
         visibleWhen: (v) => v.frame_gen !== "off" && v.frame_gen_type === "flyhigh",
       },
+      {
+        key: "dlss5",
+        labelKey: "emu.dlss5",
+        helpKey: "emu.dlss5Help",
+        kind: "toggle",
+        perGame: true,
+        visibleWhen: () => !LINUX,
+      },
     ],
   },
   {
@@ -794,6 +809,14 @@ const EDEN_GROUPS: EmuSettingGroup[] = [
         ],
       },
       { key: "vsync", labelKey: "gfx.vsync", kind: "select", options: SWITCH_VSYNC, perGame: true },
+      {
+        key: "dlss5",
+        labelKey: "emu.dlss5",
+        helpKey: "emu.dlss5Help",
+        kind: "toggle",
+        perGame: true,
+        visibleWhen: (v) => !LINUX && v.backend === "vulkan",
+      },
     ],
   },
   {
@@ -1000,6 +1023,14 @@ const CEMU_GROUPS: EmuSettingGroup[] = [
           { value: "bottom_right", labelKey: "emu.optBottomRight" },
         ],
       },
+      {
+        key: "dlss5",
+        labelKey: "emu.dlss5",
+        helpKey: "emu.dlss5Help",
+        kind: "toggle",
+        perGame: true,
+        visibleWhen: (v) => !LINUX && v.graphics_api === "vulkan",
+      },
     ],
   },
   {
@@ -1125,6 +1156,14 @@ const DOLPHIN_GROUPS: EmuSettingGroup[] = [
       },
       { key: "widescreen_hack", labelKey: "emu.widescreenHack", kind: "pills", options: GLOBAL_ON_OFF, perGame: true },
       { key: "show_fps", labelKey: "gfx.perfOverlay", kind: "pills", options: GLOBAL_ON_OFF, perGame: true },
+      {
+        key: "dlss5",
+        labelKey: "emu.dlss5",
+        helpKey: "emu.dlss5Help",
+        kind: "toggle",
+        perGame: true,
+        visibleWhen: (v) => !LINUX && v.backend === "vulkan",
+      },
     ],
   },
   {
@@ -1222,6 +1261,14 @@ const GOPHER64_GROUPS: EmuSettingGroup[] = [
       { key: "ssaa", labelKey: "emu.ssaa", kind: "toggle", perGame: true },
       { key: "integer_scaling", labelKey: "emu.integerScaling", kind: "toggle", perGame: true },
       { key: "crt", labelKey: "emu.crtFilter", kind: "toggle", perGame: true },
+      {
+        key: "dlss5",
+        labelKey: "emu.dlss5",
+        helpKey: "emu.dlss5Help",
+        kind: "toggle",
+        perGame: true,
+        visibleWhen: () => !LINUX,
+      },
     ],
   },
   {
@@ -1327,3 +1374,42 @@ export const EMULATOR_SCHEMA: Record<Platform, EmuSettingGroup[]> = {
   N64: GOPHER64_GROUPS,
   SNES: ARES_GROUPS,
 };
+
+/** True when `platform` is currently configured to render with Vulkan (required by DLSS 5). */
+export function isVulkanBackendForPlatform(
+  platform: Platform,
+  values: Record<string, unknown>
+): boolean {
+  if (platform === "Switch 2" || platform === "N64") return true;
+  if (platform === "SNES") return false;
+  if (platform === "Wii U") return (values.graphics_api ?? "vulkan") === "vulkan";
+  return (values.backend ?? "vulkan") === "vulkan";
+}
+
+/**
+ * Mirrors Rust `lichii::resolve_upscaler_flags` + `resolve_frame_gen` to detect whether Lichii's
+ * native NVIDIA NGX pipeline (DLSS SR / Game DLSS / DLSS-G) is active alongside community DLSS 5.
+ */
+export function hasLichiiDlss5Conflict(
+  values: Record<string, unknown>,
+  globalGraphics?: GlobalGraphicsConfig | null,
+  useGlobalGraphics = true
+): boolean {
+  const upscaler = String(values.upscaler ?? "global");
+  const globalUpscaler = useGlobalGraphics ? (globalGraphics?.upscaler ?? "game") : "game";
+  const nativeDlssOn =
+    upscaler === "nvidia_dlss" ||
+    upscaler === "game_dlss" ||
+    (upscaler === "global" && globalUpscaler === "dlss");
+
+  const frameGen = String(values.frame_gen ?? "global");
+  const frameGenType = String(values.frame_gen_type ?? "flyhigh");
+  const globalFg = useGlobalGraphics ? (globalGraphics?.frame_gen ?? "game") : "game";
+  const fgOn =
+    frameGen === "on" ||
+    (frameGen === "global" &&
+      (globalFg === "auto" || globalFg === "2x" || globalFg === "3x" || globalFg === "4x"));
+  const nativeDlssGOn = fgOn && frameGenType === "dlss_g";
+
+  return nativeDlssOn || nativeDlssGOn;
+}

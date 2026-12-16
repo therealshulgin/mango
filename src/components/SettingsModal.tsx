@@ -1,10 +1,12 @@
-import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { api, samePath } from "../lib/api";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
-import { resolveLang, t, type TranslationKey } from "../lib/i18n";
+import { formatBackendError, resolveLang, t, type TranslationKey } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
+import { LINUX } from "../lib/system";
 import type {
   DiscoveredFolder,
+  Dlss5Status,
   EmulatorSettingsConfig,
   GameEntry,
   GlobalGraphicsConfig,
@@ -15,9 +17,10 @@ import type {
 import type { PersistConfig } from "../hooks/useSettingsActions";
 import { mergeEmulatorSettings } from "../lib/emulators";
 import { countActiveGraphicsOverrides } from "../lib/graphics";
-import type { Platform } from "../lib/platforms";
+import { EMULATED_PLATFORMS, type Platform } from "../lib/platforms";
 import { EmulatorsView } from "./EmulatorsView";
 import { GraphicsView } from "./GraphicsView";
+import type { Dlss5BusyAction } from "./graphics/Dlss5VaultCard";
 import { ArtworkSection } from "./settings/ArtworkSection";
 import { CatalogUrlSection } from "./settings/CatalogUrlSection";
 import { ConsolesSection } from "./settings/ConsolesSection";
@@ -115,13 +118,132 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [discovering, setDiscovering] = useState(false);
   const [discovered, setDiscovered] = useState<DiscoveredFolder[] | null>(null);
   const [sysDiag, setSysDiag] = useState<SystemDiagnostics | null>(null);
+  const [selectedEmuPlatform, setSelectedEmuPlatform] = useState<Platform>(() =>
+    initialEmulatorPlatform && EMULATED_PLATFORMS.includes(initialEmulatorPlatform)
+      ? initialEmulatorPlatform
+      : EMULATED_PLATFORMS[0] ?? "N64"
+  );
+  const [dlss5Status, setDlss5Status] = useState<Dlss5Status | null>(null);
+  const [dlss5BusyAction, setDlss5BusyAction] = useState<Dlss5BusyAction>(null);
+  const dlss5SeqRef = useRef(0);
+  const dlss5BusyRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const lang = resolveLang(draft.language);
   const activeGfxCount = countActiveGraphicsOverrides(config.global_graphics);
 
   useEffect(() => {
+    mountedRef.current = true;
+    const seq = dlss5SeqRef;
+    return () => {
+      mountedRef.current = false;
+      seq.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (initialEmulatorPlatform && EMULATED_PLATFORMS.includes(initialEmulatorPlatform)) {
+      setSelectedEmuPlatform(initialEmulatorPlatform);
+    }
+  }, [initialEmulatorPlatform]);
+
+  const refreshDlss5 = useCallback(() => {
+    if (LINUX) return;
+    const seq = ++dlss5SeqRef.current;
+    api
+      .inspectDlss5()
+      .then((st) => {
+        if (mountedRef.current && seq === dlss5SeqRef.current) setDlss5Status(st);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (LINUX) return;
+    refreshDlss5();
+    const onFocus = () => refreshDlss5();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [libraryVersion, refreshDlss5]);
+
+  const runDlss5Mutation = useCallback(
+    async (action: Exclude<Dlss5BusyAction, null>, work: () => Promise<void>) => {
+      if (dlss5BusyRef.current) return;
+      dlss5BusyRef.current = true;
+      setDlss5BusyAction(action);
+      // Invalidate any in-flight inspectDlss5() so a stale PowerShell call never overwrites our result
+      dlss5SeqRef.current += 1;
+      try {
+        await work();
+      } catch (e) {
+        if (mountedRef.current) onToast(formatBackendError(lang, e));
+      } finally {
+        dlss5BusyRef.current = false;
+        if (mountedRef.current) setDlss5BusyAction(null);
+      }
+    },
+    [lang, onToast]
+  );
+
+  const handleDownloadDlss5 = useCallback(() => {
+    void runDlss5Mutation("download", async () => {
+      const res = await api.downloadDlss5OpenSource();
+      if (!mountedRef.current) return;
+      dlss5SeqRef.current += 1;
+      setDlss5Status(res.status);
+      sounds.confirm();
+      onToast(t(lang, "dlss5.downloadedToast", { count: res.imported_files.length }));
+    });
+  }, [lang, onToast, runDlss5Mutation]);
+
+  const handleImportDlss5File = useCallback(() => {
+    void runDlss5Mutation("file", async () => {
+      const picked = await api.pickFile(t(lang, "dlss5.pickFile"), [
+        "zip",
+        "exe",
+        "dll",
+        "addon64",
+        "cfg",
+        "fx",
+        "fxh",
+      ]);
+      if (!picked) return;
+      const res = await api.importDlss5Path(picked);
+      if (!mountedRef.current) return;
+      dlss5SeqRef.current += 1;
+      setDlss5Status(res.status);
+      sounds.confirm();
+      onToast(t(lang, "dlss5.importedToast", { count: res.imported_files.length }));
+    });
+  }, [lang, onToast, runDlss5Mutation]);
+
+  const handleImportDlss5Folder = useCallback(() => {
+    void runDlss5Mutation("folder", async () => {
+      const picked = await api.pickFolder(t(lang, "dlss5.pickFolder"));
+      if (!picked) return;
+      const res = await api.importDlss5Path(picked);
+      if (!mountedRef.current) return;
+      dlss5SeqRef.current += 1;
+      setDlss5Status(res.status);
+      sounds.confirm();
+      onToast(t(lang, "dlss5.importedToast", { count: res.imported_files.length }));
+    });
+  }, [lang, onToast, runDlss5Mutation]);
+
+  const handleClearDlss5 = useCallback(() => {
+    void runDlss5Mutation("clear", async () => {
+      const next = await api.clearDlss5Vault();
+      if (!mountedRef.current) return;
+      dlss5SeqRef.current += 1;
+      setDlss5Status(next);
+      sounds.back();
+      onToast(t(lang, "dlss5.cleared"));
+    });
+  }, [lang, onToast, runDlss5Mutation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -298,6 +420,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onSaveCustomPresets={(next) =>
                 onLater((now) => ({ ...now, custom_graphics_presets: next }))
               }
+              dlss5Status={dlss5Status}
+              dlss5BusyAction={dlss5BusyAction}
+              onRefreshDlss5={refreshDlss5}
+              onDownloadDlss5={handleDownloadDlss5}
+              onImportDlss5File={handleImportDlss5File}
+              onImportDlss5Folder={handleImportDlss5Folder}
+              onClearDlss5={handleClearDlss5}
               onToast={onToast}
               libraryVersion={libraryVersion}
               embedded
@@ -306,8 +435,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <EmulatorsView
               lang={lang}
               settings={mergeEmulatorSettings(config.emulator_settings)}
-              initialPlatform={initialEmulatorPlatform}
+              globalGraphics={config.global_graphics}
+              selectedPlatform={selectedEmuPlatform}
+              onSelectPlatform={setSelectedEmuPlatform}
+              dlss5Status={dlss5Status}
               onSaveSettings={onSaveEmulatorSettings}
+              onOpenGraphicsTab={() => setActiveTab("graphics")}
               onToast={onToast}
             />
           ) : (

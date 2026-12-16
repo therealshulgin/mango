@@ -5,6 +5,7 @@ import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
 import type {
   CustomGraphicsPreset,
+  Dlss5Status,
   GameGraphicsPreview,
   GlobalGraphicsConfig,
   RuntimeOverview,
@@ -16,6 +17,7 @@ import {
   type GraphicsPreset,
 } from "../lib/graphics";
 import { LINUX } from "../lib/system";
+import { Dlss5VaultCard, type Dlss5BusyAction } from "./graphics/Dlss5VaultCard";
 import { GameCompatibilityPanel } from "./graphics/GameCompatibilityPanel";
 import { RuntimeVaultCard } from "./graphics/RuntimeVaultCard";
 import { SETTING_GROUPS } from "./graphics/settingGroups";
@@ -28,6 +30,13 @@ interface GraphicsViewProps {
   onToggleGameGlobal: (gameId: string, enabled: boolean) => Promise<void>;
   customPresets?: CustomGraphicsPreset[];
   onSaveCustomPresets?: (next: CustomGraphicsPreset[]) => void;
+  dlss5Status?: Dlss5Status | null;
+  dlss5BusyAction?: Dlss5BusyAction;
+  onRefreshDlss5?: () => void;
+  onDownloadDlss5?: () => void;
+  onImportDlss5File?: () => void;
+  onImportDlss5Folder?: () => void;
+  onClearDlss5?: () => void;
   onToast: (msg: string) => void;
   libraryVersion: number;
   embedded?: boolean;
@@ -41,6 +50,13 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
   onToggleGameGlobal,
   customPresets = [],
   onSaveCustomPresets,
+  dlss5Status,
+  dlss5BusyAction = null,
+  onRefreshDlss5,
+  onDownloadDlss5,
+  onImportDlss5File,
+  onImportDlss5Folder,
+  onClearDlss5,
   onToast,
   libraryVersion,
   embedded = false,
@@ -82,9 +98,11 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
     };
   }, [graphics, libraryVersion]);
 
-  // DLL runtime inspection only when the library changes (not on every option click)
+  // DLL runtime inspection when the library changes (Windows only)
   useEffect(() => {
-    if (!LINUX) loadRuntimes();
+    if (!LINUX) {
+      loadRuntimes();
+    }
   }, [libraryVersion, loadRuntimes]);
 
   const setField = (field: keyof GlobalGraphicsConfig, val: string) => {
@@ -158,6 +176,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
           : t(lang, "gfx.rtHarvestNone")
       );
       loadRuntimes();
+      onRefreshDlss5?.();
     } catch (e) {
       onToast(formatBackendError(lang, e));
     } finally {
@@ -179,6 +198,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
         })
       );
       loadRuntimes();
+      onRefreshDlss5?.();
     } catch (e) {
       onToast(formatBackendError(lang, e));
     } finally {
@@ -474,6 +494,20 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
           onHarvest={handleHarvestRuntimes}
           onImport={handleImportDll}
           onDeployAll={handleDeployAllRuntimes}
+        />
+      )}
+
+      {/* Community DLSS 5 Vault Card for Vulkan Emulators (Windows only) */}
+      {!LINUX && dlss5Status?.supported && onDownloadDlss5 && onImportDlss5File && onImportDlss5Folder && onClearDlss5 && (
+        <Dlss5VaultCard
+          lang={lang}
+          status={dlss5Status}
+          busyAction={dlss5BusyAction}
+          onDownloadOpenSource={onDownloadDlss5}
+          onImportFile={onImportDlss5File}
+          onImportFolder={onImportDlss5Folder}
+          onClear={onClearDlss5}
+          onToast={onToast}
         />
       )}
 

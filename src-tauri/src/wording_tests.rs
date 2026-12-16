@@ -63,6 +63,7 @@ fn not_an_error(code: &str) -> bool {
     const WIIU: [&str; 2] = ["WWHD_", "NSMBU_"];
     code.starts_with("MANGO_")
         || code.starts_with("EDEN_")
+        || code.starts_with("VK_")
         || WIIU.iter().any(|start| code.starts_with(start))
         || LINUX.iter().any(|start| code.starts_with(start))
         || matches!(

@@ -513,6 +513,34 @@ export interface RuntimeDeployResult {
   errors: string[];
 }
 
+export interface Dlss5ComponentStatus {
+  present: boolean;
+  version?: string | null;
+  nvidia_signed?: boolean | null;
+  file_count: number;
+}
+
+export interface Dlss5Status {
+  supported: boolean;
+  ready: boolean;
+  has_vault_files?: boolean;
+  vault_dir: string;
+  reshade: Dlss5ComponentStatus;
+  dfc: Dlss5ComponentStatus;
+  feeder: Dlss5ComponentStatus;
+  shaders: Dlss5ComponentStatus;
+  ngx_dlss: Dlss5ComponentStatus;
+  ngx_dlssnr: Dlss5ComponentStatus;
+  ngx_dlssd: Dlss5ComponentStatus;
+  ngx_dlssg: Dlss5ComponentStatus;
+  missing_components: string[];
+}
+
+export interface Dlss5ImportResult {
+  imported_files: string[];
+  status: Dlss5Status;
+}
+
 export interface GpuInfo {
   name: string;
   driver_version: string;
@@ -637,6 +665,7 @@ export interface LichiiSettings {
   vibration_enabled: boolean;
   motion_enabled: boolean;
   custom_exe?: string | null;
+  dlss5?: boolean;
 }
 
 export interface EdenSettings {
@@ -678,6 +707,7 @@ export interface EdenSettings {
   vibration_enabled: boolean;
   motion_enabled: boolean;
   custom_exe?: string | null;
+  dlss5?: boolean;
 }
 
 export interface CemuSettings {
@@ -696,6 +726,7 @@ export interface CemuSettings {
   volume: number;
   console_language: string;
   wiimote_profile: string;
+  dlss5?: boolean;
 }
 
 export interface DolphinSettings {
@@ -722,6 +753,7 @@ export interface DolphinSettings {
   volume: number;
   console_language: string;
   wiimote_profile: string;
+  dlss5?: boolean;
 }
 
 export interface Gopher64Settings {
@@ -736,6 +768,7 @@ export interface Gopher64Settings {
   disable_expansion_pak: boolean;
   rewind: boolean;
   deadzone: number;
+  dlss5?: boolean;
 }
 
 export interface AresSettings {

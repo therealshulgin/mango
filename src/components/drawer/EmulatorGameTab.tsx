@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, Minus, Plus, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { api } from "../../lib/api";
 import {
   EMULATOR_SCHEMA,
   PLATFORM_TO_EMULATOR_KEY,
+  hasLichiiDlss5Conflict,
+  isVulkanBackendForPlatform,
   mergeEmulatorSettings,
   type EmuOptionChoice,
   type EmuSettingField,
@@ -10,15 +13,23 @@ import {
 import { t, type Lang } from "../../lib/i18n";
 import { EMULATION_ENGINES, type Platform } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
-import type { EmulatorSettingsConfig, GameEntry } from "../../types/mango";
+import { LINUX } from "../../lib/system";
+import type {
+  Dlss5Status,
+  EmulatorSettingsConfig,
+  GameEntry,
+  GlobalGraphicsConfig,
+} from "../../types/mango";
 
 interface EmulatorGameTabProps {
   game: GameEntry;
   lang: Lang;
   emulatorSettings: EmulatorSettingsConfig;
+  globalGraphics?: GlobalGraphicsConfig;
   onToggleGlobalGraphics: (enabled: boolean) => void;
   onSaveOverrides: (overrides: Record<string, unknown> | null) => Promise<void>;
   onOpenEmulatorSettings: () => void;
+  onOpenGlobalGraphics: () => void;
   onClose: () => void;
 }
 
@@ -31,15 +42,37 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
   game,
   lang,
   emulatorSettings,
+  globalGraphics,
   onToggleGlobalGraphics,
   onSaveOverrides,
   onOpenEmulatorSettings,
+  onOpenGlobalGraphics,
   onClose,
 }) => {
   const platform = game.platform as Platform;
   const emuKey = PLATFORM_TO_EMULATOR_KEY[platform];
   const engineName = EMULATION_ENGINES[platform] ?? game.platform;
   const [saving, setSaving] = useState(false);
+  const [dlss5Status, setDlss5Status] = useState<Dlss5Status | null>(null);
+
+  useEffect(() => {
+    if (LINUX) return;
+    let cancelled = false;
+    const load = () => {
+      api
+        .inspectDlss5()
+        .then((st) => {
+          if (!cancelled) setDlss5Status(st);
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", load);
+    };
+  }, [game.id]);
 
   const normalized = useMemo(
     () => mergeEmulatorSettings(emulatorSettings),
@@ -279,33 +312,113 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
           const val = effective[field.key];
 
           if (field.kind === "toggle") {
+            const checked = Boolean(val);
+            const showDlss5Inline =
+              field.key === "dlss5" &&
+              !LINUX &&
+              checked &&
+              isVulkanBackendForPlatform(platform, effective);
+            const dlss5NeedsPack =
+              showDlss5Inline && dlss5Status !== null && !dlss5Status.ready;
+            const dlss5LichiiConflict =
+              showDlss5Inline &&
+              platform === "Switch 2" &&
+              hasLichiiDlss5Conflict(
+                effective,
+                globalGraphics,
+                game.use_global_graphics
+              );
             return (
-              <label
-                key={field.key}
-                className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-2xl cursor-pointer"
-                style={{
-                  background: "var(--bg-canvas)",
-                  border: isCustom
-                    ? "1px solid rgba(255,107,74,0.4)"
-                    : "1px solid var(--border-subtle)",
-                }}
-              >
-                <span className="text-xs font-semibold flex items-center gap-1.5">
-                  {isCustom && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B4A]" />
-                  )}
-                  {t(lang, field.labelKey)}
-                </span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(val)}
-                  onChange={(e) => {
+              <div key={field.key} className="space-y-1.5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={checked}
+                  onClick={() => {
                     sounds.tick();
-                    setOverride(field.key, e.target.checked);
+                    setOverride(field.key, !checked);
                   }}
-                  className="accent-[#FF6B4A] w-4 h-4 cursor-pointer"
-                />
-              </label>
+                  className="w-full flex items-center justify-between gap-3 py-2.5 px-3 rounded-2xl cursor-pointer transition-colors hover:bg-[var(--hover-bg)] text-left"
+                  style={{
+                    background: "var(--bg-canvas)",
+                    border: isCustom
+                      ? "1px solid rgba(255,107,74,0.4)"
+                      : "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <span className="min-w-0">
+                    <span className="text-xs font-semibold flex items-center gap-1.5">
+                      {isCustom && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B4A]" />
+                      )}
+                      {t(lang, field.labelKey)}
+                    </span>
+                    {field.helpKey && (
+                      <span
+                        className="block text-[10px] leading-snug mt-0.5"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        {t(lang, field.helpKey)}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className="w-9 h-5 rounded-full p-0.5 flex items-center shrink-0 transition-colors"
+                    style={{
+                      background: checked
+                        ? "var(--accent-solid)"
+                        : "var(--border-strong)",
+                    }}
+                  >
+                    <span
+                      className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
+                        checked ? "translate-x-4" : "translate-x-0"
+                      }`}
+                    />
+                  </span>
+                </button>
+                {dlss5NeedsPack && (
+                  <div
+                    className="rounded-xl p-2.5 flex items-center justify-between gap-2"
+                    style={{
+                      background: "rgba(245, 158, 11, 0.1)",
+                      border: "1px solid rgba(245, 158, 11, 0.35)",
+                    }}
+                  >
+                    <span
+                      className="text-[11px] font-semibold flex items-center gap-1.5"
+                      style={{ color: "var(--warning)" }}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      {t(lang, "dlss5.missingBanner")}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sounds.tick();
+                        onClose();
+                        onOpenGlobalGraphics();
+                      }}
+                      className="text-[11px] font-bold text-[var(--accent-text)] hover:underline shrink-0 cursor-pointer"
+                    >
+                      {t(lang, "dlss5.configureCta")}
+                    </button>
+                  </div>
+                )}
+                {dlss5LichiiConflict && (
+                  <div
+                    className="rounded-xl p-2.5 flex items-center gap-1.5 text-[11px] font-semibold"
+                    style={{
+                      background: "rgba(245, 158, 11, 0.1)",
+                      border: "1px solid rgba(245, 158, 11, 0.35)",
+                      color: "var(--warning)",
+                    }}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t(lang, "dlss5.lichiiConflict")}</span>
+                  </div>
+                )}
+              </div>
             );
           }
 

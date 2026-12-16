@@ -597,6 +597,7 @@ mod tests {
             volume: 80,
             console_language: "de".into(),
             wiimote_profile: "classic".into(),
+            dlss5: false,
         };
         let files = settings_with_options(&[], &DISPLAY, &Screen::default(), "fr", &custom, &def_global);
         let main = &files[1].1;

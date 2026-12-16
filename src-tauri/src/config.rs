@@ -71,6 +71,12 @@ pub fn runtimes_dir() -> PathBuf {
     dir
 }
 
+pub fn dlss5_dir() -> PathBuf {
+    let dir = app_data_dir().join("dlss5");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 pub fn backups_dir() -> PathBuf {
     let dir = app_data_dir().join("backups");
     let _ = fs::create_dir_all(&dir);

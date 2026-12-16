@@ -1064,6 +1064,7 @@ export default function App() {
               setSettingsOpen(true);
             }}
             emulatorSettings={mergeEmulatorSettings(config.emulator_settings)}
+            globalGraphics={config.global_graphics}
             onSaveEmulatorOverrides={async (overrides) => {
               try {
                 const refreshed = await api.setGameEmulatorOverrides(

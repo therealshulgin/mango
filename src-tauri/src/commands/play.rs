@@ -82,9 +82,12 @@ async fn start_game_with_session(
             lib.iter()
                 .any(|g| emulation::library::is_emulated(g) && running_ids.contains(&g.id))
         };
-        let (game, restore_addons) =
+        let prepared =
             emulation::prepare_launch(&app, game, &config, other_emulated_running, &session).await?;
-        how.restore_switch_addons = restore_addons;
+        let game = prepared.game;
+        how.restore_switch_addons = prepared.restore_switch_addons;
+        how.trusted_env = prepared.trusted_env;
+        how.restore_dlss5 = prepared.restore_dlss5;
         if matches!(game.platform.as_str(), "GameCube" | "Wii") {
             let dolphin_dir = emulation::engine::engine_dir(&emulation::engine::DOLPHIN);
             let _ = std::fs::create_dir_all(&dolphin_dir);

@@ -10,6 +10,7 @@ mod diagnostics;
 mod drives;
 mod dumps;
 mod emulation;
+mod enhancements;
 #[cfg(windows)]
 mod front;
 mod graphics;
@@ -91,8 +92,9 @@ pub fn run() {
     if launcher::played::count_what_was_noted(&mut library) {
         let _ = config::save_library(&library);
     }
-    // Replay any temporary Switch session restore left behind by an abrupt crash
+    // Replay any temporary Switch session or DLSS 5 cleanup left behind by an abrupt crash
     emulation::replay_pending_switch_restore();
+    enhancements::replay_pending_dlss5_cleanup();
     // Settled now from the library, or by the first scan when the library has yet to be found
     if (!library.is_empty() || cfg.scan_dirs.is_empty()) && config::settle_consoles(&mut cfg, &library) {
         let _ = config::save_config(&cfg);
@@ -201,6 +203,10 @@ pub fn run() {
             commands::settings::sync_runtimes_from_library,
             commands::settings::deploy_runtimes_to_game,
             commands::settings::deploy_runtimes_all,
+            commands::settings::inspect_dlss5,
+            commands::settings::import_dlss5_path,
+            commands::settings::download_dlss5_open_source,
+            commands::settings::clear_dlss5_vault,
             commands::diagnostics::get_system_diagnostics,
             commands::diagnostics::read_game_logs,
             commands::diagnostics::build_diagnostic_report,

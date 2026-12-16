@@ -18,6 +18,8 @@ import type {
   CemuGraphicPacksResponse,
   CompletionStatus,
   DiscoveredFolder,
+  Dlss5ImportResult,
+  Dlss5Status,
   DumpCandidate,
   DumpFolder,
   DumpVerifyResult,
@@ -291,6 +293,13 @@ export const api = {
       includeDlssg,
       includeFsr,
     }),
+
+  inspectDlss5: () => invoke<Dlss5Status>("inspect_dlss5"),
+  importDlss5Path: (path: string) =>
+    invoke<Dlss5ImportResult>("import_dlss5_path", { path }),
+  downloadDlss5OpenSource: () =>
+    invoke<Dlss5ImportResult>("download_dlss5_open_source"),
+  clearDlss5Vault: () => invoke<Dlss5Status>("clear_dlss5_vault"),
 
   getSystemDiagnostics: () =>
     invoke<SystemDiagnostics>("get_system_diagnostics"),

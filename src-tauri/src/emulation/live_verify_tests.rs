@@ -153,6 +153,7 @@ fn live_verify_1_lichii_build_650_honors_all_mango_settings() {
         vibration_enabled: false,
         motion_enabled: false,
         custom_exe: None,
+        dlss5: false,
     };
 
     let cfg_path = lichii::config_path(&dir);
@@ -300,6 +301,7 @@ fn live_verify_2_eden_v021_honors_all_mango_settings() {
         vibration_enabled: false,
         motion_enabled: false,
         custom_exe: None,
+        dlss5: false,
     };
 
     let cfg_path = eden::config_path(&dir);
@@ -406,6 +408,7 @@ fn live_verify_3_dolphin_2609b_honors_all_mango_settings() {
         volume: 80,
         console_language: "de".into(),
         wiimote_profile: "nunchuk".into(),
+        dlss5: false,
     };
     let display = Display { fullscreen: false, widescreen: true, vsync: false, upscale: 4, height: None };
     for (name, text) in dolphin::settings_with_options(
@@ -529,6 +532,7 @@ fn live_verify_4_cemu_26_honors_all_mango_settings() {
         audio_channels: "surround".into(),
         volume: 65,
         console_language: "ja".into(),
+        dlss5: false,
     };
     let display = Display { fullscreen: false, widescreen: false, vsync: true, upscale: 4, height: None };
     let xml = cemu::settings_with_options(
@@ -615,6 +619,7 @@ fn live_verify_5_gopher64_124_honors_all_mango_settings() {
         disable_expansion_pak: true,
         rewind: true,
         deadzone: 12,
+        dlss5: false,
     };
     let display = Display { fullscreen: false, widescreen: false, vsync: true, upscale: 2, height: None };
     let resolved = gopher64::resolve(&mango_cfg, &display, 1);

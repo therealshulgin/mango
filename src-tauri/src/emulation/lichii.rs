@@ -623,6 +623,7 @@ mod tests {
             vibration_enabled: false,
             motion_enabled: false,
             custom_exe: None,
+            dlss5: false,
         };
         let mut ini = QtIni::default();
         apply_to_ini(&mut ini, &s, &GlobalGraphicsConfig::default(), "en", &[], &[]);

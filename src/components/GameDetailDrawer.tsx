@@ -10,6 +10,7 @@ import type {
   EmulatorSettingsConfig,
   GameCollection,
   GameEntry,
+  GlobalGraphicsConfig,
   LinuxGameOptions,
   UpdateInfo,
 } from "../types/mango";
@@ -59,6 +60,7 @@ interface GameDetailDrawerProps {
   onToggleGlobalGraphics: (enabled: boolean) => void;
   onOpenGlobalGraphics: () => void;
   emulatorSettings: EmulatorSettingsConfig;
+  globalGraphics?: GlobalGraphicsConfig;
   onSaveEmulatorOverrides: (overrides: Record<string, unknown> | null) => Promise<void>;
   onOpenEmulatorSettings: () => void;
   linuxOptions?: LinuxGameOptions;
@@ -97,6 +99,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   onToggleGlobalGraphics,
   onOpenGlobalGraphics,
   emulatorSettings,
+  globalGraphics,
   onSaveEmulatorOverrides,
   onOpenEmulatorSettings,
   linuxOptions,
@@ -290,9 +293,11 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
                 game={game}
                 lang={lang}
                 emulatorSettings={emulatorSettings}
+                globalGraphics={globalGraphics}
                 onToggleGlobalGraphics={onToggleGlobalGraphics}
                 onSaveOverrides={onSaveEmulatorOverrides}
                 onOpenEmulatorSettings={onOpenEmulatorSettings}
+                onOpenGlobalGraphics={onOpenGlobalGraphics}
                 onClose={onClose}
               />
             ) : (

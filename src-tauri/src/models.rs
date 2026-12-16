@@ -965,6 +965,9 @@ pub struct LichiiSettings {
     /// Optional user-selected Lichii executable overriding Mango's managed build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_exe: Option<String>,
+    /// Enable community DLSS 5 (ReShade Add-on Vulkan layer + DFC + Feeder + LumeniteFX).
+    #[serde(default)]
+    pub dlss5: bool,
 }
 
 impl Default for LichiiSettings {
@@ -1028,6 +1031,7 @@ impl Default for LichiiSettings {
             vibration_enabled: true,
             motion_enabled: true,
             custom_exe: None,
+            dlss5: false,
         }
     }
 }
@@ -1103,6 +1107,9 @@ pub struct EdenSettings {
     /// Optional user-selected Eden executable overriding Mango's managed build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_exe: Option<String>,
+    /// Enable community DLSS 5 (ReShade Add-on Vulkan layer + DFC + Feeder + LumeniteFX).
+    #[serde(default)]
+    pub dlss5: bool,
 }
 
 impl Default for EdenSettings {
@@ -1146,6 +1153,7 @@ impl Default for EdenSettings {
             vibration_enabled: true,
             motion_enabled: true,
             custom_exe: None,
+            dlss5: false,
         }
     }
 }
@@ -1178,6 +1186,9 @@ pub struct CemuSettings {
     pub volume: u8,
     /// "global" | "en" | "fr" | "de" | "it" | "es" | "ja" | "nl" | "pt" | "ru" | "zh" | "ko"
     pub console_language: String,
+    /// Enable community DLSS 5 (ReShade Add-on Vulkan layer + DFC + Feeder + LumeniteFX).
+    #[serde(default)]
+    pub dlss5: bool,
 }
 
 impl Default for CemuSettings {
@@ -1197,6 +1208,7 @@ impl Default for CemuSettings {
             audio_channels: default_global(),
             volume: 100,
             console_language: default_global(),
+            dlss5: false,
         }
     }
 }
@@ -1241,6 +1253,9 @@ pub struct DolphinSettings {
     pub console_language: String,
     /// Wii controller layout: "classic" | "nunchuk" | "sideways"
     pub wiimote_profile: String,
+    /// Enable community DLSS 5 (ReShade Add-on Vulkan layer + DFC + Feeder + LumeniteFX).
+    #[serde(default)]
+    pub dlss5: bool,
 }
 
 impl Default for DolphinSettings {
@@ -1269,6 +1284,7 @@ impl Default for DolphinSettings {
             volume: 100,
             console_language: default_global(),
             wiimote_profile: default_str("nunchuk"),
+            dlss5: false,
         }
     }
 }
@@ -1293,6 +1309,9 @@ pub struct Gopher64Settings {
     pub rewind: bool,
     /// 0..=30 (%)
     pub deadzone: u8,
+    /// Enable community DLSS 5 (ReShade Add-on Vulkan layer + DFC + Feeder + LumeniteFX).
+    #[serde(default)]
+    pub dlss5: bool,
 }
 
 impl Default for Gopher64Settings {
@@ -1309,6 +1328,7 @@ impl Default for Gopher64Settings {
             disable_expansion_pak: false,
             rewind: false,
             deadzone: 5,
+            dlss5: false,
         }
     }
 }
@@ -1529,4 +1549,44 @@ pub struct DumpVerifyResult {
     pub sha256: Option<String>,
     pub format: String,
     pub detail: String,
+}
+
+/// Presence and metadata of one component inside Mango's DLSS 5 vault.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Dlss5ComponentStatus {
+    pub present: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// For NVIDIA NGX DLLs: `Some(true)` = valid NVIDIA Authenticode signature,
+    /// `Some(false)` = unsigned / community-patched (e.g. RTX 20/30/40 modified `nvngx_dlssnr.dll`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nvidia_signed: Option<bool>,
+    #[serde(default)]
+    pub file_count: usize,
+}
+
+/// Overview of Mango's community DLSS 5 pack for Vulkan emulators (Windows-only).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Dlss5Status {
+    pub supported: bool,
+    pub ready: bool,
+    #[serde(default)]
+    pub has_vault_files: bool,
+    pub vault_dir: String,
+    pub reshade: Dlss5ComponentStatus,
+    pub dfc: Dlss5ComponentStatus,
+    pub feeder: Dlss5ComponentStatus,
+    pub shaders: Dlss5ComponentStatus,
+    pub ngx_dlss: Dlss5ComponentStatus,
+    pub ngx_dlssnr: Dlss5ComponentStatus,
+    pub ngx_dlssd: Dlss5ComponentStatus,
+    pub ngx_dlssg: Dlss5ComponentStatus,
+    pub missing_components: Vec<String>,
+}
+
+/// Summary returned after importing local files or downloading open-source DLSS 5 components.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Dlss5ImportResult {
+    pub imported_files: Vec<String>,
+    pub status: Dlss5Status,
 }

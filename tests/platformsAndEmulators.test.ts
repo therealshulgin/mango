@@ -4,10 +4,13 @@ import { dumpsOf, gamesOf } from "../src/lib/dumps";
 import {
   DEFAULT_EMULATOR_SETTINGS,
   EMULATOR_SCHEMA,
+  hasLichiiDlss5Conflict,
+  isVulkanBackendForPlatform,
   mergeEmulatorSettings,
   PLATFORM_ACCENT,
   PLATFORM_TO_EMULATOR_KEY,
 } from "../src/lib/emulators";
+import { DEFAULT_GLOBAL_GRAPHICS } from "../src/lib/graphics";
 import { en } from "../src/lib/i18n/en";
 import { fr } from "../src/lib/i18n/fr";
 import {
@@ -138,5 +141,82 @@ describe("platforms, Wii support, and emulator schemas", () => {
     for (const platform of PLATFORMS) {
       assert.equal(gamesOf(fullFolder, platform), expected[platform], `gamesOf mismatch for ${platform}`);
     }
+  });
+
+  it("exposes the single DLSS 5 toggle strictly on Vulkan emulators and hides it on non-Vulkan backends", () => {
+    const findDlss5 = (platform: (typeof PLATFORMS)[number]) =>
+      EMULATOR_SCHEMA[platform]
+        .flatMap((g) => g.fields)
+        .find((f) => f.key === "dlss5");
+
+    for (const platform of ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64"] as const) {
+      const field = findDlss5(platform);
+      assert.ok(field, `Expected dlss5 toggle on ${platform}`);
+      assert.equal(field.kind, "toggle");
+      assert.equal(field.perGame, true);
+    }
+    // SNES (ares) is OpenGL / D3D9 only: must never expose Vulkan DLSS 5
+    assert.equal(findDlss5("SNES"), undefined);
+
+    // Backend guards hide DLSS 5 when switched away from Vulkan
+    const edenField = findDlss5("Switch")!;
+    assert.equal(edenField.visibleWhen?.({ backend: "vulkan" }), true);
+    assert.equal(edenField.visibleWhen?.({ backend: "opengl" }), false);
+
+    const cemuField = findDlss5("Wii U")!;
+    assert.equal(cemuField.visibleWhen?.({ graphics_api: "vulkan" }), true);
+    assert.equal(cemuField.visibleWhen?.({ graphics_api: "opengl" }), false);
+
+    const dolphinField = findDlss5("GameCube")!;
+    assert.equal(dolphinField.visibleWhen?.({ backend: "vulkan" }), true);
+    assert.equal(dolphinField.visibleWhen?.({ backend: "d3d12" }), false);
+    assert.equal(dolphinField.visibleWhen?.({ backend: "opengl" }), false);
+
+    assert.equal(isVulkanBackendForPlatform("Switch 2", {}), true);
+    assert.equal(isVulkanBackendForPlatform("SNES", {}), false);
+    assert.equal(isVulkanBackendForPlatform("Wii U", { graphics_api: "opengl" }), false);
+    assert.equal(isVulkanBackendForPlatform("Switch", { backend: "opengl" }), false);
+    assert.equal(isVulkanBackendForPlatform("GameCube", { backend: "d3d12" }), false);
+
+    assert.equal(
+      hasLichiiDlss5Conflict({ upscaler: "fsr3", frame_gen: "off" }, DEFAULT_GLOBAL_GRAPHICS),
+      false
+    );
+    assert.equal(
+      hasLichiiDlss5Conflict({ upscaler: "nvidia_dlss", frame_gen: "off" }, DEFAULT_GLOBAL_GRAPHICS),
+      true
+    );
+    assert.equal(
+      hasLichiiDlss5Conflict(
+        { upscaler: "global", frame_gen: "off" },
+        { ...DEFAULT_GLOBAL_GRAPHICS, upscaler: "dlss" },
+        true
+      ),
+      true
+    );
+    assert.equal(
+      hasLichiiDlss5Conflict(
+        { upscaler: "global", frame_gen: "off" },
+        { ...DEFAULT_GLOBAL_GRAPHICS, upscaler: "dlss" },
+        false
+      ),
+      false
+    );
+    assert.equal(
+      hasLichiiDlss5Conflict(
+        { upscaler: "fsr3", frame_gen: "global", frame_gen_type: "dlss_g" },
+        { ...DEFAULT_GLOBAL_GRAPHICS, frame_gen: "2x" },
+        true
+      ),
+      true
+    );
+    assert.equal(
+      hasLichiiDlss5Conflict(
+        { upscaler: "fsr3", frame_gen: "on", frame_gen_type: "flyhigh" },
+        DEFAULT_GLOBAL_GRAPHICS,
+        true
+      ),
+      false
+    );
   });
 });

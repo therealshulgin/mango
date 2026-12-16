@@ -86,6 +86,11 @@ pub struct Start {
     /// Temporary Switch session restore snapshot (`disable_mods` and/or `switch_docked`) to replay
     /// when the session exits or fails to start.
     pub restore_switch_addons: Option<crate::emulation::SwitchSessionRestore>,
+    /// Trusted Mango-generated environment variables (e.g. Vulkan layer injection for DLSS 5).
+    /// Applied after `game.launch_env` filtering without weakening untrusted manifest env guards.
+    pub trusted_env: HashMap<String, String>,
+    /// Temporary DLSS 5 staging restore snapshot to clean up and preserve user edits on exit.
+    pub restore_dlss5: Option<crate::enhancements::Dlss5SessionRestore>,
 }
 
 fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a Path {
@@ -246,17 +251,24 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
             find_gamescope_bin(),
             system::in_gamescope(),
         );
+        env_map.extend(how.trusted_env.iter().map(|(k, v)| (k.clone(), v.clone())));
         let mut c = Command::new(&final_prog);
         system::own_env(c.as_std_mut());
         c.current_dir(work_dir).args(&final_args).envs(&env_map);
         (c, final_prog)
     };
     #[cfg(windows)]
+    let merged_win_env: HashMap<String, String> = {
+        let mut env = safe_game_env.clone();
+        env.extend(how.trusted_env.iter().map(|(k, v)| (k.clone(), v.clone())));
+        env
+    };
+    #[cfg(windows)]
     let mut cmd = {
         system::let_run(exe_path);
         let mut c = Command::new(exe_path);
         system::own_env(c.as_std_mut());
-        c.current_dir(work_dir).args(&game.launch_args).envs(&safe_game_env);
+        c.current_dir(work_dir).args(&game.launch_args).envs(&merged_win_env);
         c
     };
     #[cfg(windows)]
@@ -279,6 +291,8 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
         }
         #[cfg(windows)]
         Err(e) if e.raw_os_error() == Some(elevated::NEEDS_ELEVATION) => {
+            // Windows Vulkan Loader ignores explicit VK_ADD_LAYER_PATH on elevated processes, so
+            // avoid forwarding trusted_env (or DISABLE_VK_LAYER_reshade_1 alone) across UAC.
             let (child, pid) =
                 elevated::spawn_elevated(exe_path, work_dir, &game.launch_args, &safe_game_env).await?;
             Ok((child, pid, true))
@@ -298,13 +312,17 @@ pub async fn launch_game_process(
     game: GameEntry,
     how: Start,
 ) -> Result<(), String> {
-    // Capture temporary Switch session restore immediately so ANY early return (EXE_NOT_FOUND,
-    // ALREADY_RUNNING, or spawn error) replays the restore instead of leaving mods disabled.
+    // Capture temporary session restores immediately so ANY early return (EXE_NOT_FOUND,
+    // ALREADY_RUNNING, or spawn error) replays cleanups instead of leaving mutated files behind.
     let restore_addons = how.restore_switch_addons.clone();
+    let restore_dlss5 = how.restore_dlss5.clone();
     let exe_path = Path::new(&game.exe_path);
     if !exe_path.is_file() {
         if let Some(snap) = restore_addons {
             crate::emulation::restore_switch_session(snap).await;
+        }
+        if let Some(snap) = restore_dlss5 {
+            crate::enhancements::restore_dlss5_session(snap).await;
         }
         return Err(format!("EXE_NOT_FOUND|{}", game.exe_path));
     }
@@ -336,6 +354,9 @@ pub async fn launch_game_process(
         if let Some(snap) = restore_addons {
             crate::emulation::restore_switch_session(snap).await;
         }
+        if let Some(snap) = restore_dlss5 {
+            crate::enhancements::restore_dlss5_session(snap).await;
+        }
         return Err("ALREADY_RUNNING".into());
     };
 
@@ -344,6 +365,9 @@ pub async fn launch_game_process(
         Err(e) => {
             if let Some(snap) = restore_addons {
                 crate::emulation::restore_switch_session(snap).await;
+            }
+            if let Some(snap) = restore_dlss5 {
+                crate::enhancements::restore_dlss5_session(snap).await;
             }
             return Err(e);
         }
@@ -522,10 +546,13 @@ pub async fn launch_game_process(
                 .await;
             }
         }
-        // Restore temporary per-session Switch settings (`disable_mods` and/or `switch_docked`)
-        // under ENGINE_LOCK and clear the crash-recovery journal.
+        // Restore temporary per-session Switch settings and clean up staged DLSS 5 files
+        // under ENGINE_LOCK while clearing crash-recovery journals.
         if let Some(snap) = restore_addons {
             crate::emulation::restore_switch_session(snap).await;
+        }
+        if let Some(snap) = restore_dlss5 {
+            crate::enhancements::restore_dlss5_session(snap).await;
         }
         drop(_sync_game_guard);
         drop(_sync_engine_guard);

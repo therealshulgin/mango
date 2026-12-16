@@ -912,6 +912,7 @@ mod tests {
             audio_channels: "surround".into(),
             volume: 65,
             console_language: "ja".into(),
+            dlss5: false,
         };
         let xml = settings_with_options(&DISPLAY, &Screen::default(), "fr", &cfg, &GlobalGraphicsConfig::default());
         for expected in [

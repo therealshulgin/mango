@@ -19,12 +19,14 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { PROGRAM_EXTENSIONS } from "../lib/system";
+import { LINUX, PROGRAM_EXTENSIONS } from "../lib/system";
 import {
   DEFAULT_EMULATOR_SETTINGS,
   EMULATOR_SCHEMA,
   PLATFORM_ACCENT,
   PLATFORM_TO_EMULATOR_KEY,
+  hasLichiiDlss5Conflict,
+  isVulkanBackendForPlatform,
   mergeEmulatorSettings,
   type EmuOptionChoice,
   type EmuSettingField,
@@ -39,8 +41,10 @@ import {
 } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
 import type {
+  Dlss5Status,
   EmulatorSettingsConfig,
   EmulatorStatus,
+  GlobalGraphicsConfig,
   LichiiReleaseInfo,
   OrphanSwitchAddon,
 } from "../types/mango";
@@ -48,11 +52,16 @@ import type {
 interface EmulatorsViewProps {
   lang: Lang;
   settings: EmulatorSettingsConfig;
+  globalGraphics?: GlobalGraphicsConfig;
   initialPlatform?: Platform;
+  selectedPlatform?: Platform;
+  onSelectPlatform?: (platform: Platform) => void;
+  dlss5Status?: Dlss5Status | null;
   onSaveSettings: (
     next: EmulatorSettingsConfig,
     console?: Platform
   ) => Promise<void>;
+  onOpenGraphicsTab?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -63,17 +72,32 @@ function optionText(lang: Lang, opt: EmuOptionChoice): string {
 export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
   lang,
   settings,
+  globalGraphics,
   initialPlatform,
+  selectedPlatform,
+  onSelectPlatform,
+  dlss5Status: liftedDlss5Status,
   onSaveSettings,
+  onOpenGraphicsTab,
   onToast,
 }) => {
   const platforms = EMULATED_PLATFORMS;
-  const [selected, setSelected] = useState<Platform>(() =>
+  const [localSelected, setLocalSelected] = useState<Platform>(() =>
     initialPlatform && platforms.includes(initialPlatform)
       ? initialPlatform
       : platforms[0] ?? "N64"
   );
+  const selected =
+    selectedPlatform && platforms.includes(selectedPlatform)
+      ? selectedPlatform
+      : localSelected;
+  const setSelected = (next: Platform) => {
+    setLocalSelected(next);
+    onSelectPlatform?.(next);
+  };
   const [statuses, setStatuses] = useState<EmulatorStatus[]>([]);
+  const [localDlss5Status, setLocalDlss5Status] = useState<Dlss5Status | null>(null);
+  const dlss5Status = liftedDlss5Status !== undefined ? liftedDlss5Status : localDlss5Status;
   const [orphanAddons, setOrphanAddons] = useState<OrphanSwitchAddon[]>([]);
   const [engineReleases, setEngineReleases] = useState<
     Partial<Record<Platform, LichiiReleaseInfo>>
@@ -110,12 +134,26 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     loadStatuses();
     api
       .listOrphanSwitchAddons()
-      .then(setOrphanAddons)
+      .then((list) => {
+        if (!cancelled) setOrphanAddons(list);
+      })
       .catch(() => {});
-  }, [loadStatuses]);
+    if (!LINUX && liftedDlss5Status === undefined) {
+      api
+        .inspectDlss5()
+        .then((st) => {
+          if (!cancelled) setLocalDlss5Status(st);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [loadStatuses, liftedDlss5Status]);
 
   const commitField = useCallback(
     async (platform: Platform, targetEmuKey: EmulatorKey, key: string, value: unknown) => {
@@ -443,36 +481,98 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
 
     if (field.kind === "toggle") {
       const checked = Boolean(rawVal);
+      const showDlss5Inline =
+        field.key === "dlss5" &&
+        !LINUX &&
+        checked &&
+        isVulkanBackendForPlatform(selected, current);
+      const dlss5NeedsPack =
+        showDlss5Inline && dlss5Status !== null && !dlss5Status.ready;
+      const dlss5LichiiConflict =
+        showDlss5Inline &&
+        selected === "Switch 2" &&
+        hasLichiiDlss5Conflict(current, globalGraphics, true);
       return (
-        <button
-          key={field.key}
-          type="button"
-          role="switch"
-          aria-checked={checked}
-          onClick={() => {
-            sounds.tick();
-            updateField(field.key, !checked);
-          }}
-          className="w-full flex items-center justify-between gap-3 py-2.5 px-3 rounded-2xl cursor-pointer transition-colors hover:bg-[var(--hover-bg)] text-left"
-          style={{
-            background: "var(--bg-canvas)",
-            border: "1px solid var(--border-subtle)",
-          }}
-        >
-          <span className="text-xs font-semibold">{t(lang, field.labelKey)}</span>
-          <span
-            className="w-9 h-5 rounded-full p-0.5 flex items-center shrink-0 transition-colors"
+        <div key={field.key} className="space-y-1.5">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={checked}
+            onClick={() => {
+              sounds.tick();
+              updateField(field.key, !checked);
+            }}
+            className="w-full flex items-center justify-between gap-3 py-2.5 px-3 rounded-2xl cursor-pointer transition-colors hover:bg-[var(--hover-bg)] text-left"
             style={{
-              background: checked ? "var(--accent-solid)" : "var(--border-strong)",
+              background: "var(--bg-canvas)",
+              border: "1px solid var(--border-subtle)",
             }}
           >
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold">{t(lang, field.labelKey)}</span>
+              {field.helpKey && (
+                <span className="block text-[10px] leading-snug mt-0.5" style={{ color: "var(--text-muted)" }}>
+                  {t(lang, field.helpKey)}
+                </span>
+              )}
+            </span>
             <span
-              className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
-                checked ? "translate-x-4" : "translate-x-0"
-              }`}
-            />
-          </span>
-        </button>
+              className="w-9 h-5 rounded-full p-0.5 flex items-center shrink-0 transition-colors"
+              style={{
+                background: checked ? "var(--accent-solid)" : "var(--border-strong)",
+              }}
+            >
+              <span
+                className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
+                  checked ? "translate-x-4" : "translate-x-0"
+                }`}
+              />
+            </span>
+          </button>
+          {dlss5NeedsPack && (
+            <div
+              className="rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+              style={{
+                background: "rgba(245, 158, 11, 0.1)",
+                border: "1px solid rgba(245, 158, 11, 0.35)",
+              }}
+            >
+              <span
+                className="flex items-center gap-1.5 text-[11px] font-semibold min-w-0 flex-1"
+                style={{ color: "var(--warning)" }}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{t(lang, "dlss5.missingBanner")}</span>
+              </span>
+              {onOpenGraphicsTab && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sounds.tick();
+                    onOpenGraphicsTab();
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white cursor-pointer shrink-0"
+                  style={{ background: "var(--accent-gradient)" }}
+                >
+                  {t(lang, "dlss5.configureCta")}
+                </button>
+              )}
+            </div>
+          )}
+          {dlss5LichiiConflict && (
+            <div
+              className="rounded-xl px-3 py-2 flex items-center gap-1.5 text-[11px] font-semibold"
+              style={{
+                background: "rgba(245, 158, 11, 0.1)",
+                border: "1px solid rgba(245, 158, 11, 0.35)",
+                color: "var(--warning)",
+              }}
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{t(lang, "dlss5.lichiiConflict")}</span>
+            </div>
+          )}
+        </div>
       );
     }
 
@@ -501,7 +601,14 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
           }}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold">{t(lang, field.labelKey)}</span>
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold">{t(lang, field.labelKey)}</span>
+              {field.helpKey && (
+                <span className="block text-[10px] leading-snug mt-0.5" style={{ color: "var(--text-muted)" }}>
+                  {t(lang, field.helpKey)}
+                </span>
+              )}
+            </span>
             <span
               className="text-xs font-mono font-bold px-2 py-0.5 rounded-full"
               style={{
