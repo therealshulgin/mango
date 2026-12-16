@@ -17,6 +17,7 @@ interface GridViewProps {
   setSelectedIdx: React.Dispatch<React.SetStateAction<number>>;
   handleLaunch: (game: GameEntry) => Promise<void>;
   setDetailGameId: React.Dispatch<React.SetStateAction<string | null>>;
+  onOpenContextMenu?: (game: GameEntry, x: number, y: number) => void;
 }
 
 export const GridView: React.FC<GridViewProps> = ({
@@ -31,6 +32,7 @@ export const GridView: React.FC<GridViewProps> = ({
   setSelectedIdx,
   handleLaunch,
   setDetailGameId,
+  onOpenContextMenu,
 }) => {
   const mainRef = useRef<HTMLElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -112,6 +114,15 @@ export const GridView: React.FC<GridViewProps> = ({
                     sounds.confirm();
                     setDetailGameId(game.id);
                   }}
+                  onContextMenu={
+                    onOpenContextMenu
+                      ? (e) => {
+                          setSelectedIdx(idx);
+                          sounds.tick();
+                          onOpenContextMenu(game, e.clientX, e.clientY);
+                        }
+                      : undefined
+                  }
                 />
               </div>
             );

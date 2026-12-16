@@ -7,6 +7,7 @@ import type {
   AddManualGameRequest,
   CatalogItem,
   GameEntry,
+  LaunchSessionOptions,
   MangoConfig,
   ProgressEvent,
   SaveSyncStatus,
@@ -40,6 +41,7 @@ interface UseLibraryActionsParams {
   onSyncPrompt?: (pending: {
     game: GameEntry;
     projectScreen: boolean;
+    session?: LaunchSessionOptions;
     status: SaveSyncStatus;
   }) => void;
 }
@@ -88,17 +90,17 @@ export function useLibraryActions({
   }, [configRef, lang, showToast, runAutoFetchArtwork, setScanning, updateLib]);
 
   const launchNow = useCallback(
-    async (game: GameEntry, projectScreen = false) => {
+    async (game: GameEntry, projectScreen = false, session?: LaunchSessionOptions) => {
       if (runningIds.has(game.id) || launchingRef.current.has(game.id)) {
         return;
       }
       launchingRef.current.add(game.id);
       sounds.launch();
       try {
-        await api.launchGame(game.id, projectScreen);
+        await api.launchGame(game.id, projectScreen, session);
       } catch (e) {
         // Once what its emulator lacks is installed, the game starts
-        if (!askForRuntime(e, () => void launchNow(game, projectScreen))) {
+        if (!askForRuntime(e, () => void launchNow(game, projectScreen, session))) {
           showToast(formatBackendError(lang, e));
         }
       } finally {
@@ -113,7 +115,7 @@ export function useLibraryActions({
   );
 
   const handleLaunch = useCallback(
-    async (game: GameEntry, projectScreen = false) => {
+    async (game: GameEntry, projectScreen = false, session?: LaunchSessionOptions) => {
       if (game.missing_files) {
         // Its program is gone: its sheet says why and offers the reinstall
         sounds.confirm();
@@ -136,11 +138,11 @@ export function useLibraryActions({
         const status = await api.getSaveSyncStatus(game.id).catch(() => null);
         if (status?.configured && status.remote_exists && status.remote_newer) {
           sounds.confirm();
-          onSyncPrompt({ game, projectScreen, status });
+          onSyncPrompt({ game, projectScreen, session, status });
           return;
         }
       }
-      await launchNow(game, projectScreen);
+      await launchNow(game, projectScreen, session);
     },
     [
       configRef,

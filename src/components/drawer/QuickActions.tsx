@@ -2,6 +2,7 @@ import React from "react";
 import {
   Archive,
   FolderOpen,
+  Gamepad2,
   Image as ImageIcon,
   MonitorUp,
   SlidersHorizontal,
@@ -18,12 +19,13 @@ interface QuickActionsProps {
   lang: Lang;
   onOpenArtwork: () => void;
   onCreateShortcut: () => void;
+  onAddToSteam?: () => void;
   onToast: (msg: string) => void;
   setTab: React.Dispatch<React.SetStateAction<DrawerTab>>;
 }
 
 /**
- * The overview's shortcuts: covers, desktop shortcut and game folder, then the saves, mods and
+ * The overview's shortcuts: covers, desktop shortcut, Steam shortcut and game folder, then the saves, mods and
  * .ini tabs when the game has them.
  */
 export const QuickActions: React.FC<QuickActionsProps> = ({
@@ -31,6 +33,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
   lang,
   onOpenArtwork,
   onCreateShortcut,
+  onAddToSteam,
   onToast,
   setTab,
 }) => (
@@ -66,6 +69,22 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
         <MonitorUp className="w-4 h-4 text-[var(--info)]" />
         <span>{t(lang, "drawer.shortcut")}</span>
       </button>
+
+      {onAddToSteam && (
+        <button
+          type="button"
+          data-drawer-add-steam="true"
+          onClick={onAddToSteam}
+          className="p-3 rounded-2xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer hover:brightness-110 transition-all"
+          style={{
+            background: "var(--bg-canvas)",
+            border: "1px solid var(--border-subtle)",
+          }}
+        >
+          <Gamepad2 className="w-4 h-4 text-[var(--info)]" />
+          <span>{t(lang, "ctx.addToSteam")}</span>
+        </button>
+      )}
 
       <button
         onClick={() =>

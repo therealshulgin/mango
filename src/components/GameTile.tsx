@@ -28,6 +28,7 @@ interface GameTileProps {
   onFocus: () => void;
   onLaunch: () => void;
   onOpenDetails: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
 }
 
 export const GameTile: React.FC<GameTileProps> = ({
@@ -41,6 +42,7 @@ export const GameTile: React.FC<GameTileProps> = ({
   onFocus,
   onLaunch,
   onOpenDetails,
+  onContextMenu,
 }) => {
   const [imgSources, setImgSources] = useState<string[]>([]);
   const pointerFocusedRef = useRef(false);
@@ -161,7 +163,11 @@ export const GameTile: React.FC<GameTileProps> = ({
         onContextMenu={(e) => {
           e.preventDefault();
           onFocus();
-          onOpenDetails();
+          if (onContextMenu) {
+            onContextMenu(e);
+          } else {
+            onOpenDetails();
+          }
         }}
         className={`relative ${dimClass} rounded-[26px] cursor-pointer select-none transition-all duration-200 ${
           focused ? "tile-focused z-10" : "tile-idle"

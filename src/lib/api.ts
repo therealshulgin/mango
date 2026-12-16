@@ -20,6 +20,7 @@ import type {
   DiscoveredFolder,
   DumpCandidate,
   DumpFolder,
+  DumpVerifyResult,
   DllInfo,
   EmulatorSettingsConfig,
   EmulatorStatus,
@@ -30,6 +31,7 @@ import type {
   GameStorageInfo,
   GlobalGraphicsConfig,
   InstallDrive,
+  LaunchSessionOptions,
   LichiiReleaseInfo,
   LinuxEnvironment,
   MangoConfig,
@@ -49,6 +51,7 @@ import type {
   SteamGridAsset,
   SteamGridGame,
   SteamShortcutResult,
+  SwitchAddonState,
   SystemDiagnostics,
   UpdateInfo,
 } from "../types/mango";
@@ -127,9 +130,13 @@ export const api = {
   restoreRemovedGames: () => invoke<GameEntry[]>("restore_removed_games"),
 
   getRunningGames: () => invoke<string[]>("get_running_games"),
-  /** With `projectScreen`, past none of the project's own screen: its menu, its settings. */
-  launchGame: (gameId: string, projectScreen = false) =>
-    invoke<void>("launch_game", { gameId, projectScreen }),
+  /** With `projectScreen` or `session`, launches with one-shot overrides without altering config. */
+  launchGame: (gameId: string, projectScreen = false, session?: LaunchSessionOptions) =>
+    invoke<void>("launch_game", {
+      gameId,
+      projectScreen,
+      session: session ?? null,
+    }),
 
   installEmulationEngine: (console: string) =>
     invoke<void>("install_emulation_engine", { console }),
@@ -158,6 +165,22 @@ export const api = {
     }),
   listOrphanSwitchAddons: () =>
     invoke<OrphanSwitchAddon[]>("list_orphan_switch_addons"),
+  getSwitchAddonState: (gameId: string) =>
+    invoke<SwitchAddonState>("get_switch_addon_state", { gameId }),
+  setSwitchAddonEnabled: (
+    gameId: string,
+    addon: "Update" | "DLC",
+    enabled: boolean
+  ) =>
+    invoke<SwitchAddonState>("set_switch_addon_enabled", {
+      gameId,
+      addon,
+      enabled,
+    }),
+  verifyGameDump: (gameId: string) =>
+    invoke<DumpVerifyResult>("verify_game_dump", { gameId }),
+  addGameToSteam: (gameId: string) =>
+    invoke<SteamShortcutResult>("add_game_to_steam", { gameId }),
   testProtonLaunch: (gameId: string) =>
     invoke<ProtonTestResult>("test_proton_launch", { gameId }),
   listPlaySessions: () => invoke<PlaySession[]>("list_play_sessions"),

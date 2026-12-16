@@ -80,6 +80,7 @@ interface UseAppNavigationParams {
   runningIds: Set<string>;
   handleLaunch: (game: GameEntry) => Promise<void>;
   onToggleFavorite?: (game: GameEntry) => void;
+  onOpenSettingsForGame?: (game: GameEntry) => void;
 }
 
 /**
@@ -125,6 +126,7 @@ export function useAppNavigation({
   runningIds,
   handleLaunch,
   onToggleFavorite,
+  onOpenSettingsForGame,
 }: UseAppNavigationParams) {
   const getGridColumns = useCallback(() => {
     const el = gridRef.current;
@@ -391,6 +393,32 @@ export function useAppNavigation({
   // Keyboard shortcuts mirroring controller actions without hijacking native buttons or modal inputs
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Ctrl+E opens Game Settings directly for the focused game in the library
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.repeat &&
+        e.key.toLowerCase() === "e" &&
+        !anyModalOpen &&
+        activeTab === "library" &&
+        focusedGame &&
+        onOpenSettingsForGame
+      ) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT")
+        ) {
+          return;
+        }
+        e.preventDefault();
+        sounds.confirm();
+        onOpenSettingsForGame(focusedGame);
+        return;
+      }
+
       if (e.ctrlKey || e.altKey || e.metaKey) return;
 
       const arrow = ARROWS.get(e.key);
@@ -481,7 +509,15 @@ export function useAppNavigation({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleNavAction, setupOpen, anyModalOpen, activeTab, focusedGame, onToggleFavorite]);
+  }, [
+    handleNavAction,
+    setupOpen,
+    anyModalOpen,
+    activeTab,
+    focusedGame,
+    onToggleFavorite,
+    onOpenSettingsForGame,
+  ]);
 
   // On the controls of the page, the game chosen shows no ring: only one thing is chosen at a time
   const [onPageControls, setOnPageControls] = useState(false);

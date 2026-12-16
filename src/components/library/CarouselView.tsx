@@ -33,6 +33,7 @@ interface CarouselViewProps {
   setSelectedIdx: React.Dispatch<React.SetStateAction<number>>;
   handleLaunch: (game: GameEntry) => Promise<void>;
   setDetailGameId: React.Dispatch<React.SetStateAction<string | null>>;
+  onOpenContextMenu?: (game: GameEntry, x: number, y: number) => void;
   setAddOpen: React.Dispatch<React.SetStateAction<boolean>>;
   focusedGame: GameEntry;
   handleStop: (game: GameEntry) => Promise<void>;
@@ -59,6 +60,7 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
   setSelectedIdx,
   handleLaunch,
   setDetailGameId,
+  onOpenContextMenu,
   setAddOpen,
   focusedGame,
   handleStop,
@@ -114,6 +116,15 @@ export const CarouselView: React.FC<CarouselViewProps> = ({
               sounds.confirm();
               setDetailGameId(game.id);
             }}
+            onContextMenu={
+              onOpenContextMenu
+                ? (e) => {
+                    setSelectedIdx(idx);
+                    sounds.tick();
+                    onOpenContextMenu(game, e.clientX, e.clientY);
+                  }
+                : undefined
+            }
           />
         </div>
       ))}

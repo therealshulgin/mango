@@ -17,9 +17,14 @@ pub async fn launch_game(
     state: State<'_, AppState>,
     game_id: String,
     project_screen: Option<bool>,
+    session: Option<crate::models::LaunchSessionOptions>,
 ) -> Result<(), String> {
+    let mut opts = session.unwrap_or_default();
+    if project_screen.unwrap_or(false) {
+        opts.project_screen = true;
+    }
     let starting = backstage::Starting::begin();
-    let started = start_game(app.clone(), state, game_id, project_screen).await;
+    let started = start_game_with_session(app.clone(), state, game_id, opts).await;
     drop(starting);
     // Closed meanwhile, Mango was there for this game
     backstage::leave_with_the_last(&app);
@@ -32,12 +37,29 @@ pub(crate) async fn start_game(
     game_id: String,
     project_screen: Option<bool>,
 ) -> Result<(), String> {
+    let opts = crate::models::LaunchSessionOptions {
+        project_screen: project_screen.unwrap_or(false),
+        ..Default::default()
+    };
+    start_game_with_session(app, state, game_id, opts).await
+}
+
+async fn start_game_with_session(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    game_id: String,
+    session: crate::models::LaunchSessionOptions,
+) -> Result<(), String> {
     // Until it runs: what gets it ready takes a while (its ROM looked for), and an update started
     // meanwhile would change it under its feet
     let _starting = acquire_game_op(&game_id)?;
     let config = lock_recover(&state.config).clone();
     let global_graphics = config.global_graphics.clone();
-    let mut how = launcher::Start { minimize: config.minimize_on_launch, ..Default::default() };
+    let mut how = launcher::Start {
+        minimize: config.minimize_on_launch,
+        mangohud_override: session.mangohud,
+        ..Default::default()
+    };
     let mut game = {
         let lib = lock_recover(&state.library);
         lib.iter()
@@ -57,7 +79,9 @@ pub(crate) async fn start_game(
             lib.iter()
                 .any(|g| emulation::library::is_emulated(g) && running_ids.contains(&g.id))
         };
-        let game = emulation::prepare_launch(&app, game, &config, other_emulated_running).await?;
+        let (game, restore_addons) =
+            emulation::prepare_launch(&app, game, &config, other_emulated_running, &session).await?;
+        how.restore_switch_addons = restore_addons;
         if matches!(game.platform.as_str(), "GameCube" | "Wii") {
             let dolphin_dir = emulation::engine::engine_dir(&emulation::engine::DOLPHIN);
             let _ = std::fs::create_dir_all(&dolphin_dir);
@@ -99,7 +123,7 @@ pub(crate) async fn start_game(
     if let Some(program) = item.as_ref().and_then(|item| crate::recomp_setup::program(&game, item)) {
         game.exe_path = program.to_string_lossy().into_owned();
     }
-    let past_screen = config.direct_play && !project_screen.unwrap_or(false);
+    let past_screen = config.direct_play && !session.project_screen;
     // Started on a disc by the catalog's command, or on its own screen: its manifest's own command
     // would do neither
     if item.as_ref().is_some_and(|item| item.disc.is_some()) && !typed {
@@ -202,6 +226,23 @@ pub async fn create_shortcut(
 #[tauri::command]
 pub async fn add_mango_to_steam() -> Result<crate::models::SteamShortcutResult, String> {
     tokio::task::spawn_blocking(crate::steam_shortcut::add_current_mango_to_steam)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn add_game_to_steam(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<crate::models::SteamShortcutResult, String> {
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("GAME_NOT_FOUND")?
+    };
+    tokio::task::spawn_blocking(move || crate::steam_shortcut::add_game_to_steam(&game))
         .await
         .map_err(|e| e.to_string())?
 }

@@ -860,3 +860,24 @@ export interface ProtonTestResult {
   prefix_dir: string;
   detail: string;
 }
+
+export interface LaunchSessionOptions {
+  project_screen?: boolean;
+  switch_docked?: boolean | null;
+  disc_index?: number | null;
+  disable_mods?: boolean;
+  mangohud?: boolean | null;
+}
+
+export interface SwitchAddonState {
+  update_enabled: boolean;
+  dlc_enabled: boolean;
+}
+
+export interface DumpVerifyResult {
+  ok: boolean;
+  size_bytes: number;
+  sha256?: string | null;
+  format: string;
+  detail: string;
+}

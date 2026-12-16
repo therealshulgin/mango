@@ -1498,3 +1498,35 @@ pub struct ProtonTestResult {
     pub prefix_dir: String,
     pub detail: String,
 }
+
+/// Optional one-shot launch overrides for a single game session (never modifies saved config).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LaunchSessionOptions {
+    #[serde(default)]
+    pub project_screen: bool,
+    #[serde(default)]
+    pub switch_docked: Option<bool>,
+    #[serde(default)]
+    pub disc_index: Option<usize>,
+    #[serde(default)]
+    pub disable_mods: bool,
+    #[serde(default)]
+    pub mangohud: Option<bool>,
+}
+
+/// Enabled/disabled state of Switch Update & DLC addons in the Switch emulator's `qt-config.ini`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwitchAddonState {
+    pub update_enabled: bool,
+    pub dlc_enabled: bool,
+}
+
+/// Integrity verification summary for an emulated game dump.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DumpVerifyResult {
+    pub ok: bool,
+    pub size_bytes: u64,
+    pub sha256: Option<String>,
+    pub format: String,
+    pub detail: String,
+}

@@ -627,13 +627,15 @@ fn screen_of(app: &AppHandle) -> Screen {
 }
 
 /// Gets an emulated game ready: engine installed, controllers given to the players, settings
-/// written. Returns the entry with the program and arguments to start.
+/// written. Returns the entry with the program and arguments to start, plus an optional
+/// temporary Switch `[DisabledAddOns]` restore snapshot when launching without mods.
 pub async fn prepare_launch(
     app: &AppHandle,
     mut game: GameEntry,
     config: &MangoConfig,
     other_emulated_running: bool,
-) -> Result<GameEntry, String> {
+    session: &crate::models::LaunchSessionOptions,
+) -> Result<(GameEntry, Option<(std::path::PathBuf, u64, Vec<String>)>), String> {
     if !crate::artwork::is_safe_game_id(&game.id) {
         return Err("INVALID_GAME_ID".into());
     }
@@ -656,7 +658,7 @@ pub async fn prepare_launch(
     let overrides = game.emulator_overrides.clone();
     if game.platform == library::SNES.platform {
         let ares_cfg = ares::effective_settings(&config.emulator_settings.ares, overrides.as_ref());
-        return prepare_snes(app, game, &rom.path, &ares_cfg, &display).await;
+        return Ok((prepare_snes(app, game, &rom.path, &ares_cfg, &display).await?, None));
     }
     let language = match graphics.game_language.as_str() {
         "game" => &config.language,
@@ -666,31 +668,44 @@ pub async fn prepare_launch(
         let dolphin_cfg =
             dolphin::effective_settings(&config.emulator_settings.dolphin, overrides.as_ref());
         let is_wii = game.platform == library::WII.platform;
-        return prepare_dolphin(
-            app,
-            game,
-            &rom,
-            &display,
-            &screen,
-            language,
-            &dolphin_cfg,
-            graphics,
-            is_wii,
-        )
-        .await;
+        return Ok((
+            prepare_dolphin(
+                app,
+                game,
+                &rom,
+                &display,
+                &screen,
+                language,
+                &dolphin_cfg,
+                graphics,
+                is_wii,
+                session.disc_index,
+            )
+            .await?,
+            None,
+        ));
     }
     if game.platform == library::WIIU.platform {
         let cemu_cfg = cemu::effective_settings(&config.emulator_settings.cemu, overrides.as_ref());
-        return prepare_wiiu(app, game, &rom, &display, &screen, language, &cemu_cfg, graphics).await;
+        return Ok((
+            prepare_wiiu(app, game, &rom, &display, &screen, language, &cemu_cfg, graphics).await?,
+            None,
+        ));
     }
     if game.platform == library::SWITCH.platform {
-        let eden_cfg = eden::effective_settings(&config.emulator_settings.eden, overrides.as_ref());
-        return prepare_switch(app, game, &rom, config, &eden_cfg, graphics).await;
+        let mut eden_cfg = eden::effective_settings(&config.emulator_settings.eden, overrides.as_ref());
+        if let Some(docked) = session.switch_docked {
+            eden_cfg.docked_mode = docked;
+        }
+        return prepare_switch(app, game, &rom, config, &eden_cfg, graphics, session.disable_mods).await;
     }
     if game.platform == library::SWITCH2.platform {
-        let lichii_cfg =
+        let mut lichii_cfg =
             lichii::effective_settings(&config.emulator_settings.lichii, overrides.as_ref());
-        return prepare_switch2(app, game, &rom, config, &lichii_cfg, graphics).await;
+        if let Some(docked) = session.switch_docked {
+            lichii_cfg.docked_mode = docked;
+        }
+        return prepare_switch2(app, game, &rom, config, &lichii_cfg, graphics, session.disable_mods).await;
     }
     let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
 
@@ -708,7 +723,7 @@ pub async fn prepare_launch(
     game.exe_path = exe.to_string_lossy().into_owned();
     game.launch_args = gopher64::launch_args(&rom.path, settings.fullscreen);
     game.launch_env.clear();
-    Ok(game)
+    Ok((game, None))
 }
 
 /// An SNES game: ares installed, the controllers plugged in now bound by their place, the game's
@@ -751,6 +766,7 @@ async fn prepare_dolphin(
     cfg: &crate::models::DolphinSettings,
     global: &GlobalGraphicsConfig,
     is_wii: bool,
+    disc_index: Option<usize>,
 ) -> Result<GameEntry, String> {
     let pin = &engine::DOLPHIN;
     let dir = engine::engine_dir(pin);
@@ -792,7 +808,13 @@ async fn prepare_dolphin(
     for (name, text) in dolphin::settings_with_options(&plugged, display, screen, language, cfg, global) {
         write_atomic(&config.join(name), text.as_bytes())?;
     }
-    let discs: Vec<String> = std::iter::once(&rom.path).chain(&rom.discs).cloned().collect();
+    let mut discs: Vec<String> = std::iter::once(&rom.path).chain(&rom.discs).cloned().collect();
+    if let Some(idx) = disc_index {
+        if idx > 0 && idx < discs.len() {
+            let chosen = discs.remove(idx);
+            discs.insert(0, chosen);
+        }
+    }
     let mut launch_args = prefix_args;
     launch_args.extend(if is_wii {
         dolphin::wii_launch_args(&discs, &user)
@@ -868,6 +890,34 @@ async fn prepare_wiiu(
     Ok(game)
 }
 
+/// Temporarily adds every active mod folder name under `<user>/load/<game_code>` (+ `"SDMC"`) to
+/// `[DisabledAddOns]` for a single "launch without mods" session, returning the prior list so the
+/// launcher restores it cleanly on exit.
+fn apply_session_disable_switch_mods(
+    ini: &mut switch_ini::QtIni,
+    cfg_file: &Path,
+    user: &Path,
+    game_code: &str,
+) -> Option<(std::path::PathBuf, u64, Vec<String>)> {
+    let tid = u64::from_str_radix(game_code.trim(), 16).ok().filter(|&n| n != 0)?;
+    let prev = switch_ini::get_disabled_addons(ini, tid);
+    let mut next = prev.clone();
+    let mods_root = user.join("load").join(game_code.trim());
+    if let Ok(entries) = std::fs::read_dir(&mods_root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.is_empty() && !name.starts_with('.') && !next.iter().any(|s| s == &name) {
+                next.push(name);
+            }
+        }
+    }
+    if !next.iter().any(|s| s == "SDMC") {
+        next.push("SDMC".into());
+    }
+    switch_ini::set_disabled_addons_for_title(ini, tid, next);
+    Some((cfg_file.to_path_buf(), tid, prev))
+}
+
 /// A Switch 1 game: Eden installed in portable `user/` mode, keys/firmware synced, controllers
 /// bound and all Mango settings written to `qt-config.ini`.
 async fn prepare_switch(
@@ -877,7 +927,8 @@ async fn prepare_switch(
     config: &MangoConfig,
     cfg: &crate::models::EdenSettings,
     global: &GlobalGraphicsConfig,
-) -> Result<GameEntry, String> {
+    disable_mods: bool,
+) -> Result<(GameEntry, Option<(std::path::PathBuf, u64, Vec<String>)>), String> {
     let pin = &engine::EDEN;
     let custom = engine::resolve_custom_exe(cfg.custom_exe.as_deref());
     #[cfg(windows)]
@@ -910,6 +961,11 @@ async fn prepare_switch(
     let pads = probe_sdl_pads_if_available().await;
     eden::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
     switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+    let restore = if disable_mods {
+        apply_session_disable_switch_mods(&mut ini, &cfg_file, &user, &rom.game_code)
+    } else {
+        None
+    };
     write_atomic(&cfg_file, ini.render().as_bytes())?;
 
     let fullscreen = eden::is_fullscreen(cfg, global);
@@ -929,7 +985,7 @@ async fn prepare_switch(
         game.mods_dir = Some(user.join("load").join(&rom.game_code).to_string_lossy().into_owned());
     }
     game.logs_dir = Some(user.join("log").to_string_lossy().into_owned());
-    Ok(game)
+    Ok((game, restore))
 }
 
 /// A Switch 2 game: Lichii installed in portable `user/` mode, keys/firmware synced, controllers
@@ -941,7 +997,8 @@ async fn prepare_switch2(
     config: &MangoConfig,
     cfg: &crate::models::LichiiSettings,
     global: &GlobalGraphicsConfig,
-) -> Result<GameEntry, String> {
+    disable_mods: bool,
+) -> Result<(GameEntry, Option<(std::path::PathBuf, u64, Vec<String>)>), String> {
     let pin = &engine::LICHII;
     let custom = engine::resolve_custom_exe(cfg.custom_exe.as_deref());
     #[cfg(windows)]
@@ -976,6 +1033,11 @@ async fn prepare_switch2(
     let pads = probe_sdl_pads_if_available().await;
     lichii::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
     switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+    let restore = if disable_mods {
+        apply_session_disable_switch_mods(&mut ini, &cfg_file, &user, &rom.game_code)
+    } else {
+        None
+    };
     write_atomic(&cfg_file, ini.render().as_bytes())?;
 
     let fullscreen = lichii::is_fullscreen(cfg, global);
@@ -995,7 +1057,7 @@ async fn prepare_switch2(
         game.mods_dir = Some(user.join("load").join(&rom.game_code).to_string_lossy().into_owned());
     }
     game.logs_dir = Some(user.join("log").to_string_lossy().into_owned());
-    Ok(game)
+    Ok((game, restore))
 }
 
 /// gopher64 writes its `config.json` on first run (`--list-controllers` is enough); Mango then

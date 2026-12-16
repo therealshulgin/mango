@@ -73,6 +73,11 @@ pub struct Start {
     pub hide_console: bool,
     /// Where the program runs, when it is not beside itself.
     pub folder: Option<PathBuf>,
+    /// Optional one-shot MangoHud override on Linux / Steam Deck.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub mangohud_override: Option<bool>,
+    /// Temporary Switch `[DisabledAddOns]` snapshot to restore when the session exits (or fails to start).
+    pub restore_switch_addons: Option<(PathBuf, u64, Vec<String>)>,
 }
 
 fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a Path {
@@ -176,7 +181,12 @@ async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), Stri
     #[cfg(not(windows))]
     let mut cmd = {
         let cfg = crate::config::load_config();
-        let linux_opts = cfg.linux_game_options.get(&game.id);
+        let mut merged_linux = cfg.linux_game_options.get(&game.id).cloned();
+        if let Some(mh) = how.mangohud_override {
+            let entry = merged_linux.get_or_insert_with(Default::default);
+            entry.mangohud = mh;
+        }
+        let linux_opts = merged_linux.as_ref();
         let (base_prog, base_args, mut env_map) = if cfg.use_proton && proton::is_windows_pe(exe_path) {
             let protons = proton::detect_protons();
             let runtime = proton::pick_runtime(cfg.proton_path.as_deref(), &protons)
@@ -281,7 +291,16 @@ pub async fn launch_game_process(
         }
     };
 
-    let (mut child, pid, elevated) = start(&game, &how).await?;
+    let restore_addons = how.restore_switch_addons.clone();
+    let (mut child, pid, elevated) = match start(&game, &how).await {
+        Ok(res) => res,
+        Err(e) => {
+            if let Some((ini_path, tid, prev)) = restore_addons {
+                let _ = restore_switch_disabled_addons(&ini_path, tid, prev);
+            }
+            return Err(e);
+        }
+    };
     // Its window may open behind Mango if the player touched the mouse meanwhile
     #[cfg(windows)]
     if pid != 0 {
@@ -429,6 +448,13 @@ pub async fn launch_game_process(
                 .await;
             }
         }
+        // Restore temporary per-session Switch DisabledAddOns (e.g. "Launch without mods")
+        if let Some((ini_path, tid, prev)) = restore_addons {
+            let _ = tokio::task::spawn_blocking(move || {
+                restore_switch_disabled_addons(&ini_path, tid, prev)
+            })
+            .await;
+        }
         drop(_sync_engine_guard);
         drop(_sync_game_guard);
         played::forget(&gid);
@@ -459,6 +485,12 @@ pub async fn launch_game_process(
     });
 
     Ok(())
+}
+
+fn restore_switch_disabled_addons(ini_path: &Path, title_id: u64, previous: Vec<String>) -> Result<(), String> {
+    let mut ini = crate::emulation::switch_ini::QtIni::load_or_empty(ini_path);
+    crate::emulation::switch_ini::set_disabled_addons_for_title(&mut ini, title_id, previous);
+    crate::config::write_atomic(ini_path, ini.render().as_bytes())
 }
 
 #[cfg(test)]

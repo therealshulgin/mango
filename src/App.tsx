@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { HintBar } from "./components/HintBar";
+import { GameContextMenu } from "./components/GameContextMenu";
+import type { DrawerTab } from "./components/drawer/DrawerTabs";
 import { CarouselView } from "./components/library/CarouselView";
 import { EmptyLibrary } from "./components/library/EmptyLibrary";
 import { GridView } from "./components/library/GridView";
@@ -90,6 +92,7 @@ import type {
   CompletionStatus,
   GameCollection,
   GameEntry,
+  LaunchSessionOptions,
   LinuxGameOptions,
   MangoConfig,
   ProgressEvent,
@@ -141,9 +144,16 @@ export default function App() {
   const [syncPrompt, setSyncPrompt] = useState<{
     game: GameEntry;
     projectScreen: boolean;
+    session?: LaunchSessionOptions;
     status: SaveSyncStatus;
   } | null>(null);
   const [syncPromptBusy, setSyncPromptBusy] = useState(false);
+  const [detailInitialTab, setDetailInitialTab] = useState<DrawerTab>("overview");
+  const [contextMenu, setContextMenu] = useState<{
+    game: GameEntry;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const carouselRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -528,6 +538,57 @@ export default function App() {
     [persistConfig]
   );
 
+  const openDetailForGame = useCallback(
+    (gameId: string, tab: DrawerTab = "overview") => {
+      setDetailInitialTab(tab);
+      setDetailGameId(gameId);
+    },
+    [setDetailGameId]
+  );
+
+  useEffect(() => {
+    if (!detailGame) {
+      setDetailInitialTab("overview");
+    }
+  }, [detailGame]);
+
+  const handleAddGameToSteam = useCallback(
+    async (game: GameEntry) => {
+      sounds.confirm();
+      try {
+        const res = await api.addGameToSteam(game.id);
+        showToast(
+          t(
+            lang,
+            res.updated_profiles > 1
+              ? "toast.gameAddedToSteamMany"
+              : "toast.gameAddedToSteam",
+            { name: game.name, count: res.updated_profiles }
+          )
+        );
+      } catch (e) {
+        showToast(formatBackendError(lang, e));
+      }
+    },
+    [lang, showToast]
+  );
+
+  const handleRemoveGame = useCallback(
+    async (game: GameEntry) => {
+      try {
+        sounds.back();
+        const removedName = game.name;
+        const lib = await api.removeGame(game.id);
+        updateLib(lib);
+        setDetailGameId(null);
+        showToast(t(lang, "toast.removed", { name: removedName }));
+      } catch (e) {
+        showToast(formatBackendError(lang, e));
+      }
+    },
+    [lang, setDetailGameId, showToast, updateLib]
+  );
+
   const { padName, onPageControls } = useAppNavigation({
     setupOpen: setup.open,
     onSetupBack: setup.back,
@@ -567,6 +628,7 @@ export default function App() {
     runningIds,
     handleLaunch,
     onToggleFavorite: handleToggleFavorite,
+    onOpenSettingsForGame: (game) => openDetailForGame(game.id, "ini"),
   });
 
   const mangoUpdate = useMangoUpdate(
@@ -832,7 +894,11 @@ export default function App() {
           projectLabels={projectLabels}
           setSelectedIdx={setSelectedIdx}
           handleLaunch={handleLaunch}
-          setDetailGameId={setDetailGameId}
+          setDetailGameId={(id) => {
+            if (typeof id === "string") openDetailForGame(id, "overview");
+            else setDetailGameId(id);
+          }}
+          onOpenContextMenu={(game, x, y) => setContextMenu({ game, x, y })}
           setAddOpen={setAddOpen}
           focusedGame={focusedGame}
           handleStop={handleStop}
@@ -859,7 +925,11 @@ export default function App() {
           projectLabels={projectLabels}
           setSelectedIdx={setSelectedIdx}
           handleLaunch={handleLaunch}
-          setDetailGameId={setDetailGameId}
+          setDetailGameId={(id) => {
+            if (typeof id === "string") openDetailForGame(id, "overview");
+            else setDetailGameId(id);
+          }}
+          onOpenContextMenu={(game, x, y) => setContextMenu({ game, x, y })}
         />
       )}
 
@@ -905,6 +975,7 @@ export default function App() {
             game={detailGame}
             lang={lang}
             running={runningIds.has(detailGame.id)}
+            initialTab={detailInitialTab}
             updateInfo={updates[detailGame.id]}
             updating={updatingGameId === detailGame.id}
             onClose={() => {
@@ -941,6 +1012,7 @@ export default function App() {
                 : undefined
             }
             onCreateShortcut={() => handleCreateShortcut(detailGame)}
+            onAddToSteam={() => void handleAddGameToSteam(detailGame)}
             onToggleFavorite={() => handleToggleFavorite(detailGame)}
             onSetCompletionStatus={(status) =>
               handleSetCompletionStatus(detailGame.id, status)
@@ -948,18 +1020,7 @@ export default function App() {
             collections={config.collections ?? []}
             onToggleCollection={(colId) => handleToggleGameCollection(colId, detailGame.id)}
             onManageCollections={() => setCollectionsOpen(true)}
-            onRemove={async () => {
-              try {
-                sounds.back();
-                const removedName = detailGame.name;
-                const lib = await api.removeGame(detailGame.id);
-                updateLib(lib);
-                setDetailGameId(null);
-                showToast(t(lang, "toast.removed", { name: removedName }));
-              } catch (e) {
-                showToast(formatBackendError(lang, e));
-              }
-            }}
+            onRemove={() => handleRemoveGame(detailGame)}
             onSaveMeta={async (updated) => {
               try {
                 const lib = await api.updateGameMetadata(updated);
@@ -1219,7 +1280,7 @@ export default function App() {
               await api.pullSaveSync(target.game.id);
               showToast(t(lang, "saves.syncPulled"));
               setSyncPrompt(null);
-              await launchNow(target.game, target.projectScreen);
+              await launchNow(target.game, target.projectScreen, target.session);
             } catch (e) {
               showToast(formatBackendError(lang, e));
             } finally {
@@ -1229,7 +1290,7 @@ export default function App() {
           onLaunchLocal={() => {
             const target = syncPrompt;
             setSyncPrompt(null);
-            void launchNow(target.game, target.projectScreen);
+            void launchNow(target.game, target.projectScreen, target.session);
           }}
           onCancel={() => {
             if (!syncPromptBusy) setSyncPrompt(null);
@@ -1237,6 +1298,49 @@ export default function App() {
         />
       )}
       </Suspense>
+
+      {contextMenu && (
+        <GameContextMenu
+          game={contextMenu.game}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          lang={lang}
+          running={runningIds.has(contextMenu.game.id)}
+          canOpenProjectScreen={
+            config.direct_play && skipsProjectScreen(contextMenu.game, catalog)
+          }
+          switchDockedDefault={
+            contextMenu.game.platform === "Switch 2"
+              ? mergeEmulatorSettings(config.emulator_settings).lichii.docked_mode
+              : mergeEmulatorSettings(config.emulator_settings).eden.docked_mode
+          }
+          mangohudEnabled={Boolean(
+            config.linux_game_options?.[contextMenu.game.id]?.mangohud
+          )}
+          collections={config.collections ?? []}
+          onClose={() => setContextMenu(null)}
+          onLaunch={(session) =>
+            void handleLaunch(
+              contextMenu.game,
+              Boolean(session?.project_screen),
+              session
+            )
+          }
+          onStop={() => void handleStop(contextMenu.game)}
+          onOpenDetails={(tab) => {
+            sounds.confirm();
+            openDetailForGame(contextMenu.game.id, tab ?? "overview");
+          }}
+          onToggleFavorite={() => void handleToggleFavorite(contextMenu.game)}
+          onCreateShortcut={() => void handleCreateShortcut(contextMenu.game)}
+          onAddToSteam={() => void handleAddGameToSteam(contextMenu.game)}
+          onToggleCollection={(colId) =>
+            handleToggleGameCollection(colId, contextMenu.game.id)
+          }
+          onRemove={() => void handleRemoveGame(contextMenu.game)}
+          onToast={showToast}
+        />
+      )}
 
       {/* Live Update / Install Progress Banner (above modals) */}
       {progressEv && (

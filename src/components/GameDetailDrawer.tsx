@@ -29,6 +29,7 @@ interface GameDetailDrawerProps {
   game: GameEntry;
   lang: Lang;
   running: boolean;
+  initialTab?: DrawerTab;
   updateInfo?: UpdateInfo;
   updating: boolean;
   onClose: () => void;
@@ -47,6 +48,7 @@ interface GameDetailDrawerProps {
   /** Starts the game on its project's own screen, which Mango otherwise skips. */
   onOpenProjectScreen?: () => void;
   onCreateShortcut: () => void;
+  onAddToSteam?: () => void;
   onToggleFavorite: () => void;
   onSetCompletionStatus?: (status: CompletionStatus | null) => void;
   collections?: GameCollection[];
@@ -68,6 +70,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   game,
   lang,
   running,
+  initialTab,
   updateInfo,
   updating,
   onClose,
@@ -83,6 +86,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   playHints,
   onOpenProjectScreen,
   onCreateShortcut,
+  onAddToSteam,
   onToggleFavorite,
   onSetCompletionStatus,
   collections,
@@ -104,8 +108,17 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
   const isCemuPacks = emulated && game.platform === "Wii U" && Boolean(game.rom?.game_code);
   const hasModsOrPacks = Boolean(game.mods_dir) || isCemuPacks;
 
-  const [tab, setTab] = useState<DrawerTab>("overview");
   const availableTabs = visibleDrawerTabs(emulated, hasModsOrPacks, Boolean(game.logs_dir));
+  const [tab, setTab] = useState<DrawerTab>(() =>
+    initialTab && availableTabs.includes(initialTab) ? initialTab : "overview"
+  );
+
+  useEffect(() => {
+    if (initialTab && availableTabs.includes(initialTab)) {
+      setTab(initialTab);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab, game.id]);
 
   useDialog(asideRef, {
     onTab: (delta) => {
@@ -250,6 +263,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
             <OverviewTab
               game={game}
               lang={lang}
+              running={running}
               updateInfo={updateInfo}
               updating={updating}
               recompName={recompName}
@@ -260,6 +274,7 @@ export const GameDetailDrawer: React.FC<GameDetailDrawerProps> = ({
               onRunUpdate={onRunUpdate}
               onOpenArtwork={onOpenArtwork}
               onCreateShortcut={onCreateShortcut}
+              onAddToSteam={onAddToSteam}
               collections={collections}
               onToggleCollection={onToggleCollection}
               onManageCollections={onManageCollections}

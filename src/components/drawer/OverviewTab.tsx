@@ -1,5 +1,18 @@
 import React, { useEffect, useState } from "react";
-import { Check, Flag, FolderOpen, Hammer, HardDrive, Layers, Package, Plus, Trash2 } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Flag,
+  FolderOpen,
+  Hammer,
+  HardDrive,
+  Layers,
+  Loader2,
+  Package,
+  Plus,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { api, formatBytes, formatPlaytime } from "../../lib/api";
 import { sanitizeCollectionColor } from "../../lib/collections";
 import { formatBackendError, t, type Lang, type TranslationKey } from "../../lib/i18n";
@@ -8,9 +21,11 @@ import { EMULATION_ENGINES, type Platform } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
 import type {
   CompletionStatus,
+  DumpVerifyResult,
   GameCollection,
   GameEntry,
   GameStorageInfo,
+  SwitchAddonState,
   UpdateInfo,
 } from "../../types/mango";
 import { type DrawerTab } from "./DrawerTabs";
@@ -21,6 +36,7 @@ import { UpdateCard } from "./UpdateCard";
 interface OverviewTabProps {
   game: GameEntry;
   lang: Lang;
+  running?: boolean;
   updateInfo?: UpdateInfo;
   updating: boolean;
   /** For an emulated game: its recomp in the catalog, when there is one. */
@@ -33,6 +49,7 @@ interface OverviewTabProps {
   onRunUpdate: () => void;
   onOpenArtwork: () => void;
   onCreateShortcut: () => void;
+  onAddToSteam?: () => void;
   collections?: GameCollection[];
   onToggleCollection?: (collectionId: string) => void;
   onManageCollections?: () => void;
@@ -93,6 +110,7 @@ function parentDirOf(p: string): string {
 export const OverviewTab: React.FC<OverviewTabProps> = ({
   game,
   lang,
+  running = false,
   updateInfo,
   updating,
   recompName,
@@ -103,6 +121,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onRunUpdate,
   onOpenArtwork,
   onCreateShortcut,
+  onAddToSteam,
   collections = [],
   onToggleCollection,
   onManageCollections,
@@ -113,10 +132,22 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const currentStatus = normalizeCompletionStatus(game.completion_status);
   const [storage, setStorage] = useState<GameStorageInfo | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
+  const [addonState, setAddonState] = useState<SwitchAddonState | null>(null);
+  const [addonBusy, setAddonBusy] = useState<"Update" | "DLC" | null>(null);
+  const [verifyingDump, setVerifyingDump] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<DumpVerifyResult | null>(null);
+
+  const isSwitchEmulated =
+    game.adapter === "emulated" &&
+    (game.platform === "Switch" || game.platform === "Switch 2") &&
+    Boolean(game.rom?.game_code);
+  const hasSwitchUpdates = (game.rom?.updates?.length ?? 0) > 0;
+  const hasSwitchDlcs = (game.rom?.dlcs?.length ?? 0) > 0;
 
   useEffect(() => {
     let cancelled = false;
     setStorage(null);
+    setVerifyResult(null);
     api
       .getGameStorageInfo(game.id)
       .then((info) => {
@@ -127,6 +158,66 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       cancelled = true;
     };
   }, [game.id]);
+
+  useEffect(() => {
+    if (!isSwitchEmulated || (!hasSwitchUpdates && !hasSwitchDlcs)) {
+      setAddonState(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getSwitchAddonState(game.id)
+      .then((st) => {
+        if (!cancelled) setAddonState(st);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [game.id, isSwitchEmulated, hasSwitchUpdates, hasSwitchDlcs]);
+
+  const handleToggleSwitchAddon = async (addon: "Update" | "DLC", nextEnabled: boolean) => {
+    if (running) {
+      onToast(formatBackendError(lang, "GAME_RUNNING"));
+      return;
+    }
+    sounds.tick();
+    setAddonBusy(addon);
+    try {
+      const updated = await api.setSwitchAddonEnabled(game.id, addon, nextEnabled);
+      setAddonState(updated);
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setAddonBusy(null);
+    }
+  };
+
+  const handleCopyText = async (text: string, toastMsg: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      sounds.confirm();
+      onToast(toastMsg);
+    } catch {
+      onToast(text);
+    }
+  };
+
+  const handleVerifyDump = async () => {
+    sounds.tick();
+    setVerifyingDump(true);
+    try {
+      const res = await api.verifyGameDump(game.id);
+      setVerifyResult(res);
+      if (!res.ok) {
+        onToast(t(lang, "ctx.dumpInvalid", { name: game.name }));
+      }
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setVerifyingDump(false);
+    }
+  };
 
   const handleClearShaderCache = async () => {
     sounds.tick();
@@ -286,16 +377,26 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               {game.rom.game_code && (
-                <span
-                  className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                <button
+                  type="button"
+                  data-copy-title-id="true"
+                  onClick={() =>
+                    void handleCopyText(
+                      game.rom!.game_code,
+                      t(lang, "ctx.titleIdCopied", { id: game.rom!.game_code })
+                    )
+                  }
+                  title={t(lang, "ctx.copyTitleId")}
+                  className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer hover:brightness-110"
                   style={{
                     background: "var(--bg-surface)",
                     border: "1px solid var(--border-subtle)",
                     color: "var(--text-secondary)",
                   }}
                 >
-                  {game.rom.game_code}
-                </span>
+                  <span>{game.rom.game_code}</span>
+                  <Copy className="w-2.5 h-2.5 opacity-70" />
+                </button>
               )}
               {game.rom.patch_version && (
                 <span
@@ -408,6 +509,70 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               </div>
             ))}
           </div>
+
+          {addonState && (hasSwitchUpdates || hasSwitchDlcs) && (
+            <div
+              className="flex flex-wrap items-center gap-2 pt-1.5"
+              style={{ borderTop: "1px solid var(--border-subtle)" }}
+            >
+              {hasSwitchUpdates && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={addonState.update_enabled}
+                  data-switch-addon-toggle="Update"
+                  disabled={addonBusy !== null || running}
+                  onClick={() =>
+                    void handleToggleSwitchAddon("Update", !addonState.update_enabled)
+                  }
+                  className="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  style={
+                    addonState.update_enabled
+                      ? { background: "rgba(34,197,94,0.16)", color: "var(--success)" }
+                      : {
+                          background: "var(--bg-surface)",
+                          color: "var(--text-muted)",
+                          border: "1px solid var(--border-subtle)",
+                        }
+                  }
+                >
+                  <span>
+                    {addonState.update_enabled
+                      ? t(lang, "drawer.switchUpdateOn")
+                      : t(lang, "drawer.switchUpdateOff")}
+                  </span>
+                </button>
+              )}
+              {hasSwitchDlcs && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={addonState.dlc_enabled}
+                  data-switch-addon-toggle="DLC"
+                  disabled={addonBusy !== null || running}
+                  onClick={() =>
+                    void handleToggleSwitchAddon("DLC", !addonState.dlc_enabled)
+                  }
+                  className="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  style={
+                    addonState.dlc_enabled
+                      ? { background: "rgba(168,85,247,0.18)", color: "var(--violet)" }
+                      : {
+                          background: "var(--bg-surface)",
+                          color: "var(--text-muted)",
+                          border: "1px solid var(--border-subtle)",
+                        }
+                  }
+                >
+                  <span>
+                    {addonState.dlc_enabled
+                      ? t(lang, "drawer.switchDlcOn")
+                      : t(lang, "drawer.switchDlcOff")}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -444,24 +609,81 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <HardDrive className="w-3.5 h-3.5" />
               <span>{t(lang, "drawer.storageTitle")}</span>
             </span>
-            {storage.shader_cache_bytes > 0 && (
-              <button
-                type="button"
-                disabled={clearingCache}
-                data-clear-shader-cache="true"
-                onClick={handleClearShaderCache}
-                className="px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
-                style={{
-                  background: "var(--bg-surface)",
-                  border: "1px solid var(--border-subtle)",
-                  color: "var(--warning)",
-                }}
-              >
-                <Trash2 className="w-3 h-3" />
-                <span>{t(lang, "drawer.clearShaderCache")}</span>
-              </button>
-            )}
+            <div className="flex items-center gap-1.5">
+              {game.adapter === "emulated" && (
+                <button
+                  type="button"
+                  disabled={verifyingDump}
+                  data-drawer-verify-dump="true"
+                  onClick={() => void handleVerifyDump()}
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                  style={{
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border-subtle)",
+                    color: "var(--info)",
+                  }}
+                >
+                  {verifyingDump ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-3 h-3" />
+                  )}
+                  <span>{t(lang, "ctx.verifyDump")}</span>
+                </button>
+              )}
+              {storage.shader_cache_bytes > 0 && (
+                <button
+                  type="button"
+                  disabled={clearingCache}
+                  data-clear-shader-cache="true"
+                  onClick={handleClearShaderCache}
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                  style={{
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border-subtle)",
+                    color: "var(--warning)",
+                  }}
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{t(lang, "drawer.clearShaderCache")}</span>
+                </button>
+              )}
+            </div>
           </div>
+          {verifyResult && (
+            <div
+              data-dump-verify-result="true"
+              className="rounded-xl px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2"
+              style={{
+                background: verifyResult.ok
+                  ? "rgba(34, 197, 94, 0.12)"
+                  : "rgba(239, 68, 68, 0.12)",
+                color: verifyResult.ok ? "var(--success)" : "var(--danger)",
+              }}
+            >
+              <span className="font-semibold truncate">
+                {verifyResult.ok
+                  ? `${verifyResult.format} · ${formatBytes(verifyResult.size_bytes, lang)}`
+                  : t(lang, "ctx.dumpInvalid", { name: game.name })}
+              </span>
+              {verifyResult.sha256 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyText(
+                      verifyResult.sha256!,
+                      t(lang, "ctx.shaCopied")
+                    )
+                  }
+                  title={verifyResult.sha256}
+                  className="font-mono text-[10px] flex items-center gap-1 cursor-pointer shrink-0 hover:underline"
+                >
+                  <span>{verifyResult.sha256.slice(0, 12)}…</span>
+                  <Copy className="w-2.5 h-2.5" />
+                </button>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
             <div className="flex items-center justify-between gap-2">
               <span style={{ color: "var(--text-muted)" }}>{t(lang, "drawer.storageGame")}</span>
@@ -480,6 +702,70 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <span className="font-semibold tabular-nums">{formatBytes(storage.shader_cache_bytes, lang)}</span>
             </div>
           </div>
+
+          {addonState && (hasSwitchUpdates || hasSwitchDlcs) && (
+            <div
+              className="flex flex-wrap items-center gap-2 pt-1.5"
+              style={{ borderTop: "1px solid var(--border-subtle)" }}
+            >
+              {hasSwitchUpdates && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={addonState.update_enabled}
+                  data-switch-addon-toggle="Update"
+                  disabled={addonBusy !== null || running}
+                  onClick={() =>
+                    void handleToggleSwitchAddon("Update", !addonState.update_enabled)
+                  }
+                  className="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  style={
+                    addonState.update_enabled
+                      ? { background: "rgba(34,197,94,0.16)", color: "var(--success)" }
+                      : {
+                          background: "var(--bg-surface)",
+                          color: "var(--text-muted)",
+                          border: "1px solid var(--border-subtle)",
+                        }
+                  }
+                >
+                  <span>
+                    {addonState.update_enabled
+                      ? t(lang, "drawer.switchUpdateOn")
+                      : t(lang, "drawer.switchUpdateOff")}
+                  </span>
+                </button>
+              )}
+              {hasSwitchDlcs && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={addonState.dlc_enabled}
+                  data-switch-addon-toggle="DLC"
+                  disabled={addonBusy !== null || running}
+                  onClick={() =>
+                    void handleToggleSwitchAddon("DLC", !addonState.dlc_enabled)
+                  }
+                  className="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  style={
+                    addonState.dlc_enabled
+                      ? { background: "rgba(168,85,247,0.18)", color: "var(--violet)" }
+                      : {
+                          background: "var(--bg-surface)",
+                          color: "var(--text-muted)",
+                          border: "1px solid var(--border-subtle)",
+                        }
+                  }
+                >
+                  <span>
+                    {addonState.dlc_enabled
+                      ? t(lang, "drawer.switchDlcOn")
+                      : t(lang, "drawer.switchDlcOff")}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -621,6 +907,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       lang={lang}
       onOpenArtwork={onOpenArtwork}
       onCreateShortcut={onCreateShortcut}
+      onAddToSteam={onAddToSteam}
       onToast={onToast}
       setTab={setTab}
     />

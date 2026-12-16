@@ -3,8 +3,8 @@
 use crate::guards::{ensure_game_and_engine_idle, lock_recover};
 use crate::launcher::AppState;
 use crate::models::{
-    CemuGraphicPacksResponse, EmulatorSettingsConfig, EmulatorStatus, GameEntry, LichiiReleaseInfo,
-    LinuxEnvironment, OrphanSwitchAddon, ProtonTestResult,
+    CemuGraphicPacksResponse, DumpVerifyResult, EmulatorSettingsConfig, EmulatorStatus, GameEntry,
+    LichiiReleaseInfo, LinuxEnvironment, OrphanSwitchAddon, ProtonTestResult, SwitchAddonState,
 };
 use crate::{config, emulation};
 use serde_json::Value;
@@ -460,4 +460,315 @@ pub async fn test_proton_launch(
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+fn switch_game_config_and_tid(
+    cfg: &crate::models::MangoConfig,
+    game: &GameEntry,
+) -> Result<(PathBuf, u64), String> {
+    let (pin, custom_raw) = match game.platform.as_str() {
+        "Switch 2" => (
+            &emulation::engine::LICHII,
+            cfg.emulator_settings.lichii.custom_exe.as_deref(),
+        ),
+        "Switch" => (
+            &emulation::engine::EDEN,
+            cfg.emulator_settings.eden.custom_exe.as_deref(),
+        ),
+        _ => return Err("INVALID_REQUEST".into()),
+    };
+    let code = game
+        .rom
+        .as_ref()
+        .map(|r| r.game_code.trim())
+        .filter(|s| !s.is_empty())
+        .ok_or("INVALID_REQUEST")?;
+    let tid = u64::from_str_radix(code, 16)
+        .ok()
+        .filter(|&n| n != 0)
+        .ok_or("INVALID_REQUEST")?;
+    let dir = emulation::engine::engine_dir(pin);
+    let custom = emulation::engine::resolve_custom_exe(custom_raw);
+    let cfg_path = emulation::switch_config_path(&game.platform, custom.as_deref(), &dir);
+    Ok((cfg_path, tid))
+}
+
+/// Reads whether Switch Update and DLC addons are enabled for `game_id` in `qt-config.ini`.
+#[tauri::command]
+pub async fn get_switch_addon_state(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<SwitchAddonState, String> {
+    let (cfg_path, tid) = {
+        let cfg = lock_recover(&state.config).clone();
+        let lib = lock_recover(&state.library);
+        let game = lib
+            .iter()
+            .find(|g| g.id == game_id)
+            .ok_or("GAME_NOT_FOUND")?;
+        switch_game_config_and_tid(&cfg, game)?
+    };
+    tokio::task::spawn_blocking(move || {
+        let ini = emulation::switch_ini::QtIni::load_or_empty(&cfg_path);
+        let disabled = emulation::switch_ini::get_disabled_addons(&ini, tid);
+        SwitchAddonState {
+            update_enabled: !disabled.iter().any(|s| s == "Update"),
+            dlc_enabled: !disabled.iter().any(|s| s == "DLC"),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Enables or disables Switch `"Update"` or `"DLC"` addons for `game_id` inside `qt-config.ini`
+/// without moving or deleting dump files.
+#[tauri::command]
+pub async fn set_switch_addon_enabled(
+    state: State<'_, AppState>,
+    game_id: String,
+    addon: String,
+    enabled: bool,
+) -> Result<SwitchAddonState, String> {
+    let token = match addon.as_str() {
+        "Update" | "update" => "Update",
+        "DLC" | "dlc" => "DLC",
+        _ => return Err("INVALID_REQUEST".into()),
+    };
+    let (game, _guards) = ensure_game_and_engine_idle(&state, &game_id)?;
+    let cfg = lock_recover(&state.config).clone();
+    let (cfg_path, tid) = switch_game_config_and_tid(&cfg, &game)?;
+    let _lock = emulation::ENGINE_LOCK.lock().await;
+    tokio::task::spawn_blocking(move || {
+        let mut ini = emulation::switch_ini::QtIni::load_or_empty(&cfg_path);
+        emulation::switch_ini::set_disabled_addon(&mut ini, tid, token, !enabled);
+        config::write_atomic(&cfg_path, ini.render().as_bytes())?;
+        let disabled = emulation::switch_ini::get_disabled_addons(&ini, tid);
+        Ok::<SwitchAddonState, String>(SwitchAddonState {
+            update_enabled: !disabled.iter().any(|s| s == "Update"),
+            dlc_enabled: !disabled.iter().any(|s| s == "DLC"),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResult {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+
+    if !path.exists() {
+        return DumpVerifyResult {
+            ok: false,
+            size_bytes: 0,
+            sha256: None,
+            format: "missing".into(),
+            detail: "missing".into(),
+        };
+    }
+
+    if path.is_dir() {
+        let has_npdm = path.join("exefs").join("main.npdm").is_file();
+        let has_romfs = path.join("romfs").is_dir();
+        let ok = has_npdm || has_romfs;
+        let size_bytes: u64 = walkdir::WalkDir::new(path)
+            .follow_links(false)
+            .into_iter()
+            .take(20_000)
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file())
+            .filter_map(|e| e.metadata().ok())
+            .map(|m| m.len())
+            .sum();
+        return DumpVerifyResult {
+            ok,
+            size_bytes,
+            sha256: None,
+            format: "extracted".into(),
+            detail: if ok { "valid_extracted".into() } else { "invalid_header".into() },
+        };
+    }
+
+    let Ok(meta) = std::fs::metadata(path) else {
+        return DumpVerifyResult {
+            ok: false,
+            size_bytes: 0,
+            sha256: None,
+            format: "file".into(),
+            detail: "read_failed".into(),
+        };
+    };
+    let size_bytes = meta.len();
+    if size_bytes == 0 {
+        return DumpVerifyResult {
+            ok: false,
+            size_bytes: 0,
+            sha256: None,
+            format: "file".into(),
+            detail: "empty".into(),
+        };
+    }
+
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return DumpVerifyResult {
+            ok: false,
+            size_bytes,
+            sha256: None,
+            format: "file".into(),
+            detail: "read_failed".into(),
+        };
+    };
+    let mut head = [0u8; 0x200];
+    let n_head = file.read(&mut head).unwrap_or(0);
+    let h = &head[..n_head];
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    let (header_ok, format) = match platform {
+        "Switch" | "Switch 2" => {
+            if h.starts_with(b"PFS0") {
+                (true, "NSP")
+            } else if h.len() >= 0x104 && &h[0x100..0x104] == b"HEAD" {
+                (true, "XCI")
+            } else if h.starts_with(b"HFS0") {
+                (true, "HFS0")
+            } else if ext == "nsz" || ext == "xcz" {
+                (h.starts_with(b"PFS0") || h.len() >= 0x104, "NSZ/XCZ")
+            } else {
+                (false, "Switch")
+            }
+        }
+        "Wii U" => {
+            let ok = ext == "wua" || ext == "wux" || ext == "wud" || h.starts_with(b"WUX0");
+            (ok && size_bytes >= 64, "Wii U")
+        }
+        "GameCube" | "Wii" => {
+            if h.starts_with(b"RVZ\x01") {
+                (true, "RVZ")
+            } else if h.starts_with(b"WBFS") {
+                (true, "WBFS")
+            } else if h.starts_with(&[0x01, 0xC0, 0x0B, 0xB1]) {
+                (true, "GCZ")
+            } else if h.len() >= 0x20
+                && (&h[0x1C..0x20] == &[0xC2, 0x33, 0x9F, 0x3D]
+                    || &h[0x18..0x1C] == &[0x5D, 0x1C, 0x9E, 0xA3])
+            {
+                (true, "ISO")
+            } else {
+                (ext == "zip" || ext == "7z", "Disc")
+            }
+        }
+        "N64" => {
+            let n64_magic = matches!(
+                h.get(..4),
+                Some([0x80, 0x37, 0x12, 0x40] | [0x37, 0x80, 0x40, 0x12] | [0x40, 0x12, 0x37, 0x80])
+            );
+            (n64_magic || h.starts_with(b"PK\x03\x04") || h.starts_with(b"7z\xBC\xAF"), "N64")
+        }
+        "SNES" => (size_bytes >= 512, "SNES"),
+        _ => (true, "ROM"),
+    };
+
+    // Stream SHA-256 hash of the entire file (reusing the already-read header chunk)
+    let mut hasher = Sha256::new();
+    hasher.update(h);
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(_) => {
+                return DumpVerifyResult {
+                    ok: false,
+                    size_bytes,
+                    sha256: None,
+                    format: format.into(),
+                    detail: "read_failed".into(),
+                };
+            }
+        }
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+
+    DumpVerifyResult {
+        ok: header_ok,
+        size_bytes,
+        sha256: Some(hex),
+        format: format.into(),
+        detail: if header_ok { "valid".into() } else { "invalid_header".into() },
+    }
+}
+
+/// Verifies an emulated game's dump file (presence, console header magic, streaming SHA-256)
+/// and caches the computed SHA-256 on `game.rom.sha256` in `library.json`.
+#[tauri::command]
+pub async fn verify_game_dump(
+    state: State<'_, AppState>,
+    game_id: String,
+) -> Result<DumpVerifyResult, String> {
+    let (platform, rom_path) = {
+        let lib = lock_recover(&state.library);
+        let game = lib
+            .iter()
+            .find(|g| g.id == game_id)
+            .ok_or("GAME_NOT_FOUND")?;
+        let rom = game.rom.as_ref().ok_or("EMU_ROM_MISSING")?;
+        (game.platform.clone(), PathBuf::from(&rom.path))
+    };
+
+    let result = tokio::task::spawn_blocking(move || verify_dump_on_disk(&platform, &rom_path))
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Some(hash) = &result.sha256 {
+        let mut lib = lock_recover(&state.library);
+        if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
+            if let Some(rom) = entry.rom.as_mut() {
+                rom.sha256 = Some(hash.clone());
+                let _ = config::save_library(&lib);
+            }
+        }
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_dump_validates_headers_and_computes_sha256() {
+        let dir = std::env::temp_dir().join(format!("mango-verify-dump-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let nsp = dir.join("game.nsp");
+        std::fs::write(&nsp, b"PFS0\0\0\0\0\0\0\0\0\0\0\0\0payload").unwrap();
+        let res = verify_dump_on_disk("Switch", &nsp);
+        assert!(res.ok);
+        assert_eq!(res.format, "NSP");
+        assert_eq!(res.sha256.as_deref().map(str::len), Some(64));
+
+        let corrupt = dir.join("bad.nsp");
+        std::fs::write(&corrupt, b"garbage-bytes-not-pfs0").unwrap();
+        let bad = verify_dump_on_disk("Switch", &corrupt);
+        assert!(!bad.ok);
+        assert_eq!(bad.detail, "invalid_header");
+        assert_eq!(bad.sha256.as_deref().map(str::len), Some(64));
+
+        let extracted = dir.join("sw2-extracted");
+        std::fs::create_dir_all(extracted.join("exefs")).unwrap();
+        std::fs::write(extracted.join("exefs/main.npdm"), b"META").unwrap();
+        let ext_res = verify_dump_on_disk("Switch 2", &extracted);
+        assert!(ext_res.ok);
+        assert_eq!(ext_res.format, "extracted");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

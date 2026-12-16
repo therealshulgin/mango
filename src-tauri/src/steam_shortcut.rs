@@ -140,15 +140,28 @@ fn b(s: &str) -> Vec<u8> {
     s.as_bytes().to_vec()
 }
 
-fn build_mango_entry(quoted_exe: &str, quoted_dir: &str, icon_path: &str, app_id: u32) -> VdfVal {
+fn build_shortcut_entry(
+    app_name: &str,
+    quoted_exe: &str,
+    quoted_dir: &str,
+    icon_path: &str,
+    launch_options: &str,
+    app_id: u32,
+    tags: &[&str],
+) -> VdfVal {
+    let tag_entries: Vec<(Vec<u8>, VdfVal)> = tags
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (b(&i.to_string()), VdfVal::Str(b(t))))
+        .collect();
     VdfVal::Map(vec![
         (b("appid"), VdfVal::U32(app_id)),
-        (b("AppName"), VdfVal::Str(b("Mango"))),
+        (b("AppName"), VdfVal::Str(b(app_name))),
         (b("Exe"), VdfVal::Str(b(quoted_exe))),
         (b("StartDir"), VdfVal::Str(b(quoted_dir))),
         (b("icon"), VdfVal::Str(b(icon_path))),
         (b("ShortcutPath"), VdfVal::Str(Vec::new())),
-        (b("LaunchOptions"), VdfVal::Str(Vec::new())),
+        (b("LaunchOptions"), VdfVal::Str(b(launch_options))),
         (b("IsHidden"), VdfVal::U32(0)),
         (b("AllowDesktopConfig"), VdfVal::U32(1)),
         (b("AllowOverlay"), VdfVal::U32(1)),
@@ -158,8 +171,12 @@ fn build_mango_entry(quoted_exe: &str, quoted_dir: &str, icon_path: &str, app_id
         (b("DevkitOverrideAppID"), VdfVal::U32(0)),
         (b("LastPlayTime"), VdfVal::U32(0)),
         (b("FlatpakAppID"), VdfVal::Str(Vec::new())),
-        (b("tags"), VdfVal::Map(vec![(b("0"), VdfVal::Str(b("Mango")))])),
+        (b("tags"), VdfVal::Map(tag_entries)),
     ])
+}
+
+fn build_mango_entry(quoted_exe: &str, quoted_dir: &str, icon_path: &str, app_id: u32) -> VdfVal {
+    build_shortcut_entry("Mango", quoted_exe, quoted_dir, icon_path, "", app_id, &["Mango"])
 }
 
 fn key_eq_ci(key: &[u8], expected: &str) -> bool {
@@ -356,17 +373,211 @@ pub fn install_in_steam_root(steam_root: &Path, exe: &Path) -> Result<SteamShort
     })
 }
 
-/// Discovers the running Mango executable (or `APPIMAGE` on Linux) and adds it to Steam.
-pub fn add_current_mango_to_steam() -> Result<SteamShortcutResult, String> {
-    let exe = std::env::var("APPIMAGE")
+fn entry_matches_launch_options(val: &VdfVal, launch_options: &str) -> bool {
+    let VdfVal::Map(fields) = val else {
+        return false;
+    };
+    fields.iter().any(|(k, v)| {
+        key_eq_ci(k, "LaunchOptions") && matches!(v, VdfVal::Str(opts) if opts == launch_options.as_bytes())
+    })
+}
+
+fn upsert_game_shortcut_bytes(
+    existing: Option<&[u8]>,
+    exe: &Path,
+    icon_path: &Path,
+    app_name: &str,
+    launch_options: &str,
+    platform: &str,
+) -> Result<(Vec<u8>, u32), String> {
+    let clean_name: String = app_name.chars().filter(|&c| c != '\0' && c != '\n' && c != '\r').collect();
+    let app_name = if clean_name.trim().is_empty() { "Mango Game" } else { clean_name.trim() };
+    let exe_str = sanitize_vdf_path(&exe.to_string_lossy());
+    let dir_str = sanitize_vdf_path(
+        &exe.parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    );
+    let quoted_exe = format!("\"{}\"", exe_str);
+    let quoted_dir = format!("\"{}\"", dir_str);
+    let icon_str = sanitize_vdf_path(&icon_path.to_string_lossy());
+    let app_id = steam_shortcut_appid(&quoted_exe, app_name);
+
+    let mut shortcuts_list: Vec<(Vec<u8>, VdfVal)> = if let Some(bytes) = existing.filter(|b| !b.is_empty()) {
+        let mut pos = 0;
+        let root = parse_map(bytes, &mut pos)?;
+        root.into_iter()
+            .find_map(|(k, v)| {
+                if key_eq_ci(&k, "shortcuts") {
+                    if let VdfVal::Map(list) = v {
+                        return Some(list);
+                    }
+                }
+                None
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    if let Some((_, VdfVal::Map(existing_fields))) = shortcuts_list
+        .iter_mut()
+        .find(|(_, v)| entry_matches_launch_options(v, launch_options))
+    {
+        set_or_push_field(existing_fields, "appid", VdfVal::U32(app_id));
+        set_or_push_field(existing_fields, "AppName", VdfVal::Str(b(app_name)));
+        set_or_push_field(existing_fields, "Exe", VdfVal::Str(b(&quoted_exe)));
+        set_or_push_field(existing_fields, "StartDir", VdfVal::Str(b(&quoted_dir)));
+        set_or_push_field(existing_fields, "icon", VdfVal::Str(b(&icon_str)));
+        set_or_push_field(existing_fields, "LaunchOptions", VdfVal::Str(b(launch_options)));
+    } else {
+        let next_num = shortcuts_list
+            .iter()
+            .filter_map(|(k, _)| std::str::from_utf8(k).ok()?.parse::<u64>().ok())
+            .max()
+            .map_or(0, |m| m.saturating_add(1));
+        shortcuts_list.push((
+            b(&next_num.to_string()),
+            build_shortcut_entry(
+                app_name,
+                &quoted_exe,
+                &quoted_dir,
+                &icon_str,
+                launch_options,
+                app_id,
+                &["Mango", platform],
+            ),
+        ));
+    }
+
+    let root = vec![(b("shortcuts"), VdfVal::Map(shortcuts_list))];
+    let mut out = Vec::new();
+    write_map(&mut out, &root);
+    Ok((out, app_id))
+}
+
+fn current_mango_exe() -> Result<PathBuf, String> {
+    std::env::var("APPIMAGE")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::current_exe().ok())
-        .ok_or_else(|| "STEAM_NOT_FOUND".to_string())?;
+        .ok_or_else(|| "STEAM_NOT_FOUND".to_string())
+}
 
+fn read_game_cover_png(game: &crate::models::GameEntry) -> Option<Vec<u8>> {
+    let raw = game.cover_path.as_deref().or(game.icon_path.as_deref())?;
+    let path = Path::new(raw);
+    if !crate::guards::is_confined_game_image(path, &game.install_dir, &game.data_dir) {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some(bytes);
+    }
+    let img = image::load_from_memory(&bytes).ok()?;
+    let mut png = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .ok()?;
+    Some(png)
+}
+
+/// Installs or updates a single Mango game as a non-Steam shortcut (`Mango --play <id>`) in every
+/// user profile under `steam_root`, including Steam grid artwork from the game's cover.
+pub fn install_game_in_steam_root(
+    steam_root: &Path,
+    exe: &Path,
+    game: &crate::models::GameEntry,
+) -> Result<SteamShortcutResult, String> {
+    if !crate::artwork::is_safe_game_id(&game.id) {
+        return Err("INVALID_GAME_ID".into());
+    }
+    let userdata = steam_root.join("userdata");
+    if !userdata.is_dir() {
+        return Err("STEAM_NOT_FOUND".into());
+    }
+    let mut config_dirs = Vec::new();
+    if let Ok(entries) = fs::read_dir(&userdata) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name != "0" && !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
+                config_dirs.push(path.join("config"));
+            }
+        }
+    }
+    if config_dirs.is_empty() {
+        return Err("STEAM_NOT_FOUND".into());
+    }
+
+    let launch_options = format!("{} {}", crate::backstage::PLAY, game.id);
+    let cover_png = read_game_cover_png(game);
+    let icon_bytes: &[u8] = cover_png.as_deref().unwrap_or(MANGO_ICON_PNG);
+
+    let mut updated = 0usize;
+    let mut final_app_id = 0u32;
+    for cfg_dir in config_dirs {
+        fs::create_dir_all(&cfg_dir)
+            .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", cfg_dir.display(), e))?;
+        let grid_dir = cfg_dir.join("grid");
+        let _ = fs::create_dir_all(&grid_dir);
+        let icon_file = grid_dir.join(format!("mango-game-{}.png", game.id));
+        let _ = fs::write(&icon_file, icon_bytes);
+
+        let vdf_path = cfg_dir.join("shortcuts.vdf");
+        let existing = fs::read(&vdf_path).ok();
+        if existing.is_some() {
+            let bak = cfg_dir.join("shortcuts.vdf.bak");
+            if !bak.exists() {
+                let _ = fs::copy(&vdf_path, &bak);
+            }
+        }
+
+        let (bytes, app_id) = upsert_game_shortcut_bytes(
+            existing.as_deref(),
+            exe,
+            &icon_file,
+            &game.name,
+            &launch_options,
+            &game.platform,
+        )?;
+        write_atomic(&vdf_path, &bytes)?;
+
+        for suffix in ["p.png", ".png"] {
+            let art = grid_dir.join(format!("{app_id}{suffix}"));
+            let _ = fs::write(&art, icon_bytes);
+        }
+
+        final_app_id = app_id;
+        updated += 1;
+    }
+
+    Ok(SteamShortcutResult {
+        updated_profiles: updated,
+        app_id: final_app_id,
+        steam_root: steam_root.to_string_lossy().into_owned(),
+    })
+}
+
+/// Discovers the running Mango executable (or `APPIMAGE` on Linux) and adds it to Steam.
+pub fn add_current_mango_to_steam() -> Result<SteamShortcutResult, String> {
+    let exe = current_mango_exe()?;
     for root in detect_steam_roots() {
         if let Ok(res) = install_in_steam_root(&root, &exe) {
+            return Ok(res);
+        }
+    }
+    Err("STEAM_NOT_FOUND".into())
+}
+
+/// Adds or updates a single library game in Steam via `Mango --play <game.id>`.
+pub fn add_game_to_steam(game: &crate::models::GameEntry) -> Result<SteamShortcutResult, String> {
+    let exe = current_mango_exe()?;
+    for root in detect_steam_roots() {
+        if let Ok(res) = install_game_in_steam_root(&root, &exe, game) {
             return Ok(res);
         }
     }
@@ -521,6 +732,70 @@ mod tests {
         assert_eq!(
             mango_after.iter().find_map(|(k, v)| key_eq_ci(k, "tags").then_some(v)),
             Some(&VdfVal::Map(vec![(b("0"), VdfVal::Str(b("Nintendo")))]))
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adds_and_updates_individual_game_shortcut_in_steam() {
+        let root = std::env::temp_dir().join(format!("mango-steam-game-{}", uuid::Uuid::new_v4()));
+        let profile = root.join("userdata/424242/config");
+        let game_dir = root.join("game");
+        fs::create_dir_all(&profile).unwrap();
+        fs::create_dir_all(&game_dir).unwrap();
+
+        let cover = game_dir.join("cover.png");
+        fs::write(&cover, MANGO_ICON_PNG).unwrap();
+
+        let mut game: crate::models::GameEntry = serde_json::from_value(serde_json::json!({
+            "id": "sw2-040074a01bf12000",
+            "name": "Donkey Kong Bananza",
+            "platform": "Switch 2",
+            "adapter": "emulated",
+            "install_dir": game_dir.to_string_lossy(),
+            "data_dir": game_dir.to_string_lossy(),
+            "exe_path": "",
+            "launch_args": [],
+            "launch_env": {},
+            "cover_path": cover.to_string_lossy(),
+            "accent_color": "#FF6B4A",
+            "playtime_seconds": 0,
+            "settings_schema": [],
+            "prepare_args": [],
+            "manual": false,
+            "hidden": false
+        }))
+        .unwrap();
+
+        let exe = root.join("Mango.exe");
+        let res1 = install_game_in_steam_root(&root, &exe, &game).unwrap();
+        assert_eq!(res1.updated_profiles, 1);
+        assert!(profile.join(format!("grid/{}p.png", res1.app_id)).is_file());
+        assert!(profile.join(format!("grid/{}.png", res1.app_id)).is_file());
+
+        // Renaming the game updates the same --play <id> entry in-place without duplicating it
+        game.name = "DK Bananza".into();
+        let res2 = install_game_in_steam_root(&root, &exe, &game).unwrap();
+        assert_eq!(res2.updated_profiles, 1);
+
+        let bytes = fs::read(profile.join("shortcuts.vdf")).unwrap();
+        let mut pos = 0;
+        let parsed = parse_map(&bytes, &mut pos).unwrap();
+        let VdfVal::Map(shortcuts) = &parsed[0].1 else {
+            panic!("expected shortcuts map");
+        };
+        assert_eq!(shortcuts.len(), 1);
+        let VdfVal::Map(fields) = &shortcuts[0].1 else {
+            panic!("expected game map");
+        };
+        assert_eq!(
+            fields.iter().find_map(|(k, v)| key_eq_ci(k, "AppName").then_some(v)),
+            Some(&VdfVal::Str(b("DK Bananza")))
+        );
+        assert_eq!(
+            fields.iter().find_map(|(k, v)| key_eq_ci(k, "LaunchOptions").then_some(v)),
+            Some(&VdfVal::Str(b("--play sw2-040074a01bf12000")))
         );
 
         let _ = fs::remove_dir_all(&root);

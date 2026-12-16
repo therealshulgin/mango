@@ -366,8 +366,17 @@ pub(crate) fn ensure_allowed_folder_path(state: &AppState, raw_path: &str) -> Re
         }
         lib.clone()
     };
-    // Perform screenshot directory probing AFTER releasing `state.library` so disk I/O never blocks IPC
+    // Perform screenshot & shader cache directory probing AFTER releasing `state.library`
     roots.extend(crate::screenshots::screenshot_dirs(&cfg_snapshot, &lib_snapshot));
+    for g in &lib_snapshot {
+        for target in crate::emulation::cache::shader_cache_targets(g) {
+            if target.is_dir() {
+                roots.push(target);
+            } else if let Some(parent) = target.parent().filter(|p| p.is_dir()) {
+                roots.push(parent.to_path_buf());
+            }
+        }
+    }
 
     // By its name first: to look at a folder of another PC, Windows signs in there
     roots.retain(|root| path_within(raw, root) || path_key(raw) == path_key(root));
