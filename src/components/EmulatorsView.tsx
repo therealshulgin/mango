@@ -164,25 +164,35 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
     if (field.kind === "toggle") {
       const checked = Boolean(rawVal);
       return (
-        <label
+        <button
           key={field.key}
-          className="flex items-center justify-between gap-3 py-2 px-3 rounded-2xl cursor-pointer transition-colors hover:bg-[var(--hover-bg)]"
+          type="button"
+          role="switch"
+          aria-checked={checked}
+          onClick={() => {
+            sounds.tick();
+            updateField(field.key, !checked);
+          }}
+          className="w-full flex items-center justify-between gap-3 py-2.5 px-3 rounded-2xl cursor-pointer transition-colors hover:bg-[var(--hover-bg)] text-left"
           style={{
             background: "var(--bg-canvas)",
             border: "1px solid var(--border-subtle)",
           }}
         >
           <span className="text-xs font-semibold">{t(lang, field.labelKey)}</span>
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={(e) => {
-              sounds.tick();
-              updateField(field.key, e.target.checked);
+          <span
+            className="w-9 h-5 rounded-full p-0.5 flex items-center shrink-0 transition-colors"
+            style={{
+              background: checked ? "var(--accent-solid)" : "var(--border-strong)",
             }}
-            className="accent-[#FF6B4A] w-4 h-4 shrink-0 cursor-pointer"
-          />
-        </label>
+          >
+            <span
+              className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
+                checked ? "translate-x-4" : "translate-x-0"
+              }`}
+            />
+          </span>
+        </button>
       );
     }
 
@@ -413,14 +423,21 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
               {PLATFORM_TITLES[selected]}
             </span>
             <span
-              className="px-2 py-0.5 rounded-full text-[11px] font-bold"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold"
               style={{
-                background: `${PLATFORM_ACCENT[selected]}22`,
-                color: PLATFORM_ACCENT[selected],
+                background: "var(--bg-surface)",
+                color: "var(--text-primary)",
+                border: "1px solid var(--border-subtle)",
               }}
             >
-              {status?.engine_name ?? EMULATION_ENGINES[selected]}{" "}
-              {status?.version ? `· ${status.version}` : ""}
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ background: PLATFORM_ACCENT[selected] }}
+              />
+              <span>
+                {status?.engine_name ?? EMULATION_ENGINES[selected]}
+                {status?.version ? ` · ${status.version}` : ""}
+              </span>
             </span>
             {status && (
               <span
