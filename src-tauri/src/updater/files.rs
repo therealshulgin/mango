@@ -94,9 +94,9 @@ pub(crate) async fn download_file(
 ///
 /// Looks where the zip crate looks first: the end records near the end of the file (22 bytes,
 /// then a comment of at most 65,535), and for ZIP64 the record that ends where its locator
-/// starts. The largest count wins when there are several. When none of those can be read, the
-/// zip crate goes on to earlier end records, which are not read here: the entry limit checked
-/// after `ZipArchive::new` still applies then.
+/// starts. The largest count wins when there are several. When none of those can be used, the
+/// zip crate goes on to earlier end records, as far as the start of the file: a zip whose records
+/// counted here it cannot open, or with another record where they read, is refused (NET-04).
 pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
     use std::io::{Seek, SeekFrom};
     const END: &[u8] = b"PK\x05\x06";
@@ -116,6 +116,9 @@ pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
         .map_err(unreadable)?;
 
     let mut most: Option<u64> = None;
+    // Where the records counted are, and the lowest place the zip crate reads from for them
+    let mut counted: Vec<u64> = Vec::new();
+    let mut floor = len;
     for i in (0..tail.len().saturating_sub(21)).filter(|&i| &tail[i..i + 4] == END) {
         let comment_len = le(&tail[i + 20..i + 22]) as usize;
         // Require the EOCD's declared comment length to land exactly at EOF so embedded `PK\x05\x06`
@@ -127,12 +130,14 @@ pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
         let at = start + i as u64;
         let (on_disk, total) = (le(&tail[i + 8..i + 10]), le(&tail[i + 10..i + 12]));
         let mut count = on_disk.max(total);
+        counted.push(at);
+        floor = floor.min(at).min(le(&tail[i + 16..i + 20]));
         // Always inspect a ZIP64 locator immediately preceding the EOCD, even when the 16/32-bit
         // fields are below 0xFFFF / 0xFFFF_FFFF, matching `zip` crate 2.6.x behavior.
-        let mut locator = [0u8; 4];
+        let mut locator = [0u8; 20];
         let zip64 = at >= 20
             && read_at(file, at - 20, &mut locator)
-            && locator == ZIP64_LOCATOR;
+            && &locator[..4] == ZIP64_LOCATOR;
         if zip64 {
             // Every archiver writes it right before the locator, 56 bytes long: any other is
             // refused rather than guessed at
@@ -145,11 +150,83 @@ pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
                 return Err("ZIP_INVALID".into());
             }
             count = count.max(le(&record[24..32])).max(le(&record[32..40]));
+            counted.push(at - 76);
+            floor = floor.min(le(&locator[8..16])).min(le(&record[48..56]));
         }
         most = Some(most.map_or(count, |m| m.max(count)));
     }
+    let most = most.ok_or_else(|| "ZIP_INVALID".to_string())?;
+    // More than any archive Mango opens: refused as it is
+    if most > MAX_RELEASE_ZIP_FILES as u64 {
+        file.seek(SeekFrom::Start(0)).map_err(unreadable)?;
+        return Ok(most);
+    }
+    // Shown nothing before the floor, and no record from there on but those counted, the zip crate has
+    // no earlier one to go back to: what it opens then, it opens in the file too
+    if !only_records_at(file, floor, &counted).map_err(unreadable)? {
+        return Err("ZIP_INVALID".into());
+    }
     file.seek(SeekFrom::Start(0)).map_err(unreadable)?;
-    most.ok_or_else(|| "ZIP_INVALID".to_string())
+    let opened = zip::ZipArchive::new(FromFloor { file: &mut *file, floor, at: 0 })
+        .map(|archive| archive.len() as u64)
+        .map_err(|e| format!("ZIP_UNREADABLE|{}", e));
+    file.seek(SeekFrom::Start(0)).map_err(unreadable)?;
+    Ok(most.max(opened?))
+}
+
+/// Whether the end records (and ZIP64 ones) of `file` from `from` on are all at one of `places`.
+fn only_records_at(file: &mut fs::File, from: u64, places: &[u64]) -> std::io::Result<bool> {
+    use std::io::{Seek, SeekFrom};
+    file.seek(SeekFrom::Start(from))?;
+    let mut chunk = vec![0u8; 1 << 20];
+    // The last 3 bytes of the chunk before, where a record may start
+    let mut window: Vec<u8> = Vec::new();
+    let mut window_at = from;
+    loop {
+        let n = file.read(&mut chunk)?;
+        if n == 0 {
+            return Ok(true);
+        }
+        window.extend_from_slice(&chunk[..n]);
+        let records = window.windows(4).enumerate().filter(|(_, b)| *b == b"PK\x05\x06" || *b == b"PK\x06\x06");
+        if records.map(|(i, _)| window_at + i as u64).any(|at| !places.contains(&at)) {
+            return Ok(false);
+        }
+        let kept = window.len().saturating_sub(3);
+        window_at += kept as u64;
+        window.drain(..kept);
+    }
+}
+
+/// The file as the zip crate is shown it before it opens it for real: zeros before `floor`, where none of
+/// the records counted reads, so that it cannot go back to one there.
+struct FromFloor<'a> {
+    file: &'a mut fs::File,
+    floor: u64,
+    at: u64,
+}
+
+impl Read for FromFloor<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::{Seek, SeekFrom};
+        if self.at >= self.floor {
+            let n = self.file.read(buf)?;
+            self.at += n as u64;
+            return Ok(n);
+        }
+        let n = buf.len().min(usize::try_from(self.floor - self.at).unwrap_or(usize::MAX));
+        buf[..n].fill(0);
+        self.at += n as u64;
+        self.file.seek(SeekFrom::Start(self.at))?;
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for FromFloor<'_> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.at = self.file.seek(pos)?;
+        Ok(self.at)
+    }
 }
 
 /// A release that is its program alone, laid as it is: a Windows `.exe`.

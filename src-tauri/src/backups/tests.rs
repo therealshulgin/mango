@@ -239,11 +239,11 @@ fn a_backup_s_entry_count_is_read_before_its_directory() {
     // As for releases (NET-11): the zip crate built a record for each entry declared
     let dir = std::env::temp_dir().join(format!("mango-backup-zip-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&dir).unwrap();
-    // An end record declaring 25,001 entries, with no directory behind it
+    // An end record declaring 40,001 entries, more than any archive Mango opens, with no directory behind it
     let mut zip = vec![7u8; 100];
     zip.extend_from_slice(b"PK\x05\x06\0\0\0\0");
-    zip.extend_from_slice(&25_001u16.to_le_bytes());
-    zip.extend_from_slice(&25_001u16.to_le_bytes());
+    zip.extend_from_slice(&40_001u16.to_le_bytes());
+    zip.extend_from_slice(&40_001u16.to_le_bytes());
     zip.extend_from_slice(&[0; 10]);
     let archive = dir.join("backup.zip");
     fs::write(&archive, &zip).unwrap();

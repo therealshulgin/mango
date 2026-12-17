@@ -725,10 +725,11 @@ fn a_zip_s_entry_count_is_read_before_its_directory() {
     let root = extract_zip_clean(&real, &dir.join("unpacked")).unwrap();
     assert!(root.join("data").join("b.pak").is_file());
 
-    // Counts read from the end alone: there is no directory behind them
+    // Counts read from the end alone: there is no directory behind them. One that could be opened is
+    // tried as the zip crate would (NET-04): it cannot
     let junk = [7u8; 100];
     let at_limit = file("limit.zip", &[&junk, &zip_end(40_000, 0, b"")]);
-    assert_eq!(declared(&at_limit), Ok(40_000));
+    assert!(declared(&at_limit).is_err_and(|e| e.starts_with("ZIP_UNREADABLE|")));
     let over = file("over.zip", &[&junk, &zip_end(40_001, 0, b"")]);
     let refused = extract_zip_clean(&over, &dir.join("over")).unwrap_err();
     assert_eq!(refused, "ZIP_TOO_MANY_FILES|40000");
@@ -736,7 +737,7 @@ fn a_zip_s_entry_count_is_read_before_its_directory() {
     let big64 = file("big64.zip", &[&junk, &zip64_end(5_000_000, 100), &zip_end(0xFFFF, u32::MAX, b"")]);
     assert_eq!(declared(&big64), Ok(5_000_000));
     let small64 = file("small64.zip", &[&junk, &zip64_end(12, 100), &zip_end(12, u32::MAX, b"")]);
-    assert_eq!(declared(&small64), Ok(12));
+    assert!(declared(&small64).is_err_and(|e| e.starts_with("ZIP_UNREADABLE|")));
     // A ZIP64 locator without its record, an end record hidden in a comment, no end at all
     let lost = file("lost64.zip", &[&junk, &zip64_end(3, 100)[56..], &zip_end(0xFFFF, u32::MAX, b"")]);
     assert!(declared(&lost).is_err());
@@ -771,6 +772,42 @@ fn a_zip_s_entry_count_is_read_before_its_directory() {
         "ZIP_TOO_MANY_FILES|40000"
     );
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_end_record_put_after_the_last_one_hides_no_entry() {
+    // NET-04: 22 bytes after a zip of 50,001 entries made it say 1; the zip crate, which goes back to an
+    // earlier record when the last one cannot be used, then read the 50,001 before any limit was checked
+    use std::io::Write;
+    let dir = std::env::temp_dir().join(format!("mango-zip-end-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let zipped = |name: &str, entries: u32, after: &[&[u8]]| {
+        let path = dir.join(name);
+        let mut w = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for i in 0..entries {
+            w.start_file(format!("{i:05}"), stored).unwrap();
+        }
+        w.set_comment("made by an archiver");
+        let mut file = w.finish().unwrap();
+        after.iter().for_each(|part| file.write_all(part).unwrap());
+        path
+    };
+    let declared = |path: &Path| declared_zip_entries(&mut fs::File::open(path).unwrap());
+    let big = zipped("big.zip", 50_001, &[&zip_end(1, 0xFFFF_FFF0, b"")]);
+    assert!(zip::ZipArchive::new(fs::File::open(&big).unwrap()).is_ok_and(|zip| zip.len() == 50_001));
+    assert!(declared(&big).is_err_and(|e| e.starts_with("ZIP_UNREADABLE|")), "{:?}", declared(&big));
+    assert!(extract_zip_clean(&big, &dir.join("big")).is_err());
+    // Farther than the end that is read, or saying its directory is anywhere before
+    let far = zipped("far.zip", 3, &[&[0u8; 70_000], &zip_end(1, 0xFFFF_FFF0, b"")]);
+    assert!(declared(&far).is_err_and(|e| e.starts_with("ZIP_UNREADABLE|")), "{:?}", declared(&far));
+    let low = zipped("low.zip", 3, &[&zip_end(1, 0, b"")]);
+    assert_eq!(declared(&low), Err("ZIP_INVALID".into()));
+    // A zip as made, its comment included, opens as before
+    let made = zipped("made.zip", 3, &[]);
+    assert_eq!(declared(&made), Ok(3));
+    assert!(extract_zip_clean(&made, &dir.join("made")).unwrap().join("00002").is_file());
     let _ = fs::remove_dir_all(&dir);
 }
 
