@@ -185,15 +185,15 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
       }
     };
     const onResize = () => onClose();
+    // The player's wheel closes it, a scroll alone does not: on a game cut by the edge of the window,
+    // the page bringing it into view closed the menu as it opened (a scroll bar is pressed first)
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("wheel", onExternalScroll, true);
-    window.addEventListener("scroll", onExternalScroll, true);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("wheel", onExternalScroll, true);
-      window.removeEventListener("scroll", onExternalScroll, true);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("resize", onResize);
     };
