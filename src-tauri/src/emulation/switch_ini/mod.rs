@@ -55,9 +55,11 @@ pub use self::lists::{
     get_disabled_addons,
     set_disabled_addons_for_title,
     set_disabled_addon,
-    write_game_dirs,
     write_game_dirs_of,
 };
+// The dump folders alone, as Mango's own copy lists them: its tests read it
+#[cfg(test)]
+pub use self::lists::write_game_dirs;
 pub use self::titles::{known_switch_title};
 pub(crate) use self::keys::{import_keys_file_named, import_firmware_source};
 #[allow(unused_imports)]
