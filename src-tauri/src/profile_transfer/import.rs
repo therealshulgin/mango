@@ -207,8 +207,20 @@ impl StagedProfile {
         };
         next_cfg.use_proton = p.use_proton;
         next_cfg.global_graphics = p.global_graphics.clone();
-        next_cfg.collections = sanitize_collections(&p.collections);
-        next_cfg.custom_graphics_presets = sanitize_custom_presets(&p.custom_graphics_presets);
+        // This device's own groups and presets stay, beside the profile's: replaced, they went
+        // without a word
+        next_cfg.collections = merged_by_id(
+            sanitize_collections(&p.collections),
+            &current_config.collections,
+            |group| &group.id,
+            MAX_COLLECTIONS,
+        );
+        next_cfg.custom_graphics_presets = merged_by_id(
+            sanitize_custom_presets(&p.custom_graphics_presets),
+            &current_config.custom_graphics_presets,
+            |preset| &preset.id,
+            MAX_CUSTOM_PRESETS,
+        );
 
         next_cfg.emulator_settings = p.emulator_settings.clone();
         keep_machine_settings(&mut next_cfg.emulator_settings, &current_config.emulator_settings);

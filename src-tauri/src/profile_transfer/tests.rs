@@ -343,3 +343,36 @@ fn a_recomp_is_found_on_another_device_by_its_project() {
     assert_eq!(imported.matched_games, 0);
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn importing_a_profile_keeps_this_device_s_own_groups_and_presets() {
+    let root = std::env::temp_dir().join(format!("mango-profile-groups-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let group = |id: &str, name: &str| GameCollection {
+        id: id.into(),
+        name: name.into(),
+        color: "#FF6B4A".into(),
+        game_ids: vec!["sw2-dkb".into()],
+    };
+    let preset = |id: &str, name: &str| CustomGraphicsPreset {
+        id: id.into(),
+        name: name.into(),
+        graphics: GlobalGraphicsConfig::default(),
+    };
+    let mut pc = config::default_config();
+    pc.collections = vec![group("pc-1", "Living room"), group("shared", "Renamed on the PC")];
+    pc.custom_graphics_presets = vec![preset("pc-4k", "4K")];
+    let zip_path = root.join("pc.zip");
+    export_profile_in(&pc, &[], &root.join("art"), &root.join("ico"), &zip_path).unwrap();
+
+    let mut deck = config::default_config();
+    deck.collections = vec![group("deck-1", "In bed"), group("shared", "Old name")];
+    deck.custom_graphics_presets = vec![preset("deck-40", "Deck 40 Hz")];
+    let imported = import_profile_in(&deck, &[], &root.join("art2"), &root.join("ico2"), &zip_path).unwrap();
+    let _ = fs::remove_dir_all(&root);
+
+    let names: Vec<&str> = imported.config.collections.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Living room", "Renamed on the PC", "In bed"]);
+    let presets: Vec<&str> = imported.config.custom_graphics_presets.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(presets, ["4K", "Deck 40 Hz"]);
+}

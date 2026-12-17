@@ -509,6 +509,12 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
             if (!src) return;
             setProfileBusy(true);
             try {
+              // What was changed in this window is kept first, as before an export: the imported
+              // settings take the place of the draft, a folder just added went with it
+              if (onBeforeExport) {
+                const flushed = await onBeforeExport();
+                if (!flushed) return;
+              }
               const res = await api.importProfile(src);
               sounds.confirm();
               onProfileImported?.(res);

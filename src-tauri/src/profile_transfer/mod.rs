@@ -312,6 +312,20 @@ fn sanitize_collections(raw: &[GameCollection]) -> Vec<GameCollection> {
     out
 }
 
+/// The profile's items, then those of this device the profile does not have (by id), up to `max`.
+fn merged_by_id<T: Clone>(from_profile: Vec<T>, here: &[T], id: fn(&T) -> &str, max: usize) -> Vec<T> {
+    let mut merged = from_profile;
+    for item in here {
+        if merged.len() >= max {
+            break;
+        }
+        if !merged.iter().any(|known| id(known) == id(item)) {
+            merged.push(item.clone());
+        }
+    }
+    merged
+}
+
 fn sanitize_custom_presets(raw: &[CustomGraphicsPreset]) -> Vec<CustomGraphicsPreset> {
     let mut seen_ids = HashSet::new();
     let mut out = Vec::new();
