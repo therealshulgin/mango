@@ -60,6 +60,20 @@ pub(super) fn sdl_axis_index(token: &str) -> Option<(u32, &'static str)> {
     Some((idx, if inverted { "-" } else { "+" }))
 }
 
+/// The controllers to bind when ares's SDL 3 cannot be asked: Nintendo and Sony ones by the identifier SDL 2
+/// gives them, and Xbox ones (XInput) by the one `xbox` makes of what Windows says of them, with the layout SDL
+/// gives XInput. Before, an Xbox controller was bound to nothing and the game answered the keyboard alone.
+pub(super) fn without_probe(plugged: &[Controller], xbox: impl Fn(u32) -> Option<String>) -> Vec<(String, Option<String>)> {
+    controllers::identified(plugged)
+        .into_iter()
+        .take(4)
+        .filter_map(|id| match id {
+            Identified::Sdl { guid, .. } => Some((guid, None)),
+            Identified::Xbox(number) => xbox(number).map(|guid| (guid, Some(controllers::XINPUT_MAPPING.to_string()))),
+        })
+        .collect()
+}
+
 /// Writes `[Controls]` global settings and auto-configures `player_0..3` from SDL3 pads or Windows
 /// HID controllers. Preserves existing manual controller bindings when no pad is connected.
 /// `sdl2`: the emulator is built with SDL 2 (Eden v0.2.1), which numbers the buttons of the
@@ -96,14 +110,13 @@ pub fn write_controls(
             }
         }
     } else {
-        // Pure-Win32 fallback when no SDL3.dll was probed: HID Nintendo/Sony pads via SDL2 GUID
-        for id in controllers::identified(plugged).into_iter().take(4) {
-            if let Identified::Sdl { guid, .. } = id {
-                if let Some(zeroed) = zero_sdl_guid_crc(&guid) {
-                    let port = *guid_counts.get(&zeroed).unwrap_or(&0);
-                    guid_counts.insert(zeroed.clone(), port + 1);
-                    configured.push((zeroed, port, None));
-                }
+        // Without ares's probe (the SNES off): Nintendo and Sony pads by their SDL 2 GUID, Xbox ones by
+        // what Windows says of them
+        for (guid, mapping) in without_probe(plugged, controllers::xbox_sdl_guid) {
+            if let Some(zeroed) = zero_sdl_guid_crc(&guid) {
+                let port = *guid_counts.get(&zeroed).unwrap_or(&0);
+                guid_counts.insert(zeroed.clone(), port + 1);
+                configured.push((zeroed, port, mapping));
             }
         }
     }

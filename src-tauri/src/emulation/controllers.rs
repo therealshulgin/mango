@@ -119,6 +119,63 @@ fn sdl2_guid(hid: &Hid, said: &str, kind: u8) -> String {
     bytes.map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// The layout SDL gives every XInput controller, the same under SDL 2 and SDL 3 (SDL_gamecontrollerdb): the
+/// cross on a hat, the triggers on axes 2 and 5.
+pub const XINPUT_MAPPING: &str = "a:b0,b:b1,back:b6,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b10,leftshoulder:b4,leftstick:b8,lefttrigger:a2,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b9,righttrigger:a5,rightx:a3,righty:a4,start:b7,x:b2,y:b3";
+
+/// The identifier SDL gives an XInput controller from what Windows says of it: its vendor, product and
+/// version, then `x` and its kind (SDL_xinputjoystick.c, SDL_CreateJoystickGUID), SDL 2 and SDL 3 alike.
+/// The bytes of its name's CRC are left at zero, as Eden and Lichii read an identifier.
+pub fn xinput_sdl_guid(vendor: u16, product: u16, version: u16, kind: u8) -> String {
+    let words = [3, 0, vendor, 0, product, 0, version];
+    let bytes = words.iter().flat_map(|word: &u16| word.to_le_bytes()).chain([b'x', kind]);
+    bytes.map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The SDL identifier of the Xbox controller in XInput slot `number`, from what Windows says of it
+/// (XInputGetCapabilitiesEx, which SDL asks too). None when Windows does not say.
+#[cfg(windows)]
+pub fn xbox_sdl_guid(number: u32) -> Option<String> {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+    #[repr(C)]
+    #[derive(Default)]
+    struct CapabilitiesEx {
+        kind: u8,
+        sub_type: u8,
+        flags: u16,
+        buttons: u16,
+        triggers: [u8; 2],
+        thumbs: [i16; 4],
+        motors: [u16; 2],
+        vendor: u16,
+        product: u16,
+        version: u16,
+        more: [u16; 3],
+    }
+    type Ask = unsafe extern "system" fn(u32, u32, u32, *mut CapabilitiesEx) -> u32;
+    let name: Vec<u16> = "xinput1_4.dll".encode_utf16().chain([0]).collect();
+    // SAFETY: a zero-terminated name, the library looked for in System32 alone
+    let library = unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+    if library.is_null() {
+        return None;
+    }
+    // It has no name, only its number: 108
+    // SAFETY: an open library, and a number in place of a name, as Windows allows
+    let found = unsafe { GetProcAddress(library, 108usize as *const u8) }?;
+    // SAFETY: the function SDL calls, with the same arguments
+    let ask: Ask = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, Ask>(found) };
+    let mut said = CapabilitiesEx::default();
+    // SAFETY: a structure of numbers, of the size Windows fills
+    let answered = unsafe { ask(1, number, 0, &mut said) } == 0;
+    (answered && said.vendor != 0).then(|| xinput_sdl_guid(said.vendor, said.product, said.version, said.sub_type))
+}
+
+/// No XInput outside Windows.
+#[cfg(not(windows))]
+pub fn xbox_sdl_guid(_number: u32) -> Option<String> {
+    None
+}
+
 /// One controller per player for an emulator built with SDL 2, in this order.
 pub fn identified(plugged: &[Controller]) -> Vec<Identified> {
     let (pairs, ..) = joycon(plugged);
@@ -331,5 +388,16 @@ H: Handlers=sysrq kbd event2\n";
     fn live_the_controllers_plugged_in_are_named() {
         let plugged = plugged();
         println!("{plugged:x?}\n{:?}\n{:?}", named(&plugged), identified(&plugged));
+    }
+
+    /// The Xbox controllers plugged in now, as SDL names them. With a simulated Xbox 360 controller
+    /// (ViGEmBus), SDL 2.30, 2.32 and ares's SDL 3 all say 0300fa675e0400008e02000014017801.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn live_the_xbox_controllers_plugged_in_as_sdl_names_them() {
+        for number in 0..4 {
+            println!("XInput {number}: {:?}", xbox_sdl_guid(number));
+        }
     }
 }

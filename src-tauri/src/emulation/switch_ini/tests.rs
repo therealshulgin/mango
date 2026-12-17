@@ -474,3 +474,32 @@ fn eden_looks_into_the_subfolders_of_the_dump_folders() {
     assert!(flag.as_ref().is_some_and(|d| d.starts_with(['f', 'F', 'n', 'N', '0'])), "read as false: {flag:?}");
     assert_eq!(ini.get("UI", "Paths\\gamedirs\\1\\deep_scan").as_deref(), Some("true"));
 }
+
+/// An Xbox controller without ares (the SNES off, as by default): its identifier is the one SDL gives an
+/// XInput controller, made of what Windows says of it, and its layout SDL's for XInput. Read for a simulated
+/// Xbox 360 controller from a real SDL 2.30 and 2.32 set as Eden sets them, and from ares's SDL 3:
+/// 0300fa675e0400008e02000014017801, fa67 being the CRC of its name, which Eden and Lichii read as zeros.
+#[test]
+fn an_xbox_controller_is_bound_without_ares() {
+    let guid = controllers::xinput_sdl_guid(0x045E, 0x028E, 0x0114, 1);
+    assert_eq!(guid, "030000005e0400008e02000014017801");
+    let plugged = [Controller::Xbox(0)];
+    // Windows says nothing of it: nothing bound, as before
+    assert!(without_probe(&plugged, |_| None).is_empty());
+    let found = without_probe(&plugged, |number| (number == 0).then(|| guid.clone()));
+    assert_eq!(found, [(guid.clone(), Some(controllers::XINPUT_MAPPING.to_string()))]);
+
+    // Its buttons by their place, in Eden: A on the right one (SDL's b), the cross on the hat
+    let pad = Pad { device: "0300fa675e0400008e02000014017801/0".into(), mapping: controllers::XINPUT_MAPPING.into() };
+    let mut ini = QtIni::default();
+    write_controls(&mut ini, &[], &[pad], true, true, true, true);
+    let bound = |name: &str| ini.get("Controls", &format!("player_0_button_{name}")).unwrap_or_default();
+    let tail = format!(",port:0,guid:{guid}");
+    for (name, number) in [("a", 1), ("b", 0), ("x", 3), ("y", 2), ("l", 4), ("r", 5), ("minus", 6), ("plus", 7), ("home", 10)] {
+        assert_eq!(bound(name), format!("engine:sdl,button:{number}{tail}"), "{name}");
+    }
+    assert_eq!(bound("dup"), format!("engine:sdl,direction:up{tail},hat:0"));
+    assert!(bound("zl").contains("axis:2") && bound("zr").contains("axis:5"));
+    let stick = |name: &str| ini.get("Controls", &format!("player_0_{name}")).unwrap_or_default();
+    assert!(stick("lstick").contains("axis_x:0,axis_y:1") && stick("rstick").contains("axis_x:3,axis_y:4"));
+}
