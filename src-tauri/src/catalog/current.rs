@@ -114,16 +114,14 @@ fn presented_anew(known: &CatalogItem, item: CatalogItem) -> CatalogItem {
 }
 
 /// The projects to choose from on `os`. On Linux, projects with a Linux build and added catalog
-/// items are always shown; when `use_proton` is true (and a Proton runtime is available), Windows
-/// projects are offered as well.
+/// items. Proton (`use_proton`) adds none yet: an install takes the Linux build of a project and no
+/// other, so one without it would end in `RELEASE_NO_LINUX`.
 pub(super) fn offered_on_with_proton(
     os: Os,
-    use_proton: bool,
+    _use_proton: bool,
     catalog: &CatalogResponse,
 ) -> CatalogResponse {
-    let here = |item: &CatalogItem| {
-        os == Os::Windows || use_proton || item.linux == Some(true) || item.added
-    };
+    let here = |item: &CatalogItem| os == Os::Windows || item.linux == Some(true) || item.added;
     CatalogResponse {
         items: catalog.items.iter().filter(|i| here(i)).cloned().collect(),
         ..catalog.clone()

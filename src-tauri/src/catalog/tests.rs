@@ -754,21 +754,30 @@ fn a_status_checked_in_the_future_is_checked_again() {
 }
 
 #[test]
-fn linux_with_proton_offers_windows_projects() {
+fn linux_offers_no_project_it_cannot_install_proton_or_not() {
+    // NET-02: with Proton (on by default), the projects without a Linux build were offered, and their
+    // install always ended in RELEASE_NO_LINUX: Mango installs the Linux build of a project, no other
     let mut win_only = project("win-only", "owner/win", "Win");
     win_only.linux = Some(false);
+    let unknown = project("unknown", "owner/unknown", "Unknown");
     let mut lin = project("lin-ok", "owner/lin", "Lin");
     lin.linux = Some(true);
     let resp = CatalogResponse {
-        items: vec![win_only, lin],
+        items: vec![win_only, unknown, lin],
         source: "builtin".into(),
         updated_at: None,
         warning: None,
     };
-    let native_only = offered_on_with_proton(crate::system::Os::Linux, false, &resp);
-    assert_eq!(native_only.items.len(), 1);
-    assert_eq!(native_only.items[0].id, "lin-ok");
-
-    let with_proton = offered_on_with_proton(crate::system::Os::Linux, true, &resp);
-    assert_eq!(with_proton.items.len(), 2);
+    let windows_build = [serde_json::json!({
+        "name": "Game-v1.0-Windows-x64.zip",
+        "size": 300u64 << 20,
+        "browser_download_url": "https://github.com/owner/win/releases/download/v1.0/Game-v1.0-Windows-x64.zip",
+    })];
+    assert!(crate::updater::pick_asset_for(Os::Linux, &windows_build, true, false).is_none());
+    for proton in [false, true] {
+        let offered: Vec<String> =
+            offered_on_with_proton(Os::Linux, proton, &resp).items.into_iter().map(|i| i.id).collect();
+        assert_eq!(offered, ["lin-ok"], "Proton {proton}");
+    }
+    assert_eq!(offered_on_with_proton(Os::Windows, false, &resp).items.len(), 3);
 }
