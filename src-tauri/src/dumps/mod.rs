@@ -215,15 +215,16 @@ fn is_switch_skip_dir(dir: &Path) -> bool {
         || dir.join("portable.txt").is_file()
 }
 
-/// Candidate Switch 1 / Switch 2 files (`.nup`, `.nx`, `.nsp`, `.xci`, `.nsz`, `.xcz`) and
-/// extracted game folders (`exefs/` + `romfs/`) in `dump_dirs`.
+/// Candidate Switch 1 / Switch 2 files (`.nup`, `.nx`, `.nsp`, `.xci`, `.nsz`, `.xcz`) in `dump_dirs`.
+/// An extracted game (`exefs/` + `romfs/`) is left out: Eden opens `<folder>/main` for a folder
+/// (core.cpp), and gives no RomFS to a loose `exefs/main` (deconstructed_rom_directory.cpp).
 pub(crate) fn switch_candidates(dump_dirs: &[String]) -> Vec<PathBuf> {
     let roots = distinct_roots(dump_dirs);
     let extensions: HashSet<String> = ["nup", "nx", "nsp", "xci", "nsz", "xcz"]
         .iter()
         .map(|e| e.to_string())
         .collect();
-    walk(&roots, &extensions, &HashSet::new(), true, &LIBRARY, is_switch_skip_dir)
+    walk(&roots, &extensions, &HashSet::new(), false, &LIBRARY, is_switch_skip_dir)
         .into_iter()
         .filter(|f| !f.wiiu)
         .map(|f| f.path)

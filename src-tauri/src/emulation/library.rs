@@ -1314,6 +1314,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// An extracted game (`exefs` + `romfs`) cannot be started by Eden v0.2.1: for a folder it
+    /// opens `<folder>/main` (core.cpp, GetGameFileFromPath), and a loose `exefs/main` gets no
+    /// RomFS (deconstructed_rom_directory.cpp never sets one). It is not offered to play.
+    #[test]
+    fn an_extracted_switch_game_is_not_offered_to_play() {
+        let dir = std::env::temp_dir().join(format!("mango-sw-extracted-{}", uuid::Uuid::new_v4()));
+        let game = dir.join("Zelda TotK (extrait)");
+        let exefs = game.join("exefs");
+        std::fs::create_dir_all(&exefs).unwrap();
+        std::fs::create_dir_all(game.join("romfs")).unwrap();
+        // main.npdm: META, then ACI0 at 0x80 with the program ID
+        let mut npdm = vec![0u8; 0x100];
+        npdm[..4].copy_from_slice(b"META");
+        npdm[0x70..0x74].copy_from_slice(&0x80u32.to_le_bytes());
+        npdm[0x80..0x84].copy_from_slice(b"ACI0");
+        npdm[0x90..0x98].copy_from_slice(&0x0100_F2C0_115B_6000u64.to_le_bytes());
+        std::fs::write(exefs.join("main.npdm"), &npdm).unwrap();
+        std::fs::write(exefs.join("main"), b"NSO0").unwrap();
+        std::fs::write(dir.join("Wonder [010015100B514000][v0].nsp"), b"PFS0\0\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        // It is a game all the same
+        assert!(crate::dumps::classify_switch_dump(&game).is_some_and(|info| info.kind == crate::dumps::SwitchDumpKind::Base));
+
+        let found = find_roms(&SWITCH, &[dir.to_string_lossy().into_owned()], &[]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths: Vec<_> = found.iter().map(|rom| rom.path.clone()).collect();
+        assert!(!paths.contains(&game), "offered to play: {paths:?}");
+        assert_eq!(paths.len(), 1, "the NSP beside it stays: {paths:?}");
+    }
+
     #[test]
     fn orphan_addons_ignore_parent_base_tid_folder_and_resolve_switch2_editions() {
         let dir = std::env::temp_dir().join(format!("mango-sw-orphans-p2-{}", uuid::Uuid::new_v4()));
