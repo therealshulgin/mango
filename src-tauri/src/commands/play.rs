@@ -129,7 +129,8 @@ async fn start_game_with_session(
     if let Some(program) = item.as_ref().and_then(|item| crate::recomp_setup::program(&game, item)) {
         game.exe_path = program.to_string_lossy().into_owned();
     }
-    let past_screen = config.direct_play && !session.project_screen;
+    // Unless only its screen can make it playable again (LAS Recomp rebuilds its game code there)
+    let past_screen = config.direct_play && !session.project_screen && !launcher::its_screen::wanted(&game);
     // Started on a disc by the catalog's command, or on its own screen: its manifest's own command
     // would do neither
     if item.as_ref().is_some_and(|item| item.disc.is_some()) && !typed {

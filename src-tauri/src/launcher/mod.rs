@@ -6,6 +6,7 @@ mod at_once;
 mod elevated;
 #[cfg(windows)]
 mod heir;
+pub mod its_screen;
 #[cfg(not(windows))]
 #[path = "output_linux.rs"]
 pub mod output;
