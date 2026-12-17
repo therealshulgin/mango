@@ -138,16 +138,18 @@ pub fn shader_cache_targets(game: &GameEntry) -> Vec<PathBuf> {
                 if !data.is_dir() {
                     return targets;
                 }
-                // Dolphin stores per-game shader & UID caches prefixed by the 6-char disc ID
+                // Dolphin names a game's caches after its 6-char disc ID: `Cache/<ID>.uidcache`, and
+                // `Cache/Shaders/<API>-<type>-<ID>-<host config>.cache` (ShaderGenCommon.cpp)
                 let prefix = code.to_ascii_uppercase();
+                let inside = format!("-{prefix}-");
                 let user_cache = data.join("user").join("Cache");
                 for dir in [user_cache.clone(), user_cache.join("Shaders")] {
                     let Ok(entries) = fs::read_dir(&dir) else {
                         continue;
                     };
                     for entry in entries.flatten() {
-                        let name = entry.file_name().to_string_lossy().into_owned();
-                        if name.to_ascii_uppercase().starts_with(&prefix) {
+                        let name = entry.file_name().to_string_lossy().to_ascii_uppercase();
+                        if name.starts_with(&prefix) || name.contains(&inside) {
                             push_confined(entry.path(), data);
                         }
                     }
@@ -404,6 +406,41 @@ mod tests {
         assert_eq!(clear_shader_cache(&wii).unwrap(), 3000);
         assert!(d_shaders.join("GZ2P01-vulkan.cache").is_file());
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Dolphin's own names (ShaderGenCommon.cpp, GetDiskShaderCacheFileName; ShaderCache.cpp,
+    /// LoadPipelineUIDCache): the game ID sits between the shader type and the host config.
+    #[test]
+    fn dolphin_shader_caches_are_found_by_the_id_inside_their_names() {
+        let root = std::env::temp_dir().join(format!("mango-cache-dolphin-{}", uuid::Uuid::new_v4()));
+        let dolphin = root.join("dolphin");
+        let cache = dolphin.join("user/Cache");
+        let shaders = cache.join("Shaders");
+        fs::create_dir_all(&shaders).unwrap();
+        let own = [
+            "Vulkan-specialized-pipeline-GZ2P01-04B2C1.cache",
+            "Vulkan-uber-pipeline-GZ2P01-04B2C1.cache",
+            "D3D-VS-GZ2P01-04B2C1.cache",
+        ];
+        for name in own {
+            fs::write(shaders.join(name), vec![1u8; 1000]).unwrap();
+        }
+        fs::write(cache.join("GZ2P01.uidcache"), vec![2u8; 100]).unwrap();
+        // Another game's, and the one every game shares
+        let others = ["Vulkan-specialized-pipeline-GALE01-04B2C1.cache", "Vulkan-Pipeline-04B2C1.cache"];
+        for name in others {
+            fs::write(shaders.join(name), vec![3u8; 500]).unwrap();
+        }
+        let rom = root.join("dumps/Twilight Princess.rvz");
+        fs::create_dir_all(rom.parent().unwrap()).unwrap();
+        fs::write(&rom, vec![9u8; 64]).unwrap();
+        let game = sample_emulated("GameCube", &dolphin, &rom, "GZ2P01");
+        assert_eq!(inspect_game_storage(&game).shader_cache_bytes, 3100);
+        assert_eq!(clear_shader_cache(&game).unwrap(), 3100);
+        assert!(own.iter().all(|name| !shaders.join(name).exists()));
+        assert!(!cache.join("GZ2P01.uidcache").exists());
+        assert!(others.iter().all(|name| shaders.join(name).is_file()), "nothing else goes");
         let _ = fs::remove_dir_all(&root);
     }
 
