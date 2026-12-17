@@ -120,7 +120,7 @@ pub fn detect_linux_engine(
         .find(|p| p.is_file());
     let installed_flatpaks = flatpak_bin
         .as_deref()
-        .map(list_installed_flatpaks)
+        .map(listed_flatpaks)
         .unwrap_or_default();
     resolve_linux_engine(
         console,
@@ -130,6 +130,25 @@ pub fn detect_linux_engine(
         flatpak_bin.as_deref(),
         &installed_flatpaks,
     )
+}
+
+/// `flatpak list`, its answer kept a few seconds: asked for every Wii U game of a scan, it was started that
+/// many times, a long wait on a Steam Deck with many of them.
+#[cfg(not(windows))]
+fn listed_flatpaks(flatpak_bin: &Path) -> Vec<String> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    // Each flatpak program's answer, with when it came
+    static KEPT: Mutex<Vec<(PathBuf, Instant, Vec<String>)>> = Mutex::new(Vec::new());
+    const FRESH: Duration = Duration::from_secs(10);
+    let mut kept = crate::guards::lock_recover(&KEPT);
+    if let Some((_, _, list)) = kept.iter().find(|(bin, at, _)| bin == flatpak_bin && at.elapsed() < FRESH) {
+        return list.clone();
+    }
+    let list = list_installed_flatpaks(flatpak_bin);
+    kept.retain(|(bin, ..)| bin != flatpak_bin);
+    kept.push((flatpak_bin.to_path_buf(), Instant::now(), list.clone()));
+    list
 }
 
 #[cfg(not(windows))]
@@ -155,6 +174,24 @@ fn list_installed_flatpaks(flatpak_bin: &Path) -> Vec<String> {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// A scan asks for the Linux engine once for each Wii U game: `flatpak list` runs once for them all.
+    #[cfg(not(windows))]
+    #[test]
+    fn flatpak_is_asked_once_for_a_whole_scan() {
+        let root = std::env::temp_dir().join(format!("mango-flatpak-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let (flatpak, asked) = (root.join("flatpak"), root.join("asked"));
+        fs::write(&flatpak, format!("#!/bin/sh\necho once >> '{}'\necho info.cemu.Cemu\n", asked.display())).unwrap();
+        crate::system::let_run(&flatpak);
+        // Written here: the time it is let go
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let lists: Vec<Vec<String>> = (0..5).map(|_| listed_flatpaks(&flatpak)).collect();
+        let times = fs::read_to_string(&asked).unwrap_or_default().lines().count();
+        let _ = fs::remove_dir_all(&root);
+        assert!(lists.iter().all(|list| list == &["info.cemu.Cemu"]), "{lists:?}");
+        assert_eq!(times, 1);
+    }
 
     #[test]
     fn resolves_custom_managed_system_and_flatpak_engines_in_order() {
