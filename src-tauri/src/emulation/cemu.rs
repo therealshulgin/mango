@@ -335,9 +335,13 @@ pub fn settings_with_options(
         _ => if matches!(global.perf_overlay.as_str(), "fps" | "full") { 1 } else { 0 },
     };
     let overlay_fps = overlay_pos > 0;
+    // Cemu's numbers (IAudioAPI.h): DirectSound 0, XAudio 2.7 1, XAudio 2.9 2, Cubeb 3. It opens
+    // XAudio 2.7 only where 2.9 is missing, and DirectSound and XAudio on Windows alone: with an
+    // API it lacks, the game plays without sound
     let audio_api = match cfg.audio_api.as_str() {
-        "xaudio2" => 1,
         "cubeb" => 3,
+        _ if cfg!(not(windows)) => 3,
+        "xaudio2" => 2,
         _ => 0, // DirectSound
     };
     let tv_channels = match cfg.audio_channels.as_str() {
@@ -1156,6 +1160,28 @@ mod tests {
             "<TVVolume>65</TVVolume>",
         ] {
             assert!(xml.contains(expected), "missing {expected} in {xml}");
+        }
+    }
+
+    /// The sound API as Cemu 2.6 numbers and opens it (IAudioAPI.h, IAudioAPI.cpp): "XAudio2" is its
+    /// XAudio 2.9, number 2; number 1, XAudio 2.7, is opened only where 2.9 is missing, and DirectSound
+    /// and XAudio exist under Windows alone. An API it cannot open, and the game is silent.
+    #[test]
+    fn the_sound_api_is_one_cemu_opens() {
+        let audio_api = |choice: &str| {
+            let cfg = CemuSettings { audio_api: choice.into(), ..CemuSettings::default() };
+            let xml = settings_with_options(&DISPLAY, &Screen::default(), "fr", &cfg, &GlobalGraphicsConfig::default());
+            let audio = &xml[xml.find("<Audio>").unwrap()..];
+            let api = &audio[audio.find("<api>").unwrap() + 5..];
+            api[..api.find('<').unwrap()].parse::<u8>().unwrap()
+        };
+        let (directsound, xaudio2, cubeb) = (audio_api("directsound"), audio_api("xaudio2"), audio_api("cubeb"));
+        assert_eq!(cubeb, 3);
+        assert_eq!(audio_api(&CemuSettings::default().audio_api), directsound);
+        if cfg!(windows) {
+            assert_eq!((directsound, xaudio2), (0, 2));
+        } else {
+            assert_eq!((directsound, xaudio2), (3, 3), "Cubeb alone under Linux");
         }
     }
 
