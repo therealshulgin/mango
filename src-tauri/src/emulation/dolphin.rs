@@ -59,7 +59,31 @@ pub fn wii_saves_dir(engine_dir: &Path, game_code: &str) -> PathBuf {
 
 /// The GameCube has four controller ports.
 const PLAYERS: usize = 4;
+/// The keyboard, as Dolphin names it: DirectInput and XInput are Windows' alone, Linux has X's.
+#[cfg(windows)]
 const KEYBOARD: &str = "DInput/0/Keyboard Mouse";
+#[cfg(not(windows))]
+const KEYBOARD: &str = "XInput2/0/Virtual core pointer";
+
+/// A key, from its name on Windows, as Dolphin names it here: on Linux, X's name for it, but for the
+/// letters ("Return", "Up", "space").
+fn key_name(windows: &str) -> &str {
+    if cfg!(windows) {
+        return windows;
+    }
+    match windows {
+        "RETURN" => "Return",
+        "ESCAPE" => "Escape",
+        "UP" => "Up",
+        "DOWN" => "Down",
+        "LEFT" => "Left",
+        "RIGHT" => "Right",
+        "SPACE" => "space",
+        "BACK" => "BackSpace",
+        "LSHIFT" => "Shift_L",
+        other => other,
+    }
+}
 
 /// The GameCube controller's inputs as Dolphin names them, what gives each one on a controller, and
 /// its key on a keyboard for the first player.
@@ -93,11 +117,14 @@ fn players(plugged: &[Controller]) -> Vec<Vec<String>> {
         Named::Xbox(number) => format!("XInput/{number}/Gamepad"),
         Named::Sdl(name) => format!("SDL/{rank}/{name}"),
     };
-    let named = controllers::named(plugged);
+    // On Linux, a controller that passes for an Xbox one has no name Mango knows: XInput is Windows' alone
+    let named: Vec<Named> =
+        controllers::named(plugged).into_iter().filter(|c| cfg!(windows) || !matches!(c, Named::Xbox(_))).collect();
     if named.is_empty() {
         use controllers::{DUALSENSE, DUALSHOCK_4, JOYCON_PAIR, SWITCH_PRO};
         let usual = [SWITCH_PRO, JOYCON_PAIR, DUALSENSE, DUALSHOCK_4].map(Named::Sdl);
-        return vec![usual.iter().chain(&[Named::Xbox(0)]).map(|c| device(c, 0)).collect()];
+        let xbox = cfg!(windows).then_some(Named::Xbox(0));
+        return vec![usual.iter().chain(&xbox).map(|c| device(c, 0)).collect()];
     }
     // Two controllers alike are told apart by their rank
     let rank = |i: usize| named[..i].iter().filter(|other| **other == named[i]).count();
@@ -119,7 +146,7 @@ fn pads(players: &[Vec<String>]) -> String {
         for (input, button, key) in INPUTS {
             let mut ways = any(devices, button);
             if i == 0 {
-                ways.push_str(&format!(" | `{KEYBOARD}:{key}`"));
+                ways.push_str(&format!(" | `{KEYBOARD}:{}`", key_name(key)));
             }
             text.push_str(&format!("{input} = {ways}\n"));
         }
@@ -147,7 +174,7 @@ fn wiimotes(players: &[Vec<String>], cfg: &DolphinSettings) -> String {
             let mut ways = any(devices, btn);
             if i == 0 {
                 if let Some(k) = key {
-                    ways.push_str(&format!(" | `{KEYBOARD}:{k}`"));
+                    ways.push_str(&format!(" | `{KEYBOARD}:{}`", key_name(k)));
                 }
             }
             ways
@@ -240,7 +267,8 @@ fn hotkeys(players: &[Vec<String>]) -> String {
     let both: Vec<String> =
         devices.iter().map(|d| format!("hold(`{d}:Back` & `{d}:Start`, 0.6)")).collect();
     format!(
-        "[Hotkeys]\nDevice = {KEYBOARD}\nGeneral/Stop = `{KEYBOARD}:ESCAPE` | {} | {}\n",
+        "[Hotkeys]\nDevice = {KEYBOARD}\nGeneral/Stop = `{KEYBOARD}:{}` | {} | {}\n",
+        key_name("ESCAPE"),
         any(&devices, "Guide"),
         both.join(" | ")
     )
@@ -525,8 +553,8 @@ mod tests {
         let pro = "SDL/0/Nintendo Switch Pro Controller";
         assert_eq!(line(&text, "GCPad1", "Device"), pro);
         // Dolphin names them as an Xbox controller does: A at the bottom, X on the left
-        assert_eq!(line(&text, "GCPad1", "Buttons/A"), format!("`{pro}:Button A` | `DInput/0/Keyboard Mouse:X`"));
-        assert_eq!(line(&text, "GCPad1", "Buttons/B"), format!("`{pro}:Button X` | `DInput/0/Keyboard Mouse:Z`"));
+        assert_eq!(line(&text, "GCPad1", "Buttons/A"), format!("`{pro}:Button A` | `{KEYBOARD}:X`"));
+        assert_eq!(line(&text, "GCPad1", "Buttons/B"), format!("`{pro}:Button X` | `{KEYBOARD}:Z`"));
         assert_eq!(
             line(&text, "GCPad1", "Triggers/R-Analog"),
             format!("`{pro}:Trigger R` | ((`{pro}:Shoulder L`) * 0.6)")
@@ -541,12 +569,17 @@ mod tests {
     fn each_controller_has_its_port() {
         let plugged = [Controller::Xbox(1), pro_controller(), pro_controller()];
         let text = file(&plugged, "GCPadNew.ini");
-        assert_eq!(line(&text, "GCPad1", "Device"), "XInput/1/Gamepad");
-        assert_eq!(line(&text, "GCPad2", "Device"), "SDL/0/Nintendo Switch Pro Controller");
-        assert_eq!(line(&text, "GCPad3", "Device"), "SDL/1/Nintendo Switch Pro Controller");
+        // XInput is Windows' alone: on Linux, the Xbox controller has no port
+        let xbox = cfg!(windows).then_some("XInput/1/Gamepad");
+        let ports: Vec<&str> =
+            xbox.into_iter().chain(["SDL/0/Nintendo Switch Pro Controller", "SDL/1/Nintendo Switch Pro Controller"]).collect();
+        for (i, device) in ports.iter().enumerate() {
+            assert_eq!(line(&text, &format!("GCPad{}", i + 1), "Device"), *device);
+        }
         // Only the first player has the keyboard
-        assert_eq!(line(&text, "GCPad3", "Buttons/Start"), "`SDL/1/Nintendo Switch Pro Controller:Start`");
-        assert_eq!(line(&file(&plugged, "Dolphin.ini"), "Core", "SIDevice2"), "6");
+        let last = ports.len();
+        assert_eq!(line(&text, &format!("GCPad{last}"), "Buttons/Start"), "`SDL/1/Nintendo Switch Pro Controller:Start`");
+        assert_eq!(line(&file(&plugged, "Dolphin.ini"), "Core", &format!("SIDevice{}", last - 1)), "6");
         // Four ports, whatever is plugged in
         assert!(!file(&vec![pro_controller(); 6], "GCPadNew.ini").contains("[GCPad5]"));
     }
@@ -555,11 +588,34 @@ mod tests {
     fn a_controller_turned_on_later_plays_too() {
         let text = file(&[], "GCPadNew.ini");
         let start = line(&text, "GCPad1", "Buttons/Start");
-        for device in ["SDL/0/Nintendo Switch Pro Controller", "SDL/0/DualSense Wireless Controller", "XInput/0/Gamepad"] {
+        let xbox = cfg!(windows).then_some("XInput/0/Gamepad");
+        for device in ["SDL/0/Nintendo Switch Pro Controller", "SDL/0/DualSense Wireless Controller"].into_iter().chain(xbox) {
             assert!(start.contains(&format!("`{device}:Start`")), "{start}");
         }
-        assert!(start.ends_with("`DInput/0/Keyboard Mouse:RETURN`"));
+        assert!(start.ends_with(&format!("`{KEYBOARD}:{}`", key_name("RETURN"))));
         assert_eq!(line(&file(&[], "Dolphin.ini"), "Core", "SIDevice1"), "0");
+    }
+
+    /// Dolphin's devices on Linux: X's keyboard, SDL's and evdev's controllers, never DirectInput's nor
+    /// XInput's, which are Windows' alone.
+    #[cfg(not(windows))]
+    #[test]
+    fn on_linux_the_keyboard_is_x_s_and_no_device_is_windows_alone() {
+        // An Xbox controller on a Linux PC, as the kernel lists it
+        let xbox_like = crate::emulation::controllers::parse_proc_input_devices(
+            "I: Bus=0003 Vendor=045e Product=0b12 Version=0517\nN: Name=\"Microsoft Xbox Series S|X Controller\"\nH: Handlers=event20 js0\n",
+        );
+        let pads = file(&xbox_like, "GCPadNew.ini");
+        let start = line(&pads, "GCPad1", "Buttons/Start");
+        assert!(start.ends_with("`XInput2/0/Virtual core pointer:Return`"), "{start}");
+        assert!(line(&pads, "GCPad1", "Main Stick/Up").ends_with("`XInput2/0/Virtual core pointer:Up`"));
+        for name in ["GCPadNew.ini", "WiimoteNew.ini", "Hotkeys.ini"] {
+            let text = file(&xbox_like, name);
+            assert!(!text.contains("XInput/") && !text.contains("DInput/"), "{name}: {text}");
+        }
+        let hotkeys = file(&xbox_like, "Hotkeys.ini");
+        assert!(line(&hotkeys, "Hotkeys", "General/Stop").starts_with("`XInput2/0/Virtual core pointer:Escape`"));
+        assert!(file(&xbox_like, "WiimoteNew.ini").contains("`XInput2/0/Virtual core pointer:Shift_L`"));
     }
 
     #[test]

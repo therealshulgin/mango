@@ -185,29 +185,47 @@ enum Device<'a> {
     Keyboard,
 }
 
+/// A key of `INPUTS`, by its Windows number, as Cemu knows it here: on Linux, by GTK's number for it (its
+/// keyval), that of a letter in lower case, as it is typed.
+fn key_code(windows: u8) -> u32 {
+    if cfg!(windows) {
+        return u32::from(windows);
+    }
+    match windows {
+        b'A'..=b'Z' => u32::from(windows.to_ascii_lowercase()),
+        0x0D => 0xFF0D, // Return
+        0x08 => 0xFF08, // BackSpace
+        0x25 => 0xFF51, // the arrows: left, up, right, down
+        0x26 => 0xFF52,
+        0x27 => 0xFF53,
+        0x28 => 0xFF54,
+        other => u32::from(other),
+    }
+}
+
 fn device_xml(device: &Device, gamepad: bool) -> String {
     let (api, uuid, name) = match device {
         Device::Pad(Identified::Xbox(number)) => ("XInput", number.to_string(), format!("Controller {}", number + 1)),
         Device::Pad(Identified::Sdl { guid, rank, name }) => ("SDLController", format!("{rank}_{guid}"), name.to_string()),
         Device::Keyboard => ("Keyboard", "keyboard".to_string(), "Keyboard".to_string()),
     };
-    let mut inputs: Vec<(usize, u8)> = INPUTS
+    let mut inputs: Vec<(usize, u32)> = INPUTS
         .iter()
         .enumerate()
         .map(|(i, &(sdl, xinput, key))| {
             let button = match device {
                 // SDL 2 tells the buttons of a Nintendo controller by their letters: those of the Wii U, at
                 // the same places
-                Device::Pad(Identified::Sdl { name, .. }) if i < 4 && name.starts_with("Nintendo") => sdl ^ 1,
-                Device::Pad(Identified::Sdl { .. }) => sdl,
-                Device::Pad(Identified::Xbox(_)) => xinput,
-                Device::Keyboard => key,
+                Device::Pad(Identified::Sdl { name, .. }) if i < 4 && name.starts_with("Nintendo") => u32::from(sdl ^ 1),
+                Device::Pad(Identified::Sdl { .. }) => u32::from(sdl),
+                Device::Pad(Identified::Xbox(_)) => u32::from(xinput),
+                Device::Keyboard => key_code(key),
             };
             (if gamepad { i + 1 } else { on_pro_controller(i + 1) }, button)
         })
         .collect();
     if gamepad && matches!(device, Device::Pad(Identified::Sdl { .. })) {
-        inputs.push(GAMEPAD_SCREEN);
+        inputs.push((GAMEPAD_SCREEN.0, u32::from(GAMEPAD_SCREEN.1)));
     }
     let entries: String = inputs
         .iter()
@@ -228,18 +246,24 @@ fn usual() -> Vec<Identified> {
     let said = |(vendor, product): (u16, u16), version: u16, label: &str| {
         Controller::Hid(Hid { vendor, product, version, label: label.into() })
     };
-    controllers::identified(&[
+    let mut usual = vec![
         said(PRO_CONTROLLER_ID, 0x0200, "Nintendo Co., Ltd. Pro Controller"),
         said(DUALSENSE_ID, 0x0100, ""),
         said(DUALSHOCK_4_ID, 0x0100, ""),
-        Controller::Xbox(0),
-    ])
+    ];
+    // XInput is Windows' alone
+    if cfg!(windows) {
+        usual.push(Controller::Xbox(0));
+    }
+    controllers::identified(&usual)
 }
 
 /// Cemu's controller files, one per player: the first one holds the GamePad, on the keyboard too, the
 /// others a Pro Controller each. A player without a controller has no file.
 pub fn profiles(plugged: &[Controller]) -> Vec<(String, Option<String>)> {
-    let pads = controllers::identified(plugged);
+    // On Linux, a controller that passes for an Xbox one has no name Mango knows: XInput is Windows' alone
+    let pads: Vec<Identified> =
+        controllers::identified(plugged).into_iter().filter(|c| cfg!(windows) || !matches!(c, Identified::Xbox(_))).collect();
     let usual = usual();
     (0..PLAYERS)
         .map(|player| {
@@ -996,11 +1020,16 @@ mod tests {
         assert_eq!([1, 2, 3, 4].map(|input| button(&other, input)), [Some("1"), Some("0"), Some("3"), Some("2")]);
         assert_eq!((button(first, 11), button(first, 26)), (Some("11"), Some("15")));
         assert!(first.contains("<api>Keyboard</api>"));
-        let second = files[1].1.as_ref().unwrap();
-        assert!(second.contains("<type>Wii U Pro Controller</type>") && second.contains("<api>XInput</api>"));
-        assert!(!second.contains("<api>Keyboard</api>") && button(second, 11).is_none());
-        // Its cross comes after Home, and XInput counts a stick upwards
-        assert_eq!((button(second, 12), button(second, 18), button(second, 19)), (Some("0"), Some("39"), Some("45")));
+        // XInput is Windows' alone: on Linux, the Xbox controller has no player
+        if cfg!(windows) {
+            let second = files[1].1.as_ref().unwrap();
+            assert!(second.contains("<type>Wii U Pro Controller</type>") && second.contains("<api>XInput</api>"));
+            assert!(!second.contains("<api>Keyboard</api>") && button(second, 11).is_none());
+            // Its cross comes after Home, and XInput counts a stick upwards
+            assert_eq!((button(second, 12), button(second, 18), button(second, 19)), (Some("0"), Some("39"), Some("45")));
+        } else {
+            assert!(files[1].1.is_none() && !first.contains("<api>XInput</api>"));
+        }
         // The others have none: the files of a game played with more controllers go
         assert!(files[2..].iter().all(|(_, text)| text.is_none()));
         assert_eq!(files[4].0, "controller4.xml");
@@ -1093,8 +1122,25 @@ mod tests {
         let files = profiles(&[]);
         let first = files[0].1.as_ref().unwrap();
         assert_eq!(first.matches("<api>SDLController</api>").count(), 3);
-        assert!(first.contains("<api>XInput</api>\n<uuid>0</uuid>") && first.contains("<api>Keyboard</api>"));
+        assert_eq!(first.contains("<api>XInput</api>\n<uuid>0</uuid>"), cfg!(windows));
+        assert!(first.contains("<api>Keyboard</api>"));
         assert!(files[1].1.is_none());
+    }
+
+    /// Cemu on Linux: no XInput, which is Windows' alone, and the keys by GTK's numbers.
+    #[cfg(not(windows))]
+    #[test]
+    fn on_linux_nothing_goes_through_xinput_and_the_keys_are_gtk_s() {
+        // An Xbox controller on a Linux PC, as the kernel lists it
+        let xbox_like = controllers::parse_proc_input_devices(
+            "I: Bus=0003 Vendor=045e Product=0b12 Version=0517\nN: Name=\"Microsoft Xbox Series S|X Controller\"\nH: Handlers=event20 js0\n",
+        );
+        let files = profiles(&xbox_like);
+        let first = files[0].1.as_ref().unwrap();
+        assert!(!first.contains("<api>XInput</api>"), "{first}");
+        let keyboard = first.split("<api>Keyboard</api>").nth(1).unwrap();
+        // A on X, Plus on Return, the left stick up on the arrow: as GTK numbers them for Cemu
+        assert_eq!((button(keyboard, 1), button(keyboard, 9), button(keyboard, 17)), (Some("120"), Some("65293"), Some("65362")));
     }
 
     #[test]
