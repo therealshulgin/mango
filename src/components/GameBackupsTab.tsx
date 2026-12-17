@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import { useConfirm } from "../hooks/useConfirm";
 import { api, formatBytes } from "../lib/api";
 import { isDeliberateConfirm } from "../lib/confirm";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
@@ -45,6 +46,8 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
   const deleteTimerRef = useRef<number | null>(null);
   // When the last confirmation was armed: a double-click is not a confirmation
   const armedAtRef = useRef(0);
+  const { armed, press: pressPush } = useConfirm();
+  const pushArmed = armed === "push";
 
   useEffect(() => {
     return () => {
@@ -306,20 +309,35 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
             <button
               type="button"
               disabled={syncBusy !== null || busy}
-              onClick={handleSyncPush}
-              className="flex-1 py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border-strong)",
-                color: "var(--text-primary)",
-              }}
+              onClick={() =>
+                // A newer copy of another PC is replaced on a second press: none is kept
+                syncStatus.remote_newer
+                  ? pressPush("push", () => void handleSyncPush())
+                  : void handleSyncPush()
+              }
+              className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                pushArmed ? "bg-red-600 text-white" : ""
+              }`}
+              style={
+                pushArmed
+                  ? undefined
+                  : {
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border-strong)",
+                      color: "var(--text-primary)",
+                    }
+              }
             >
               {syncBusy === "push" ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <CloudUpload className="w-3.5 h-3.5 text-[var(--info)]" />
+                <CloudUpload
+                  className={`w-3.5 h-3.5 ${pushArmed ? "" : "text-[var(--info)]"}`}
+                />
               )}
-              <span>{t(lang, "saves.syncPush")}</span>
+              <span>
+                {pushArmed ? t(lang, "mods.deleteConfirm") : t(lang, "saves.syncPush")}
+              </span>
             </button>
             <button
               type="button"
