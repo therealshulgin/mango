@@ -549,6 +549,8 @@ pub fn install_game_in_steam_root(
         fs::create_dir_all(&cfg_dir)
             .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", cfg_dir.display(), e))?;
         let _ = fs::create_dir_all(&grid_dir);
+        // The picture Mango gave the shortcut the last time: another one was chosen in Steam, and stays
+        let given_before = fs::read(grid_dir.join(&icon_name)).ok();
         write_grid_file_safe(&grid_dir, &icon_name, icon_bytes, has_real_cover);
 
         if had_existing {
@@ -561,12 +563,10 @@ pub fn install_game_in_steam_root(
         write_atomic(&vdf_path, &bytes)?;
 
         for suffix in ["p.png", ".png"] {
-            write_grid_file_safe(
-                &grid_dir,
-                &format!("{app_id}{suffix}"),
-                icon_bytes,
-                has_real_cover,
-            );
+            let name = format!("{app_id}{suffix}");
+            let ours = fs::read(grid_dir.join(&name))
+                .map_or(true, |now| now == MANGO_ICON_PNG || given_before.as_deref() == Some(&now[..]));
+            write_grid_file_safe(&grid_dir, &name, icon_bytes, has_real_cover && ours);
         }
 
         final_app_id = app_id;

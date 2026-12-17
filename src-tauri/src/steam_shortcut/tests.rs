@@ -281,6 +281,51 @@ fn sanitizes_nul_in_tags_bounds_vdf_depth_and_rejects_truncated_nested_map() {
 }
 
 #[test]
+fn a_picture_chosen_in_steam_stays_when_the_game_is_added_again() {
+    let root = std::env::temp_dir().join(format!("mango-steam-picture-{}", uuid::Uuid::new_v4()));
+    let grid = root.join("userdata/424242/config/grid");
+    let game_dir = root.join("game");
+    fs::create_dir_all(&grid).unwrap();
+    fs::create_dir_all(&game_dir).unwrap();
+    let png = |rgba: [u8; 4]| {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(4, 6, image::Rgba(rgba)))
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    };
+    let cover = game_dir.join("cover.png");
+    fs::write(&cover, png([230, 0, 18, 255])).unwrap();
+    let mut game: crate::models::GameEntry = serde_json::from_value(serde_json::json!({
+        "id": "sw2-040074a01bf12000", "name": "Donkey Kong Bananza", "platform": "Switch 2",
+        "adapter": "emulated", "install_dir": game_dir, "data_dir": game_dir, "exe_path": "",
+        "launch_args": [], "launch_env": {}, "cover_path": cover, "accent_color": "#FF6B4A",
+        "playtime_seconds": 0, "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false
+    }))
+    .unwrap();
+    let exe = root.join("Mango.exe");
+    let first = install_game_in_steam_root(&root, &exe, &game).unwrap();
+    let (portrait, wide) = (grid.join(format!("{}p.png", first.app_id)), grid.join(format!("{}.png", first.app_id)));
+
+    // Another cover in Mango, added again: Mango's own pictures follow it
+    let second_cover = png([0, 120, 215, 255]);
+    fs::write(&cover, &second_cover).unwrap();
+    install_game_in_steam_root(&root, &exe, &game).unwrap();
+    assert_eq!(fs::read(&portrait).unwrap(), second_cover);
+
+    // A picture chosen in Steam (or by a SteamGridDB plugin), then the game renamed and added again
+    fs::write(&portrait, b"chosen in Steam").unwrap();
+    game.name = "DK Bananza".into();
+    fs::write(&cover, png([0, 160, 60, 255])).unwrap();
+    install_game_in_steam_root(&root, &exe, &game).unwrap();
+    let kept = fs::read(&portrait).unwrap();
+    let followed = fs::read(&wide).unwrap();
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(kept, b"chosen in Steam");
+    assert_eq!(followed, png([0, 160, 60, 255]), "the picture Mango gave still follows the cover");
+}
+
+#[test]
 fn preserves_existing_appid_avoids_mango_game_collision_and_caps_cover_image() {
     let root = std::env::temp_dir().join(format!("mango-steam-collide-{}", uuid::Uuid::new_v4()));
     let profile = root.join("userdata/55555/config");
