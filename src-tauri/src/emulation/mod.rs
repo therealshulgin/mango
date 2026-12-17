@@ -302,6 +302,8 @@ pub async fn prepare_launch(
             .await?;
             (g, restore, ("lichii", lichii_cfg.dlss5, true))
         } else {
+            // Without Microsoft's runtime gopher64 does not start: said before, the player installs it
+            check_runtime(pin)?;
             let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
 
             // The controllers plugged in now go to players 1 to 4

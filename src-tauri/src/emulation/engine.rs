@@ -56,7 +56,9 @@ pub const GOPHER64: EnginePin = EnginePin {
     sha256: "FB73DB8E3F532B68C6FCE0A0171F3683CB1899659664C683E50E59729D9ECB8F",
     signer: Some("SignPath Foundation"),
     archive: None,
-    vc_runtime: None,
+    // gopher64.exe needs MSVCP140.dll and VCRUNTIME140.dll, which only Microsoft's runtime brings: any
+    // since 2015 will do
+    vc_runtime: Some((14, 0)),
 };
 
 /// The same gopher64 for Linux x64. Linux programs carry no signature: its SHA-256 is the one its
@@ -773,6 +775,12 @@ mod tests {
         assert_eq!(crate::emulation::needing_runtime("Lichii"), Some(&LICHII));
         assert_eq!(crate::emulation::needing_runtime("Dolphin"), Some(&DOLPHIN));
         assert_eq!(crate::emulation::needing_runtime("Cemu"), None);
+        // gopher64 for Windows needs it too (MSVCP140.dll, VCRUNTIME140.dll), any one since 2015: a PC with one
+        // is never asked
+        if cfg!(windows) {
+            assert_eq!(crate::emulation::needing_runtime("gopher64"), Some(&GOPHER64));
+            assert_eq!(GOPHER64.vc_runtime, Some((14, 0)));
+        }
     }
 
     #[test]
