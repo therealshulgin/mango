@@ -1,6 +1,8 @@
 //! Starting a game and following it until it ends.
 
 #[cfg(windows)]
+mod at_once;
+#[cfg(windows)]
 mod elevated;
 #[cfg(windows)]
 mod heir;
@@ -34,10 +36,6 @@ pub struct RunningProcess {
     #[cfg_attr(not(windows), allow(dead_code))]
     pub failed: Option<String>,
 }
-
-/// A game over this soon never started.
-#[cfg(windows)]
-const AT_ONCE: std::time::Duration = std::time::Duration::from_secs(20);
 
 pub struct AppState {
     pub config: Mutex<crate::models::MangoConfig>,
@@ -496,9 +494,8 @@ pub async fn launch_game_process(
         let elapsed = played.as_secs();
         #[cfg(windows)]
         let error = ended.and_then(|r| {
-            let alone = r.asked_to_close.is_none() && played < AT_ONCE;
             let code = status.as_ref().ok().and_then(|s| s.code());
-            r.failed.or_else(|| crate::emulation::failure(&game, code).filter(|_| alone))
+            r.failed.or_else(|| at_once::failure(&game, code, played, r.asked_to_close.is_some()))
         });
         #[cfg(not(windows))]
         let error = ended
@@ -578,13 +575,15 @@ pub async fn launch_game_process(
         }
         drop(_sync_game_guard);
 
+        let failed = error.is_some();
         match error {
             Some(error) if crate::backstage::is_unseen() => crate::backstage::tell(&app_clone, error),
             _ => crate::backstage::leave_with_the_last(&app_clone),
         }
 
-        // Avoid stealing focus back from a real game window if `exe_path` was a fast-exiting bootstrapper
-        if minimize && elapsed >= 5 {
+        // Avoid stealing focus back from a real game window if `exe_path` was a fast-exiting bootstrapper.
+        // A game that never started has none, and why it did not is said in Mango's window
+        if minimize && (elapsed >= 5 || failed) {
             if let Some(win) = app_clone.get_webview_window("main") {
                 let _ = win.unminimize();
                 let _ = win.set_focus();

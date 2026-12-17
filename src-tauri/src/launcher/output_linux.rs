@@ -1,5 +1,5 @@
 //! What a game says as it runs, kept for its diagnostics; and why it ended as soon as it started,
-//! which Windows tells in a window of its own and Linux tells nobody.
+//! which a Windows program may tell in a window of its own and Linux tells nobody.
 
 use std::fs::{self, File};
 use std::io::Read;
