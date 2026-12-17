@@ -47,24 +47,23 @@ export const GridView: React.FC<GridViewProps> = ({
     overscanRows: 3,
   });
 
+  // The rows drawn now, read by the effect below without making it run again: scrolling moves them
+  const drawnRef = useRef(virtual);
+  drawnRef.current = virtual;
+
   // When keyboard or gamepad jumps to an off-screen tile in a virtualized library,
-  // scroll its row into view so the tile mounts immediately.
+  // scroll its row into view so the tile mounts immediately. Only a new selection (or a new
+  // layout) does: a wheel or the scrollbar leaving the selected tile behind keeps its place.
   useEffect(() => {
+    const drawn = drawnRef.current;
     if (!virtual.virtualized || selectedIdx < 0) return;
-    if (selectedIdx >= virtual.startIndex && selectedIdx < virtual.endIndex) return;
+    if (selectedIdx >= drawn.startIndex && selectedIdx < drawn.endIndex) return;
     const scroller = mainRef.current;
     if (!scroller) return;
     const row = Math.floor(selectedIdx / virtual.columns);
     const targetTop = Math.max(0, row * virtual.rowHeight - Math.floor(scroller.clientHeight * 0.25));
     scroller.scrollTo({ top: targetTop, behavior: "auto" });
-  }, [
-    selectedIdx,
-    virtual.virtualized,
-    virtual.startIndex,
-    virtual.endIndex,
-    virtual.columns,
-    virtual.rowHeight,
-  ]);
+  }, [selectedIdx, virtual.virtualized, virtual.columns, virtual.rowHeight]);
 
   const slice = virtual.virtualized
     ? visibleGames.slice(virtual.startIndex, virtual.endIndex)
