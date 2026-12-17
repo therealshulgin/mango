@@ -43,9 +43,14 @@ pub fn is_fullscreen(cfg: &CemuSettings, display: &Display) -> bool {
 /// Where Cemu keeps everything once this folder is beside its exe on Windows: settings, caches
 /// and the console's own storage. On Linux, system/Flatpak Cemu uses XDG or Flatpak sandbox dirs.
 pub fn data_dir(engine_dir: &Path) -> PathBuf {
+    folders(engine_dir).1
+}
+
+/// `(config_dir, data_dir)` of the Cemu Mango drives: its own on Windows, the player's on Linux.
+fn folders(engine_dir: &Path) -> (PathBuf, PathBuf) {
     #[cfg(windows)]
     {
-        engine_dir.join("portable")
+        config_and_data_dirs(engine_dir, false)
     }
     #[cfg(not(windows))]
     {
@@ -53,7 +58,7 @@ pub fn data_dir(engine_dir: &Path) -> PathBuf {
             super::linux_engines::detect_linux_engine("Wii U", None, None),
             Some(super::linux_engines::LinuxEngineCommand::Flatpak { .. })
         );
-        linux_dirs(engine_dir, is_flatpak).1
+        linux_dirs(engine_dir, is_flatpak)
     }
 }
 
@@ -94,14 +99,33 @@ fn linux_dirs(engine_dir: &Path, is_flatpak: bool) -> (PathBuf, PathBuf) {
 
 /// One game's saves, in the console's storage: `title` is a game's ID, "0005000010143600".
 pub fn saves_dir(engine_dir: &Path, title: &str) -> PathBuf {
-    saves_dir_in(&data_dir(engine_dir), title)
+    let (cfg_dir, data_dir) = folders(engine_dir);
+    saves_dir_in(&mlc_dir(&cfg_dir, &data_dir), title)
 }
 
-pub fn saves_dir_in(data_root: &Path, title: &str) -> PathBuf {
+/// The console's storage (MLC). On Linux the Cemu is the player's: the folder its settings name, when
+/// they name one, where its saves, updates and add-ons are.
+pub fn mlc_dir(cfg_dir: &Path, data_dir: &Path) -> PathBuf {
+    let named = cfg!(not(windows))
+        .then(|| std::fs::read_to_string(cfg_dir.join("settings.xml")).ok())
+        .flatten()
+        .and_then(|xml| named_mlc(&xml));
+    named.unwrap_or_else(|| data_dir.join("mlc01"))
+}
+
+/// The `<mlc_path>` of a `settings.xml`, when it names a folder.
+fn named_mlc(xml: &str) -> Option<PathBuf> {
+    let content = elements(xml)?.into_iter().find(|e| e.name == "content")?.inner?;
+    let inside = &xml[content];
+    let mlc = elements(inside)?.into_iter().find(|e| e.name == "mlc_path")?.inner?;
+    let path = xml_unescape_attr(inside[mlc].trim());
+    (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
+/// One game's saves in the console's storage `mlc`.
+pub fn saves_dir_in(mlc: &Path, title: &str) -> PathBuf {
     let (kind, game) = title.split_at_checked(8).unwrap_or((title, ""));
-    data_root
-        .join("mlc01")
-        .join("usr")
+    mlc.join("usr")
         .join("save")
         .join(kind)
         .join(game.to_lowercase())
@@ -1018,6 +1042,27 @@ mod tests {
     }
 
     #[test]
+    fn the_saves_are_in_the_mlc_folder_the_player_s_cemu_names() {
+        // Their <mlc_path> stays theirs on Linux: Mango's backups look for the saves there
+        let theirs = "\u{feff}<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n\
+            <!-- <mlc_path>/old</mlc_path> -->\n<mlc_path> /mnt/games/Wii U &amp; more/mlc01 </mlc_path>\n</content>\n";
+        assert_eq!(named_mlc(theirs), Some(PathBuf::from("/mnt/games/Wii U & more/mlc01")));
+        for none in ["<content><mlc_path></mlc_path></content>", "<content><mlc_path/></content>", "<content>"] {
+            assert_eq!(named_mlc(none), None, "{none}");
+        }
+        assert_eq!(named_mlc(&settings(&DISPLAY, &Screen::default(), "fr")), None);
+        let saves = saves_dir_in(Path::new("/mnt/games/WiiU/mlc01"), "000500001019E600");
+        assert!(saves.ends_with(Path::new("WiiU/mlc01/usr/save/00050000/1019e600")), "{}", saves.display());
+        // Mango's own Cemu, on Windows: its own storage, whatever a file says
+        let dir = std::env::temp_dir().join(format!("mango-cemu-mlc-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.xml"), theirs).unwrap();
+        let expected = if cfg!(windows) { dir.join("mlc01") } else { PathBuf::from("/mnt/games/Wii U & more/mlc01") };
+        assert_eq!(mlc_dir(&dir, &dir), expected);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_player_s_own_controller_files_are_never_taken_away() {
         // NET-01: those of the players without a controller were deleted, the others replaced
         let dir = std::env::temp_dir().join(format!("mango-cemu-pads-{}", uuid::Uuid::new_v4()));
@@ -1068,7 +1113,7 @@ mod tests {
 
     #[test]
     fn a_game_has_its_saves_and_its_command() {
-        let saves = saves_dir_in(&Path::new("cemu").join("portable"), "000500001019E600");
+        let saves = saves_dir_in(&Path::new("cemu").join("portable").join("mlc01"), "000500001019E600");
         assert!(saves.ends_with(Path::new("portable/mlc01/usr/save/00050000/1019e600")), "{}", saves.display());
         assert_eq!(launch_args("WWHD.wua", true), ["-f", "-g", "WWHD.wua"]);
         assert_eq!(launch_args("WWHD.wua", false), ["-g", "WWHD.wua"]);

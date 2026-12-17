@@ -162,7 +162,7 @@ pub(super) async fn prepare_wiiu(
     game.exe_path = exe_str;
     game.launch_args = launch_args;
     game.launch_env.clear();
-    game.saves_dir = Some(cemu::saves_dir_in(&data_dir, &rom.game_code).to_string_lossy().into_owned());
+    game.saves_dir = Some(cemu::saves_dir_in(&cemu::mlc_dir(&cfg_dir, &data_dir), &rom.game_code).to_string_lossy().into_owned());
     Ok(game)
 }
 
