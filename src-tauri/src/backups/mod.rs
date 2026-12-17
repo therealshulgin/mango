@@ -13,7 +13,7 @@ mod archive;
 mod restore;
 pub use self::restore::{restore_save_backup};
 pub(crate) use self::emulated::{
-    switch_save_title_id, switch_title_save_dirs, rom_save_files,
+    switch_save_title_id, switch_title_save_dirs, rom_save_files, rom_hash,
 };
 pub(crate) use self::restore::{restore_from_verified_zip};
 #[allow(unused_imports)]

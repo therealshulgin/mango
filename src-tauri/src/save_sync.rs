@@ -6,7 +6,7 @@
 //! an automatic `pre-restore` local safety backup before touching any save files.
 
 use crate::backups::{
-    export_backup_zip, restore_from_verified_zip, rom_save_files, sanitize_game_id,
+    export_backup_zip, restore_from_verified_zip, rom_hash, rom_save_files, sanitize_game_id,
     switch_save_title_id, switch_title_save_dirs,
 };
 use crate::config::{backups_dir, write_atomic};
@@ -113,11 +113,13 @@ fn latest_local_save_mtime(game: &GameEntry) -> Option<DateTime<Utc>> {
         return newest.map(DateTime::<Utc>::from);
     }
 
-    // Scope N64 emulated games to their own ROM save files
+    // Scope N64 emulated games to their own ROM save files, named after the ROM's hash: taken from
+    // the ROM when the library has none, as for a backup. The library's alone left the saves here
+    // unseen, and the shared copy always newer
     if game.adapter == AdapterKind::Emulated && game.platform == crate::emulation::library::PLATFORM
     {
-        let hash = game.rom.as_ref().and_then(|r| r.sha256.as_deref())?;
-        for file in rom_save_files(saves_path, hash) {
+        let hash = rom_hash(game).ok().flatten()?;
+        for file in rom_save_files(saves_path, &hash) {
             observe(&file);
         }
         return newest.map(DateTime::<Utc>::from);
@@ -380,6 +382,40 @@ mod tests {
             "SYNC_CHECKSUM_MISMATCH"
         );
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_emulated_n64_game_s_own_saves_are_seen_before_its_rom_was_hashed() {
+        // The library knows no hash of the ROM until its dump is verified
+        let root = std::env::temp_dir().join(format!("mango-sync-n64-{}", uuid::Uuid::new_v4()));
+        let sync_dir = root.join("cloud-folder");
+        let saves = root.join("gopher64/portable_data/data/saves");
+        let rom_path = root.join("roms/Mario Kart 64 (Europe).z64");
+        let mut rom = vec![0u8; 0x2000];
+        rom[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+        rom[0x20..0x2D].copy_from_slice(b"MARIOKART64  ");
+        fs::create_dir_all(rom_path.parent().unwrap()).unwrap();
+        fs::create_dir_all(&saves).unwrap();
+        fs::write(&rom_path, &rom).unwrap();
+        let hash = crate::emulation::rom::sha256_z64(&rom_path).unwrap();
+        let eep = saves.join(format!("MARIOKART64-{hash}.eep"));
+        fs::write(&eep, b"sent").unwrap();
+        let mut game = sample_game("n64-0000000000000001", &saves);
+        game.adapter = AdapterKind::Emulated;
+        game.platform = crate::emulation::library::PLATFORM.into();
+        game.rom = Some(crate::models::RomRef {
+            path: rom_path.to_string_lossy().into_owned(),
+            game_code: "NKTP".into(),
+            ..Default::default()
+        });
+        push_game_saves(&game, &sync_dir).unwrap();
+        // Played again here since
+        fs::write(&eep, b"played since").unwrap();
+
+        let st = inspect_sync_status(&game, Some(&sync_dir));
+        assert!(st.local_updated_at.is_some(), "a save of this device, not \"No local save\"");
+        assert!(!st.remote_newer, "the shared copy is not the newer one");
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -5,7 +5,7 @@ use super::*;
 /// An emulated game's saves sit in the emulator's folder, next to every other ROM's: its
 /// backups only take the files named after its ROM (`<NAME>-<SHA-256>.<eep|sra|fla|mpk>`).
 /// `None` for any other game, whose saves folder is its own.
-pub(super) fn rom_hash(game: &GameEntry) -> Result<Option<String>, String> {
+pub(crate) fn rom_hash(game: &GameEntry) -> Result<Option<String>, String> {
     // An SNES game's saves folder is its own (`emulation::ares::saves_dir`)
     if game.adapter != AdapterKind::Emulated || game.platform != crate::emulation::library::PLATFORM {
         return Ok(None);
