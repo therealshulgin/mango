@@ -268,8 +268,13 @@ export function useAppNavigation({
           const root = controls().find((r) => r.contains(control));
           if (root) activateFocused(root);
         } else if (action === "update" && activeTab === "library") {
-          sounds.confirm();
-          setUpdatesOpen(true);
+          // As the hint bar says: the favorite of the game chosen, which the controls stand for
+          if (focusedGame && onToggleFavorite) {
+            onToggleFavorite(focusedGame);
+          } else {
+            sounds.confirm();
+            setUpdatesOpen(true);
+          }
         }
         if (action !== "prevTab" && action !== "nextTab") return;
       }
@@ -480,6 +485,16 @@ export function useAppNavigation({
         if (arrow || (e.key === "Escape" && !e.repeat)) {
           e.preventDefault();
           handleNavAction(arrow ?? "back");
+        } else if (
+          activeTab === "library" &&
+          !e.repeat &&
+          e.key.toLowerCase() === "f" &&
+          focusedGame &&
+          onToggleFavorite
+        ) {
+          // F, as Y: the favorite of the game chosen
+          e.preventDefault();
+          onToggleFavorite(focusedGame);
         }
         return;
       }
