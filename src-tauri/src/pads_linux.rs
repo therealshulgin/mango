@@ -30,6 +30,12 @@ fn new_bell() -> Option<File> {
     (bell >= 0).then(|| unsafe { File::from_raw_fd(bell) })
 }
 
+/// Whether Mango has the front. Without its window (`backstage`: started by a game's shortcut, or closed while
+/// the game was on), never: no window tells it then, and Minus and Plus were not watched.
+fn has_the_front() -> bool {
+    IN_FRONT.load(Ordering::Relaxed) && !crate::backstage::is_unseen()
+}
+
 /// Mango's window came to the front, or left it.
 pub fn set_in_front(now: bool) {
     IN_FRONT.store(now, Ordering::Relaxed);
@@ -291,11 +297,11 @@ pub fn watch(app: AppHandle) {
                 scanned = Some(Instant::now());
             }
             // Behind a game, the controller is watched more often, for minus and plus held together
-            let poll_ms = if IN_FRONT.load(Ordering::Relaxed) { 500 } else { 100 };
+            let poll_ms = if has_the_front() { 500 } else { 100 };
             wait(&devices, BELL.get_or_init(new_bell).as_ref(), Duration::from_millis(poll_ms));
             // Read once the wait is over: the bell that ended it may say Mango is back, and the page is
             // told at once what is held now (taken before the wait, it waited half a second more)
-            let in_front = IN_FRONT.load(Ordering::Relaxed);
+            let in_front = has_the_front();
             let mut touched = None;
             devices.retain_mut(|device| match device.read() {
                 Some(changed) => {
@@ -405,6 +411,13 @@ mod tests {
         }
         assert!(waited(5000) < Duration::from_secs(1));
         assert!(waited(60) >= Duration::from_millis(50));
+    }
+
+    #[test]
+    fn without_its_window_mango_watches_minus_and_plus() {
+        // Started by a game's shortcut: no window, so none ever came to the front or left it
+        crate::backstage::begin();
+        assert!(!has_the_front(), "taken for in front, Mango never watched Minus and Plus");
     }
 
     #[test]
