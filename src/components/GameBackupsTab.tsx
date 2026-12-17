@@ -63,15 +63,17 @@ export const GameBackupsTab: React.FC<GameBackupsTabProps> = ({
   const loadBackups = useCallback(async () => {
     const seq = ++reqSeqRef.current;
     setLoading(true);
+    // The shared folder answers on its own: one that cannot be reached (a NAS turned off) takes
+    // some 20 s to say so, and the backups of this PC do not wait for it
+    void api
+      .getSaveSyncStatus(game.id)
+      .catch(() => null)
+      .then((sync) => {
+        if (seq === reqSeqRef.current) setSyncStatus(sync);
+      });
     try {
-      const [list, sync] = await Promise.all([
-        api.listSaveBackups(game.id),
-        api.getSaveSyncStatus(game.id).catch(() => null),
-      ]);
-      if (seq === reqSeqRef.current) {
-        setBackups(list);
-        setSyncStatus(sync);
-      }
+      const list = await api.listSaveBackups(game.id);
+      if (seq === reqSeqRef.current) setBackups(list);
     } catch (e) {
       if (seq === reqSeqRef.current) onToast(formatBackendError(lang, e));
     } finally {

@@ -142,6 +142,9 @@ export function useLibraryActions({
         Boolean(game.saves_dir)
       ) {
         syncCheckRef.current.add(game.id);
+        // A shared folder that cannot be reached (a NAS turned off) holds the launch some 20 s:
+        // said, as for a game slow to close
+        const slow = window.setTimeout(() => showToast(t(lang, "saves.syncWaiting")), 1500);
         try {
           const status = await api.getSaveSyncStatus(game.id).catch(() => null);
           if (status?.configured && status.remote_exists && status.remote_newer) {
@@ -150,6 +153,7 @@ export function useLibraryActions({
             return;
           }
         } finally {
+          window.clearTimeout(slow);
           syncCheckRef.current.delete(game.id);
         }
       }
@@ -157,12 +161,14 @@ export function useLibraryActions({
     },
     [
       configRef,
+      lang,
       launchNow,
       launchingRef,
       onSyncPrompt,
       runningIds,
       setDetailGameId,
       setPrepareGameId,
+      showToast,
     ]
   );
 
