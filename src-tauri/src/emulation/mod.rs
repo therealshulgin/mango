@@ -263,7 +263,7 @@ pub async fn prepare_launch(
             let restore_docked = session
                 .switch_docked
                 .is_some()
-                .then(|| if eden_cfg.docked_mode { "true".into() } else { "false".into() });
+                .then(|| docked_mode_value(eden_cfg.docked_mode).to_string());
             if let Some(docked) = session.switch_docked {
                 eden_cfg.docked_mode = docked;
             }
@@ -285,7 +285,7 @@ pub async fn prepare_launch(
             let restore_docked = session
                 .switch_docked
                 .is_some()
-                .then(|| if lichii_cfg.docked_mode { "true".into() } else { "false".into() });
+                .then(|| docked_mode_value(lichii_cfg.docked_mode).to_string());
             if let Some(docked) = session.switch_docked {
                 lichii_cfg.docked_mode = docked;
             }

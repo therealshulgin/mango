@@ -110,7 +110,38 @@ fn disable_switch_mods_uppercases_tid_and_persists_crash_recovery_journal() {
     assert!(!journal.exists(), "journal should be removed after replay");
     let restored = switch_ini::QtIni::load_for_write(&ini_path).unwrap();
     assert_eq!(switch_ini::get_disabled_addons(&restored, tid), vec!["Update"]);
-    assert_eq!(restored.get("System", "use_docked_mode").as_deref(), Some("true"));
+    // Docked, as Eden reads it: a number
+    assert_eq!(restored.get("System", "use_docked_mode").as_deref(), Some("1"));
 
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A player who plays handheld starts a game once docked: what is put back after it is handheld,
+/// as Eden v0.2.1 reads it (`SwitchableSetting<ConsoleMode>`, `std::stoll`: "false" fails and
+/// gives Docked, its default).
+#[test]
+fn handheld_is_put_back_after_a_docked_session_as_eden_reads_it() {
+    let root = std::env::temp_dir().join(format!("mango-sw-docked-{}", uuid::Uuid::new_v4()));
+    let ini_path = root.join("user").join("config").join("qt-config.ini");
+    let handheld = crate::models::EdenSettings { docked_mode: false, ..Default::default() };
+    let mut ini = switch_ini::QtIni::default();
+    eden::apply_to_ini(&mut ini, &handheld, &GlobalGraphicsConfig::default(), "fr", &[], &[]);
+    let before = ini.get("System", "use_docked_mode");
+    assert_eq!(before.as_deref(), Some("0"));
+    // The session docked, then the journal Mango keeps and replays after it: "false", as earlier
+    // builds kept it for a handheld player, or "0"
+    ini.set_global("System", "use_docked_mode", "1");
+    write_atomic(&ini_path, ini.render().as_bytes()).unwrap();
+    for previous in ["false", "0"] {
+        let snap = SwitchSessionRestore {
+            ini_path: ini_path.clone(),
+            title_id: None,
+            previous_disabled: None,
+            previous_docked: Some(previous.to_string()),
+        };
+        apply_switch_restore(&snap).unwrap();
+        let after = switch_ini::QtIni::load_for_write(&ini_path).unwrap().get("System", "use_docked_mode");
+        assert_eq!(after, before, "put back from {previous:?}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }

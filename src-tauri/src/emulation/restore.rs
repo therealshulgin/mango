@@ -17,6 +17,12 @@ pub(crate) fn pending_switch_restore_path() -> std::path::PathBuf {
     crate::config::app_data_dir().join("pending-switch-addons-restore.json")
 }
 
+/// `use_docked_mode` as Eden and Lichii read it: a `ConsoleMode` number, 1 docked, 0 handheld.
+/// They read "true" or "false" with `std::stoll`, which fails, and fall back to docked.
+pub(super) fn docked_mode_value(docked: bool) -> &'static str {
+    if docked { "1" } else { "0" }
+}
+
 /// Applies `restore` back onto its `qt-config.ini` using safe read-modify-write (`load_for_write`).
 pub fn apply_switch_restore(restore: &SwitchSessionRestore) -> Result<(), String> {
     let mut ini = switch_ini::QtIni::load_for_write(&restore.ini_path)?;
@@ -24,6 +30,12 @@ pub fn apply_switch_restore(restore: &SwitchSessionRestore) -> Result<(), String
         switch_ini::set_disabled_addons_for_title(&mut ini, tid, prev.clone());
     }
     if let Some(docked) = &restore.previous_docked {
+        // A journal written by an earlier 0.8.1 build holds "true" or "false"
+        let docked = match docked.as_str() {
+            "true" => docked_mode_value(true),
+            "false" => docked_mode_value(false),
+            number => number,
+        };
         ini.set_global("System", "use_docked_mode", docked);
     }
     write_atomic(&restore.ini_path, ini.render().as_bytes())
