@@ -79,6 +79,25 @@ pub(crate) fn switch_title_save_dirs(saves_dir: &Path, title_id: &str) -> Vec<(S
     out
 }
 
+/// A user's folder in a Switch NAND save root: 32 hex digits, but not the device's own (all zeros),
+/// whose name is the same on every device.
+fn is_switch_user(name: &str) -> bool {
+    name.len() == 32 && name.bytes().all(|b| b.is_ascii_hexdigit()) && name.bytes().any(|b| b != b'0')
+}
+
+/// The users with saves in a Switch NAND save root, of any game.
+fn switch_users(saves_dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(saves_dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|name| is_switch_user(name))
+        .collect()
+}
+
 /// The files of one ROM in an emulator's saves folder.
 pub(crate) fn rom_save_files(dir: &Path, hash: &str) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -170,7 +189,33 @@ pub(super) fn restore_switch_saves(
         return Err("BACKUP_OTHER_ROM".into());
     }
 
-    let current_targets = switch_title_save_dirs(saves_dir, title_id);
+    // A save made on another device sits under that device's user: Eden and Lichii give their first
+    // user a random id. Put back under it, the game here never found it, and the save it played here
+    // was taken away. It goes under the one user of this device; with none or several, nothing changes
+    let users_here = switch_users(saves_dir);
+    let here = |prof: &str| users_here.iter().find(|user| user.eq_ignore_ascii_case(prof)).cloned();
+    let strangers = staged_targets.iter().any(|(prof, _, _)| is_switch_user(prof) && here(prof).is_none());
+    let staged_users = staged_targets.iter().filter(|(prof, _, _)| is_switch_user(prof)).count();
+    let only_user_here = match (strangers, staged_users, users_here.as_slice()) {
+        (false, _, _) => None,
+        (true, 1, [only]) => Some(only.clone()),
+        _ => {
+            remove_dir_clean(&staging);
+            return Err("SWITCH_SAVE_OTHER_USER".into());
+        }
+    };
+    let destination = |prof: &str| match (&only_user_here, is_switch_user(prof)) {
+        (Some(user), true) => user.clone(),
+        _ => here(prof).unwrap_or_else(|| prof.to_string()),
+    };
+
+    // Only the folders the archive brings are replaced: another user's save of this game stays
+    let current_targets: Vec<(String, String, PathBuf)> = switch_title_save_dirs(saves_dir, title_id)
+        .into_iter()
+        .filter(|(prof, _, _)| {
+            staged_targets.iter().any(|(staged, _, _)| destination(staged).eq_ignore_ascii_case(prof))
+        })
+        .collect();
     if current_targets.iter().any(|(_, _, p)| has_any_files(p)) {
         if let Err(e) = create_save_backup(game, Some("pre-restore"), true) {
             remove_dir_clean(&staging);
@@ -213,7 +258,7 @@ pub(super) fn restore_switch_saves(
 
     // 2. Move staged `<profile_uuid>/<title_id>` folders into place under `saves_dir`
     for (prof_name, tid_name, staged_path) in &staged_targets {
-        let prof_dir = saves_dir.join(prof_name);
+        let prof_dir = saves_dir.join(destination(prof_name));
         if let Err(e) = fs::create_dir_all(&prof_dir) {
             rollback(&placed_new, &moved_aside);
             remove_dir_clean(&aside);

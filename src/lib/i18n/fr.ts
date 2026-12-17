@@ -711,6 +711,7 @@ export const fr = {
   "err.backupNotFound": "Sauvegarde introuvable.",
   "err.backupPathRefused": "Sauvegarde refusée : elle n'appartient pas à ce jeu.",
   "err.backupOtherRom": "Sauvegarde faite avec une autre version de la ROM : rien n'a été modifié.",
+  "err.switchSaveOtherUser": "Sauvegarde d'un autre utilisateur de l'émulateur : rien n'a été modifié. Lancer d'abord le jeu ici, avec un seul utilisateur.",
   "err.archiveUnreadable": "Archive illisible : {path}",
   "err.zipUnsafePath": "Archive ZIP refusée : un chemin sort de son dossier.",
   "err.savesDirInvalid": "Dossier de sauvegardes invalide.",

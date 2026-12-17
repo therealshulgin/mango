@@ -711,6 +711,7 @@ export const en: Record<keyof typeof fr, string> = {
   "err.backupNotFound": "Backup not found.",
   "err.backupPathRefused": "Backup refused: it does not belong to this game.",
   "err.backupOtherRom": "Backup made with another version of the ROM: nothing was changed.",
+  "err.switchSaveOtherUser": "Save from another emulator user: nothing was changed. Launch the game here first, with a single user.",
   "err.archiveUnreadable": "This archive cannot be read: {path}",
   "err.zipUnsafePath": "ZIP archive refused: a path leads out of its folder.",
   "err.savesDirInvalid": "Invalid save folder.",

@@ -451,3 +451,61 @@ fn switch_nand_backups_and_restores_are_isolated_by_title_id() {
     let _ = fs::remove_dir_all(game_backups_dir(&game_b.id));
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_switch_save_from_another_device_goes_under_this_device_s_user() {
+    // Eden and Lichii give their first user a random id: the PC's is not the Steam Deck's
+    let root = std::env::temp_dir().join(format!("mango-switch-users-{}", uuid::Uuid::new_v4()));
+    let nand = |device: &str| root.join(device).join("user/nand/user/save/0000000000000000");
+    let (pc, deck) = (nand("pc"), nand("deck"));
+    let (pc_user, deck_user) = ("4C1AD2F1E35D46A3B0F0E1B2C3D4E5F6", "9E0B57A4D2C14F28A1B2C3D4E5F60718");
+    let device = "00000000000000000000000000000000";
+    let (tid, other_tid) = ("0100F2C0115B6000", "01006A800016E000");
+    let put = |nand: &Path, rel: String, bytes: &[u8]| {
+        let p = nand.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, bytes).unwrap();
+    };
+    let read = |nand: &Path, rel: String| fs::read(nand.join(rel)).ok();
+    put(&pc, format!("{pc_user}/{tid}/game.sav"), b"pc-40h");
+    put(&pc, format!("{device}/{tid}/device.bin"), b"pc-device");
+    put(&deck, format!("{deck_user}/{tid}/game.sav"), b"deck-12h");
+    put(&deck, format!("{deck_user}/{other_tid}/other.sav"), b"other game");
+    let id = format!("sw1-{}", uuid::Uuid::new_v4().simple());
+    let switch_game = |nand: &Path| -> GameEntry {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": "Game", "platform": "Switch", "adapter": "emulated",
+            "install_dir": root, "data_dir": root, "exe_path": "", "launch_args": [], "launch_env": {},
+            "saves_dir": nand, "accent_color": "#E60012", "playtime_seconds": 0, "settings_schema": [],
+            "prepare_args": [], "manual": false, "hidden": false,
+            "rom": { "path": root.join("game.nsp"), "game_code": tid },
+        }))
+        .unwrap()
+    };
+    let from_pc = create_save_backup(&switch_game(&pc), None, false).unwrap();
+
+    // Taken on the Deck: the game there reads its own user's folder
+    restore_from_verified_zip(&switch_game(&deck), Path::new(&from_pc.path)).unwrap();
+    assert_eq!(read(&deck, format!("{deck_user}/{tid}/game.sav")).as_deref(), Some(&b"pc-40h"[..]));
+    assert_eq!(read(&deck, format!("{device}/{tid}/device.bin")).as_deref(), Some(&b"pc-device"[..]));
+    assert!(!deck.join(pc_user).exists(), "nothing under the PC's user, which the Deck does not have");
+    assert_eq!(read(&deck, format!("{deck_user}/{other_tid}/other.sav")).as_deref(), Some(&b"other game"[..]));
+
+    // Two users on the Deck: no telling whose save it is, and nothing changes
+    let second_user = "0A1B2C3D4E5F60718293A4B5C6D7E8F9";
+    put(&deck, format!("{second_user}/{other_tid}/other.sav"), b"second user");
+    put(&deck, format!("{deck_user}/{tid}/game.sav"), b"deck-13h");
+    let refused = restore_from_verified_zip(&switch_game(&deck), Path::new(&from_pc.path));
+    assert_eq!(refused.unwrap_err(), "SWITCH_SAVE_OTHER_USER");
+    assert_eq!(read(&deck, format!("{deck_user}/{tid}/game.sav")).as_deref(), Some(&b"deck-13h"[..]));
+
+    // Back on the PC, a second user played the game since: that user's save stays
+    put(&pc, format!("{second_user}/{tid}/game.sav"), b"second user's");
+    put(&pc, format!("{pc_user}/{tid}/game.sav"), b"pc-41h");
+    restore_from_verified_zip(&switch_game(&pc), Path::new(&from_pc.path)).unwrap();
+    assert_eq!(read(&pc, format!("{pc_user}/{tid}/game.sav")).as_deref(), Some(&b"pc-40h"[..]));
+    assert_eq!(read(&pc, format!("{second_user}/{tid}/game.sav")).as_deref(), Some(&b"second user's"[..]));
+
+    let _ = fs::remove_dir_all(game_backups_dir(&id));
+    let _ = fs::remove_dir_all(&root);
+}
