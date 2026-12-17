@@ -1108,6 +1108,7 @@ export const en: Record<keyof typeof fr, string> = {
   "saves.syncNoLocal": "No local save",
   "saves.syncPullAndLaunch": "Pull & Launch",
   "saves.syncKeepLocal": "Keep local & launch",
+  "saves.syncKeepLocalNote": "Kept here, it replaces the shared copy when the game ends.",
   "saves.syncWaiting": "Shared folder slow to answer. The game starts after.",
   "emu.importKeys": "Import prod.keys",
   "emu.importKeysPick": "Select prod.keys file",

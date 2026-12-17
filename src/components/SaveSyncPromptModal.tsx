@@ -11,6 +11,8 @@ interface SaveSyncPromptModalProps {
   game: GameEntry;
   status: SaveSyncStatus;
   busy: boolean;
+  /** The saves go to the shared folder by themselves when a game ends: the copy there will be replaced. */
+  autoSend?: boolean;
   onPullAndLaunch: () => void;
   onLaunchLocal: () => void;
   onCancel: () => void;
@@ -22,6 +24,7 @@ export const SaveSyncPromptModal: React.FC<SaveSyncPromptModalProps> = ({
   game,
   status,
   busy,
+  autoSend = false,
   onPullAndLaunch,
   onLaunchLocal,
   onCancel,
@@ -204,6 +207,16 @@ export const SaveSyncPromptModal: React.FC<SaveSyncPromptModalProps> = ({
                 {t(lang, "set.cancel")}
               </button>
             </div>
+            {/* Kept here, then sent as it ends: the newer copy is replaced, which the player is told */}
+            {autoSend && (
+              <p
+                data-sync-keep-note="true"
+                className="text-[11px] text-center pt-1"
+                style={{ color: "var(--text-muted)" }}
+              >
+                {t(lang, "saves.syncKeepLocalNote")}
+              </p>
+            )}
           </div>
         </div>
       </div>

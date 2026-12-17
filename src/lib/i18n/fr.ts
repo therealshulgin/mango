@@ -1108,6 +1108,7 @@ export const fr = {
   "saves.syncNoLocal": "Aucune sauvegarde locale",
   "saves.syncPullAndLaunch": "Récupérer et lancer",
   "saves.syncKeepLocal": "Garder celle d'ici et lancer",
+  "saves.syncKeepLocalNote": "Gardée ici, elle remplace la copie partagée à la fin de la partie.",
   "saves.syncWaiting": "Dossier partagé lent à répondre. Le jeu démarre ensuite.",
   "emu.importKeys": "Importer prod.keys",
   "emu.importKeysPick": "Sélectionner le fichier prod.keys",

@@ -1210,6 +1210,7 @@ export default function App() {
           game={syncPrompt.game}
           status={syncPrompt.status}
           busy={syncPromptBusy}
+          autoSend={Boolean(config.save_sync_auto)}
           onPullAndLaunch={async () => {
             if (syncPromptBusyRef.current) return;
             const target = syncPrompt;
