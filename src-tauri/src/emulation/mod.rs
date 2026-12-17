@@ -162,6 +162,15 @@ pub fn check_runtime(pin: &engine::EnginePin) -> Result<(), String> {
     Ok(())
 }
 
+/// The engine `EMU_VCREDIST` named, when it needs the runtime: the one whose runtime the player agreed to.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn needing_runtime(name: &str) -> Option<&'static engine::EnginePin> {
+    library::CONSOLES
+        .iter()
+        .filter_map(|console| engine_for(console.platform))
+        .find(|pin| pin.name == name && pin.vc_runtime.is_some())
+}
+
 /// Prepared emulator launch bundle ready for `launcher::launch_game_process`.
 pub struct PreparedEmulation {
     pub game: GameEntry,

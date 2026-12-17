@@ -143,7 +143,7 @@ pub const EDEN: EnginePin = EnginePin {
 
 /// Lichii build-650 (PGO) for Windows x64, tested with Mango on 2026-12-15: the Switch 2 engine.
 /// Rootless zip; updater, VC++ redist installer and CLI stay out because Mango manages updates and
-/// drives `lichii.exe` in portable `user/` mode.
+/// drives `lichii.exe` in portable `user/` mode. The runtime that installer brings, Mango offers.
 pub const LICHII: EnginePin = EnginePin {
     id: "lichii",
     name: "Lichii",
@@ -161,7 +161,8 @@ pub const LICHII: EnginePin = EnginePin {
         root: "",
         skip: &["lichii-updater.exe", "vc_redist.x64.exe", "eden-cli.exe"],
     }),
-    vc_runtime: None,
+    // The version of the vc_redist.x64.exe its zip comes with
+    vc_runtime: Some((14, 44)),
 };
 
 const MAX_ENGINE_ARCHIVE_FILES: usize = 40_000;
@@ -760,6 +761,18 @@ mod tests {
         assert_eq!(place_in(eden_dir, "eden.exe", eden_arc), Some(eden_dir.join("eden.exe")));
         assert_eq!(place_in(eden_dir, "eden-cli.exe", eden_arc), None);
         assert_eq!(place_in(eden_dir, "../escape.exe", eden_arc), None);
+    }
+
+    #[test]
+    fn lichii_asks_for_the_runtime_its_zip_would_have_installed() {
+        // NET-03: lichii.exe and its Qt need MSVCP140_ATOMIC_WAIT.dll, MSVCP140_2.dll... which only Microsoft's
+        // runtime gives. Its zip brings vc_redist.x64.exe (14.44), left out: without it the engine never started
+        assert!(LICHII.archive.unwrap().skip.contains(&"vc_redist.x64.exe"));
+        assert!(LICHII.vc_runtime >= Some((14, 44)), "{:?}", LICHII.vc_runtime);
+        // What the player is offered then is installed, as for Dolphin; never for an engine without a runtime
+        assert_eq!(crate::emulation::needing_runtime("Lichii"), Some(&LICHII));
+        assert_eq!(crate::emulation::needing_runtime("Dolphin"), Some(&DOLPHIN));
+        assert_eq!(crate::emulation::needing_runtime("Cemu"), None);
     }
 
     #[test]

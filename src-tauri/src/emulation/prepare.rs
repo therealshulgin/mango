@@ -289,7 +289,10 @@ pub(super) async fn prepare_switch2(
     #[cfg(windows)]
     let exe = match &custom {
         Some(path) => path.clone(),
-        None => engine::ensure_installed(app, &game.id, &game.name, pin).await?,
+        None => {
+            check_runtime(pin)?;
+            engine::ensure_installed(app, &game.id, &game.name, pin).await?
+        }
     };
     #[cfg(not(windows))]
     let exe = {

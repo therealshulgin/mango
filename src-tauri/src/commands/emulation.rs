@@ -60,8 +60,7 @@ pub async fn install_emulation_engine(app: AppHandle, console: String) -> Result
 #[cfg(windows)]
 #[tauri::command]
 pub async fn install_vcredist(app: AppHandle, engine: String) -> Result<(), String> {
-    let pin = [&emulation::engine::DOLPHIN].into_iter().find(|pin| pin.name == engine);
-    let pin = pin.ok_or_else(|| format!("EMU_ENGINE_FAILED|{engine}"))?;
+    let pin = emulation::needing_runtime(&engine).ok_or_else(|| format!("EMU_ENGINE_FAILED|{engine}"))?;
     emulation::vcredist::install(&app, pin.vc_runtime).await
 }
 
