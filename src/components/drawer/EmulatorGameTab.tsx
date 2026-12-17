@@ -98,8 +98,11 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
   const [rangeDraft, setRangeDraft] = useState<Record<string, number>>({});
   const pendingRangesRef = useRef<Map<string, { timer: number; value: number }>>(new Map());
 
+  // Saves on their way: the game the backend sends back for an earlier one must not undo the
+  // changes made since, which the next change would then send without them
+  const savingCountRef = useRef(0);
   useEffect(() => {
-    latestOverridesRef.current = overrides;
+    if (savingCountRef.current === 0) latestOverridesRef.current = overrides;
   }, [overrides]);
 
   const effective = useMemo(
@@ -121,10 +124,12 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
 
   const commitOverrides = useCallback(async (next: Record<string, unknown>) => {
     latestOverridesRef.current = next;
+    savingCountRef.current += 1;
     setSaving(true);
     try {
       await onSaveOverridesRef.current(Object.keys(next).length > 0 ? next : null);
     } finally {
+      savingCountRef.current -= 1;
       setSaving(false);
     }
   }, []);
@@ -218,13 +223,7 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
       pendingRangesRef.current.delete(k);
     }
     setRangeDraft({});
-    latestOverridesRef.current = {};
-    setSaving(true);
-    try {
-      await onSaveOverridesRef.current(null);
-    } finally {
-      setSaving(false);
-    }
+    await commitOverrides({});
   };
 
   return (
