@@ -30,6 +30,8 @@ interface UseAppBootstrapParams {
   langRef: React.RefObject<Lang>;
   setProgressLogs: React.Dispatch<React.SetStateAction<string[]>>;
   setLibrary: React.Dispatch<React.SetStateAction<GameEntry[]>>;
+  /** Keeps the game the player is on chosen through the next change of the library. */
+  rememberFocus: () => void;
 }
 
 /**
@@ -56,6 +58,7 @@ export function useAppBootstrap({
   langRef,
   setProgressLogs,
   setLibrary,
+  rememberFocus,
 }: UseAppBootstrapParams) {
   // Initial load + Tauri event listeners (StrictMode-safe)
   useEffect(() => {
@@ -194,6 +197,8 @@ export function useAppBootstrap({
           else next.delete(ev.game_id);
           return next;
         });
+        // Sorted by the last played or by playtime, the game moves: the player stays on it
+        rememberFocus();
         setLibrary((prev) =>
           prev.map((g) =>
             g.id === ev.game_id
@@ -242,6 +247,7 @@ export function useAppBootstrap({
     configRef,
     langRef,
     progressTargetRef,
+    rememberFocus,
     runAutoFetchArtwork,
     setCatalogMeta,
     setCheckingUpdates,

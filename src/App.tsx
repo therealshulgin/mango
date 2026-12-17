@@ -347,6 +347,7 @@ export default function App() {
     langRef,
     setProgressLogs,
     setLibrary,
+    rememberFocus,
   });
 
   const installedRepos = useMemo(
