@@ -231,11 +231,13 @@ pub fn push_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncSta
     let zip_path = slot.join("latest.zip");
     let size_bytes = export_backup_zip(game, &zip_path)?;
     let sha256 = file_sha256(&zip_path)?;
-    let now = Utc::now().to_rfc3339();
+    // Dated by what it holds, as the saves here are: dated by the sending, minutes after the game
+    // saved, the copy was found newer than the very saves it holds at the next launch
+    let saved_at = latest_local_save_mtime(game).unwrap_or_else(Utc::now).to_rfc3339();
     let meta = SyncMeta {
         game_id: game.id.clone(),
         game_name: game.name.clone(),
-        updated_at: now,
+        updated_at: saved_at,
         sha256,
         size_bytes,
     };
@@ -416,6 +418,33 @@ mod tests {
         let st = inspect_sync_status(&game, Some(&sync_dir));
         assert!(st.local_updated_at.is_some(), "a save of this device, not \"No local save\"");
         assert!(!st.remote_newer, "the shared copy is not the newer one");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_device_that_sent_its_save_does_not_find_the_shared_copy_newer() {
+        // Saved at a save point, ten more minutes played, then sent as the game closed
+        let root = std::env::temp_dir().join(format!("mango-sync-sent-{}", uuid::Uuid::new_v4()));
+        let sync_dir = root.join("cloud-folder");
+        let saves = root.join("pc/saves");
+        fs::create_dir_all(&saves).unwrap();
+        let slot = saves.join("slot1.sav");
+        fs::write(&slot, b"progress").unwrap();
+        let ten_minutes_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+        File::options().write(true).open(&slot).unwrap().set_modified(ten_minutes_ago).unwrap();
+        let game = sample_game("sent-game", &saves);
+        push_game_saves(&game, &sync_dir).unwrap();
+
+        let next_launch = inspect_sync_status(&game, Some(&sync_dir));
+        assert!(
+            !next_launch.remote_newer && !next_launch.local_newer,
+            "the same save on both sides: {:?} / {:?}",
+            next_launch.remote_updated_at,
+            next_launch.local_updated_at
+        );
+        // Played again here: the save of this device is the newer one
+        fs::write(&slot, b"more progress").unwrap();
+        assert!(inspect_sync_status(&game, Some(&sync_dir)).local_newer);
         let _ = fs::remove_dir_all(&root);
     }
 
