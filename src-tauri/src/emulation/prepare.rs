@@ -216,7 +216,7 @@ pub(super) async fn prepare_switch(
     let pads = probe_sdl_pads_if_available().await;
     let mut ini = switch_ini::QtIni::load_for_write(&cfg_file)?;
     eden::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
-    switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+    switch_ini::write_game_dirs_of(&mut ini, &config.dump_dirs, user != dir.join("user"));
     let disabled_snap = if disable_mods {
         Some(apply_session_disable_switch_mods(&mut ini, &user, &rom.game_code)?)
     } else {
@@ -318,7 +318,7 @@ pub(super) async fn prepare_switch2(
     let pads = probe_sdl_pads_if_available().await;
     let mut ini = switch_ini::QtIni::load_for_write(&cfg_file)?;
     lichii::apply_to_ini(&mut ini, cfg, global, &config.language, &plugged, &pads);
-    switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+    switch_ini::write_game_dirs_of(&mut ini, &config.dump_dirs, user != dir.join("user"));
     let disabled_snap = if disable_mods {
         Some(apply_session_disable_switch_mods(&mut ini, &user, &rom.game_code)?)
     } else {

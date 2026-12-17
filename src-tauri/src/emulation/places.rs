@@ -20,11 +20,12 @@ pub fn cemu_dirs() -> (std::path::PathBuf, std::path::PathBuf) {
 }
 
 /// Unified Switch `user/` resolver for Lichii & Eden:
-/// - For a local writable non-AppImage `custom_exe`, targets `<custom_dir>/user` (even before the
-///   folder is created) so portable mode activates on first run and matches `scan_with_roms`.
-/// - For an AppImage or read-only Linux system binary (`/usr/bin/eden`), targets the real XDG
-///   application data directory instead of an unused `engines/*/user`.
-/// - Otherwise uses Mango's managed `<engine_dir>/user`.
+/// - For a `custom_exe`, the player's own emulator, the folder it reads itself: its portable
+///   `<custom_dir>/user` when there is one, else `%APPDATA%\<app>` under Windows and
+///   `~/.local/share/<app>` under Linux (path_util.cpp). Mango never makes it portable: it would
+///   no longer see the saves, NAND, mods and settings it has.
+/// - Otherwise uses Mango's managed `<engine_dir>/user` (under Linux without one, the player's
+///   system binary, as a `custom_exe`).
 pub(crate) fn switch_user_dir(
     console: &str,
     custom_exe: Option<&Path>,
@@ -34,18 +35,12 @@ pub(crate) fn switch_user_dir(
     if let Some(exe) = custom_exe {
         if let Some(custom_dir) = exe.parent().filter(|p| !p.as_os_str().is_empty()) {
             let portable = custom_dir.join("user");
-            if portable.is_dir() {
-                return portable;
-            }
-            if !is_appimage_path(exe)
-                && !is_system_bin_dir(custom_dir)
-                && std::fs::metadata(custom_dir).is_ok_and(|m| m.is_dir() && !m.permissions().readonly())
-            {
+            // Mango's own copy, which the library gives as its exe, is portable before its first game too
+            if portable.is_dir() || custom_dir == engine_dir {
                 return portable;
             }
         }
-        return dirs::data_local_dir()
-            .or_else(dirs::config_dir)
+        return dirs::data_dir()
             .map(|d| d.join(app_name))
             .unwrap_or_else(|| engine_dir.join("user"));
     }
@@ -75,7 +70,9 @@ pub(crate) fn switch_config_path(
     engine_dir: &Path,
 ) -> std::path::PathBuf {
     let user = switch_user_dir(console, custom_exe, engine_dir);
-    if user.file_name().is_some_and(|n| n == "user") {
+    // Under Windows the settings are in `<data>/config`, portable or not; under Linux, those of an
+    // emulator that is not portable are in its XDG config folder
+    if cfg!(windows) || user.file_name().is_some_and(|n| n == "user") {
         return user.join("config").join("qt-config.ini");
     }
     let app_name = switch_app_name(console);

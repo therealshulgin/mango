@@ -140,3 +140,51 @@ pub fn write_game_dirs(ini: &mut QtIni, dump_dirs: &[String]) {
         ini.set_raw("UI", &format!("Paths\\gamedirs\\{slot}\\path"), dir);
     }
 }
+
+/// The game folders an emulator lists, as it reads them (qt_config.cpp, ReadPathValues): path,
+/// deep scan (false unless set), shown expanded (true unless set).
+fn listed_game_dirs(ini: &QtIni) -> Vec<(String, String, String)> {
+    let size = ini
+        .get("UI", "Paths\\gamedirs\\size")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(256);
+    let flag = |key: String, default: &str| {
+        let set = ini
+            .get("UI", &format!("{key}\\default"))
+            .is_some_and(|d| d.starts_with(['f', 'F', 'n', 'N', '0']) || d.eq_ignore_ascii_case("off"));
+        ini.get("UI", &key).filter(|_| set).unwrap_or_else(|| default.to_string())
+    };
+    (1..=size)
+        .filter_map(|i| {
+            let path = ini.get("UI", &format!("Paths\\gamedirs\\{i}\\path")).filter(|p| !p.trim().is_empty())?;
+            let deep_scan = flag(format!("Paths\\gamedirs\\{i}\\deep_scan"), "false");
+            let expanded = flag(format!("Paths\\gamedirs\\{i}\\expanded"), "true");
+            Some((path, deep_scan, expanded))
+        })
+        .collect()
+}
+
+/// `write_game_dirs`, and in the player's own emulator (`theirs`) the folders it listed kept after
+/// the dump folders, `SDMC`, `UserNAND` and `SysNAND` included: Eden adds those only to an empty
+/// list (qt_config.cpp, ReadPathValues).
+pub fn write_game_dirs_of(ini: &mut QtIni, dump_dirs: &[String], theirs: bool) {
+    let listed = if theirs { listed_game_dirs(ini) } else { Vec::new() };
+    write_game_dirs(ini, dump_dirs);
+    if listed.is_empty() {
+        return;
+    }
+    let key = |path: &str| {
+        let path = path.trim().replace('\\', "/").trim_end_matches('/').to_string();
+        if cfg!(windows) { path.to_lowercase() } else { path }
+    };
+    let dumps: Vec<String> = listed_game_dirs(ini).iter().map(|(path, ..)| key(path)).collect();
+    let kept: Vec<_> = listed.into_iter().filter(|(path, ..)| !dumps.contains(&key(path))).collect();
+    for (n, (path, deep_scan, expanded)) in kept.iter().enumerate() {
+        let slot = dumps.len() + n + 1;
+        ini.set_global("UI", &format!("Paths\\gamedirs\\{slot}\\deep_scan"), deep_scan);
+        ini.set_global("UI", &format!("Paths\\gamedirs\\{slot}\\expanded"), expanded);
+        ini.set_raw("UI", &format!("Paths\\gamedirs\\{slot}\\path"), path);
+    }
+    ini.set_raw("UI", "Paths\\gamedirs\\size", &(dumps.len() + kept.len()).to_string());
+}

@@ -106,27 +106,6 @@ pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
     out
 }
 
-pub(super) fn is_appimage_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("appimage"))
-}
-
-pub(super) fn is_system_bin_dir(dir: &Path) -> bool {
-    #[cfg(not(windows))]
-    {
-        let s = dir.to_string_lossy();
-        ["/usr", "/bin", "/sbin", "/opt", "/snap", "/nix"]
-            .iter()
-            .any(|p| s == *p || s.starts_with(&format!("{p}/")))
-    }
-    #[cfg(windows)]
-    {
-        let _ = dir;
-        false
-    }
-}
-
 pub(super) fn switch_app_name(console: &str) -> &'static str {
     if console == "Switch 2" {
         "lichii"

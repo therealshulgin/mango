@@ -108,6 +108,50 @@ fn recursive_keys_and_firmware_zip_sync_safely() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// The player's own emulator keeps the game folders it listed, `SDMC`, `UserNAND` and `SysNAND`
+/// included, which Eden adds only to an empty list (qt_config.cpp, ReadPathValues). Mango's own
+/// copy lists the dump folders alone.
+#[test]
+fn the_players_own_emulator_keeps_its_game_folders() {
+    let dumps = std::env::temp_dir().join(format!("mango-sw-gamedirs-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dumps).unwrap();
+    let dumps_text = dumps.to_string_lossy().into_owned();
+    // As Eden writes them (SavePathValues): its three own entries, then a folder scanned deep
+    let mut theirs = String::from("[UI]\n");
+    for (i, path, deep) in [(1, "SDMC", false), (2, "UserNAND", false), (3, "SysNAND", false), (4, "E:/Mes jeux Switch", true)] {
+        let default = if deep { "false" } else { "true" };
+        theirs.push_str(&format!(
+            "Paths\\gamedirs\\{i}\\deep_scan\\default={default}\nPaths\\gamedirs\\{i}\\deep_scan={deep}\n\
+             Paths\\gamedirs\\{i}\\expanded\\default=true\nPaths\\gamedirs\\{i}\\expanded=true\nPaths\\gamedirs\\{i}\\path={path}\n"
+        ));
+    }
+    theirs.push_str("Paths\\gamedirs\\size=4\n");
+    let listed = |ini: &QtIni| -> Vec<(String, String)> {
+        let size: usize = ini.get("UI", "Paths\\gamedirs\\size").unwrap().parse().unwrap();
+        (1..=size)
+            .map(|i| {
+                let deep = ini.get("UI", &format!("Paths\\gamedirs\\{i}\\deep_scan\\default")).as_deref() == Some("false")
+                    && ini.get("UI", &format!("Paths\\gamedirs\\{i}\\deep_scan")).as_deref() == Some("true");
+                (ini.get("UI", &format!("Paths\\gamedirs\\{i}\\path")).unwrap(), deep.to_string())
+            })
+            .collect()
+    };
+    let mut ini = QtIni::parse(&theirs);
+    write_game_dirs_of(&mut ini, std::slice::from_ref(&dumps_text), true);
+    write_game_dirs_of(&mut ini, std::slice::from_ref(&dumps_text), true);
+    let ini = QtIni::parse(&ini.render());
+    let mut managed = QtIni::parse(&theirs);
+    write_game_dirs_of(&mut managed, std::slice::from_ref(&dumps_text), false);
+    let _ = fs::remove_dir_all(&dumps);
+
+    let dumps_path = dumps_text.replace('\\', "/");
+    let paths: Vec<String> = listed(&ini).into_iter().map(|(path, _)| path).collect();
+    assert_eq!(paths, [dumps_path.as_str(), "SDMC", "UserNAND", "SysNAND", "E:/Mes jeux Switch"]);
+    assert_eq!(listed(&ini)[4].1, "true", "still scanned deep, as Eden reads it");
+    let managed_paths: Vec<String> = listed(&managed).into_iter().map(|(path, _)| path).collect();
+    assert_eq!(managed_paths, [dumps_path]);
+}
+
 #[test]
 fn import_keys_and_firmware_validate_and_swap_atomically() {
     use std::io::Write;

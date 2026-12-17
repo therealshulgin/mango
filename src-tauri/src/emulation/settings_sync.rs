@@ -37,7 +37,7 @@ pub async fn apply_settings_to_installed(
                 &plugged,
                 &pads,
             );
-            switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+            switch_ini::write_game_dirs_of(&mut ini, &config.dump_dirs, user != dir.join("user"));
             write_atomic(&cfg_file, ini.render().as_bytes())?;
             updated.push(library::SWITCH2.platform.to_string());
         }
@@ -62,7 +62,7 @@ pub async fn apply_settings_to_installed(
                 &plugged,
                 &pads,
             );
-            switch_ini::write_game_dirs(&mut ini, &config.dump_dirs);
+            switch_ini::write_game_dirs_of(&mut ini, &config.dump_dirs, user != dir.join("user"));
             write_atomic(&cfg_file, ini.render().as_bytes())?;
             updated.push(library::SWITCH.platform.to_string());
         }

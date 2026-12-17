@@ -25,10 +25,11 @@ fn the_global_graphics_settings_reach_the_emulator() {
     assert_eq!(d, Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4, height: Some(1440) });
 }
 
+/// The player's own Lichii or Eden chosen as custom executable: Mango goes where it keeps its data
+/// itself (path_util.cpp) and never makes it portable with a `user/` beside its exe, which would
+/// hide its saves, NAND, mods and settings from it. Paths alone here: nothing is written.
 #[test]
-fn switch_user_dir_uses_sibling_user_folder_even_before_it_exists() {
-    // BLUE-BE-04: custom_exe pointing to an external Lichii/Eden without a pre-existing `user/`
-    // directory still resolves its portable user dir & qt-config.ini next to the executable.
+fn a_custom_exe_is_never_made_portable() {
     let root = std::env::temp_dir().join(format!("mango-sw-udir-{}", uuid::Uuid::new_v4()));
     let ext_dir = root.join("external-lichii");
     let managed_dir = root.join("managed-lichii");
@@ -36,12 +37,27 @@ fn switch_user_dir_uses_sibling_user_folder_even_before_it_exists() {
     let custom_exe = ext_dir.join(if cfg!(windows) { "lichii.exe" } else { "lichii" });
     std::fs::write(&custom_exe, b"bin").unwrap();
 
+    // Installed as usual: %APPDATA%\lichii, or ~/.local/share/lichii under Linux
+    let own = dirs::data_dir().unwrap().join("lichii");
+    let settings = match cfg!(windows) {
+        true => own.join("config").join("qt-config.ini"),
+        false => dirs::config_dir().unwrap().join("lichii").join("qt-config.ini"),
+    };
     let user = switch_user_dir("Switch 2", Some(&custom_exe), &managed_dir);
-    assert_eq!(user, ext_dir.join("user"));
     let cfg_ini = switch_config_path("Switch 2", Some(&custom_exe), &managed_dir);
-    assert_eq!(cfg_ini, ext_dir.join("user").join("config").join("qt-config.ini"));
-
+    // Mango's own copy, as the library gives its exe, before its first game
+    let managed = switch_user_dir("Switch 2", Some(&managed_dir.join("lichii.exe")), &managed_dir);
+    assert_eq!(managed, managed_dir.join("user"));
+    // Portable already: its own `user/`
+    std::fs::create_dir_all(ext_dir.join("user")).unwrap();
+    let portable = switch_user_dir("Switch 2", Some(&custom_exe), &managed_dir);
+    let portable_ini = switch_config_path("Switch 2", Some(&custom_exe), &managed_dir);
     let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(user, own);
+    assert_eq!(cfg_ini, settings);
+    assert_eq!(portable, ext_dir.join("user"));
+    assert_eq!(portable_ini, ext_dir.join("user").join("config").join("qt-config.ini"));
 }
 
 #[test]
