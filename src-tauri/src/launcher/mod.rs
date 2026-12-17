@@ -174,6 +174,11 @@ pub(crate) fn apply_linux_game_options(
                 if want_mangohud {
                     wrapped.push("/usr/bin/env".to_string());
                     wrapped.push("MANGOHUD=1".to_string());
+                    // `env` takes any word holding a `=` for a variable: a program whose path holds one did not
+                    // start, its first argument did in its place. A shell starts it
+                    if program.to_string_lossy().contains('=') {
+                        wrapped.extend(["/bin/sh", "-c", "exec \"$0\" \"$@\""].map(String::from));
+                    }
                 }
                 wrapped.push(program.to_string_lossy().into_owned());
                 wrapped.extend(args);
@@ -672,6 +677,29 @@ mod tests {
         assert_eq!(prog_nested, PathBuf::from("/games/recomp"));
         assert_eq!(args_nested, vec!["--play"]);
         assert_eq!(env_nested.get("MANGOHUD").map(String::as_str), Some("1"));
+    }
+
+    /// Started through Gamescope with MangoHud, by `env`: a folder named "Zelda=OoT" is no variable.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_program_whose_path_holds_an_equals_sign_starts_under_gamescope_and_mangohud() {
+        let root = std::env::temp_dir().join(format!("mango-env-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("Zelda=OoT");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (game, said) = (dir.join("game"), dir.join("said"));
+        std::fs::write(&game, format!("#!/bin/sh\necho \"$MANGOHUD $*\" > '{}'\n", said.display())).unwrap();
+        crate::system::let_run(&game);
+        // Written here: the time it is let go
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let opts = crate::models::LinuxGameOptions { mangohud: true, gamescope_fps: Some(40) };
+        let gamescope = Some(PathBuf::from("/usr/bin/gamescope"));
+        let (_, args) = apply_linux_game_options(game, vec!["--play".into()], &mut HashMap::new(), Some(&opts), None, gamescope, false);
+        // What Gamescope starts, after its own options
+        let after = args.iter().position(|arg| arg == "--").unwrap() + 1;
+        let status = std::process::Command::new(&args[after]).args(&args[after + 1..]).status().unwrap();
+        let told = std::fs::read_to_string(&said).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(status.success() && told.trim() == "1 --play", "{status} {told:?}: {:?}", &args[after..]);
     }
 
     #[test]
