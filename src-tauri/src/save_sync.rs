@@ -44,6 +44,25 @@ fn slot_in_place(slot: &Path, sync_root: &Path) -> Result<(), String> {
     }
 }
 
+/// A game's name in the shared folder, the same on every device. A recomp's id comes from the folder
+/// it was found in, another one on a Steam Deck than on a PC: its project's repository is the same.
+/// An emulated game's id comes from its ROM or its disc.
+fn sync_name(game: &GameEntry) -> String {
+    let repo = game.repo.as_deref().map(crate::updater::repo_key).filter(|key| !key.is_empty());
+    match repo {
+        Some(key) if game.adapter != AdapterKind::Emulated => {
+            // FNV-1a, as the ids made from a folder (`scanner::stable_id`)
+            let mut hash: u64 = 0xcbf29ce484222325;
+            for b in key.bytes() {
+                hash ^= u64::from(b);
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
+            format!("repo-{hash:016x}")
+        }
+        _ => sanitize_game_id(&game.id),
+    }
+}
+
 fn file_sha256(path: &Path) -> Result<String, String> {
     let mut f = File::open(path).map_err(|e| format!("FILE_READ_FAILED|{}|{e}", path.display()))?;
     let mut hasher = Sha256::new();
@@ -164,7 +183,7 @@ pub fn inspect_sync_status(game: &GameEntry, sync_root: Option<&Path>) -> SaveSy
     };
 
     let local_dt = latest_local_save_mtime(game);
-    let slot = slot_dir(root, &game.id);
+    let slot = slot_dir(root, &sync_name(game));
     let zip_path = slot.join("latest.zip");
     let meta_path = slot.join("meta.json");
 
@@ -235,7 +254,7 @@ pub fn push_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncSta
     if sync_root.as_os_str().is_empty() {
         return Err("SYNC_DIR_NOT_SET".into());
     }
-    let slot = slot_dir(sync_root, &game.id);
+    let slot = slot_dir(sync_root, &sync_name(game));
     fs::create_dir_all(&slot)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", slot.display()))?;
     slot_in_place(&slot, sync_root)?;
@@ -246,7 +265,7 @@ pub fn push_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncSta
     // saved, the copy was found newer than the very saves it holds at the next launch
     let saved_at = latest_local_save_mtime(game).unwrap_or_else(Utc::now).to_rfc3339();
     let meta = SyncMeta {
-        game_id: game.id.clone(),
+        game_id: sync_name(game),
         game_name: game.name.clone(),
         updated_at: saved_at,
         sha256,
@@ -264,7 +283,7 @@ pub fn pull_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncSta
     if sync_root.as_os_str().is_empty() {
         return Err("SYNC_DIR_NOT_SET".into());
     }
-    let slot = slot_dir(sync_root, &game.id);
+    let slot = slot_dir(sync_root, &sync_name(game));
     let zip_path = slot.join("latest.zip");
     if !zip_path.is_file() {
         return Err("SYNC_NO_REMOTE".into());
@@ -275,7 +294,7 @@ pub fn pull_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncSta
     let meta: SyncMeta =
         serde_json::from_str(&text).map_err(|_| "SYNC_CHECKSUM_MISMATCH".to_string())?;
     if !is_hex64(&meta.sha256)
-        || sanitize_game_id(&meta.game_id) != sanitize_game_id(&game.id)
+        || sanitize_game_id(&meta.game_id) != sync_name(game)
         || meta.size_bytes == 0
     {
         return Err("SYNC_CHECKSUM_MISMATCH".into());
@@ -503,6 +522,33 @@ mod tests {
         assert_eq!(written_elsewhere, 0, "nothing written where the link leads");
         assert_eq!(taken.unwrap_err(), "SYNC_PATH_REFUSED");
         assert_eq!(local, b"kept");
+    }
+
+    #[test]
+    fn a_recomp_meets_itself_in_the_shared_folder_from_another_device() {
+        // Its id comes from its folder: C:\Users\<name>\Games\Mango on the PC, /home/deck/... on the Deck
+        let root = std::env::temp_dir().join(format!("mango-sync-recomp-{}", uuid::Uuid::new_v4()));
+        let sync_dir = root.join("cloud-folder");
+        let (pc_saves, deck_saves) = (root.join("pc/saves"), root.join("deck/saves"));
+        fs::create_dir_all(&pc_saves).unwrap();
+        fs::create_dir_all(&deck_saves).unwrap();
+        fs::write(pc_saves.join("slot0.sav"), b"pc-30h").unwrap();
+        let mut pc = sample_game("game-cc0b7f3a894621cc", &pc_saves);
+        pc.repo = Some("Lucas-blip-png/dkb-pc-recomp".into());
+        let mut deck = sample_game("game-002e0fbb6fcfe4d8", &deck_saves);
+        deck.repo = Some("https://github.com/lucas-blip-png/dkb-pc-recomp.git".into());
+
+        push_game_saves(&pc, &sync_dir).unwrap();
+        assert!(inspect_sync_status(&deck, Some(&sync_dir)).remote_exists);
+        pull_game_saves(&deck, &sync_dir).unwrap();
+        assert_eq!(fs::read(deck_saves.join("slot0.sav")).unwrap(), b"pc-30h");
+        // A game known by no project keeps its own id there
+        let mut unknown = deck.clone();
+        unknown.repo = None;
+        assert!(!inspect_sync_status(&unknown, Some(&sync_dir)).remote_exists);
+
+        let _ = fs::remove_dir_all(crate::backups::game_backups_dir(&deck.id));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

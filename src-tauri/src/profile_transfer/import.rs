@@ -19,13 +19,14 @@ impl Drop for StagedProfile {
     }
 }
 
+/// `local_games`: the id of each game of this device, with the repository of its project.
 pub fn stage_profile_from_zip(
     src_path: &Path,
-    local_game_ids: &HashSet<String>,
+    local_games: &[(String, Option<String>)],
 ) -> Result<StagedProfile, String> {
     stage_profile_in(
         src_path,
-        local_game_ids,
+        local_games,
         &config::artwork_dir(),
         &config::icons_dir(),
     )
@@ -33,7 +34,7 @@ pub fn stage_profile_from_zip(
 
 pub(super) fn stage_profile_in(
     src_path: &Path,
-    local_game_ids: &HashSet<String>,
+    local_games: &[(String, Option<String>)],
     artwork_root: &Path,
     icons_root: &Path,
 ) -> Result<StagedProfile, String> {
@@ -48,7 +49,7 @@ pub(super) fn stage_profile_in(
     }
 
     // 1. Parse and validate `profile.json` before extracting any assets
-    let profile: PortableProfile = {
+    let mut profile: PortableProfile = {
         let entry = archive
             .by_name("profile.json")
             .map_err(|_| "PROFILE_INVALID".to_string())?;
@@ -69,12 +70,14 @@ pub(super) fn stage_profile_in(
     if profile.schema_version == 0 || profile.schema_version > PROFILE_SCHEMA_VERSION {
         return Err("PROFILE_INVALID".into());
     }
+    under_local_ids(&mut profile, local_games);
+    let local_game_ids: HashSet<&str> = local_games.iter().map(|(id, _)| id.as_str()).collect();
 
     // Only extract artwork/icon files explicitly referenced by a game that exists locally
     let mut needed_artworks: HashSet<String> = HashSet::new();
     let mut needed_icons: HashSet<String> = HashSet::new();
     for (gid, meta) in &profile.games {
-        if !local_game_ids.contains(gid) {
+        if !local_game_ids.contains(gid.as_str()) {
             continue;
         }
         if let Some(fname) = meta.cover_file.as_deref().filter(|n| is_safe_asset_filename(n)) {
@@ -281,8 +284,9 @@ pub(super) fn import_profile_in(
     icons_root: &Path,
     src_path: &Path,
 ) -> Result<ProfileImportResult, String> {
-    let local_ids: HashSet<String> = current_library.iter().map(|g| g.id.clone()).collect();
-    let staged = stage_profile_in(src_path, &local_ids, artwork_root, icons_root)?;
+    let local: Vec<(String, Option<String>)> =
+        current_library.iter().map(|g| (g.id.clone(), g.repo.clone())).collect();
+    let staged = stage_profile_in(src_path, &local, artwork_root, icons_root)?;
     let next_cfg = staged.merge_config(current_config);
     let (next_lib, matched_games, artworks_count) = staged.commit_library(current_library)?;
     Ok(ProfileImportResult {

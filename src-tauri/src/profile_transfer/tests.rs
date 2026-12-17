@@ -296,3 +296,50 @@ fn dlss5_stays_with_the_machine_whose_files_it_has() {
     assert_eq!(overrides, serde_json::json!({ "vsync": "off" }));
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_recomp_is_found_on_another_device_by_its_project() {
+    // A recomp's id comes from its folder: another one on the Steam Deck than on the PC
+    let root = std::env::temp_dir().join(format!("mango-profile-recomp-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let recomp = |id: &str, repo: &str| -> GameEntry {
+        let mut game = sample_game(id, None);
+        game.adapter = crate::models::AdapterKind::RecompManifest;
+        game.repo = Some(repo.into());
+        game.favorite = false;
+        game.completion_status = None;
+        game.use_global_graphics = true;
+        game
+    };
+    let mut dkb_pc = recomp("game-cc0b7f3a894621cc", "Lucas-blip-png/dkb-pc-recomp");
+    dkb_pc.favorite = true;
+    dkb_pc.completion_status = Some("playing".into());
+    let totk_pc = recomp("game-1f2e3d4c5b6a7980", "valentderah/totk-pc-recomp");
+    let mut pc = config::default_config();
+    pc.collections = vec![GameCollection {
+        id: "sofa".into(),
+        name: "Sofa".into(),
+        color: "#FF6B4A".into(),
+        game_ids: vec![dkb_pc.id.clone(), totk_pc.id.clone()],
+    }];
+    let zip_path = root.join("pc.zip");
+    export_profile_in(&pc, &[dkb_pc, totk_pc], &root.join("art"), &root.join("ico"), &zip_path).unwrap();
+
+    let dkb_deck = recomp("game-002e0fbb6fcfe4d8", "https://github.com/lucas-blip-png/dkb-pc-recomp.git");
+    let totk_deck = recomp("game-99aa88bb77cc66dd", "valentderah/totk-pc-recomp");
+    let deck = [dkb_deck.clone(), totk_deck.clone()];
+    let imported =
+        import_profile_in(&config::default_config(), &deck, &root.join("art2"), &root.join("ico2"), &zip_path).unwrap();
+    assert_eq!(imported.matched_games, 1);
+    let dkb = imported.library.iter().find(|g| g.id == dkb_deck.id).unwrap();
+    assert!(dkb.favorite);
+    assert_eq!(dkb.completion_status.as_deref(), Some("playing"));
+    assert_eq!(imported.config.collections[0].game_ids, [dkb_deck.id.clone(), totk_deck.id.clone()]);
+
+    // The same project twice on the Deck: no telling which one, nothing is guessed
+    let twice = [dkb_deck.clone(), recomp("game-0123456789abcdef", "lucas-blip-png/dkb-pc-recomp")];
+    let imported =
+        import_profile_in(&config::default_config(), &twice, &root.join("art3"), &root.join("ico3"), &zip_path).unwrap();
+    assert_eq!(imported.matched_games, 0);
+    let _ = fs::remove_dir_all(&root);
+}

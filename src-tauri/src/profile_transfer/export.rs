@@ -116,6 +116,11 @@ pub(super) fn export_profile_in(
             custom_graphics_presets: config.custom_graphics_presets.clone(),
         },
         games: games_meta,
+        repos: library
+            .iter()
+            .filter(|g| g.adapter != AdapterKind::Emulated)
+            .filter_map(|g| Some((g.id.clone(), g.repo.clone().filter(|repo| !repo.trim().is_empty())?)))
+            .collect(),
     };
 
     let parent = dest_path

@@ -9,12 +9,12 @@ use crate::config;
 use crate::emulation::sanitize_emulator_overrides;
 use crate::guards::{is_device_name, path_starts_with_ci, resolve_canonical_or_missing};
 use crate::models::{
-    CustomGraphicsPreset, EmulatorSettingsConfig, GameCollection, GameEntry, GlobalGraphicsConfig,
-    MangoConfig,
+    AdapterKind, CustomGraphicsPreset, EmulatorSettingsConfig, GameCollection, GameEntry,
+    GlobalGraphicsConfig, MangoConfig,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -99,6 +99,52 @@ struct PortableProfile {
     preferences: PortablePreferences,
     #[serde(default)]
     games: BTreeMap<String, PortableGameMeta>,
+    /// The repository of each recomp's project, by its id on the device that made the profile
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    repos: BTreeMap<String, String>,
+}
+
+/// Each repository once, with the id of the one game that has it: a project there twice tells no game.
+fn by_repo<'a>(games: impl Iterator<Item = (&'a str, &'a str)>) -> HashMap<String, Option<&'a str>> {
+    let mut found: HashMap<String, Option<&str>> = HashMap::new();
+    for (id, repo) in games {
+        let key = crate::updater::repo_key(repo);
+        if !key.is_empty() {
+            found.entry(key).and_modify(|one| *one = None).or_insert(Some(id));
+        }
+    }
+    found
+}
+
+/// The profile's games, and its groups, under this device's ids. A recomp's id comes from the folder
+/// it was found in, another one on a Steam Deck than on a PC: it is found by its project's repository.
+fn under_local_ids(profile: &mut PortableProfile, local: &[(String, Option<String>)]) {
+    let local_ids: HashSet<&str> = local.iter().map(|(id, _)| id.as_str()).collect();
+    let here = by_repo(local.iter().filter_map(|(id, repo)| Some((id.as_str(), repo.as_deref()?))));
+    let there = by_repo(profile.repos.iter().map(|(id, repo)| (id.as_str(), repo.as_str())));
+    let renamed: HashMap<String, String> = there
+        .iter()
+        .filter_map(|(key, there)| Some(((*there)?, (*here.get(key)?)?)))
+        // A game known here by the same id keeps it
+        .filter(|(there, here)| there != here && !local_ids.contains(there))
+        .map(|(there, here)| (there.to_string(), here.to_string()))
+        .collect();
+    if renamed.is_empty() {
+        return;
+    }
+    let games = std::mem::take(&mut profile.games);
+    let (moved, kept): (Vec<_>, Vec<_>) = games.into_iter().partition(|(id, _)| renamed.contains_key(id));
+    profile.games.extend(kept);
+    for (id, meta) in moved {
+        profile.games.entry(renamed[&id].clone()).or_insert(meta);
+    }
+    for group in &mut profile.preferences.collections {
+        for id in &mut group.game_ids {
+            if let Some(here) = renamed.get(id) {
+                *id = here.clone();
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

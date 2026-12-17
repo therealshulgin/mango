@@ -448,13 +448,13 @@ pub async fn import_profile(
     state: State<'_, AppState>,
     src_path: String,
 ) -> Result<crate::profile_transfer::ProfileImportResult, String> {
-    let local_game_ids: std::collections::HashSet<String> = lock_recover(&state.library)
+    let local_games: Vec<(String, Option<String>)> = lock_recover(&state.library)
         .iter()
-        .map(|g| g.id.clone())
+        .map(|g| (g.id.clone(), g.repo.clone()))
         .collect();
     let src = std::path::PathBuf::from(src_path);
     let staged = tokio::task::spawn_blocking(move || {
-        crate::profile_transfer::stage_profile_from_zip(&src, &local_game_ids)
+        crate::profile_transfer::stage_profile_from_zip(&src, &local_games)
     })
     .await
     .map_err(|e| e.to_string())??;

@@ -71,6 +71,7 @@ pub(crate) use self::prepare::waits_for_files;
 pub use self::again::{prepare_again, with_last_files};
 pub use self::builder::{holds_mango_open, is_preparing, keep_preparing, stop_all, stop_preparing};
 pub use self::reinstall::reinstall_game;
+pub(crate) use self::reinstall::repo_key;
 pub use self::release::{fetch_latest_release, fetch_latest_release_for, InstalledRelease};
 pub use self::update::run_game_update;
 pub(crate) use self::release::{has_version_number, is_newer_release};

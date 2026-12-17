@@ -17,7 +17,7 @@ pub async fn reinstall_game(app: AppHandle, game: GameEntry) -> Result<GameEntry
 
 /// `owner/name` of a repository however it is written (`forgejo:host/owner/name`, a GitHub
 /// address, `.git` at the end), lowercase.
-pub(super) fn repo_key(repo: &str) -> String {
+pub(crate) fn repo_key(repo: &str) -> String {
     let lc = repo.trim().trim_end_matches('/').to_lowercase();
     let lc = lc.strip_suffix(".git").unwrap_or(&lc);
     let parts: Vec<&str> = lc.split('/').filter(|s| !s.is_empty()).collect();
