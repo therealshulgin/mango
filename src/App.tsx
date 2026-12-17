@@ -854,6 +854,7 @@ export default function App() {
           tileRefs={tileRefs}
           lang={lang}
           selectedIdx={onPageControls ? -1 : selectedIdx}
+          chosenIdx={selectedIdx}
           runningIds={runningIds}
           updates={updates}
           projectLabels={projectLabels}

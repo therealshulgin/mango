@@ -11,6 +11,8 @@ interface GridViewProps {
   tileRefs: React.RefObject<(HTMLDivElement | null)[]>;
   lang: Lang;
   selectedIdx: number;
+  /** The game chosen, while `selectedIdx` hides its ring: the player on the page's controls. */
+  chosenIdx: number;
   runningIds: Set<string>;
   updates: Record<string, UpdateInfo>;
   projectLabels: Map<string, string>;
@@ -26,6 +28,7 @@ export const GridView: React.FC<GridViewProps> = ({
   tileRefs,
   lang,
   selectedIdx,
+  chosenIdx,
   runningIds,
   updates,
   projectLabels,
@@ -54,16 +57,17 @@ export const GridView: React.FC<GridViewProps> = ({
   // When keyboard or gamepad jumps to an off-screen tile in a virtualized library,
   // scroll its row into view so the tile mounts immediately. Only a new selection (or a new
   // layout) does: a wheel or the scrollbar leaving the selected tile behind keeps its place.
+  // The game chosen, not its ring: the player on the page's controls ("At random") sees it too
   useEffect(() => {
     const drawn = drawnRef.current;
-    if (!virtual.virtualized || selectedIdx < 0) return;
-    if (selectedIdx >= drawn.startIndex && selectedIdx < drawn.endIndex) return;
+    if (!virtual.virtualized || chosenIdx < 0) return;
+    if (chosenIdx >= drawn.startIndex && chosenIdx < drawn.endIndex) return;
     const scroller = mainRef.current;
     if (!scroller) return;
-    const row = Math.floor(selectedIdx / virtual.columns);
+    const row = Math.floor(chosenIdx / virtual.columns);
     const targetTop = Math.max(0, row * virtual.rowHeight - Math.floor(scroller.clientHeight * 0.25));
     scroller.scrollTo({ top: targetTop, behavior: "auto" });
-  }, [selectedIdx, virtual.virtualized, virtual.columns, virtual.rowHeight]);
+  }, [chosenIdx, virtual.virtualized, virtual.columns, virtual.rowHeight]);
 
   const slice = virtual.virtualized
     ? visibleGames.slice(virtual.startIndex, virtual.endIndex)
