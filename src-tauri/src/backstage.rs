@@ -5,6 +5,7 @@
 
 use crate::guards::lock_recover;
 use crate::launcher::AppState;
+use crate::models::GameEntry;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -86,11 +87,25 @@ pub fn called(app: &AppHandle) {
     tauri::async_runtime::spawn(play(app.clone(), game));
 }
 
-/// Whether `game` starts by itself: it is in the library, with its files, and needs no preparation.
-fn starts_by_itself(app: &AppHandle, game: &str) -> bool {
+/// Whether `game` starts by itself: it is in the library, with its files, needs no preparation, and the
+/// shared saves folder has no newer save of it. Started anyway, its old save was played, then sent over
+/// the newer one as it closed: the page asks which one to play, as it does from the library.
+async fn starts_by_itself(app: &AppHandle, game: &str) -> bool {
     let state = app.state::<AppState>();
-    let library = lock_recover(&state.library);
-    library.iter().any(|g| g.id == game && !g.missing_files && !(g.needs_prepare && g.prepare_program.is_some()))
+    let found = lock_recover(&state.library).iter().find(|g| g.id == game).cloned();
+    let sync_dir = lock_recover(&state.config).save_sync_dir.clone();
+    // The shared folder may be on a network, or on a disk asleep
+    tokio::task::spawn_blocking(move || ready_to_start(found.as_ref(), sync_dir.as_deref()))
+        .await
+        .unwrap_or(false)
+}
+
+fn ready_to_start(game: Option<&GameEntry>, sync_dir: Option<&str>) -> bool {
+    game.is_some_and(|g| {
+        !g.missing_files
+            && !(g.needs_prepare && g.prepare_program.is_some())
+            && !crate::save_sync::newer_save_waits(g, sync_dir)
+    })
 }
 
 /// Starts the game of a shortcut. What stands in its way is for the page to say, and to settle.
@@ -101,7 +116,7 @@ pub async fn play(app: AppHandle, game: String) {
         tokio::time::sleep(PATIENCE).await;
         speak(&waits);
     });
-    let started = match starts_by_itself(&app, &game) {
+    let started = match starts_by_itself(&app, &game).await {
         true => crate::commands::play::start_game(app.clone(), app.state::<AppState>(), game.clone(), None).await,
         false => Err(String::new()),
     };
@@ -224,6 +239,42 @@ mod tests {
         leave_word("../library.json");
         assert_eq!(word_left(), None);
         assert!(!word().exists());
+    }
+
+    #[test]
+    fn a_shortcut_leaves_a_newer_shared_save_to_the_page() {
+        // Sent by the PC on Monday; the Steam Deck's own save is from last week
+        let root = std::env::temp_dir().join(format!("mango-backstage-sync-{}", uuid::Uuid::new_v4()));
+        let sync = root.join("Syncthing");
+        let id = format!("game-{}", uuid::Uuid::new_v4().simple());
+        let game = |device: &str, played: &[u8], age: Duration| -> GameEntry {
+            let saves = root.join(device).join("saves");
+            std::fs::create_dir_all(&saves).unwrap();
+            std::fs::write(saves.join("slot.sav"), played).unwrap();
+            let file = std::fs::File::options().write(true).open(saves.join("slot.sav")).unwrap();
+            file.set_modified(std::time::SystemTime::now() - age).unwrap();
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": "Game", "platform": "Switch 2", "adapter": "recomp_manifest",
+                "install_dir": root.join(device), "data_dir": root.join(device), "exe_path": "",
+                "launch_args": [], "launch_env": {}, "saves_dir": saves, "accent_color": "#E4000F",
+                "playtime_seconds": 0, "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+            }))
+            .unwrap()
+        };
+        let deck = game("deck", b"last week", Duration::from_secs(7 * 86_400));
+        let pc = game("pc", b"monday", Duration::ZERO);
+        let sync_dir = sync.to_str();
+        assert!(ready_to_start(Some(&deck), sync_dir), "nothing in the shared folder yet");
+
+        crate::save_sync::push_game_saves(&pc, &sync).unwrap();
+        assert!(!ready_to_start(Some(&deck), sync_dir), "the page asks which save to play");
+        assert!(ready_to_start(Some(&deck), None), "no shared folder set");
+        crate::save_sync::pull_game_saves(&deck, &sync).unwrap();
+        assert!(ready_to_start(Some(&deck), sync_dir), "taken: the game starts");
+        assert!(!ready_to_start(None, sync_dir), "not in the library");
+
+        let _ = std::fs::remove_dir_all(crate::backups::game_backups_dir(&id));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

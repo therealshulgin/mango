@@ -205,6 +205,19 @@ pub fn inspect_sync_status(game: &GameEntry, sync_root: Option<&Path>) -> SaveSy
     }
 }
 
+/// True when the shared folder holds a save of `game` newer than this device's: the page asks which
+/// one to play before the game starts, wherever it is started from.
+pub fn newer_save_waits(game: &GameEntry, sync_dir: Option<&str>) -> bool {
+    let Some(root) = sync_dir.map(str::trim).filter(|dir| !dir.is_empty()) else {
+        return false;
+    };
+    if game.saves_dir.as_deref().is_none_or(|saves| saves.trim().is_empty()) {
+        return false;
+    }
+    let status = inspect_sync_status(game, Some(Path::new(root)));
+    status.remote_exists && status.remote_newer
+}
+
 /// Exports `game`'s local saves into `<sync_root>/<safe_game_id>/latest.zip` + `meta.json`.
 pub fn push_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncStatus, String> {
     if sync_root.as_os_str().is_empty() {
