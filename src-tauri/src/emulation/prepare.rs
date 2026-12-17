@@ -232,11 +232,12 @@ pub(super) async fn prepare_switch(
             title_id: disabled_snap.as_ref().map(|(tid, _)| *tid),
             previous_disabled: disabled_snap.map(|(_, prev)| prev),
             previous_docked: restore_docked,
+            exe: Some(exe.clone()),
         })
     } else {
         None
     };
-    let journal = pending_switch_restore_path();
+    let journal = journal_for(&cfg_file);
     if let Some(ref snap) = restore {
         persist_switch_restore_journal(&journal, snap)?;
     }
@@ -334,11 +335,12 @@ pub(super) async fn prepare_switch2(
             title_id: disabled_snap.as_ref().map(|(tid, _)| *tid),
             previous_disabled: disabled_snap.map(|(_, prev)| prev),
             previous_docked: restore_docked,
+            exe: Some(exe.clone()),
         })
     } else {
         None
     };
-    let journal = pending_switch_restore_path();
+    let journal = journal_for(&cfg_file);
     if let Some(ref snap) = restore {
         persist_switch_restore_journal(&journal, snap)?;
     }

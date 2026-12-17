@@ -102,6 +102,7 @@ fn disable_switch_mods_uppercases_tid_and_persists_crash_recovery_journal() {
         title_id: Some(tid),
         previous_disabled: Some(prev),
         previous_docked: Some("true".into()),
+        exe: None,
     };
     persist_switch_restore_journal(&journal, &snap).unwrap();
     assert!(journal.is_file());
@@ -138,10 +139,47 @@ fn handheld_is_put_back_after_a_docked_session_as_eden_reads_it() {
             title_id: None,
             previous_disabled: None,
             previous_docked: Some(previous.to_string()),
+            exe: None,
         };
         apply_switch_restore(&snap).unwrap();
         let after = switch_ini::QtIni::load_for_write(&ini_path).unwrap().get("System", "use_docked_mode");
         assert_eq!(after, before, "put back from {previous:?}");
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A session journal waits while its emulator runs: put back then, the emulator would write its own settings
+/// over it as it closes, and the mods would stay off. Each emulator has its own.
+#[test]
+fn a_session_journal_waits_for_its_emulator_to_close() {
+    let root = std::env::temp_dir().join(format!("mango-sw-wait-{}", uuid::Uuid::new_v4()));
+    let ini_path = root.join("eden").join("user").join("config").join("qt-config.ini");
+    std::fs::create_dir_all(ini_path.parent().unwrap()).unwrap();
+    let mut ini = switch_ini::QtIni::default();
+    ini.set_global("System", "use_docked_mode", "1");
+    write_atomic(&ini_path, ini.render().as_bytes()).unwrap();
+    let docked = || switch_ini::QtIni::load_for_write(&ini_path).unwrap().get("System", "use_docked_mode");
+    let snap = |exe: std::path::PathBuf| SwitchSessionRestore {
+        ini_path: ini_path.clone(),
+        title_id: None,
+        previous_disabled: None,
+        previous_docked: Some("0".into()),
+        exe: Some(exe),
+    };
+    let journal = root.join("pending-switch-restore-test.json");
+    // Its emulator runs: here, the very program of this test
+    persist_switch_restore_journal(&journal, &snap(std::env::current_exe().unwrap())).unwrap();
+    replay_pending_switch_restore_at(&journal);
+    let (kept, while_on) = (journal.exists(), docked());
+    // Closed: put back, then gone
+    persist_switch_restore_journal(&journal, &snap(root.join("eden").join("eden.exe"))).unwrap();
+    replay_pending_switch_restore_at(&journal);
+    let (gone, after) = (!journal.exists(), docked());
+    let lichii = root.join("lichii").join("user").join("config").join("qt-config.ini");
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(kept, "kept while its emulator runs");
+    assert_eq!(while_on.as_deref(), Some("1"));
+    assert!(gone);
+    assert_eq!(after.as_deref(), Some("0"));
+    assert_ne!(journal_for(&ini_path), journal_for(&lichii));
 }

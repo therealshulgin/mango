@@ -25,7 +25,6 @@ pub use self::statuses::{list_emulator_statuses};
 pub use self::places::{cemu_dirs};
 pub use self::settings_sync::{apply_settings_to_installed};
 pub use self::display::{Display, display_for, Screen};
-pub(crate) use self::restore::{pending_switch_restore_path};
 pub(crate) use self::places::{switch_user_dir, switch_config_path, refresh_switch_library_paths};
 #[allow(unused_imports)]
 use self::restore::*;
@@ -337,7 +336,7 @@ pub async fn prepare_launch(
         Err(err) => {
             // Roll back any Switch session restore while ENGINE_LOCK is still held (no deadlock!)
             if let Some(snap) = restore_switch_addons {
-                let journal = pending_switch_restore_path();
+                let journal = journal_for(&snap.ini_path);
                 let _ = tokio::task::spawn_blocking(move || {
                     if apply_switch_restore(&snap).is_ok() {
                         let _ = std::fs::remove_file(&journal);

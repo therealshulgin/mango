@@ -11,10 +11,81 @@ pub struct SwitchSessionRestore {
     pub title_id: Option<u64>,
     pub previous_disabled: Option<Vec<String>>,
     pub previous_docked: Option<String>,
+    /// The emulator's program: while it runs, the settings are its own, and it writes them back as it closes
+    #[serde(default)]
+    pub exe: Option<std::path::PathBuf>,
 }
 
+/// The one journal of the builds before, for every emulator: still read, never written.
 pub(crate) fn pending_switch_restore_path() -> std::path::PathBuf {
     crate::config::app_data_dir().join("pending-switch-addons-restore.json")
+}
+
+/// The journal of the session played with the settings `ini_path`: one per emulator, so that a game of one
+/// never puts back, nor takes away, what a game of the other left to put back.
+pub(crate) fn journal_for(ini_path: &Path) -> std::path::PathBuf {
+    let key = ini_path.to_string_lossy().replace('\\', "/").to_lowercase();
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+    crate::config::app_data_dir().join(format!("pending-switch-restore-{hash:016x}.json"))
+}
+
+/// Whether the program `exe` runs now.
+#[cfg(windows)]
+fn runs_now(exe: &Path) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let plain = |path: &str| path.replace('/', "\\").to_lowercase();
+    let wanted = plain(&exe.to_string_lossy());
+    let Some(name) = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {
+        return false;
+    };
+    let mut found = false;
+    // SAFETY: a snapshot closed below, entries whose size is set as asked, handles closed after use, and a
+    // buffer given with its length
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more && !found {
+            let file = String::from_utf16_lossy(entry.szExeFile.split(|&c| c == 0).next().unwrap_or(&[]));
+            if file.to_lowercase() == name {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
+                if !process.is_null() {
+                    let mut path = [0u16; 2048];
+                    let mut len = path.len() as u32;
+                    if QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut len) != 0 {
+                        found = plain(&String::from_utf16_lossy(&path[..len as usize])) == wanted;
+                    }
+                    CloseHandle(process);
+                }
+            }
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    found
+}
+
+/// Whether the program `exe` runs now: an AppImage counts by its own file, which its runtime runs.
+#[cfg(not(windows))]
+fn runs_now(exe: &Path) -> bool {
+    let wanted = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
+        .any(|e| std::fs::read_link(e.path().join("exe")).is_ok_and(|program| program == wanted))
 }
 
 /// `use_docked_mode` as Eden and Lichii read it: a `ConsoleMode` number, 1 docked, 0 handheld.
@@ -41,12 +112,15 @@ pub fn apply_switch_restore(restore: &SwitchSessionRestore) -> Result<(), String
     write_atomic(&restore.ini_path, ini.render().as_bytes())
 }
 
-/// Replays and deletes any pending Switch session restore journal left behind by an abrupt crash.
+/// Replays and deletes any pending Switch session restore journal left behind by an abrupt crash. One whose
+/// emulator still runs (Mango ended before it) waits: put back now, the emulator would write its own settings
+/// over it as it closes, and the mods would stay off.
 pub fn replay_pending_switch_restore_at(journal_path: &Path) {
     let Ok(bytes) = std::fs::read(journal_path) else {
         return;
     };
     match serde_json::from_slice::<SwitchSessionRestore>(&bytes) {
+        Ok(restore) if restore.exe.as_deref().is_some_and(runs_now) => {}
         Ok(restore) => {
             if apply_switch_restore(&restore).is_ok() {
                 let _ = std::fs::remove_file(journal_path);
@@ -58,14 +132,24 @@ pub fn replay_pending_switch_restore_at(journal_path: &Path) {
     }
 }
 
+/// Every journal left: that of the builds before, and one per emulator.
 pub fn replay_pending_switch_restore() {
     replay_pending_switch_restore_at(&pending_switch_restore_path());
+    let Ok(entries) = std::fs::read_dir(crate::config::app_data_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("pending-switch-restore-") && name.ends_with(".json") {
+            replay_pending_switch_restore_at(&entry.path());
+        }
+    }
 }
 
 /// Restores a Switch session snapshot under `ENGINE_LOCK` on a blocking thread and clears the journal.
 pub async fn restore_switch_session(restore: SwitchSessionRestore) {
     let _engine = ENGINE_LOCK.lock().await;
-    let journal = pending_switch_restore_path();
+    let journal = journal_for(&restore.ini_path);
     let _ = tokio::task::spawn_blocking(move || {
         if apply_switch_restore(&restore).is_ok() {
             let _ = std::fs::remove_file(&journal);
