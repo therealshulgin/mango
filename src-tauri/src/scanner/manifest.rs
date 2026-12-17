@@ -672,7 +672,8 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
     }
 
     // Whether the game still needs its first preparation
-    let already_built = built::already_built(&adapter, dir, &data_dir, &exe_path, &prepare_done);
+    let plays = built::what_its_builder_plays(&exe_path, prepare_program.as_deref(), &launch_args, &prepare_args, dir, &data_dir);
+    let already_built = built::already_built(&adapter, dir, &data_dir, &exe_path, &prepare_done, &plays);
     let needs_prepare = prepare_program.is_some() && !already_built;
 
     // A builder that keeps what it needs of the dump makes its next release without it: the player

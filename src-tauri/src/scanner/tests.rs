@@ -604,6 +604,55 @@ fn a_game_updated_outside_mango_goes_by_its_manifest() {
 }
 
 #[test]
+fn a_game_its_builder_starts_is_built_once_what_it_plays_is_there() {
+    // Hookshot starts as `HookshotBuilder --play {install}/Hookshot`, and its manifest names no file its
+    // build leaves: its builder, there from the start, made it count as built, and it started on
+    // nothing, ending at once without a word
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("Hookshot/Hookshot", serde_json::json!({
+        "start": { "program": [exe("game")], "args": ["--play", "{install}/Hookshot", "--user", "{install}/user"] },
+        "prepare": { "program": [exe("game")], "args": ["--prepare", "--game", "{game}", "--out", "{install}/Hookshot"] },
+        "game": { "kind": "iso_or_folder", "label": "Your copy" },
+    }));
+    let dirs = vec![tmp.0.to_string_lossy().to_string()];
+    assert!(completed(scan_single_folder(&game).unwrap()).needs_prepare);
+    // Taken for built before, it is to build all the same
+    let taken = GameEntry { needs_prepare: false, prepared_version: Some("2".into()), ..scan_single_folder(&game).unwrap() };
+    let lib = scan_and_merge(&dirs, &[taken]);
+    assert!(lib[0].needs_prepare);
+    // Built, it plays: the folder its first start makes is not asked for
+    fs::create_dir_all(game.join("Hookshot")).unwrap();
+    assert!(!scan_and_merge(&dirs, &lib)[0].needs_prepare);
+    assert!(!completed(scan_single_folder(&game).unwrap()).needs_prepare);
+
+    // Started by another program than its builder, a game is as it was: its program tells
+    let tmp = TempDir::new();
+    let other = tmp.manifest_game("someone/game-recomp", serde_json::json!({
+        "start": { "program": [exe("game")], "args": ["--data", "{install}/later"] },
+        "prepare": { "program": [exe("setup")], "args": ["--build"] },
+    }));
+    fs::write(other.join(exe("setup")), PROGRAM).unwrap();
+    assert!(!completed(scan_single_folder(&other).unwrap()).needs_prepare);
+
+    // What the builder plays of what its build makes, named alone or after an equals sign
+    let dir = Path::new(if cfg!(windows) { r"C:\Games\Hookshot" } else { "/games/hookshot" });
+    let program = dir.join(exe("HookshotBuilder"));
+    let out = dir.join("Hookshot");
+    let made = [format!("--out={}", out.display())];
+    let plays = |arg: String| built::what_its_builder_plays(&program, Some(&program.to_string_lossy()), &[arg], &made, dir, dir);
+    assert_eq!(plays(format!("--play={}", out.display())), [out.clone()]);
+    let inside = out.join("bin").join(exe("hookshot"));
+    assert_eq!(plays(inside.display().to_string()), [inside]);
+    // Not of what it makes: the game's folder itself, another of its folders, or elsewhere
+    assert!(plays(dir.display().to_string()).is_empty());
+    assert!(plays(dir.join("user").display().to_string()).is_empty());
+    assert!(plays("--fullscreen".into()).is_empty());
+    assert!(plays(if cfg!(windows) { r"D:\Elsewhere".into() } else { "/elsewhere".into() }).is_empty());
+    let alone = built::what_its_builder_plays(&program, None, &[out.display().to_string()], &made, dir, dir);
+    assert!(alone.is_empty(), "no builder, nothing to look for");
+}
+
+#[test]
 fn a_release_never_moves_a_catalog_project_to_another_repository() {
     // NET-09: the manifest of each new release decided where the next updates came from
     let tmp = TempDir::new();
