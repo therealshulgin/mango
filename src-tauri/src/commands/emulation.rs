@@ -800,6 +800,14 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
     }
 }
 
+/// What the library keeps of a dump just verified, in `RomRef::sha256`. Gopher64 names an N64 game's
+/// saves after the SHA-256 of its ROM in .z64 order, which is not the file's own for a .v64, a .n64
+/// or an archive: kept, the file's left the game's backups and shared saves without any save. Those
+/// take the right one from the ROM.
+fn hash_to_keep(platform: &str, verified: &DumpVerifyResult) -> Option<String> {
+    verified.sha256.clone().filter(|_| verified.ok && platform != emulation::library::PLATFORM)
+}
+
 /// Verifies an emulated game's dump file (presence, console header magic, streaming SHA-256)
 /// and caches the computed SHA-256 on `game.rom.sha256` in `library.json`.
 #[tauri::command]
@@ -854,12 +862,17 @@ pub async fn verify_game_dump(
         }
     }
 
-    let result = tokio::task::spawn_blocking(move || verify_dump_on_disk(&platform, &rom_path))
-        .await
-        .map_err(|e| e.to_string())?;
+    let result = tokio::task::spawn_blocking(move || {
+        let verified = verify_dump_on_disk(&platform, &rom_path);
+        let kept = hash_to_keep(&platform, &verified);
+        (verified, kept)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let (result, kept) = result;
 
     if result.ok {
-        if let Some(hash) = &result.sha256 {
+        if let Some(hash) = &kept {
             let mut lib = lock_recover(&state.library);
             if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
                 if let Some(rom) = entry.rom.as_mut() {
@@ -879,6 +892,42 @@ pub async fn verify_game_dump(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verifying_an_n64_dump_keeps_the_saves_found() {
+        // A .v64 ROM, its bytes swapped two by two, as in many collections
+        let dir = std::env::temp_dir().join(format!("mango-verify-v64-{}", uuid::Uuid::new_v4()));
+        let saves = dir.join("gopher64/portable_data/data/saves");
+        std::fs::create_dir_all(&saves).unwrap();
+        let mut z64 = vec![0u8; 0x2000];
+        z64[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+        z64[0x20..0x2D].copy_from_slice(b"SUPER MARIO64");
+        let v64: Vec<u8> = z64.chunks_exact(2).flat_map(|pair| [pair[1], pair[0]]).collect();
+        let rom = dir.join("Super Mario 64 (Europe).v64");
+        std::fs::write(&rom, &v64).unwrap();
+        let named_after = emulation::rom::sha256_z64(&rom).unwrap();
+        std::fs::write(saves.join(format!("SUPER MARIO64-{named_after}.eep")), b"120 stars").unwrap();
+
+        let verified = verify_dump_on_disk("N64", &rom);
+        assert!(verified.ok && verified.sha256.is_some());
+        let id = format!("n64-{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
+        let game: GameEntry = serde_json::from_value(serde_json::json!({
+            "id": id, "name": "Super Mario 64", "platform": "N64", "adapter": "emulated",
+            "install_dir": dir.join("gopher64"), "data_dir": dir.join("gopher64"), "exe_path": "",
+            "launch_args": [], "launch_env": {}, "saves_dir": saves, "accent_color": "#E4000F",
+            "playtime_seconds": 0, "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+            "rom": { "path": rom, "game_code": "NSME", "sha256": hash_to_keep("N64", &verified) },
+        }))
+        .unwrap();
+        let backup = crate::backups::create_save_backup(&game, None, false).map(|_| ());
+        // Another console's dump keeps the file's own
+        let gamecube = verify_dump_on_disk("GameCube", &rom);
+        let _ = std::fs::remove_dir_all(crate::backups::game_backups_dir(&id));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(backup, Ok(()), "the save named after the ROM is still found");
+        assert_eq!(hash_to_keep("GameCube", &verified), verified.sha256);
+        assert_eq!(hash_to_keep("GameCube", &gamecube), None, "not a disc: nothing kept");
+    }
 
     #[test]
     fn verify_dump_validates_headers_and_computes_sha256() {
