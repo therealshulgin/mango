@@ -22,6 +22,12 @@ const PERIODS: readonly { id: ActivityPeriod; labelKey: TranslationKey }[] = [
   { id: "all", labelKey: "activity.periodAll" },
 ];
 
+/** A time played: none is 0 min here, not "New" as for a game never started. */
+function playedTime(seconds: number, lang: Lang): string {
+  if (seconds >= 60) return formatPlaytime(seconds, lang);
+  return seconds > 0 ? "< 1 min" : "0 min";
+}
+
 /** Local Nintendo-inspired Activity Log summarizing playtime, 3DS-style daily charts, and top titles. */
 export const ActivityModal: React.FC<ActivityModalProps> = ({
   lang,
@@ -171,7 +177,7 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
                 icon: Clock,
                 color: "var(--accent-text)",
                 label: t(lang, "activity.totalTime"),
-                value: formatPlaytime(stats.totalSeconds, lang),
+                value: playedTime(stats.totalSeconds, lang),
               },
               {
                 icon: Trophy,
@@ -226,7 +232,10 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
               }}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold">{t(lang, "activity.timeline")}</span>
+                <span className="text-xs font-extrabold">
+                  {/* All time draws one bar a month, for the last six */}
+                  {t(lang, period === "all" ? "activity.timelineMonthly" : "activity.timeline")}
+                </span>
                 <span
                   className="text-[11px] font-semibold tabular-nums"
                   style={{ color: "var(--text-muted)" }}
@@ -251,7 +260,7 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
                       <div
                         key={b.key}
                         className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0"
-                        title={`${b.label} · ${formatPlaytime(b.seconds, lang)}`}
+                        title={`${b.label} · ${playedTime(b.seconds, lang)}`}
                       >
                         <div className="w-full flex-1 flex items-end">
                           <div
@@ -312,7 +321,7 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
                           className="font-semibold tabular-nums text-[11px]"
                           style={{ color: "var(--text-secondary)" }}
                         >
-                          {formatPlaytime(row.seconds, lang)}
+                          {playedTime(row.seconds, lang)}
                         </span>
                       </div>
                       <div
@@ -371,7 +380,7 @@ export const ActivityModal: React.FC<ActivityModalProps> = ({
                         className="text-[11px] font-semibold tabular-nums shrink-0"
                         style={{ color: "var(--accent-text)" }}
                       >
-                        {formatPlaytime(g.seconds, lang)}
+                        {playedTime(g.seconds, lang)}
                       </span>
                     </button>
                   ))}

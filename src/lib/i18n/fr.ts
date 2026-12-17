@@ -1127,6 +1127,7 @@ export const fr = {
   "activity.period30d": "30 jours",
   "activity.periodAll": "Tout",
   "activity.timeline": "Temps de jeu par jour",
+  "activity.timelineMonthly": "Temps de jeu par mois",
   "activity.sessionsCount": "{count} session(s)",
   "activity.noPeriodSessions": "Aucune session enregistrée sur cette période.",
   "linux.gameTweaksTitle": "Linux & Steam Deck",

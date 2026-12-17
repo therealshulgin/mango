@@ -1127,6 +1127,7 @@ export const en: Record<keyof typeof fr, string> = {
   "activity.period30d": "30 days",
   "activity.periodAll": "All time",
   "activity.timeline": "Daily playtime",
+  "activity.timelineMonthly": "Monthly playtime",
   "activity.sessionsCount": "{count} session(s)",
   "activity.noPeriodSessions": "No play sessions recorded in this period.",
   "linux.gameTweaksTitle": "Linux & Steam Deck",
