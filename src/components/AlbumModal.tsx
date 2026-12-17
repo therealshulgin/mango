@@ -476,6 +476,7 @@ export const AlbumModal: React.FC<AlbumModalProps> = ({ lang, onClose, onToast }
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  data-nav-start="true"
                   onClick={() => {
                     sounds.back();
                     setViewerIdx(null);

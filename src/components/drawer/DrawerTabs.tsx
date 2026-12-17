@@ -58,6 +58,8 @@ export const DrawerTabs: React.FC<DrawerTabsProps> = ({
             key={id}
             type="button"
             data-drawer-tab={id}
+            // A tab opened from its overview's shortcuts starts here, not at the shortcut's rank
+            data-nav-start={tab === id ? "true" : undefined}
             onClick={() => {
               sounds.tick();
               setTab(id);

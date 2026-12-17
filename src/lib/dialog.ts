@@ -32,10 +32,14 @@ export function focusables(root: HTMLElement): HTMLElement[] {
   );
 }
 
-// The control the player was last on in a window, and its place among the others. A button loses
-// the focus when its own operation disables it, or when its line is deleted: without this, the
-// next press started over from the top of the window
-let last: { root: HTMLElement; el: HTMLElement; at: number } | null = null;
+// The control the player was last on in a window, its place among the others, and the control the
+// window's view started on then (`data-nav-start`). A button loses the focus when its own operation
+// disables it, or when its line is deleted: without this, the next press started over from the top
+// of the window
+let last: { root: HTMLElement; el: HTMLElement; at: number; start: Element | null } | null = null;
+
+/** Where the view shown in `root` starts, if it says: a capture opened in the album. */
+const startOf = (root: HTMLElement) => root.querySelector<HTMLElement>("[data-nav-start]");
 
 /** Where the player is in `root`: the control with the focus, or the one that just lost it. */
 function placeIn(root: HTMLElement): HTMLElement | null {
@@ -55,8 +59,14 @@ export function moveFocus(root: HTMLElement, delta: number): boolean {
     const ahead = items.filter((el) => from.compareDocumentPosition(el) & side);
     next = delta > 0 ? ahead[0] : ahead.at(-1);
   } else if (document.activeElement === document.body && last?.root === root) {
-    // Its line was deleted: the one that took its place
-    next = items[Math.min(Math.max(last.at, 0), items.length - 1)];
+    // A new view took the place of the player's: where it starts. The rank of the control gone
+    // led, from a capture opened in the album, to the bin of the capture shown
+    const start = startOf(root);
+    next =
+      start && start !== last.start && items.includes(start)
+        ? start
+        : // Its line was deleted: the one that took its place
+          items[Math.min(Math.max(last.at, 0), items.length - 1)];
   }
   if (!next) return false;
   next.focus();
@@ -184,7 +194,7 @@ export function useDialog(
       else if (target === root) {
         if (last?.root === root) last = null;
       } else {
-        last = { root, el: target, at: focusables(root).indexOf(target) };
+        last = { root, el: target, at: focusables(root).indexOf(target), start: startOf(root) };
       }
     };
 
