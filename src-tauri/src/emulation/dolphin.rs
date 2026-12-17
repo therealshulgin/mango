@@ -46,15 +46,19 @@ pub fn saves_dir(engine_dir: &Path, game_id: &str) -> PathBuf {
 
 /// One Wii game's NAND save folder in Dolphin: `user/Wii/title/00010000/<hex4>/data`, where `<hex4>`
 /// is the lowercase hex of the first 4 ASCII bytes of the disc's 6-char game code (`RMGE01` -> `524d4745`).
+/// A disc that comes with a channel of its own keeps its saves under `00010004` (Mario Kart Wii's
+/// `rksys.dat`): that folder, when it is the only one there. Before, its backups found no save.
 pub fn wii_saves_dir(engine_dir: &Path, game_code: &str) -> PathBuf {
     let prefix = game_code.as_bytes().get(..4).unwrap_or(b"0000");
     let hex: String = prefix.iter().map(|b| format!("{b:02x}")).collect();
-    user_dir(engine_dir)
-        .join("Wii")
-        .join("title")
-        .join("00010000")
-        .join(hex)
-        .join("data")
+    let titles = user_dir(engine_dir).join("Wii").join("title");
+    let disc = titles.join("00010000").join(&hex).join("data");
+    let channel = titles.join("00010004").join(&hex).join("data");
+    if !disc.is_dir() && channel.is_dir() {
+        channel
+    } else {
+        disc
+    }
 }
 
 /// The GameCube has four controller ports.
@@ -725,6 +729,20 @@ mod tests {
     fn wii_saves_wiimotes_and_launch_args_work_cleanly() {
         let saves = wii_saves_dir(Path::new(r"C:\dolphin"), "RMGE01");
         assert!(saves.ends_with(Path::new("Wii").join("title").join("00010000").join("524d4745").join("data")));
+        // Mario Kart Wii keeps its saves under 00010004, where its channel is
+        let root = std::env::temp_dir().join(format!("mango-wii-saves-{}", uuid::Uuid::new_v4()));
+        let titles = user_dir(&root).join("Wii").join("title");
+        let kart = titles.join("00010004").join("524d4350").join("data");
+        std::fs::create_dir_all(&kart).unwrap();
+        std::fs::write(kart.join("rksys.dat"), b"save").unwrap();
+        let found = wii_saves_dir(&root, "RMCP01");
+        // A game with both, or with the disc folder alone, keeps the disc one
+        let both = titles.join("00010000").join("524d4350").join("data");
+        std::fs::create_dir_all(&both).unwrap();
+        let with_both = wii_saves_dir(&root, "RMCP01");
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(found, kart);
+        assert_eq!(with_both, both);
 
         let args = wii_launch_args(&[r"F:\Wii\Galaxy.rvz".into()], Path::new(r"C:\dolphin\user"));
         assert_eq!(args, ["-b", "-u", r"C:\dolphin\user", "-e", r"F:\Wii\Galaxy.rvz"]);
