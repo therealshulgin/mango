@@ -671,29 +671,8 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         }
     }
 
-    // Determine accurately whether the game still needs initial preparation (zero false positives on repacks/manual builds)
-    let built_as_told = || match prepare_done.is_empty() {
-        true => exe_path.is_file(),
-        false => prepare_done.iter().all(|p| Path::new(p).exists()),
-    };
-    let already_built = match adapter {
-        // What the builders below leave has another name on Linux: their manifest tells
-        _ if cfg!(not(windows)) => built_as_told(),
-        AdapterKind::TotkRecomp => data_dir.join("totk.exe").is_file(),
-        AdapterKind::DkbRecomp => data_dir.join("dkb.exe").is_file(),
-        AdapterKind::MkwRecomp => {
-            data_dir.join("mkwgame.dll").is_file()
-                || data_dir.join("exefs").join("main").is_file()
-        }
-        AdapterKind::OdysseyRecomp => {
-            dir.join("extracted").join("exefs").join("main").is_file()
-                || data_dir.join("extracted").join("exefs").join("main").is_file()
-                || dir.join("extracted").join("odyssey_game.dll").is_file()
-                || data_dir.join("extracted").join("odyssey_game.dll").is_file()
-                || data_dir.join("setup-done.txt").is_file()
-        }
-        _ => built_as_told(),
-    };
+    // Whether the game still needs its first preparation
+    let already_built = built::already_built(&adapter, dir, &data_dir, &exe_path, &prepare_done);
     let needs_prepare = prepare_program.is_some() && !already_built;
 
     // A builder that keeps what it needs of the dump makes its next release without it: the player

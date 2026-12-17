@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod paths;
 mod naming;
+mod built;
 mod manifest;
 mod known;
 mod discovery;
