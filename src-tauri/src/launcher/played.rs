@@ -33,6 +33,14 @@ pub(super) fn forget(game_id: &str) {
     }
 }
 
+/// The game's play time is counted and saved: no note is written any more, and the last one goes.
+pub(super) async fn done(noting: tokio::task::JoinHandle<()>, game_id: &str) {
+    noting.abort();
+    // Stopped for good: a note being written as it was told to stop is not left behind
+    let _ = noting.await;
+    forget(game_id);
+}
+
 /// Counts what was noted for games Mango did not see the end of. True when there was some.
 pub fn count_what_was_noted(library: &mut [GameEntry]) -> bool {
     count_in(&folder(), library)
@@ -89,6 +97,17 @@ mod tests {
         assert!(!count_in(&dir, &mut library));
         assert_eq!(library[0].playtime_seconds, 3720);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_game_s_last_note_goes_as_soon_as_its_time_is_counted() {
+        let id = format!("manual-{}", uuid::Uuid::new_v4().simple());
+        // Noted at its 59th minute, then the game ended and its hour was counted and saved
+        note(&folder(), &id, 3540);
+        let noting = tokio::spawn(keep_noting(id.clone(), Instant::now()));
+        done(noting, &id).await;
+        // Mango closed now, while the saves are sent: no note is left to be counted again
+        assert!(!folder().join(&id).exists());
     }
 
     #[test]

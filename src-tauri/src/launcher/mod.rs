@@ -514,7 +514,9 @@ pub async fn launch_game_process(
             let _ = save_library(&lib);
             (pt, lp, name)
         };
-        noting.abort();
+        // Counted: the note of its last minute goes at once. Mango closed while the saves are sent or
+        // the emulator's settings put back, the note stayed and was counted again at the next start
+        played::done(noting, &gid).await;
         if elapsed >= 10 {
             let ended_iso = Utc::now().to_rfc3339();
             let s_gid = gid.clone();
@@ -556,7 +558,6 @@ pub async fn launch_game_process(
         }
         drop(_sync_game_guard);
         drop(_sync_engine_guard);
-        played::forget(&gid);
 
         let _ = app_clone.emit(
             "game-status",
