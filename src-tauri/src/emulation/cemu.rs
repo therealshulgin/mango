@@ -522,6 +522,124 @@ pub(crate) fn read_settings_for_write(path: &Path) -> Result<Option<String>, Str
     }
 }
 
+/// One element right inside a piece of XML: its name, where it is, and where what it holds is (none for
+/// `<name/>`).
+struct Element<'a> {
+    name: &'a str,
+    span: std::ops::Range<usize>,
+    inner: Option<std::ops::Range<usize>>,
+}
+
+/// The elements right inside `xml`, its text, comments and declarations aside: `None` when it is not
+/// well formed enough to tell.
+fn elements(xml: &str) -> Option<Vec<Element<'_>>> {
+    let mut found = Vec::new();
+    // The elements open there: name, where it starts, where what it holds starts
+    let mut open: Vec<(&str, usize, usize)> = Vec::new();
+    let mut at = 0;
+    while let Some(rel) = xml[at..].find('<') {
+        let start = at + rel;
+        let rest = &xml[start..];
+        let past = |from: usize, end: &str| xml[from..].find(end).map(|i| from + i + end.len());
+        at = if rest.starts_with("<!--") {
+            past(start + 4, "-->")?
+        } else if rest.starts_with("<![CDATA[") {
+            past(start + 9, "]]>")?
+        } else if rest.starts_with("<?") {
+            past(start + 2, "?>")?
+        } else if rest.starts_with("<!") {
+            find_tag_close(xml, start)? + 1
+        } else {
+            let close = find_tag_close(xml, start)?;
+            let closing = rest.starts_with("</");
+            let named = &xml[start + if closing { 2 } else { 1 }..close];
+            let name = named.split(|c: char| c == '/' || c.is_ascii_whitespace()).next()?;
+            if name.is_empty() {
+                return None;
+            }
+            if closing {
+                let (opened, from, holds) = open.pop()?;
+                if opened != name {
+                    return None;
+                }
+                if open.is_empty() {
+                    found.push(Element { name, span: from..close + 1, inner: Some(holds..start) });
+                }
+            } else if named.ends_with('/') {
+                if open.is_empty() {
+                    found.push(Element { name, span: start..close + 1, inner: None });
+                }
+            } else {
+                open.push((name, start, close + 1));
+            }
+            close + 1
+        };
+    }
+    open.is_empty().then_some(found)
+}
+
+/// Mango's elements in `theirs`, both what one element holds: each one Mango writes takes the place of
+/// the player's of that name, or comes last; one that holds others is merged the same way (`<Graphic>`
+/// keeps the player's `<device>`); every other one stays as it was.
+fn merge_elements(theirs: &str, mango: &str) -> Option<String> {
+    let mut merged = theirs.to_string();
+    for wanted in elements(mango)? {
+        let text = &mango[wanted.span.clone()];
+        let parts = wanted.inner.filter(|inner| elements(&mango[inner.clone()]).is_some_and(|e| !e.is_empty()));
+        let there = elements(&merged)?.into_iter().find(|e| e.name == wanted.name).map(|e| (e.span, e.inner));
+        match (there, parts) {
+            (Some((_, Some(inner))), Some(parts)) => {
+                let within = merge_elements(&merged[inner.clone()], &mango[parts])?;
+                merged.replace_range(inner, &within);
+            }
+            (Some((span, _)), _) => merged.replace_range(span, text),
+            (None, _) => {
+                if !merged.ends_with('\n') {
+                    merged.push('\n');
+                }
+                merged.push_str(text);
+                merged.push('\n');
+            }
+        }
+    }
+    Some(merged)
+}
+
+/// Cemu's `settings.xml` for a game, from Mango's (`settings_with_options`) and the one there. In a Cemu of
+/// the player's own (`players`: Linux), Mango's settings go over theirs and all the others stay: their MLC
+/// folder, game folders, account. In Mango's own, its settings alone, with the graphic packs turned on.
+pub fn settings_over(mango: String, existing: Option<&str>, players: bool) -> String {
+    let content = |xml: &str| elements(xml)?.into_iter().find(|e| e.name == "content")?.inner;
+    let merged = existing.filter(|_| players).and_then(|theirs| {
+        let (at, from) = (content(theirs)?, content(&mango)?);
+        let within = merge_elements(&theirs[at.clone()], &mango[from])?;
+        Some(format!("{}{within}{}", &theirs[..at.start], &theirs[at.end..]))
+    });
+    merged.unwrap_or_else(|| preserve_graphic_packs(mango, existing))
+}
+
+/// Cemu's controller files for a game (`profiles`) in its `controllerProfiles` folder. In Mango's own Cemu,
+/// a player without a controller has none. In a Cemu of the player's own (`players`: Linux), none of theirs
+/// is taken away, and one Mango replaces is kept beside the first time: `controller0-before-mango.xml`.
+pub fn write_profiles(dir: &Path, profiles: Vec<(String, Option<String>)>, players: bool) -> Result<(), String> {
+    for (name, text) in profiles {
+        let path = dir.join(&name);
+        match text {
+            Some(text) => {
+                let kept = dir.join(name.replace(".xml", "-before-mango.xml"));
+                if players && path.is_file() && !kept.exists() {
+                    std::fs::copy(&path, &kept).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", kept.display(), e))?;
+                }
+                crate::config::write_atomic(&path, text.as_bytes())?;
+            }
+            // Left by a game with more controllers, it would keep a player there
+            None if !players => drop(std::fs::remove_file(&path)),
+            None => {}
+        }
+    }
+    Ok(())
+}
+
 fn normalize_pack_key(raw: &str) -> String {
     raw.trim().replace('\\', "/").to_ascii_lowercase()
 }
@@ -858,6 +976,67 @@ mod tests {
         // The others have none: the files of a game played with more controllers go
         assert!(files[2..].iter().all(|(_, text)| text.is_none()));
         assert_eq!(files[4].0, "controller4.xml");
+    }
+
+    #[test]
+    fn the_player_s_own_cemu_keeps_what_mango_does_not_set() {
+        // NET-01: on Linux the Cemu is the player's; its settings.xml was written anew, their MLC folder,
+        // game folders and account gone, outside any game too
+        let theirs = "\u{feff}<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n\
+            <!-- <fullscreen>false</fullscreen> -->\n<mlc_path>/mnt/games/WiiU/mlc01</mlc_path>\n\
+            <check_update>true</check_update>\n<fullscreen/>\n\
+            <GamePaths>\n<Entry>/mnt/games/WiiU/games</Entry>\n</GamePaths>\n\
+            <Account>\n<PersistentId>2147483650</PersistentId>\n</Account>\n\
+            <GraphicPack>\n<Entry filename=\"graphicPacks/BotW/rules.txt\" a='>'/>\n</GraphicPack>\n\
+            <Graphic>\n<device>9a4f0c</device>\n<api>0</api>\n<VSync>3</VSync>\n<Overlay><Position>4</Position><TextScale>150</TextScale></Overlay>\n</Graphic>\n\
+            <Audio>\n<api>3</api>\n<PadDevice>hdmi</PadDevice>\n</Audio>\n</content>\n";
+        let mango = settings(&DISPLAY, &Screen::default(), "fr");
+        let merged = settings_over(mango.clone(), Some(theirs), true);
+        for kept in [
+            "<mlc_path>/mnt/games/WiiU/mlc01</mlc_path>", "<Entry>/mnt/games/WiiU/games</Entry>",
+            "<PersistentId>2147483650</PersistentId>", "graphicPacks/BotW/rules.txt", "<device>9a4f0c</device>",
+            "<TextScale>150</TextScale>", "<PadDevice>hdmi</PadDevice>", "<!-- <fullscreen>false</fullscreen> -->",
+        ] {
+            assert!(merged.contains(kept), "{kept} lost:\n{merged}");
+        }
+        // Mango's own over theirs, once each
+        for set in ["<check_update>false</check_update>", "<VSync>1</VSync>", "<console_language>2</console_language>",
+            "<fullscreen>true</fullscreen>", "<TVDevice>default</TVDevice>", "<Overlay><Position>0</Position>"] {
+            assert_eq!(merged.matches(set).count(), 1, "{set}:\n{merged}");
+        }
+        for gone in ["<check_update>true</check_update>", "<VSync>3</VSync>", "<fullscreen/>", "<Position>4</Position>"] {
+            assert!(!merged.contains(gone), "{gone}:\n{merged}");
+        }
+        assert!(merged.starts_with('\u{feff}') && elements(&merged).is_some());
+        // Written again over itself, nothing moves
+        assert_eq!(settings_over(mango.clone(), Some(&merged), true), merged);
+        // Mango's own Cemu, a file to read or none: as before
+        assert_eq!(settings_over(mango.clone(), Some(theirs), false), preserve_graphic_packs(mango.clone(), Some(theirs)));
+        assert_eq!(settings_over(mango.clone(), None, true), mango);
+        let broken = "<content><mlc_path>/x</content>";
+        assert_eq!(settings_over(mango.clone(), Some(broken), true), preserve_graphic_packs(mango, Some(broken)));
+    }
+
+    #[test]
+    fn the_player_s_own_controller_files_are_never_taken_away() {
+        // NET-01: those of the players without a controller were deleted, the others replaced
+        let dir = std::env::temp_dir().join(format!("mango-cemu-pads-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+        for n in 0..3 {
+            std::fs::write(dir.join(format!("controller{n}.xml")), format!("theirs {n}")).unwrap();
+        }
+        write_profiles(&dir, profiles(&[]), true).unwrap();
+        assert!(read("controller0.xml").unwrap().contains("Wii U GamePad"));
+        assert_eq!(read("controller0-before-mango.xml").as_deref(), Some("theirs 0"));
+        assert_eq!((read("controller1.xml").as_deref(), read("controller2.xml").as_deref()), (Some("theirs 1"), Some("theirs 2")));
+        // Kept once: the next game does not put Mango's own there
+        write_profiles(&dir, profiles(&[]), true).unwrap();
+        assert_eq!(read("controller0-before-mango.xml").as_deref(), Some("theirs 0"));
+        // Mango's own Cemu has nobody else's
+        write_profiles(&dir, profiles(&[]), false).unwrap();
+        assert_eq!((read("controller1.xml"), read("controller2.xml")), (None, None));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

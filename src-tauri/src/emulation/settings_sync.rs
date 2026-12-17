@@ -70,14 +70,13 @@ pub async fn apply_settings_to_installed(
 
     // Wii U (Cemu)
     if wants(library::WIIU.platform) {
-        let dir = engine::engine_dir(&engine::CEMU);
         #[cfg(windows)]
-        let cemu_cfg_dir = engine::is_installed(&engine::CEMU).then(|| cemu::data_dir(&dir));
+        let cemu_cfg_dir =
+            engine::is_installed(&engine::CEMU).then(|| cemu::data_dir(&engine::engine_dir(&engine::CEMU)));
+        // On Linux the Cemu is the player's own: written for a game alone, as it starts, their settings
+        // kept. Outside one, nothing of theirs changes
         #[cfg(not(windows))]
-        let cemu_cfg_dir = linux_engines::detect_linux_engine("Wii U", None, None).map(|cmd| {
-            let is_fp = matches!(cmd, linux_engines::LinuxEngineCommand::Flatpak { .. });
-            cemu::config_and_data_dirs(&dir, is_fp).0
-        });
+        let cemu_cfg_dir: Option<std::path::PathBuf> = None;
         if let Some(cfg_dir) = cemu_cfg_dir {
             let settings_file = cfg_dir.join("settings.xml");
             let existing = cemu::read_settings_for_write(&settings_file)?;

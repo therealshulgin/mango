@@ -148,19 +148,13 @@ pub(super) async fn prepare_wiiu(
     let profiles = cfg_dir.join("controllerProfiles");
     std::fs::create_dir_all(&profiles).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", profiles.display(), e))?;
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
-    for (name, text) in cemu::profiles(&plugged) {
-        match text {
-            Some(text) => write_atomic(&profiles.join(name), text.as_bytes())?,
-            // Left by a game with more controllers, it would keep a player there
-            None => drop(std::fs::remove_file(profiles.join(name))),
-        }
-    }
+    // On Linux the Cemu is the player's own: what is theirs stays
+    let players = cfg!(not(windows));
+    cemu::write_profiles(&profiles, cemu::profiles(&plugged), players)?;
     let settings_file = cfg_dir.join("settings.xml");
     let existing = cemu::read_settings_for_write(&settings_file)?;
-    let xml = cemu::preserve_graphic_packs(
-        cemu::settings_with_options(display, screen, language, cfg, global),
-        existing.as_deref(),
-    );
+    let mango = cemu::settings_with_options(display, screen, language, cfg, global);
+    let xml = cemu::settings_over(mango, existing.as_deref(), players);
     write_atomic(&settings_file, xml.as_bytes())?;
     let fullscreen = cemu::is_fullscreen(cfg, display);
     let mut launch_args = prefix_args;
