@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, FolderPlus, Layers, Pencil, Trash2, X } from "lucide-react";
+import { useConfirm } from "../hooks/useConfirm";
 import {
   COLLECTION_COLORS,
   createCollection,
@@ -35,6 +36,8 @@ export const CollectionsModal: React.FC<CollectionsModalProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editColor, setEditColor] = useState<string>(COLLECTION_COLORS[0]);
+  // A group goes on a second press: the bin of the next group takes the place of the one deleted
+  const { armed, press } = useConfirm();
 
   useDialog(panelRef, {
     onBack: () => {
@@ -298,16 +301,23 @@ export const CollectionsModal: React.FC<CollectionsModalProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            sounds.back();
-                            if (editingId === col.id) setEditingId(null);
-                            onSave(deleteCollection(collections, col.id));
-                          }}
+                          onClick={() =>
+                            press(col.id, () => {
+                              sounds.back();
+                              if (editingId === col.id) setEditingId(null);
+                              onSave(deleteCollection(collections, col.id));
+                            })
+                          }
                           title={t(lang, "col.delete")}
                           aria-label={t(lang, "col.delete")}
-                          className="p-1.5 rounded-lg hover:bg-[var(--hover-bg)] text-[var(--danger)] cursor-pointer"
+                          className={`p-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                            armed === col.id
+                              ? "bg-red-600 text-white"
+                              : "hover:bg-[var(--hover-bg)] text-[var(--danger)]"
+                          }`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
+                          {armed === col.id && <span>{t(lang, "mods.deleteConfirm")}</span>}
                         </button>
                       </div>
                     </div>
