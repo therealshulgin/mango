@@ -59,7 +59,7 @@ pub(super) fn export_profile_in(
     for g in library {
         let cover = managed_asset_filename(g.cover_path.as_deref(), artwork_root);
         let icon = managed_asset_filename(g.icon_path.as_deref(), icons_root);
-        let clean_overrides = sanitize_emulator_overrides(g.emulator_overrides.clone());
+        let clean_overrides = portable_overrides(g.emulator_overrides.clone());
         let has_custom = g.favorite
             || g.completion_status.is_some()
             || !g.use_global_graphics

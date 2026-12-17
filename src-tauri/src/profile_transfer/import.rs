@@ -207,11 +207,8 @@ impl StagedProfile {
         next_cfg.collections = sanitize_collections(&p.collections);
         next_cfg.custom_graphics_presets = sanitize_custom_presets(&p.custom_graphics_presets);
 
-        let keep_lichii_exe = current_config.emulator_settings.lichii.custom_exe.clone();
-        let keep_eden_exe = current_config.emulator_settings.eden.custom_exe.clone();
-        next_cfg.emulator_settings = sanitize_emulator_settings(&p.emulator_settings);
-        next_cfg.emulator_settings.lichii.custom_exe = keep_lichii_exe;
-        next_cfg.emulator_settings.eden.custom_exe = keep_eden_exe;
+        next_cfg.emulator_settings = p.emulator_settings.clone();
+        keep_machine_settings(&mut next_cfg.emulator_settings, &current_config.emulator_settings);
         next_cfg
     }
 
@@ -249,9 +246,13 @@ impl StagedProfile {
             g.favorite = meta.favorite;
             g.completion_status = normalize_status(meta.completion_status.clone());
             g.use_global_graphics = meta.use_global_graphics;
-            let clean_overrides = sanitize_emulator_overrides(meta.emulator_overrides.clone());
-            if clean_overrides.is_some() {
-                g.emulator_overrides = clean_overrides;
+            if let Some(mut overrides) = portable_overrides(meta.emulator_overrides.clone()) {
+                // This machine's own DLSS 5 choice for the game stays
+                let dlss5 = g.emulator_overrides.as_ref().and_then(|own| own.get("dlss5")).cloned();
+                if let (Some(dlss5), Some(fields)) = (dlss5, overrides.as_object_mut()) {
+                    fields.insert("dlss5".into(), dlss5);
+                }
+                g.emulator_overrides = Some(overrides);
             }
             if let Some(fname) = &meta.cover_file {
                 if let Some(path) = restored_artworks.get(fname) {

@@ -150,10 +150,29 @@ fn is_safe_asset_filename(name: &str) -> bool {
 
 fn sanitize_emulator_settings(src: &EmulatorSettingsConfig) -> EmulatorSettingsConfig {
     let mut clean = src.clone();
-    // Machine-specific executable paths never travel in portable profiles.
-    clean.lichii.custom_exe = None;
-    clean.eden.custom_exe = None;
+    keep_machine_settings(&mut clean, &EmulatorSettingsConfig::default());
     clean
+}
+
+/// Settings that belong to the machine never travel in portable profiles: an emulator of the
+/// player's own, and DLSS 5, whose files the player brought to that PC. Arrived on another one
+/// without them, every game of the emulator stopped on "DLSS 5 pack incomplete".
+fn keep_machine_settings(next: &mut EmulatorSettingsConfig, machine: &EmulatorSettingsConfig) {
+    next.lichii.custom_exe = machine.lichii.custom_exe.clone();
+    next.eden.custom_exe = machine.eden.custom_exe.clone();
+    next.lichii.dlss5 = machine.lichii.dlss5;
+    next.eden.dlss5 = machine.eden.dlss5;
+    next.cemu.dlss5 = machine.cemu.dlss5;
+    next.dolphin.dlss5 = machine.dolphin.dlss5;
+    next.gopher64.dlss5 = machine.gopher64.dlss5;
+}
+
+/// A game's own emulator settings as a profile carries them: DLSS 5 stays with the machine.
+fn portable_overrides(raw: Option<serde_json::Value>) -> Option<serde_json::Value> {
+    let mut clean = sanitize_emulator_overrides(raw)?;
+    let fields = clean.as_object_mut()?;
+    fields.retain(|key, _| !key.eq_ignore_ascii_case("dlss5"));
+    (!fields.is_empty()).then_some(clean)
 }
 
 fn managed_asset_filename(raw: Option<&str>, root: &Path) -> Option<(String, PathBuf)> {

@@ -267,3 +267,32 @@ fn emulator_overrides_strips_custom_exe_preserves_offline_and_validates_export_d
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn dlss5_stays_with_the_machine_whose_files_it_has() {
+    // A desktop PC with the DLSS 5 files the player brought, for Eden, Dolphin and one game
+    let root = std::env::temp_dir().join(format!("mango-profile-dlss5-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let mut desktop = config::default_config();
+    desktop.emulator_settings.eden.dlss5 = true;
+    desktop.emulator_settings.dolphin.dlss5 = true;
+    desktop.emulator_settings.eden.resolution_setup = "2x".into();
+    let mut game = sample_game("sw2-dkb", None);
+    game.emulator_overrides = Some(serde_json::json!({ "dlss5": true, "vsync": "off" }));
+    let zip_path = root.join("desktop.zip");
+    export_profile_in(&desktop, &[game], &root.join("art"), &root.join("ico"), &zip_path).unwrap();
+
+    // A laptop without them: its games start as before
+    let mut laptop = config::default_config();
+    laptop.emulator_settings.lichii.dlss5 = true;
+    let laptop_game = sample_game("sw2-dkb", None);
+    let imported =
+        import_profile_in(&laptop, &[laptop_game], &root.join("art2"), &root.join("ico2"), &zip_path).unwrap();
+    let settings = &imported.config.emulator_settings;
+    assert!(!settings.eden.dlss5 && !settings.dolphin.dlss5, "not turned on where its files are not");
+    assert!(settings.lichii.dlss5, "the laptop's own choice stays");
+    assert_eq!(settings.eden.resolution_setup, "2x", "the other settings travel");
+    let overrides = imported.library[0].emulator_overrides.clone().unwrap();
+    assert_eq!(overrides, serde_json::json!({ "vsync": "off" }));
+    let _ = fs::remove_dir_all(&root);
+}
