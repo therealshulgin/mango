@@ -241,6 +241,62 @@ fn disabled_addons_round_trips_and_toggles_update_and_dlc() {
     assert_eq!(get_disabled_addons(&ini2, tid_b), vec!["60FPS_Patch"]);
 }
 
+/// `[DisabledAddOns]` as Eden v0.2.1 reads it (frontend_common/config.cpp, ReadDisabledAddOnValues):
+/// `title_id` by ReadUnsignedIntegerSetting(key, 0), each name by ReadStringSetting(key, ""). Given a
+/// default, both take it unless `<key>\default` reads false (CSimpleIniA::GetBoolValue, true when
+/// absent). Lichii, built on Eden, writes its own entries the same way.
+fn as_eden_reads(ini: &QtIni) -> Vec<(u64, Vec<String>)> {
+    let section = "DisabledAddOns";
+    let value_set = |key: &str| {
+        ini.get(section, &format!("{key}\\default")).is_some_and(|flag| {
+            matches!(flag.chars().next(), Some('f' | 'F' | 'n' | 'N' | '0')) || flag.eq_ignore_ascii_case("off")
+        })
+    };
+    let size = |key: &str| ini.get(section, key).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+    (1..=size("size"))
+        .map(|i| {
+            let tid_key = format!("{i}\\title_id");
+            let tid = match value_set(&tid_key) {
+                true => ini.get(section, &tid_key).and_then(|v| v.parse().ok()).unwrap_or(0),
+                false => 0,
+            };
+            let names = (1..=size(&format!("{i}\\disabled\\size")))
+                .map(|j| {
+                    let key = format!("{i}\\disabled\\{j}\\d");
+                    if value_set(&key) { ini.get(section, &key).unwrap_or_default() } else { String::new() }
+                })
+                .collect();
+            (tid, names)
+        })
+        .collect()
+}
+
+#[test]
+fn eden_reads_the_addons_mango_turns_off_and_keeps_its_own() {
+    let mario = 0x0100_1510_0B51_4000u64;
+    let zelda = 0x0100_F2C0_115B_6000u64;
+    // Turned off in Eden itself, for another game: as it writes it (SaveDisabledAddOnValues)
+    let theirs = format!(
+        "[DisabledAddOns]\n1\\disabled\\1\\d\\default=false\n1\\disabled\\1\\d=60 FPS\n1\\disabled\\size=1\n\
+         1\\title_id\\default=false\n1\\title_id={mario}\nsize=1\n"
+    );
+    let mut ini = QtIni::parse(&theirs);
+    assert_eq!(as_eden_reads(&ini), vec![(mario, vec!["60 FPS".to_string()])]);
+    // "MAJ desactivee" in the game's sheet, then "Sans mods" for one session
+    set_disabled_addon(&mut ini, zelda, "Update", true);
+    let mut mods = get_disabled_addons(&ini, zelda);
+    mods.extend(["Mod, HDR".to_string(), "SDMC".to_string()]);
+    set_disabled_addons_for_title(&mut ini, zelda, mods);
+    let written = QtIni::parse(&ini.render());
+    assert_eq!(
+        as_eden_reads(&written),
+        vec![
+            (mario, vec!["60 FPS".to_string()]),
+            (zelda, vec!["Update".to_string(), "Mod, HDR".to_string(), "SDMC".to_string()]),
+        ]
+    );
+}
+
 #[test]
 fn qt_ini_load_for_write_refuses_corrupt_or_locked_file_and_caps_disabled_size() {
     let root = std::env::temp_dir().join(format!("mango-sw-ini-err-{}", uuid::Uuid::new_v4()));

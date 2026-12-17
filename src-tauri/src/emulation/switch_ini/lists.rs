@@ -66,13 +66,17 @@ pub fn write_disabled_addons(ini: &mut QtIni, entries: &[(u64, Vec<String>)]) {
     let lines = ini.section_lines_mut("DisabledAddOns");
     lines.clear();
     lines.push(format!("size={}", cleaned.len()));
+    // Eden and Lichii read `title_id` and each `d` with a default: without `\default=false` beside
+    // it, they take 0 and "" instead of the value (frontend_common/config.cpp)
     for (idx, (tid, list)) in cleaned.iter().enumerate() {
         let slot = idx + 1;
+        lines.push(format!("{slot}\\title_id\\default=false"));
         lines.push(format!("{slot}\\title_id={tid}"));
         lines.push(format!("{slot}\\disabled\\size={}", list.len()));
         for (j, name) in list.iter().enumerate() {
             let d_slot = j + 1;
             let safe = quote_ini_raw(name);
+            lines.push(format!("{slot}\\disabled\\{d_slot}\\d\\default=false"));
             lines.push(format!("{slot}\\disabled\\{d_slot}\\d={safe}"));
         }
     }
