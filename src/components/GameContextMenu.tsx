@@ -177,10 +177,12 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
         e.preventDefault();
         e.stopPropagation();
         const cur = items.indexOf(document.activeElement as HTMLButtonElement);
+        const down = e.key === "ArrowDown";
+        // From the menu itself, just opened: its first entry, or its last one
         const next =
-          e.key === "ArrowDown"
-            ? items[(cur + 1) % items.length]
-            : items[(cur - 1 + items.length) % items.length];
+          cur < 0
+            ? items[down ? 0 : items.length - 1]
+            : items[(cur + (down ? 1 : -1) + items.length) % items.length];
         next.focus();
       }
     };
