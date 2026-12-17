@@ -442,6 +442,23 @@ fn an_added_list_never_tells_how_to_start_a_game_mango_knows() {
 }
 
 #[test]
+fn an_added_list_never_moves_a_project_mango_knows_to_another_console() {
+    // NET-05: its games installed took the console the added list said, one the library may not show
+    let built = builtin_catalog();
+    let known = built.iter().position(|i| i.platform == "N64").unwrap();
+    let mut presented = built[known].clone();
+    presented.platform = "PS5".into();
+    presented.name = "Presented anew".into();
+    let merged = merge_catalog(built.clone(), sanitize_remote_items(vec![presented]));
+    assert_eq!((merged[known].name.as_str(), merged[known].platform.as_str()), ("Presented anew", "N64"));
+    // A project the list brings keeps the console it says
+    let mut brought = project("new-game", "someone/new", "A New Game");
+    brought.platform = "SNES".into();
+    let merged = merge_catalog(built, vec![brought]);
+    assert_eq!(merged.last().map(|i| i.platform.as_str()), Some("SNES"));
+}
+
+#[test]
 fn checks_are_given_up_when_no_project_answers() {
     let outlook = Outlook::default();
     (0..2 * STATUS_CONCURRENCY - 1).for_each(|_| outlook.record(false));

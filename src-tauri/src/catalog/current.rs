@@ -157,7 +157,9 @@ pub(super) fn merge_catalog(mango: Vec<CatalogItem>, added: Vec<CatalogItem>) ->
                 let known = &merged[at];
                 let (recommended, play_args) = (known.recommended, known.play_args.clone());
                 let (disc, saves) = (known.disc.clone(), known.saves.clone());
-                let item = CatalogItem { recommended, play_args, disc, saves, added: false, ..item };
+                // Its console too: its games installed take the one of the catalog in use
+                let platform = known.platform.clone();
+                let item = CatalogItem { recommended, play_args, disc, saves, platform, added: false, ..item };
                 merged[at] = presented_anew(known, item);
             }
             None if folder_taken(&merged, &item) || listed_or_withdrawn(&merged, &item.repo).is_some() => {}
