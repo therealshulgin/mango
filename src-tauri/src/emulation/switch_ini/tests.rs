@@ -457,3 +457,20 @@ fn import_keys_validates_sibling_title_keys_and_rejects_arbitrary_keys_rename() 
 
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Eden reads a game folder's `deep_scan` with a default (qt_config.cpp, ReadPathValues), so only
+/// beside `deep_scan\default=false`, as it writes it itself (SavePathValues). Without it, it looks
+/// in the dump folders alone and not in their subfolders, where updates and add-ons are often kept.
+#[test]
+fn eden_looks_into_the_subfolders_of_the_dump_folders() {
+    let dumps = std::env::temp_dir().join(format!("mango-sw-deep-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dumps).unwrap();
+    let mut ini = QtIni::default();
+    write_game_dirs(&mut ini, &[dumps.to_string_lossy().into_owned()]);
+    let _ = fs::remove_dir_all(&dumps);
+    let ini = QtIni::parse(&ini.render());
+    // CSimpleIniA::GetBoolValue: absent, it counts as true, and the default (false) is taken
+    let flag = ini.get("UI", "Paths\\gamedirs\\1\\deep_scan\\default");
+    assert!(flag.as_ref().is_some_and(|d| d.starts_with(['f', 'F', 'n', 'N', '0'])), "read as false: {flag:?}");
+    assert_eq!(ini.get("UI", "Paths\\gamedirs\\1\\deep_scan").as_deref(), Some("true"));
+}

@@ -139,7 +139,8 @@ pub fn write_game_dirs(ini: &mut QtIni, dump_dirs: &[String]) {
     ini.set_raw("UI", "Paths\\gamedirs\\size", &valid.len().to_string());
     for (idx, dir) in valid.iter().enumerate() {
         let slot = idx + 1;
-        ini.set_raw("UI", &format!("Paths\\gamedirs\\{slot}\\deep_scan"), "true");
+        // Read with a default (qt_config.cpp): without `\default=false`, the subfolders are not looked into
+        ini.set_global("UI", &format!("Paths\\gamedirs\\{slot}\\deep_scan"), "true");
         ini.set_raw("UI", &format!("Paths\\gamedirs\\{slot}\\expanded"), "true");
         ini.set_raw("UI", &format!("Paths\\gamedirs\\{slot}\\path"), dir);
     }
