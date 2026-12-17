@@ -670,6 +670,30 @@ pub fn settings_over(mango: String, existing: Option<&str>, players: bool) -> St
     merged.unwrap_or_else(|| preserve_graphic_packs(mango, existing))
 }
 
+/// In a Cemu of the player's own (Linux), when Mango names none of the controllers plugged in (an Xbox one or
+/// the Steam Deck's, whose names there it does not know yet), the first player's file stays the player's:
+/// Mango's would give the keyboard alone. One Mango put there before gives back theirs, kept beside then.
+pub fn leave_first_to_the_player(
+    dir: &Path,
+    files: &mut [(String, Option<String>)],
+    plugged: &[Controller],
+) -> Result<(), String> {
+    let named = controllers::identified(plugged).iter().any(|c| matches!(c, Identified::Sdl { .. }));
+    let Some((name, ours)) = files.first_mut().filter(|_| !plugged.is_empty() && !named) else {
+        return Ok(());
+    };
+    let path = dir.join(&*name);
+    let kept = dir.join(name.replace(".xml", "-before-mango.xml"));
+    let there = std::fs::read_to_string(&path).ok();
+    if kept.is_file() && (there.is_none() || there == *ours) {
+        std::fs::copy(&kept, &path).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", path.display(), e))?;
+        *ours = None;
+    } else if there.is_some() {
+        *ours = None;
+    }
+    Ok(())
+}
+
 /// Cemu's controller files for a game (`profiles`) in its `controllerProfiles` folder. In Mango's own Cemu,
 /// a player without a controller has none. In a Cemu of the player's own (`players`: Linux), none of theirs
 /// is taken away, and one Mango replaces is kept beside the first time: `controller0-before-mango.xml`.
@@ -1092,6 +1116,39 @@ mod tests {
         std::fs::write(dir.join("settings.xml"), theirs).unwrap();
         let expected = if cfg!(windows) { dir.join("mlc01") } else { PathBuf::from("/mnt/games/Wii U & more/mlc01") };
         assert_eq!(mlc_dir(&dir, &dir), expected);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_controller_mango_cannot_name_leaves_the_player_s_own_profile() {
+        // On Linux, an Xbox controller or the Steam Deck's: Mango does not know their names in Cemu there
+        let dir = std::env::temp_dir().join(format!("mango-cemu-theirs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+        let xbox = [Controller::Xbox(0)];
+        let given = |plugged: &[Controller]| {
+            let mut files = profiles(plugged);
+            leave_first_to_the_player(&dir, &mut files, plugged).unwrap();
+            write_profiles(&dir, files, true).unwrap();
+        };
+        // Theirs, set in Cemu: it stays, and nothing is kept beside
+        std::fs::write(dir.join("controller0.xml"), "theirs").unwrap();
+        given(&xbox);
+        assert_eq!(read("controller0.xml").as_deref(), Some("theirs"));
+        assert_eq!(read("controller0-before-mango.xml"), None);
+        // One Mango put there, theirs kept beside: theirs comes back
+        let ours = profiles(&xbox)[0].1.clone().unwrap();
+        std::fs::write(dir.join("controller0.xml"), &ours).unwrap();
+        std::fs::write(dir.join("controller0-before-mango.xml"), "theirs").unwrap();
+        given(&xbox);
+        assert_eq!(read("controller0.xml").as_deref(), Some("theirs"));
+        // A controller Mango names: Mango's, as before. And with no file there, Mango's: the keyboard at least
+        given(&[pro_controller()]);
+        assert!(read("controller0.xml").unwrap().contains("SDLController"));
+        std::fs::remove_file(dir.join("controller0.xml")).unwrap();
+        std::fs::remove_file(dir.join("controller0-before-mango.xml")).unwrap();
+        given(&xbox);
+        assert_eq!(read("controller0.xml"), Some(ours));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

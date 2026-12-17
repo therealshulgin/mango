@@ -150,7 +150,11 @@ pub(super) async fn prepare_wiiu(
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
     // On Linux the Cemu is the player's own: what is theirs stays
     let players = cfg!(not(windows));
-    cemu::write_profiles(&profiles, cemu::profiles(&plugged), players)?;
+    let mut files = cemu::profiles(&plugged);
+    if players {
+        cemu::leave_first_to_the_player(&profiles, &mut files, &plugged)?;
+    }
+    cemu::write_profiles(&profiles, files, players)?;
     let settings_file = cfg_dir.join("settings.xml");
     let existing = cemu::read_settings_for_write(&settings_file)?;
     let mango = cemu::settings_with_options(display, screen, language, cfg, global);
