@@ -4,7 +4,7 @@ import { after, describe, it } from "node:test";
 import React from "react";
 import { GameContextMenu } from "../src/components/GameContextMenu";
 import type { GameEntry } from "../src/types/mango";
-import { cleanup, key, render, useBackend } from "./support/render";
+import { cleanup, click, key, labelOf, render, useBackend } from "./support/render";
 
 const game: GameEntry = {
   id: "g1",
@@ -35,7 +35,7 @@ const game: GameEntry = {
 
 const nothing = () => {};
 
-async function openMenu() {
+async function openMenu(shown: GameEntry = game, onLaunch: () => void = nothing) {
   useBackend((cmd) => {
     if (cmd === "get_game_storage_info") {
       return { game_bytes: 0, saves_bytes: 0, mods_bytes: 0, shader_cache_bytes: 0, shader_cache_paths: [] };
@@ -44,17 +44,17 @@ async function openMenu() {
   });
   await render(
     React.createElement(GameContextMenu, {
-      game,
+      game: shown,
       x: 100,
       y: 100,
       lang: "fr",
       running: false,
-      canOpenProjectScreen: false,
+      canOpenProjectScreen: true,
       switchDockedDefault: true,
       mangohudEnabled: false,
       collections: [],
       onClose: nothing,
-      onLaunch: nothing,
+      onLaunch,
       onStop: nothing,
       onOpenDetails: nothing,
       onToggleFavorite: nothing,
@@ -83,5 +83,27 @@ describe("right-click menu with the keyboard", () => {
     await openMenu();
     await key("ArrowDown");
     assert.equal(entry(), "play");
+  });
+});
+
+describe("right-click menu of a game still to build", () => {
+  after(cleanup);
+
+  it("offers its setup, not Play, as its sheet does", async () => {
+    const menu = () => document.querySelector('[data-game-context-menu="true"]') as HTMLElement;
+
+    await openMenu();
+    assert.ok(menu().querySelector('[data-ctx-submenu="playWith"]'), "a built game keeps Play with");
+
+    let launched = 0;
+    await openMenu({ ...game, needs_prepare: true, prepare_program: "/games/g1/builder.exe" }, () => launched++);
+    const first = menu().querySelector('[role="menuitem"]') as HTMLElement;
+    assert.equal(first.getAttribute("data-ctx-action"), "prepare");
+    assert.match(labelOf(first), /Préparer/);
+    assert.ok(!/Lancer/.test(labelOf(first)), "not Play");
+    assert.equal(menu().querySelector('[data-ctx-submenu="playWith"]'), null, "nothing to play with yet");
+    // The same way in as Play: Mango opens the setup of a game still to build
+    await click(first);
+    assert.equal(launched, 1);
   });
 });

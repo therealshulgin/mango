@@ -6,6 +6,7 @@ import {
   Disc,
   FolderOpen,
   Gamepad2,
+  Hammer,
   Info,
   Layers,
   MonitorUp,
@@ -121,8 +122,10 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
   const extraDiscs = emulated ? game.rom?.discs ?? [] : [];
   const titleId = game.rom?.game_code?.trim() || "";
 
+  // A game still to build offers its setup, as its sheet does: Play opens the wizard for it
+  const toPrepare = !running && game.needs_prepare && Boolean(game.prepare_program);
   const hasPlayWith =
-    canOpenProjectScreen || isSwitch || extraDiscs.length > 0 || LINUX;
+    !toPrepare && (canOpenProjectScreen || isSwitch || extraDiscs.length > 0 || LINUX);
 
   // Probe shader cache paths asynchronously so "Open shader cache" / "Clear shader cache" appear when present
   useEffect(() => {
@@ -296,11 +299,11 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
         </span>
       </div>
 
-      {/* Primary Play / Stop */}
+      {/* Primary Play / Setup / Stop */}
       <button
         type="button"
         role="menuitem"
-        data-ctx-action="play"
+        data-ctx-action={toPrepare ? "prepare" : "play"}
         onClick={() => {
           onClose();
           if (running) onStop();
@@ -311,11 +314,15 @@ export const GameContextMenu: React.FC<GameContextMenuProps> = ({
         <span className="flex items-center gap-2.5">
           {running ? (
             <Square className="w-3.5 h-3.5 text-[var(--danger)] fill-current" />
+          ) : toPrepare ? (
+            <Hammer className="w-3.5 h-3.5 text-[var(--warning)]" />
           ) : (
             <Play className="w-3.5 h-3.5 text-[var(--accent-text)] fill-current" />
           )}
           <span className="font-bold">
-            {running ? t(lang, "drawer.stopGame") : t(lang, "drawer.launch")}
+            {running
+              ? t(lang, "drawer.stopGame")
+              : t(lang, toPrepare ? "drawer.prepare" : "drawer.launch")}
           </span>
         </span>
         <span className="text-[10px] font-mono" style={{ color: "var(--text-muted)" }}>
