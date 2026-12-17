@@ -123,8 +123,7 @@ pub async fn play(app: AppHandle, game: String) {
     patience.abort();
     match started {
         Ok(()) => {}
-        // Its shortcut was used twice: it is on its way
-        Err(e) if e == "GAME_BUSY" || e == "ALREADY_RUNNING" => {}
+        Err(e) if nothing_to_settle(&e) => {}
         Err(_) => {
             lock_recover(&WAITING).game = Some(game);
             show(&app);
@@ -133,6 +132,13 @@ pub async fn play(app: AppHandle, game: String) {
     }
     drop(starting);
     leave_with_the_last(&app);
+}
+
+/// A game of a shortcut that did not start, with nothing for the page to settle: its shortcut was used
+/// twice and it is on its way, or the player said no to Windows, which asked for an administrator. The page
+/// would start it again, and Windows ask again.
+fn nothing_to_settle(error: &str) -> bool {
+    matches!(error, "GAME_BUSY" | "ALREADY_RUNNING" | "UAC_CANCELLED")
 }
 
 fn make_window(app: &AppHandle) -> Option<WebviewWindow> {
@@ -282,5 +288,15 @@ mod tests {
         lock_recover(&WAITING).error = Some("EMU_GAME_FAILED|Dolphin".into());
         assert_eq!(take_waiting().error.as_deref(), Some("EMU_GAME_FAILED|Dolphin"));
         assert_eq!(take_waiting(), Waiting::default());
+    }
+
+    #[test]
+    fn a_no_to_windows_is_not_asked_again() {
+        assert!(nothing_to_settle("UAC_CANCELLED"), "the page would start it again: a second question");
+        assert!(nothing_to_settle("GAME_BUSY") && nothing_to_settle("ALREADY_RUNNING"));
+        // What the page says, or settles: what the game lacks, its preparation
+        for error in ["", "EXE_NOT_FOUND|C:\\Games\\game.exe", "UAC_TIMEOUT", "ELEVATION_FAILED|script"] {
+            assert!(!nothing_to_settle(error), "{error}");
+        }
     }
 }
