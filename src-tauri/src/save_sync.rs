@@ -34,6 +34,16 @@ fn slot_dir(sync_root: &Path, game_id: &str) -> PathBuf {
     sync_root.join(sanitize_game_id(game_id))
 }
 
+/// A game's folder in the shared folder is a plain folder there: a link put in its place by whoever
+/// shares it (a junction, a symbolic link a sync tool brought) made Mango write the saves elsewhere.
+fn slot_in_place(slot: &Path, sync_root: &Path) -> Result<(), String> {
+    if crate::guards::stays_in_root_on_disk(slot, sync_root) {
+        Ok(())
+    } else {
+        Err("SYNC_PATH_REFUSED".into())
+    }
+}
+
 fn file_sha256(path: &Path) -> Result<String, String> {
     let mut f = File::open(path).map_err(|e| format!("FILE_READ_FAILED|{}|{e}", path.display()))?;
     let mut hasher = Sha256::new();
@@ -228,6 +238,7 @@ pub fn push_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncSta
     let slot = slot_dir(sync_root, &game.id);
     fs::create_dir_all(&slot)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", slot.display()))?;
+    slot_in_place(&slot, sync_root)?;
     let zip_path = slot.join("latest.zip");
     let size_bytes = export_backup_zip(game, &zip_path)?;
     let sha256 = file_sha256(&zip_path)?;
@@ -258,6 +269,7 @@ pub fn pull_game_saves(game: &GameEntry, sync_root: &Path) -> Result<SaveSyncSta
     if !zip_path.is_file() {
         return Err("SYNC_NO_REMOTE".into());
     }
+    slot_in_place(&slot, sync_root)?;
     let meta_path = slot.join("meta.json");
     let text = fs::read_to_string(&meta_path).map_err(|_| "SYNC_CHECKSUM_MISMATCH".to_string())?;
     let meta: SyncMeta =
@@ -446,6 +458,51 @@ mod tests {
         fs::write(&slot, b"more progress").unwrap();
         assert!(inspect_sync_status(&game, Some(&sync_dir)).local_newer);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_link_in_the_shared_folder_is_never_followed() {
+        // Whoever shares the folder put a link in the place of a game's folder
+        let root = std::env::temp_dir().join(format!("mango-sync-link-{}", uuid::Uuid::new_v4()));
+        let sync_dir = root.join("cloud-folder");
+        let elsewhere = root.join("elsewhere");
+        let saves = root.join("pc/saves");
+        for dir in [&sync_dir, &elsewhere, &saves] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(saves.join("slot1.sav"), b"progress").unwrap();
+        let game = sample_game("linked-game", &saves);
+        let slot = slot_dir(&sync_dir, &game.id);
+        #[cfg(windows)]
+        let linked = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&slot)
+            .arg(&elsewhere)
+            .output()
+            .is_ok_and(|out| out.status.success());
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&elsewhere, &slot).is_ok();
+        assert!(linked);
+
+        let sent = push_game_saves(&game, &sync_dir);
+        let written_elsewhere = fs::read_dir(&elsewhere).unwrap().count();
+        // A copy waiting there is not taken either
+        let other_sync = root.join("other-folder");
+        push_game_saves(&game, &other_sync).unwrap();
+        for name in ["latest.zip", "meta.json"] {
+            fs::copy(slot_dir(&other_sync, &game.id).join(name), elsewhere.join(name)).unwrap();
+        }
+        fs::write(saves.join("slot1.sav"), b"kept").unwrap();
+        let taken = pull_game_saves(&game, &sync_dir);
+        let local = fs::read(saves.join("slot1.sav")).unwrap();
+
+        let _ = fs::remove_dir(&slot);
+        let _ = fs::remove_dir_all(crate::backups::game_backups_dir(&game.id));
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(sent.unwrap_err(), "SYNC_PATH_REFUSED");
+        assert_eq!(written_elsewhere, 0, "nothing written where the link leads");
+        assert_eq!(taken.unwrap_err(), "SYNC_PATH_REFUSED");
+        assert_eq!(local, b"kept");
     }
 
     #[test]

@@ -1030,6 +1030,7 @@ export const en: Record<keyof typeof fr, string> = {
   "err.syncDirNotSet": "No shared save sync folder is configured in Settings.",
   "err.syncNoRemote": "No synced save exists yet for this game.",
   "err.syncChecksumMismatch": "The synced archive is incomplete or tampered with (SHA-256 mismatch): pull cancelled.",
+  "err.syncPathRefused": "In the shared folder, this game's folder is a link to another place: nothing was done.",
   "set.saveSyncTitle": "Save Sync (shared folder)",
   "set.saveSyncDesc": "Saves go through a shared folder: Syncthing, OneDrive, Google Drive or NAS.",
   "set.saveSyncPick": "Choose save sync folder",

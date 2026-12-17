@@ -1030,6 +1030,7 @@ export const fr = {
   "err.syncDirNotSet": "Aucun dossier partagé de synchronisation n'est configuré dans les paramètres.",
   "err.syncNoRemote": "Aucune sauvegarde partagée n'existe encore pour ce jeu.",
   "err.syncChecksumMismatch": "L'archive partagée est incomplète ou modifiée (somme SHA-256 invalide) : restauration annulée.",
+  "err.syncPathRefused": "Dans le dossier partagé, le dossier de ce jeu est un lien vers un autre endroit : rien n'a été fait.",
   "set.saveSyncTitle": "Synchro des sauvegardes (dossier partagé)",
   "set.saveSyncDesc": "Les sauvegardes passent par un dossier partagé : Syncthing, OneDrive, Google Drive ou NAS.",
   "set.saveSyncPick": "Choisir un dossier de synchronisation",
