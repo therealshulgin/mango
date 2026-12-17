@@ -49,7 +49,7 @@ fn sdl_guid_crc_zeroing_and_controls_binding() {
         mapping: "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b11".into(),
     };
     let mut ini = QtIni::default();
-    write_controls(&mut ini, &[], &[pad], true, true, true);
+    write_controls(&mut ini, &[], &[pad], true, true, true, false);
     assert_eq!(
         ini.get("Controls", "player_0_button_a").as_deref(),
         Some("engine:sdl,button:1,port:0,guid:030000007e0500000920000000026803")

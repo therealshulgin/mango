@@ -62,6 +62,8 @@ pub(super) fn sdl_axis_index(token: &str) -> Option<(u32, &'static str)> {
 
 /// Writes `[Controls]` global settings and auto-configures `player_0..3` from SDL3 pads or Windows
 /// HID controllers. Preserves existing manual controller bindings when no pad is connected.
+/// `sdl2`: the emulator is built with SDL 2 (Eden v0.2.1), which numbers the buttons of the
+/// controllers it drives itself otherwise than SDL 3 (Lichii).
 pub fn write_controls(
     ini: &mut QtIni,
     plugged: &[Controller],
@@ -69,6 +71,7 @@ pub fn write_controls(
     docked_mode: bool,
     vibration_enabled: bool,
     motion_enabled: bool,
+    sdl2: bool,
 ) {
     ini.set_global("Controls", "vibration_enabled", bool_str(vibration_enabled));
     ini.set_global("Controls", "motion_enabled", bool_str(motion_enabled));
@@ -112,6 +115,9 @@ pub fn write_controls(
 
     // Standard HIDAPI layout fallback (Switch Pro / DualSense / standard gamepad)
     const FALLBACK_MAPPING: &str = "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b11";
+    // The same controllers under SDL 2: no hat, the cross on buttons 11 to 14 and Capture on 15
+    // (SDL_hidapi_switch.c, SDL_gamecontroller.c: SDL_CreateMappingForHIDAPIController, 2.30)
+    const SDL2_HIDAPI_MAPPING: &str = "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b15";
 
     // Nintendo positional mapping: Switch A = East (SDL `b`), Switch B = South (SDL `a`),
     // Switch X = North (SDL `y`), Switch Y = West (SDL `x`)
@@ -142,7 +148,13 @@ pub fn write_controls(
 
     for (player, (guid, port, mapping_opt)) in configured.iter().enumerate() {
         let prefix = format!("player_{player}_");
-        let mapping = mapping_opt.as_deref().unwrap_or(FALLBACK_MAPPING);
+        // A controller SDL drives itself (HIDAPI) has `h` as byte 14 of its identifier: SDL 3's
+        // mapping, probed with ares, is not SDL 2's for it
+        let hidapi = guid.get(28..30) == Some("68");
+        let mapping = match sdl2 && hidapi {
+            true => SDL2_HIDAPI_MAPPING,
+            false => mapping_opt.as_deref().unwrap_or(FALLBACK_MAPPING),
+        };
         ini.set_global("Controls", &format!("{prefix}connected"), "true");
         ini.set_global("Controls", &format!("{prefix}type"), "0");
         ini.set_global(

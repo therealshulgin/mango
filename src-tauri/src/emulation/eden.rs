@@ -315,6 +315,8 @@ pub fn apply_to_ini(
         s.docked_mode,
         s.vibration_enabled,
         s.motion_enabled,
+        // Eden v0.2.1 is built with SDL 2 (input_common/drivers/sdl_driver.cpp)
+        true,
     );
 }
 
@@ -430,5 +432,38 @@ mod tests {
         check("Audio", "volume", "65");
         check("Controls", "vibration_enabled", "false");
         check("Controls", "motion_enabled", "false");
+    }
+
+    /// Eden v0.2.1 reads the controllers with SDL 2 (input_common/drivers/sdl_driver.cpp), which
+    /// numbers those it drives itself, a Pro Controller or a DualSense, without a hat: the cross on
+    /// buttons 11 to 14 and Capture on 15 (SDL_hidapi_switch.c, SDL_gamecontroller.c, 2.30). With
+    /// SDL 3's numbers its cross did nothing, and its up took a capture. Lichii, built with SDL 3,
+    /// keeps them.
+    #[test]
+    fn the_cross_and_capture_of_a_switch_controller_are_eden_s() {
+        use crate::emulation::controllers::{Controller, Hid, PRO_CONTROLLER_ID};
+        let (vendor, product) = PRO_CONTROLLER_ID;
+        let label = "Nintendo Co., Ltd. Pro Controller".to_string();
+        let pro = Controller::Hid(Hid { vendor, product, version: 0x0200, label });
+        // As ares's SDL3.dll gives it, when the SNES is on
+        let probed = Pad {
+            device: "0300bb977e0500000920000000026803/0".into(),
+            mapping: "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b11".into(),
+        };
+        let button = |ini: &QtIni, name: &str| ini.get("Controls", &format!("player_0_button_{name}")).unwrap_or_default();
+        for pads in [Vec::new(), vec![probed]] {
+            let mut eden = QtIni::default();
+            let plugged = std::slice::from_ref(&pro);
+            apply_to_ini(&mut eden, &EdenSettings::default(), &GlobalGraphicsConfig::default(), "fr", plugged, &pads);
+            for (name, number) in [("dup", 11), ("ddown", 12), ("dleft", 13), ("dright", 14), ("screenshot", 15), ("a", 1), ("b", 0)] {
+                let bound = button(&eden, name);
+                assert!(bound.starts_with(&format!("engine:sdl,button:{number},")), "{name}: {bound}");
+            }
+            let mut lichii = QtIni::default();
+            let settings = crate::models::LichiiSettings::default();
+            crate::emulation::lichii::apply_to_ini(&mut lichii, &settings, &GlobalGraphicsConfig::default(), "fr", plugged, &pads);
+            assert!(button(&lichii, "dup").contains("hat:0"));
+            assert!(button(&lichii, "screenshot").starts_with("engine:sdl,button:11,"));
+        }
     }
 }

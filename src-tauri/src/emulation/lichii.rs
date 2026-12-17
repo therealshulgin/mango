@@ -516,6 +516,8 @@ pub fn apply_to_ini(
         s.docked_mode,
         s.vibration_enabled,
         s.motion_enabled,
+        // Built with SDL 3, as ares's SDL3.dll
+        false,
     );
 }
 
