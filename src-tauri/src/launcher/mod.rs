@@ -534,7 +534,30 @@ pub async fn launch_game_process(
             .await;
         }
 
-        // Optional BYO auto-push to shared save sync folder when the game closes cleanly
+        // Restore temporary per-session Switch settings and clean up staged DLSS 5 files
+        // under ENGINE_LOCK while clearing crash-recovery journals.
+        if let Some(snap) = restore_addons {
+            crate::emulation::restore_switch_session(snap).await;
+        }
+        if let Some(snap) = restore_dlss5 {
+            crate::enhancements::restore_dlss5_session(snap).await;
+        }
+        drop(_sync_engine_guard);
+
+        let _ = app_clone.emit(
+            "game-status",
+            GameStatusEvent {
+                game_id: gid,
+                running: false,
+                playtime_seconds: total_playtime,
+                last_played,
+                error: error.clone(),
+            },
+        );
+
+        // Then the saves to the shared folder, when the player asked for it: shown ended first, the game
+        // no longer looks on for the 20 s a NAS turned off takes to answer. It stays busy until they are
+        // sent, and Mango without its window leaves after them
         let sync_target = {
             let cfg = lock_recover(&state.config);
             cfg.save_sync_auto
@@ -553,27 +576,7 @@ pub async fn launch_game_process(
                 .await;
             }
         }
-        // Restore temporary per-session Switch settings and clean up staged DLSS 5 files
-        // under ENGINE_LOCK while clearing crash-recovery journals.
-        if let Some(snap) = restore_addons {
-            crate::emulation::restore_switch_session(snap).await;
-        }
-        if let Some(snap) = restore_dlss5 {
-            crate::enhancements::restore_dlss5_session(snap).await;
-        }
         drop(_sync_game_guard);
-        drop(_sync_engine_guard);
-
-        let _ = app_clone.emit(
-            "game-status",
-            GameStatusEvent {
-                game_id: gid,
-                running: false,
-                playtime_seconds: total_playtime,
-                last_played,
-                error: error.clone(),
-            },
-        );
 
         match error {
             Some(error) if crate::backstage::is_unseen() => crate::backstage::tell(&app_clone, error),
