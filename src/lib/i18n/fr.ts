@@ -1234,6 +1234,8 @@ export const fr = {
   "err.dlss5UnsupportedOs": "DLSS 5 pour émulateurs n'est disponible que sur Windows.",
   "err.dlss5Incomplete": "Pack DLSS 5 incomplet : éléments manquants à ajouter dans Paramètres > Graphismes.",
   "err.dlss5NoFilesFound": "Aucun fichier DLSS 5 reconnu (ReShade Add-on, Deep Fried Chicken, Feeder, LumeniteFX ou DLL NGX 64-bit).",
+  "err.dlss5ArchivePassword": "{name} est protégée par un mot de passe : l'extraire, puis importer le dossier.",
+  "err.dlss5RarNeeds7zip": "{name} est une archive .rar : l'extraire avec 7-Zip, puis importer le dossier.",
   "err.dlss5ReshadeNotAddon": "Ce fichier est la version standard de ReShade. Il faut la version « Add-on » (ReShade_Setup_…_Addon.exe).",
   "err.dlss5InvalidArchive": "Archive DLSS 5 illisible ou refusée : {detail}",
 } as const;

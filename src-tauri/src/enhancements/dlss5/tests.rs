@@ -1,3 +1,4 @@
+use super::index::*;
 use super::*;
 use zip::write::SimpleFileOptions;
 
@@ -314,10 +315,7 @@ fn rejects_incomplete_vault_and_honors_existing_vk_layer_path() {
 #[test]
 fn rposition_maps_nested_textures_under_parent_shaders_folder_cleanly() {
     let p = Path::new(r"C:\Games\Shaders\LumeniteFX\Textures\lut.png");
-    assert_eq!(
-        classify_rel_path(p),
-        Some(TargetSlot::Shader(PathBuf::from("shaders/Textures/lut.png")))
-    );
+    assert_eq!(shader_rel(p), Some(PathBuf::from("Textures/lut.png")));
 }
 
 #[test]
@@ -330,4 +328,284 @@ fn strips_windows_verbatim_prefixes_cleanly() {
         strip_windows_verbatim(Path::new(r"\\?\UNC\server\share\dlss5")),
         r"\\server\share\dlss5"
     );
+}
+
+/// A Deep Fried Chicken package as its release lays it out: the manifest with each file's print, its 64-bit and
+/// 32-bit halves, and its installer beside them.
+fn dfc_release(root: &Path, version: &str, altered: &str, left_out: &str) -> PathBuf {
+    let payload = root.join("DFC").join("payload");
+    let pe = fake_pe64();
+    let files: Vec<(&str, Vec<u8>)> = vec![
+        ("deep-fried-chicken.addon64", pe.clone()),
+        ("deep-fried-chicken.cfg", b"config_schema=13\nexperimental_fg2x_enabled=0\n".to_vec()),
+        ("deep-fried-chicken-nvngx.dll", pe.clone()),
+        ("deep-fried-chicken-present-support.dll", pe.clone()),
+        ("deep-fried-chicken-neural/dfc-neural-motion.onnx", b"onnx model".to_vec()),
+        ("deep-fried-chicken-neural/dfc-neural-helper64.exe", pe.clone()),
+        ("DeepFriedChicken/LUTs/identity_33.cube", b"LUT_3D_SIZE 33".to_vec()),
+        ("reshade-shaders/Shaders/DFC_NR.fx", b"// NR".to_vec()),
+        ("reshade-shaders/Shaders/DFC_OutputState.addonfx", b"// state".to_vec()),
+    ];
+    let mut listed = serde_json::Map::new();
+    for half in ["64-bit", "32-bit"] {
+        for (rel, data) in &files {
+            let path = payload.join(half).join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, data).unwrap();
+            let print = crate::emulation::engine::sha256_file(&path).unwrap().to_ascii_uppercase();
+            listed.insert(format!("{half}/{rel}"), serde_json::Value::String(print));
+        }
+    }
+    fs::write(payload.join("32-bit").join("deep-fried-chicken.addon32"), fake_pe32()).unwrap();
+    fs::write(payload.join("64-bit").join(altered), b"not what was released").unwrap();
+    let _ = fs::remove_file(payload.join("64-bit").join(left_out));
+    fs::write(root.join("DFC").join("DFC-Installer.exe"), fake_pe64()).unwrap();
+    let manifest = serde_json::json!({ "format": 1, "product": "Deep Fried Chicken", "version": version, "files": listed });
+    fs::write(payload.join("dfc-payload.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+    payload
+}
+
+/// Deep Fried Chicken 7 is taken by its own list of files: every 64-bit one, folders and all, each checked against
+/// its print. A file that is not as released, or not there, is said, never refused; its 32-bit half and its
+/// installer are its own, never taken for other add-ons.
+#[test]
+fn imports_dfc_by_its_own_list_of_files() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-dfc7-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src) = (root.join("vault"), root.join("rt"), root.join("brought"));
+    fs::create_dir_all(&rt).unwrap();
+    dfc_release(&src, "7.0.1", "deep-fried-chicken-present-support.dll", "DeepFriedChicken/LUTs/identity_33.cube");
+
+    let res = import_with(&src, &vault, &rt, None).unwrap();
+    let dfc = vault.join("dfc");
+    for rel in [
+        "deep-fried-chicken.addon64",
+        "deep-fried-chicken-nvngx.dll",
+        "deep-fried-chicken-neural/dfc-neural-motion.onnx",
+        "deep-fried-chicken-neural/dfc-neural-helper64.exe",
+        "reshade-shaders/Shaders/DFC_NR.fx",
+        "reshade-shaders/Shaders/DFC_OutputState.addonfx",
+        "dfc-payload.json",
+    ] {
+        assert!(dfc.join(rel).is_file(), "{rel}");
+    }
+    assert!(!dfc.join("deep-fried-chicken.addon32").exists(), "its 32-bit half stays out");
+    let index = read_index(&vault);
+    let kept = index.dfc.unwrap();
+    assert_eq!(kept.version.as_deref(), Some("7.0.1"));
+    assert!(kept.manifest);
+    assert_eq!(kept.altered, vec!["deep-fried-chicken-present-support.dll".to_string()]);
+    assert_eq!(kept.missing, vec!["DeepFriedChicken/LUTs/identity_33.cube".to_string()]);
+    assert!(index.addons.is_empty(), "no add-on taken from DFC's own folder: {:?}", index.addons);
+    assert!(res.status.dfc.present);
+    assert!(res.notes.is_empty());
+
+    // A later release brought again takes the place of the one before, whole
+    let src2 = root.join("brought2");
+    dfc_release(&src2, "7.1.0", "deep-fried-chicken.cfg", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
+    import_with(&src2, &vault, &rt, None).unwrap();
+    assert_eq!(read_index(&vault).dfc.unwrap().version.as_deref(), Some("7.1.0"));
+    assert!(!dfc.join("deep-fried-chicken-neural/dfc-neural-motion.onnx").exists(), "nothing left from the one before");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Any add-on is kept with what comes with it in its folder (its settings, its host, its Vulkan layer, its
+/// shaders), never refused. With DFC 7, which works alone, a feeder or a neural tool starts switched off; one
+/// brought again keeps its switch.
+#[test]
+fn addons_come_with_what_is_beside_them_and_dfc_7_switches_feeders_off() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-addons-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src) = (root.join("vault"), root.join("rt"), root.join("brought"));
+    fs::create_dir_all(&rt).unwrap();
+    fs::create_dir_all(&src).unwrap();
+    let pe = fake_pe64();
+    write_zip(
+        &src.join("DLSS5-Feeder-2.0.0.zip"),
+        &[
+            ("READ-ME-FIRST.txt", b"read me"),
+            ("dlss5-feed.addon64", &pe),
+            ("dlss5-feed-helper.addon64", &pe),
+            ("dlss5-feed.addon32", &fake_pe32()),
+            ("host64/dlss5-feed-host64.exe", &pe),
+            ("layer-x64/VkLayer_feed_vk.dll", &pe),
+            ("layer-x64/VkLayer_feed_vk.json", b"{}"),
+            ("reshade-shaders/Shaders/DLSS5_Feed.fx", b"// feed"),
+        ],
+    );
+    write_zip(&src.join("Dlss5 For Rtx 40.zip"), &[("renodx-dlss5.addon64", &pe)]);
+    write_zip(&src.join("my-own.zip"), &[("my-own.addon64", &pe), ("my-own.cfg", b"x=1\n")]);
+
+    // Before DFC 7: as they come, switched on
+    import_with(&src, &vault, &rt, None).unwrap();
+    let feeder = vault.join("addons").join("dlss5-feed");
+    for rel in ["dlss5-feed.addon64", "dlss5-feed-helper.addon64", "dlss5-feed.addon32", "host64/dlss5-feed-host64.exe", "layer-x64/VkLayer_feed_vk.dll", "reshade-shaders/Shaders/DLSS5_Feed.fx"] {
+        assert!(feeder.join(rel).is_file(), "{rel}");
+    }
+    assert!(!feeder.join("READ-ME-FIRST.txt").exists(), "what is not the add-on's stays out");
+    assert!(vault.join("addons/renodx-dlss5/renodx-dlss5.addon64").is_file());
+    assert!(vault.join("addons/my-own/my-own.cfg").is_file());
+    let by_id = |id: &str| read_index(&vault).addons.into_iter().find(|a| a.id == id).unwrap();
+    assert_eq!((by_id("dlss5-feed").kind.as_str(), by_id("dlss5-feed").bits, by_id("dlss5-feed").enabled), ("feeder", 64, true));
+    assert_eq!((by_id("renodx-dlss5").kind.as_str(), by_id("renodx-dlss5").enabled), ("neural", true));
+    // The Feeder is where the vault looks for it
+    assert!(feeder_dir(&vault).join(FEEDER_ADDON).is_file());
+
+    // DFC 7 comes: the feeder and the neural tool are switched off, the other add-on stays on
+    let src2 = root.join("dfc");
+    dfc_release(&src2, "7.0.1", "deep-fried-chicken.cfg", "x");
+    import_with(&src2, &vault, &rt, None).unwrap();
+    assert!(!by_id("dlss5-feed").enabled && !by_id("renodx-dlss5").enabled && by_id("my-own").enabled);
+    // Brought again, it keeps the switch it has
+    import_with(&src.join("Dlss5 For Rtx 40.zip"), &vault, &rt, None).unwrap();
+    assert!(!by_id("renodx-dlss5").enabled);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Every NVIDIA DLL brought is kept: the last one is the one a game gets, the one before stays beside it.
+#[test]
+fn every_nvidia_dll_brought_is_kept_and_the_last_one_is_given() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-ngx-{}", uuid::Uuid::new_v4()));
+    let (vault, rt) = (root.join("vault"), root.join("rt"));
+    fs::create_dir_all(root.join("a")).unwrap();
+    fs::create_dir_all(root.join("b")).unwrap();
+    fs::create_dir_all(&rt).unwrap();
+    let (mut first, mut second) = (fake_pe64(), fake_pe64());
+    first.extend_from_slice(b"NVIDIA's own");
+    second.extend_from_slice(b"for RTX 20, 30 and 40");
+    fs::write(root.join("a").join("nvngx_dlssnr.dll"), &first).unwrap();
+    fs::write(root.join("b").join("NVNGX_DLSSNR.DLL"), &second).unwrap();
+
+    import_with(&root.join("a").join("nvngx_dlssnr.dll"), &vault, &rt, None).unwrap();
+    import_with(&root.join("b"), &vault, &rt, None).unwrap();
+    assert_eq!(fs::read(vault.join("ngx").join("nvngx_dlssnr.dll")).unwrap(), second);
+    let kept: Vec<NgxKept> = read_index(&vault).ngx.into_iter().filter(|n| n.name == "nvngx_dlssnr.dll").collect();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(kept.iter().filter(|n| n.active).count(), 1);
+    for n in &kept {
+        assert!(vault.join(&n.file).is_file(), "{}", n.file);
+        assert_eq!(n.nvidia_signed, Some(false));
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn write_7z(path: &Path, files: &[(&str, &[u8])]) {
+    let mut archive = sevenz_rust2::ArchiveWriter::create(path).unwrap();
+    for (name, data) in files {
+        archive.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(*data)).unwrap();
+    }
+    archive.finish().unwrap();
+}
+
+/// A `.7z` is taken in like a `.zip`; what cannot be opened is said: an archive under a password (unless what it
+/// holds came another way), a `.rar` without 7-Zip on the PC, ReShade without its add-on support.
+#[test]
+fn a_7z_is_taken_in_and_what_cannot_be_opened_is_said() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-7z-{}", uuid::Uuid::new_v4()));
+    let (vault, rt) = (root.join("vault"), root.join("rt"));
+    fs::create_dir_all(&rt).unwrap();
+    fs::create_dir_all(&root).unwrap();
+    write_7z(&root.join("pack.7z"), &[("Pack/Shaders/kernel.fx", b"// kernel"), ("Pack/nvngx_dlss.dll", &fake_pe64())]);
+    let res = import_with(&root.join("pack.7z"), &vault, &rt, None).unwrap();
+    assert!(vault.join("shaders/Shaders/kernel.fx").is_file());
+    assert!(res.status.ngx_dlss.present);
+
+    // A .rar without 7-Zip
+    fs::write(root.join("mod.rar"), b"Rar!\x1a\x07\x01\x00").unwrap();
+    assert_eq!(import_with(&root.join("mod.rar"), &vault, &rt, None).unwrap_err(), "DLSS5_RAR_NEEDS_7ZIP|mod.rar");
+
+    // What the player is told
+    let sealed = Unopened { sealed: vec!["Deep-Fried-Chicken-v7.0.1.7z".into(), "other.7z".into()], ..Default::default() };
+    assert_eq!(notes_of(&sealed, true), vec!["DLSS5_ARCHIVE_PASSWORD|other.7z".to_string()], "DFC came out of its own copy");
+    assert_eq!(notes_of(&sealed, false).len(), 2);
+    assert_eq!(nothing_taken(&sealed), "DLSS5_ARCHIVE_PASSWORD|Deep-Fried-Chicken-v7.0.1.7z");
+    assert_eq!(nothing_taken(&Unopened { plain_reshade: true, ..Default::default() }), "DLSS5_RESHADE_NOT_ADDON");
+    assert_eq!(nothing_taken(&Unopened::default()), "DLSS5_NO_FILES_FOUND");
+    assert!(is_sealed(&sevenz_rust2::Error::PasswordRequired));
+    assert!(is_sealed(&sevenz_rust2::Error::UnsupportedCompressionMethod("AES256SHA256".into())));
+    assert!(!is_sealed(&sevenz_rust2::Error::UnsupportedCompressionMethod("PPMD".into())));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A vault an earlier Mango made is set out again once: the Feeder among the add-ons, with its settings, each NVIDIA
+/// DLL with its kept copy, and the index written. Emptying the vault keeps the player's settings.
+#[test]
+fn an_old_vault_is_set_out_again_once_and_emptying_it_keeps_the_settings() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-old-{}", uuid::Uuid::new_v4()));
+    let (vault, rt) = (root.join("vault"), root.join("rt"));
+    fs::create_dir_all(&rt).unwrap();
+    seed_complete_vault(&vault);
+    fs::write(vault.join("feeder").join(FEEDER_CFG), b"preset=0\n").unwrap();
+    fs::create_dir_all(vault.join("profiles/eden")).unwrap();
+    fs::write(vault.join("profiles/eden/ReShade.ini"), b"[GENERAL]\n").unwrap();
+
+    let status = inspect_status_in(&vault, &rt);
+    assert!(status.feeder.present, "found where it moved");
+    assert!(!vault.join("feeder").exists());
+    assert!(vault.join("addons/dlss5-feed/dlss5-feed.cfg").is_file(), "with its settings");
+    let index = read_index(&vault);
+    assert_eq!(index.format, 2);
+    assert_eq!(index.addons.len(), 1);
+    assert!(index.addons[0].enabled, "beside a DFC from before 7");
+    assert_eq!(index.ngx.len(), 2);
+    assert!(index.ngx.iter().all(|n| n.active && n.nvidia_signed.is_none() && vault.join(&n.file).is_file()));
+    assert!(!index.dfc.as_ref().unwrap().manifest);
+    // Once: read again, nothing moves
+    assert_eq!(settled_index(&vault), index);
+
+    clear_vault_in(&vault, &rt).unwrap();
+    for gone in ["addons", "dfc", "ngx", "reshade", "shaders"] {
+        assert!(!vault.join(gone).exists(), "{gone}");
+    }
+    assert!(vault.join("profiles/eden/ReShade.ini").is_file());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// The player's own DLSS 5 files, as they keep them (`MANGO_DLSS5_FILES`, a folder): taken into a vault of its own,
+/// never run. Their 7-Zip opens the `.rar` archives.
+///   MANGO_DLSS5_FILES=<folder> cargo test --lib -- --ignored --nocapture live_dlss5
+#[test]
+#[ignore]
+fn live_dlss5_the_players_own_files() {
+    let Some(folder) = std::env::var_os("MANGO_DLSS5_FILES").map(PathBuf::from) else {
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("mango-dlss5-live-{}", uuid::Uuid::new_v4()));
+    let (vault, rt) = (root.join("vault"), root.join("rt"));
+    fs::create_dir_all(&rt).unwrap();
+    let started = std::time::Instant::now();
+    let res = import_from_path_into(&folder, &vault, &rt).unwrap();
+    println!("import: {:.1} s, {} files named, notes {:?}", started.elapsed().as_secs_f64(), res.imported_files.len(), res.notes);
+    let index = read_index(&vault);
+    let dfc = index.dfc.clone().unwrap();
+    println!("DFC {:?}: {} files, manifest {}, altered {:?}, missing {:?}", dfc.version, dfc.files, dfc.manifest, dfc.altered, dfc.missing);
+    println!("ReShade {:?}", index.reshade.as_ref().and_then(|r| r.version.clone()));
+    for n in &index.ngx {
+        println!("NGX {} {:?} signed {:?} active {} ({})", n.name, n.version, n.nvidia_signed, n.active, &n.sha256[..12]);
+    }
+    for a in &index.addons {
+        println!("add-on {} ({}, {} bits) on {}: {:?}", a.id, a.kind, a.bits, a.enabled, a.files);
+    }
+    assert!(dfc.manifest && dfc.altered.is_empty() && dfc.missing.is_empty(), "{dfc:?}");
+    assert!(index.reshade.is_some());
+    assert!(res.notes.is_empty(), "the sealed DFC beside its own copy says nothing: {:?}", res.notes);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// ReShade's installer is signed: its signature comes after its zip, which the strict count refuses. Its DLL is
+/// taken all the same; the count stays bounded.
+#[test]
+fn a_signed_reshade_installer_gives_its_dll() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-signed-{}", uuid::Uuid::new_v4()));
+    let (vault, rt) = (root.join("vault"), root.join("rt"));
+    fs::create_dir_all(&rt).unwrap();
+    let setup = root.join("ReShade_Setup_6.8.0_Addon (2).exe");
+    write_sfx_exe(&setup, &[("ReShade32.dll", &fake_pe32()), ("ReShade64.dll", &fake_pe64()), ("ReShade64.json", b"{}")]);
+    let mut signed = fs::read(&setup).unwrap();
+    signed.extend_from_slice(&[0x30u8; 7965]);
+    fs::write(&setup, &signed).unwrap();
+    let res = import_with(&setup, &vault, &rt, None).unwrap();
+    assert_eq!(res.imported_files, vec!["ReShade64.dll".to_string()]);
+    assert!(res.status.reshade.present);
+    let mut file = fs::File::open(&setup).unwrap();
+    assert_eq!(count_before_signature(&mut file).unwrap(), 3);
+    let _ = fs::remove_dir_all(&root);
 }

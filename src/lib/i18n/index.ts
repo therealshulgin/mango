@@ -204,6 +204,8 @@ export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]
   DLSS5_NO_FILES_FOUND: ["err.dlss5NoFilesFound"],
   DLSS5_RESHADE_NOT_ADDON: ["err.dlss5ReshadeNotAddon"],
   DLSS5_INVALID_ARCHIVE: ["err.dlss5InvalidArchive", "detail"],
+  DLSS5_ARCHIVE_PASSWORD: ["err.dlss5ArchivePassword", "name"],
+  DLSS5_RAR_NEEDS_7ZIP: ["err.dlss5RarNeeds7zip", "name"],
   INI_REFUSED: ["err.iniRefused", "path"],
   INI_LINE_BREAK: ["err.iniLineBreak"],
   INI_KEY_INVALID: ["err.iniKeyInvalid", "key"],

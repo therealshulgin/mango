@@ -554,6 +554,8 @@ export interface Dlss5Status {
 
 export interface Dlss5ImportResult {
   imported_files: string[];
+  /** What could not be opened: an archive under a password, a .rar without 7-Zip. */
+  notes?: string[];
   status: Dlss5Status;
 }
 

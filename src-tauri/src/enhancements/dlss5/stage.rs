@@ -158,7 +158,7 @@ pub(crate) fn stage_for_launch_in(
         let mut binaries: Vec<(PathBuf, String)> = vec![
             (vault.join("dfc").join(DFC_ADDON), DFC_ADDON.to_string()),
             (vault.join("dfc").join(DFC_NVNGX), DFC_NVNGX.to_string()),
-            (vault.join("feeder").join(FEEDER_ADDON), FEEDER_ADDON.to_string()),
+            (feeder_dir(vault).join(FEEDER_ADDON), FEEDER_ADDON.to_string()),
         ];
         for ngx_name in [NGX_DLSS, NGX_DLSSNR, NGX_DLSSD, NGX_DLSSG] {
             if let Some(p) = resolve_ngx_path(vault, rt_dir, ngx_name) {
@@ -221,7 +221,7 @@ pub(crate) fn stage_for_launch_in(
         let feeder_cfg_dst = exe_dir.join(FEEDER_CFG);
         if !feeder_cfg_dst.exists() {
             let saved_fcfg = profile_dir.join(FEEDER_CFG);
-            let vault_fcfg = vault.join("feeder").join(FEEDER_CFG);
+            let vault_fcfg = feeder_dir(vault).join(FEEDER_CFG);
             if saved_fcfg.is_file() {
                 copy_file_atomic(&saved_fcfg, &feeder_cfg_dst)?;
                 manifest.staged_files.push(FEEDER_CFG.to_string());

@@ -41,7 +41,7 @@ pub(super) fn inspect_shader_pack(shaders_root: &Path) -> (usize, bool) {
 }
 
 pub(super) fn vault_has_own_files(vault: &Path) -> bool {
-    for sub in ["reshade", "dfc", "feeder", "shaders", "ngx"] {
+    for sub in ["reshade", "dfc", "feeder", "shaders", "ngx", "addons"] {
         let dir = vault.join(sub);
         if !dir.is_dir() {
             continue;
@@ -80,7 +80,7 @@ pub(crate) fn missing_components_in(vault: &Path, rt_dir: &Path) -> Vec<String> 
     {
         missing.push("dfc".to_string());
     }
-    let feeder_path = vault.join("feeder").join(FEEDER_ADDON);
+    let feeder_path = feeder_dir(vault).join(FEEDER_ADDON);
     if !(feeder_path.is_file() && is_valid_pe64_file(&feeder_path)) {
         missing.push("feeder".to_string());
     }
@@ -99,6 +99,8 @@ pub(crate) fn missing_components_in(vault: &Path, rt_dir: &Path) -> Vec<String> 
 
 /// Inspects the DLSS 5 vault at `vault` (with optional `rt_dir` fallback for `nvngx_dlss*.dll`).
 pub fn inspect_status_in(vault: &Path, rt_dir: &Path) -> Dlss5Status {
+    // A vault an earlier Mango made is set out again once
+    let _ = super::index::settled_index(vault);
     let reshade_path = vault.join("reshade").join(RESHADE_DLL);
     let reshade_ok = reshade_path.is_file() && is_valid_pe64_file(&reshade_path);
     let reshade = Dlss5ComponentStatus {
@@ -123,7 +125,7 @@ pub fn inspect_status_in(vault: &Path, rt_dir: &Path) -> Dlss5Status {
         file_count: dfc_count,
     };
 
-    let feeder_path = vault.join("feeder").join(FEEDER_ADDON);
+    let feeder_path = feeder_dir(vault).join(FEEDER_ADDON);
     let feeder_ok = feeder_path.is_file() && is_valid_pe64_file(&feeder_path);
     let feeder = Dlss5ComponentStatus {
         present: feeder_ok,

@@ -916,5 +916,8 @@ pub struct Dlss5Status {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Dlss5ImportResult {
     pub imported_files: Vec<String>,
+    /// What could not be opened, as codes the window says (an archive under a password, a `.rar` without 7-Zip)
+    #[serde(default)]
+    pub notes: Vec<String>,
     pub status: Dlss5Status,
 }

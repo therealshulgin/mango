@@ -21,6 +21,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
+mod index;
 mod status;
 mod import;
 mod stage;
@@ -39,9 +40,12 @@ use self::stage::*;
 #[allow(unused_imports)]
 use self::cleanup::*;
 
-const MAX_ZIP_ENTRIES: usize = 4096;
-const MAX_SINGLE_FILE_BYTES: u64 = 192 * 1024 * 1024;
-const MAX_TOTAL_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
+/// Files an import looks at, in all its folders and archives
+const MAX_ZIP_ENTRIES: usize = 20_000;
+/// One file: NVIDIA's neural rendering DLL alone is 158 MB
+const MAX_SINGLE_FILE_BYTES: u64 = 256 * 1024 * 1024;
+/// What an import takes out of its archives, all together
+const MAX_TOTAL_EXTRACT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_CFG_BYTES: u64 = 1024 * 1024;
 const MAX_WALK_DEPTH: usize = 8;
 
@@ -79,8 +83,19 @@ TextureSearchPaths=.\\reshade-shaders\\Textures\\**\r\n\
 PresetPath=.\\ReShadePreset.ini\r\n";
 
 const SHADER_ALLOWED_EXTS: &[&str] = &[
-    "fx", "fxh", "png", "jpg", "jpeg", "dds", "bmp", "tga", "lut",
+    "fx", "fxh", "addonfx", "png", "jpg", "jpeg", "dds", "bmp", "tga", "lut", "cube",
 ];
+
+/// Where the Feeder is kept: among the add-ons the player brought, or where an earlier Mango put it, until the
+/// vault is set out again.
+fn feeder_dir(vault: &Path) -> PathBuf {
+    let among_addons = vault.join("addons").join(self::index::FEEDER_ID);
+    if among_addons.join(FEEDER_ADDON).is_file() || !vault.join("feeder").join(FEEDER_ADDON).is_file() {
+        among_addons
+    } else {
+        vault.join("feeder")
+    }
+}
 
 /// Crash-safe session record persisted before staging DLSS 5 into an emulator folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,13 +114,6 @@ struct StagedManifest {
     /// so if ReShade/Feeder creates them during the session Mango saves & cleans them too.
     #[serde(default)]
     session_created_profiles: Vec<String>,
-}
-
-struct TempPathGuard(PathBuf);
-impl Drop for TempPathGuard {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
 }
 
 struct TempDirGuard(PathBuf);
