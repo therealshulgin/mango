@@ -25,6 +25,8 @@ pub enum NonIniTarget {
     PdIni(std::path::PathBuf),
     /// sm64coopdx's `sm64config.txt`, `key value` a line: `fullscreen true`
     Sm64Config(std::path::PathBuf),
+    /// DKR-R's `dkr-port-settings.ini` in its data folder: `window_mode=1` (0, a window)
+    DkrSettings(std::path::PathBuf),
 }
 
 /// The settings file of a port or recomp known by its program, which it reads at its start. Harbour
@@ -60,6 +62,16 @@ fn own_settings_file(game: &GameEntry, exe_dir: &Path) -> Option<NonIniTarget> {
         }?;
         let data = base.join("sm64coopdx");
         return data.is_dir().then(|| NonIniTarget::Sm64Config(data.join("sm64config.txt")));
+    }
+    let dkr = |repo: &str| repo.to_ascii_lowercase().contains("dkr-r");
+    if program == "dkr-r.exe" || game.repo.as_deref().is_some_and(dkr) {
+        let base = if cfg!(windows) {
+            std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+        } else {
+            dirs::data_dir()
+        }?;
+        let settings = base.join("DKRPort").join("dkr-port-settings.ini");
+        return settings.is_file().then_some(NonIniTarget::DkrSettings(settings));
     }
     None
 }
@@ -335,6 +347,14 @@ pub fn compute_non_ini_overrides(
                     _ => "exclusive",
                 };
                 out.insert("display/window_mode".into(), mode.into());
+            }
+        }
+        NonIniTarget::DkrSettings(_) => {
+            if is_active(&cfg.display_mode) {
+                out.insert(
+                    "window_mode".into(),
+                    if cfg.display_mode == "windowed" { "0" } else { "1" }.into(),
+                );
             }
         }
         NonIniTarget::PdIni(_) => {

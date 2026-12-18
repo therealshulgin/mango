@@ -266,6 +266,14 @@ fn own_settings_files_get_the_display_mode_and_keep_the_rest() {
         assert_eq!(std::fs::read_to_string(las.join("larecomp.ini")).unwrap().trim(), "fullscreen = 0");
     }
 
+    // DKR-R: window_mode=1 in its settings, as it writes them (its real folder is never written here)
+    let dkr = folder("dkr");
+    let settings = dkr.join("dkr-port-settings.ini");
+    std::fs::write(&settings, "language=fr\nwindow_mode=0\ndisplay_aspect=1\n").unwrap();
+    let ov = compute_non_ini_overrides(&NonIniTarget::DkrSettings(settings.clone()), &mode("borderless"));
+    patch_plain_kv_file(&settings, &ov, '=', "=").unwrap();
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), "language=fr\nwindow_mode=1\ndisplay_aspect=1\n");
+
     // sm64coopdx: fullscreen true, one space between, other lines kept (its real folder is never written here)
     let sm64 = folder("sm64");
     let config = sm64.join("sm64config.txt");

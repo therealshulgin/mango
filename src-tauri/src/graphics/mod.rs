@@ -181,7 +181,7 @@ pub fn apply_to_game(game: &GameEntry, cfg: &GlobalGraphicsConfig) -> Result<boo
             let map: HashMap<String, String> = overrides.into_iter().collect();
             ini_editor::write_ini_updates(&path, &map)?;
         }
-        NonIniTarget::DkcCfg(path) | NonIniTarget::WiiuIni(path) | NonIniTarget::PdIni(path) => {
+        NonIniTarget::DkcCfg(path) | NonIniTarget::WiiuIni(path) | NonIniTarget::PdIni(path) | NonIniTarget::DkrSettings(path) => {
             patch_plain_kv_file(&path, &overrides, '=', "=")?;
         }
         NonIniTarget::MeleeCfg(path) | NonIniTarget::Sm64Config(path) => {
