@@ -162,7 +162,7 @@ fn imports_full_pack_folder_with_runtimes_fallback_and_blocks_zip_slip() {
     );
     fs::write(src.join("nvngx_dlssnr.dll"), &pe).unwrap();
 
-    let res = import_from_path_into(&src, &vault, &rt).unwrap();
+    let res = import_with(&src, &vault, &rt, None, &["NVIDIA GeForce RTX 4090".to_string()]).unwrap();
     assert!(res.status.reshade.present);
     assert!(res.status.dfc.present);
     assert_eq!(res.status.dfc.file_count, 3);
@@ -199,6 +199,7 @@ fn stages_preserves_presets_handles_concurrent_engines_and_blocks_manifest_trave
         stage_for_launch_in(&vault, &rt, "eden", &eden_dir, &journal).unwrap();
     let (_env_dolphin, restore_dolphin) =
         stage_for_launch_in(&vault, &rt, "dolphin", &dolphin_dir, &journal).unwrap();
+    assert!(eden_dir.join("dlss5-feed.addon64").is_file(), "a Deep Fried Chicken from before 7.0 gets its feeder");
 
     // Layer JSON uses Mango's isolated layer name & spec 1.1.0
     assert!(env_eden
@@ -375,7 +376,7 @@ fn imports_dfc_by_its_own_list_of_files() {
     fs::create_dir_all(&rt).unwrap();
     dfc_release(&src, "7.0.1", "deep-fried-chicken-present-support.dll", "DeepFriedChicken/LUTs/identity_33.cube");
 
-    let res = import_with(&src, &vault, &rt, None).unwrap();
+    let res = import_with(&src, &vault, &rt, None, &[]).unwrap();
     let dfc = vault.join("dfc");
     for rel in [
         "deep-fried-chicken.addon64",
@@ -402,7 +403,7 @@ fn imports_dfc_by_its_own_list_of_files() {
     // A later release brought again takes the place of the one before, whole
     let src2 = root.join("brought2");
     dfc_release(&src2, "7.1.0", "deep-fried-chicken.cfg", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
-    import_with(&src2, &vault, &rt, None).unwrap();
+    import_with(&src2, &vault, &rt, None, &[]).unwrap();
     assert_eq!(read_index(&vault).dfc.unwrap().version.as_deref(), Some("7.1.0"));
     assert!(!dfc.join("deep-fried-chicken-neural/dfc-neural-motion.onnx").exists(), "nothing left from the one before");
     let _ = fs::remove_dir_all(&root);
@@ -435,7 +436,7 @@ fn addons_come_with_what_is_beside_them_and_dfc_7_switches_feeders_off() {
     write_zip(&src.join("my-own.zip"), &[("my-own.addon64", &pe), ("my-own.cfg", b"x=1\n")]);
 
     // Before DFC 7: as they come, switched on
-    import_with(&src, &vault, &rt, None).unwrap();
+    import_with(&src, &vault, &rt, None, &[]).unwrap();
     let feeder = vault.join("addons").join("dlss5-feed");
     for rel in ["dlss5-feed.addon64", "dlss5-feed-helper.addon64", "dlss5-feed.addon32", "host64/dlss5-feed-host64.exe", "layer-x64/VkLayer_feed_vk.dll", "reshade-shaders/Shaders/DLSS5_Feed.fx"] {
         assert!(feeder.join(rel).is_file(), "{rel}");
@@ -452,10 +453,10 @@ fn addons_come_with_what_is_beside_them_and_dfc_7_switches_feeders_off() {
     // DFC 7 comes: the feeder and the neural tool are switched off, the other add-on stays on
     let src2 = root.join("dfc");
     dfc_release(&src2, "7.0.1", "deep-fried-chicken.cfg", "x");
-    import_with(&src2, &vault, &rt, None).unwrap();
+    import_with(&src2, &vault, &rt, None, &[]).unwrap();
     assert!(!by_id("dlss5-feed").enabled && !by_id("renodx-dlss5").enabled && by_id("my-own").enabled);
     // Brought again, it keeps the switch it has
-    import_with(&src.join("Dlss5 For Rtx 40.zip"), &vault, &rt, None).unwrap();
+    import_with(&src.join("Dlss5 For Rtx 40.zip"), &vault, &rt, None, &[]).unwrap();
     assert!(!by_id("renodx-dlss5").enabled);
     let _ = fs::remove_dir_all(&root);
 }
@@ -474,8 +475,8 @@ fn every_nvidia_dll_brought_is_kept_and_the_last_one_is_given() {
     fs::write(root.join("a").join("nvngx_dlssnr.dll"), &first).unwrap();
     fs::write(root.join("b").join("NVNGX_DLSSNR.DLL"), &second).unwrap();
 
-    import_with(&root.join("a").join("nvngx_dlssnr.dll"), &vault, &rt, None).unwrap();
-    import_with(&root.join("b"), &vault, &rt, None).unwrap();
+    import_with(&root.join("a").join("nvngx_dlssnr.dll"), &vault, &rt, None, &[]).unwrap();
+    import_with(&root.join("b"), &vault, &rt, None, &[]).unwrap();
     assert_eq!(fs::read(vault.join("ngx").join("nvngx_dlssnr.dll")).unwrap(), second);
     let kept: Vec<NgxKept> = read_index(&vault).ngx.into_iter().filter(|n| n.name == "nvngx_dlssnr.dll").collect();
     assert_eq!(kept.len(), 2);
@@ -504,13 +505,13 @@ fn a_7z_is_taken_in_and_what_cannot_be_opened_is_said() {
     fs::create_dir_all(&rt).unwrap();
     fs::create_dir_all(&root).unwrap();
     write_7z(&root.join("pack.7z"), &[("Pack/Shaders/kernel.fx", b"// kernel"), ("Pack/nvngx_dlss.dll", &fake_pe64())]);
-    let res = import_with(&root.join("pack.7z"), &vault, &rt, None).unwrap();
+    let res = import_with(&root.join("pack.7z"), &vault, &rt, None, &[]).unwrap();
     assert!(vault.join("shaders/Shaders/kernel.fx").is_file());
     assert!(res.status.ngx_dlss.present);
 
     // A .rar without 7-Zip
     fs::write(root.join("mod.rar"), b"Rar!\x1a\x07\x01\x00").unwrap();
-    assert_eq!(import_with(&root.join("mod.rar"), &vault, &rt, None).unwrap_err(), "DLSS5_RAR_NEEDS_7ZIP|mod.rar");
+    assert_eq!(import_with(&root.join("mod.rar"), &vault, &rt, None, &[]).unwrap_err(), "DLSS5_RAR_NEEDS_7ZIP|mod.rar");
 
     // What the player is told
     let sealed = Unopened { sealed: vec!["Deep-Fried-Chicken-v7.0.1.7z".into(), "other.7z".into()], ..Default::default() };
@@ -537,8 +538,11 @@ fn an_old_vault_is_set_out_again_once_and_emptying_it_keeps_the_settings() {
     fs::create_dir_all(vault.join("profiles/eden")).unwrap();
     fs::write(vault.join("profiles/eden/ReShade.ini"), b"[GENERAL]\n").unwrap();
 
-    let status = inspect_status_in(&vault, &rt);
+    let set_out = settled_index(&vault);
+    assert!(set_out.ngx.iter().all(|n| n.nvidia_signed.is_none()), "no signature asked of Windows to set it out");
+    let status = inspect_status_with(&vault, &rt, &[]);
     assert!(status.feeder.present, "found where it moved");
+    assert!(status.feeder_needed, "beside a DFC from before 7");
     assert!(!vault.join("feeder").exists());
     assert!(vault.join("addons/dlss5-feed/dlss5-feed.cfg").is_file(), "with its settings");
     let index = read_index(&vault);
@@ -546,7 +550,7 @@ fn an_old_vault_is_set_out_again_once_and_emptying_it_keeps_the_settings() {
     assert_eq!(index.addons.len(), 1);
     assert!(index.addons[0].enabled, "beside a DFC from before 7");
     assert_eq!(index.ngx.len(), 2);
-    assert!(index.ngx.iter().all(|n| n.active && n.nvidia_signed.is_none() && vault.join(&n.file).is_file()));
+    assert!(index.ngx.iter().all(|n| n.active && n.nvidia_signed == cfg!(windows).then_some(false) && vault.join(&n.file).is_file()), "asked of Windows once, by the status");
     assert!(!index.dfc.as_ref().unwrap().manifest);
     // Once: read again, nothing moves
     assert_eq!(settled_index(&vault), index);
@@ -584,6 +588,21 @@ fn live_dlss5_the_players_own_files() {
     for a in &index.addons {
         println!("add-on {} ({}, {} bits) on {}: {:?}", a.id, a.kind, a.bits, a.enabled, a.files);
     }
+    let status = &res.status;
+    println!(
+        "card {:?} (RTX 50: {}): nvngx_dlssnr {:?} signed {:?}, fits {}, known to DFC {}; missing {:?}, ready {}",
+        status.gpu,
+        status.gpu_rtx50,
+        status.ngx_dlssnr.version,
+        status.ngx_dlssnr.nvidia_signed,
+        status.dlssnr_fits,
+        status.dlssnr_known,
+        status.missing_components,
+        status.ready
+    );
+    if status.gpu.is_some() {
+        assert!(status.dlssnr_fits, "the DLL given fits this card");
+    }
     assert!(dfc.manifest && dfc.altered.is_empty() && dfc.missing.is_empty(), "{dfc:?}");
     assert!(index.reshade.is_some());
     assert!(res.notes.is_empty(), "the sealed DFC beside its own copy says nothing: {:?}", res.notes);
@@ -602,10 +621,230 @@ fn a_signed_reshade_installer_gives_its_dll() {
     let mut signed = fs::read(&setup).unwrap();
     signed.extend_from_slice(&[0x30u8; 7965]);
     fs::write(&setup, &signed).unwrap();
-    let res = import_with(&setup, &vault, &rt, None).unwrap();
+    let res = import_with(&setup, &vault, &rt, None, &[]).unwrap();
     assert_eq!(res.imported_files, vec!["ReShade64.dll".to_string()]);
     assert!(res.status.reshade.present);
     let mut file = fs::File::open(&setup).unwrap();
     assert_eq!(count_before_signature(&mut file).unwrap(), 3);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A 64-bit DLL whose resources give `version`, as Windows reads a file's version.
+fn pe64_versioned(version: [u16; 4]) -> Vec<u8> {
+    let mut buf = vec![0u8; 0x100 + 96];
+    buf[0..2].copy_from_slice(b"MZ");
+    buf[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    buf[0x80..0x84].copy_from_slice(b"PE\0\0");
+    buf[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
+    buf[0x86..0x88].copy_from_slice(&1u16.to_le_bytes()); // one section, no optional header
+    let section = 0x98;
+    buf[section..section + 5].copy_from_slice(b".rsrc");
+    buf[section + 16..section + 20].copy_from_slice(&96u32.to_le_bytes());
+    buf[section + 20..section + 24].copy_from_slice(&0x100u32.to_le_bytes());
+    let key: Vec<u8> = "VS_VERSION_INFO\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    buf[0x100..0x120].copy_from_slice(&key);
+    buf[0x120..0x124].copy_from_slice(&[0xBD, 0x04, 0xEF, 0xFE]);
+    buf[0x124..0x128].copy_from_slice(&[0x00, 0x00, 0x01, 0x00]);
+    let [major, minor, build, rev] = version.map(u32::from);
+    buf[0x128..0x12C].copy_from_slice(&((major << 16) | minor).to_le_bytes());
+    buf[0x12C..0x130].copy_from_slice(&((build << 16) | rev).to_le_bytes());
+    buf
+}
+
+/// The cards as Windows names them: an RTX 50 by its number or by Blackwell, a workstation RTX numbered like one
+/// never taken for it, a Radeon beside an RTX never chosen.
+#[test]
+fn graphics_cards_are_told_apart_by_their_names() {
+    for (name, class) in [
+        ("NVIDIA GeForce RTX 5090", Rtx::Fifty),
+        ("NVIDIA GeForce RTX 5070 Ti Laptop GPU", Rtx::Fifty),
+        ("NVIDIA GeForce RTX 5060", Rtx::Fifty),
+        ("NVIDIA RTX PRO 6000 Blackwell Workstation Edition", Rtx::Fifty),
+        ("NVIDIA GeForce RTX 4090", Rtx::Older),
+        ("NVIDIA GeForce RTX 3080 Laptop GPU", Rtx::Older),
+        ("NVIDIA GeForce RTX 2060 SUPER", Rtx::Older),
+        ("NVIDIA RTX 5000 Ada Generation", Rtx::Older),
+        ("Quadro RTX 5000", Rtx::Older),
+        ("NVIDIA RTX A6000", Rtx::Older),
+        ("NVIDIA TITAN RTX", Rtx::Older),
+        ("NVIDIA GeForce GTX 1080 Ti", Rtx::None),
+        ("AMD Radeon RX 7900 XTX", Rtx::None),
+        ("AMD Radeon(TM) Graphics", Rtx::None),
+        ("Microsoft Basic Render Driver", Rtx::None),
+    ] {
+        assert_eq!(rtx_class(name), class, "{name}");
+    }
+    let cards = ["AMD Radeon(TM) Graphics".to_string(), "NVIDIA GeForce RTX 4090".to_string()];
+    assert_eq!(best_rtx(&cards), (Rtx::Older, Some("NVIDIA GeForce RTX 4090".to_string())));
+    assert_eq!(best_rtx(&cards[..1]), (Rtx::None, None));
+}
+
+/// NVIDIA's own neural rendering DLL runs on an RTX 50 alone: there it comes first, on an older RTX only a modified
+/// one is given. Then a version Deep Fried Chicken works with, then the latest, then the last one brought.
+#[test]
+fn the_neural_rendering_dll_is_chosen_for_the_card() {
+    let kept = |file: &str, version: &str, signed: Option<bool>| NgxKept {
+        name: "nvngx_dlssnr.dll".into(),
+        file: file.into(),
+        version: Some(version.into()),
+        sha256: file.into(),
+        nvidia_signed: signed,
+        active: false,
+    };
+    let chosen = |all: &[NgxKept], rtx| chosen_dlssnr(all, rtx).map(|n| n.file.clone());
+    let nvidia = kept("nvidia", "310.8.0.0", Some(true));
+    let modified = kept("modified", "310.8.0.0", Some(false));
+    let not_asked = kept("not-asked", "310.9.16.0", None);
+    let upscaler = NgxKept { name: "nvngx_dlss.dll".into(), ..kept("upscaler", "310.9.16.0", Some(false)) };
+
+    assert_eq!(chosen(&[nvidia.clone(), modified.clone()], Rtx::Older).as_deref(), Some("modified"));
+    assert_eq!(chosen(&[nvidia.clone(), not_asked.clone(), upscaler.clone()], Rtx::Older), None);
+    assert_eq!(chosen(&[modified.clone(), nvidia.clone()], Rtx::Fifty).as_deref(), Some("nvidia"));
+    assert_eq!(chosen(&[modified.clone(), not_asked.clone()], Rtx::Fifty).as_deref(), Some("not-asked"));
+    let newer = kept("newer", "310.11.0.0", Some(false));
+    let known = kept("known", "310.9.16.0", Some(false));
+    assert_eq!(chosen(&[known.clone(), newer.clone(), modified.clone()], Rtx::Older).as_deref(), Some("known"));
+    assert_eq!(chosen(&[newer.clone(), upscaler], Rtx::Older).as_deref(), Some("newer"));
+    let again = kept("again", "310.8.0.0", Some(false));
+    assert_eq!(chosen(&[modified, again], Rtx::Older).as_deref(), Some("again"));
+}
+
+/// The whole pack without a feeder or shaders: Deep Fried Chicken 7, ReShade, NVIDIA's upscaler, and the neural
+/// rendering DLL that fits the card, put in place as the card asks. NVIDIA's own alone on an RTX 40 is said.
+#[test]
+fn ready_without_feeder_or_shaders_with_the_dll_the_card_asks_for() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-ready-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src) = (root.join("vault"), root.join("rt"), root.join("brought"));
+    fs::create_dir_all(&rt).unwrap();
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    fs::write(src.join("ReShade64.dll"), pe64_versioned([6, 8, 0, 2155])).unwrap();
+    fs::write(src.join("nvngx_dlss.dll"), fake_pe64()).unwrap();
+    let (mut modified, mut nvidia) = (fake_pe64(), fake_pe64());
+    modified.extend_from_slice(b"for RTX 20, 30 and 40");
+    nvidia.extend_from_slice(b"NVIDIA's own, for RTX 50 only");
+    for (folder, bytes) in [("modified", &modified), ("streamline", &nvidia)] {
+        fs::create_dir_all(src.join(folder)).unwrap();
+        fs::write(src.join(folder).join("nvngx_dlssnr.dll"), bytes).unwrap();
+    }
+    import_with(&src, &vault, &rt, None, &[]).unwrap();
+
+    // NVIDIA's signed one given, as an import on another card would have left it
+    let mut index = read_index(&vault);
+    let print_of = |bytes: &[u8]| {
+        let path = root.join("print");
+        fs::write(&path, bytes).unwrap();
+        crate::emulation::engine::sha256_file(&path).unwrap()
+    };
+    let (modified_print, nvidia_print) = (print_of(&modified), print_of(&nvidia));
+    for n in index.ngx.iter_mut().filter(|n| n.name == "nvngx_dlssnr.dll") {
+        let is_nvidia = n.sha256.eq_ignore_ascii_case(&nvidia_print);
+        n.nvidia_signed = Some(is_nvidia);
+        n.active = is_nvidia;
+    }
+    write_index(&vault, &index).unwrap();
+    fs::write(vault.join("ngx").join("nvngx_dlssnr.dll"), &nvidia).unwrap();
+    let given = || fs::read(vault.join("ngx").join("nvngx_dlssnr.dll")).unwrap();
+    let active = || read_index(&vault).ngx.into_iter().find(|n| n.name == "nvngx_dlssnr.dll" && n.active).unwrap().sha256;
+
+    let cards = ["AMD Radeon(TM) Graphics".to_string(), "NVIDIA GeForce RTX 4090".to_string()];
+    let status = inspect_status_with(&vault, &rt, &cards);
+    assert_eq!(given(), modified, "the modified one on an RTX 40");
+    assert!(active().eq_ignore_ascii_case(&modified_print));
+    assert_eq!(status.gpu.as_deref(), Some("NVIDIA GeForce RTX 4090"));
+    assert!(!status.gpu_rtx50 && status.dlssnr_fits && !status.feeder_needed);
+    assert!(!status.feeder.present && !status.shaders.present);
+    assert!(status.missing_components.is_empty(), "{:?}", status.missing_components);
+    assert_eq!(status.ready, cfg!(windows));
+    assert_eq!(status.reshade.version.as_deref(), Some("6.8.0.2155"));
+    assert_eq!(status.dfc.version.as_deref(), Some("7.0.1"));
+    assert_eq!(status.dfc_missing, vec!["deep-fried-chicken-present-support.dll".to_string()]);
+    assert_eq!(status.dfc_altered, vec!["DeepFriedChicken/LUTs/identity_33.cube".to_string()]);
+
+    let status = inspect_status_with(&vault, &rt, &["NVIDIA GeForce RTX 5090".to_string()]);
+    assert_eq!(given(), nvidia, "NVIDIA's own on an RTX 50");
+    assert!(active().eq_ignore_ascii_case(&nvidia_print));
+    assert!(status.gpu_rtx50 && status.dlssnr_fits && status.missing_components.is_empty());
+
+    // Changed by hand: put back
+    fs::write(vault.join("ngx").join("nvngx_dlssnr.dll"), b"MZ changed by hand").unwrap();
+    inspect_status_with(&vault, &rt, &["NVIDIA GeForce RTX 5090".to_string()]);
+    assert_eq!(given(), nvidia);
+
+    // NVIDIA's alone on an RTX 40: kept, given, and said
+    let mut index = read_index(&vault);
+    index.ngx.retain(|n| !n.sha256.eq_ignore_ascii_case(&modified_print));
+    write_index(&vault, &index).unwrap();
+    let status = inspect_status_with(&vault, &rt, &cards);
+    assert_eq!(given(), nvidia);
+    assert!(!status.dlssnr_fits && !status.ready);
+    assert_eq!(status.missing_components, vec!["ngx_dlssnr_modified".to_string()]);
+
+    // No NVIDIA RTX: not offered
+    let status = inspect_status_with(&vault, &rt, &["AMD Radeon RX 7900 XTX".to_string()]);
+    assert_eq!(status.gpu, None);
+    assert!(!status.ready && !status.dlssnr_fits);
+    assert_eq!(status.missing_components.contains(&"gpu".to_string()), cfg!(windows));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A Deep Fried Chicken from before 7.0 needs its feeder, and the game's launch asks for it too; a ReShade older
+/// than 6.8 is said.
+#[test]
+fn an_old_dfc_needs_its_feeder_and_an_old_reshade_is_said() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-old-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src) = (root.join("vault"), root.join("rt"), root.join("brought"));
+    fs::create_dir_all(src.join("dfc")).unwrap();
+    fs::create_dir_all(&rt).unwrap();
+    let pe = fake_pe64();
+    fs::write(src.join("dfc").join("deep-fried-chicken.addon64"), &pe).unwrap();
+    fs::write(src.join("dfc").join("deep-fried-chicken.cfg"), b"[DFC]\nEnabled=1\n").unwrap();
+    fs::write(src.join("dfc").join("deep-fried-chicken-nvngx.dll"), &pe).unwrap();
+    fs::write(src.join("ReShade64.dll"), pe64_versioned([6, 7, 3, 0])).unwrap();
+    fs::write(src.join("nvngx_dlss.dll"), &pe).unwrap();
+    fs::write(src.join("nvngx_dlssnr.dll"), &pe).unwrap();
+    let cards = ["NVIDIA GeForce RTX 3080 Laptop GPU".to_string()];
+    let status = import_with(&src, &vault, &rt, None, &cards).unwrap().status;
+    assert!(status.feeder_needed);
+    assert_eq!(status.missing_components, vec!["reshade_old".to_string(), "feeder".to_string()]);
+    assert_eq!(missing_components_in(&vault, &rt), vec!["feeder".to_string()]);
+
+    fs::create_dir_all(src.join("feeder")).unwrap();
+    fs::write(src.join("feeder").join("dlss5-feed.addon64"), &pe).unwrap();
+    fs::write(src.join("ReShade64.dll"), pe64_versioned([6, 8, 0, 0])).unwrap();
+    let status = import_with(&src, &vault, &rt, None, &cards).unwrap().status;
+    assert!(status.feeder.present && status.missing_components.is_empty(), "{:?}", status.missing_components);
+    assert!(missing_components_in(&vault, &rt).is_empty());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Deep Fried Chicken 7 needs no feeder: without one a game gets it all the same, and one brought beside it stays
+/// switched off, out of the game's folder.
+#[test]
+fn the_feeder_goes_to_a_game_only_switched_on() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-nofeed-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src, game) = (root.join("vault"), root.join("rt"), root.join("brought"), root.join("eden"));
+    let journal = root.join("pending-dlss5-cleanup.json");
+    fs::create_dir_all(&rt).unwrap();
+    fs::create_dir_all(&game).unwrap();
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
+    for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
+        fs::write(src.join(dll), fake_pe64()).unwrap();
+    }
+    import_with(&src, &vault, &rt, None, &[]).unwrap();
+    assert!(missing_components_in(&vault, &rt).is_empty());
+    let (_, restore) = stage_for_launch_in(&vault, &rt, "eden", &game, &journal).unwrap();
+    assert!(game.join("deep-fried-chicken.addon64").is_file());
+    assert!(!game.join("dlss5-feed.addon64").exists());
+    assert!(cleanup_exe_dir_in(&vault, &restore.engine_id, &restore.exe_dir));
+
+    let feeder = root.join("feeder");
+    fs::create_dir_all(&feeder).unwrap();
+    fs::write(feeder.join("dlss5-feed.addon64"), fake_pe64()).unwrap();
+    fs::write(feeder.join("dlss5-feed.cfg"), b"enabled=1\n").unwrap();
+    import_with(&feeder, &vault, &rt, None, &[]).unwrap();
+    assert!(read_index(&vault).addons.iter().any(|a| a.id == "dlss5-feed" && !a.enabled));
+    let (_, restore) = stage_for_launch_in(&vault, &rt, "eden", &game, &journal).unwrap();
+    assert!(!game.join("dlss5-feed.addon64").exists() && !game.join("dlss5-feed.cfg").exists());
+    assert!(cleanup_exe_dir_in(&vault, &restore.engine_id, &restore.exe_dir));
     let _ = fs::remove_dir_all(&root);
 }

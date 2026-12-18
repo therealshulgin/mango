@@ -153,13 +153,19 @@ pub(crate) fn stage_for_launch_in(
         session_created_profiles: Vec::new(),
     };
 
+    // The feeder goes only switched on: Deep Fried Chicken 7 switches it off, and works without it
+    let feeder = feeder_dir(vault).join(FEEDER_ADDON);
+    let with_feeder = super::index::feeder_wanted(&super::index::read_index(vault)) && feeder.is_file();
+
     let stage_result: Result<(), String> = (|| {
         // 1. Read-only binaries (hardlink with atomic copy fallback)
         let mut binaries: Vec<(PathBuf, String)> = vec![
             (vault.join("dfc").join(DFC_ADDON), DFC_ADDON.to_string()),
             (vault.join("dfc").join(DFC_NVNGX), DFC_NVNGX.to_string()),
-            (feeder_dir(vault).join(FEEDER_ADDON), FEEDER_ADDON.to_string()),
         ];
+        if with_feeder {
+            binaries.push((feeder.clone(), FEEDER_ADDON.to_string()));
+        }
         for ngx_name in [NGX_DLSS, NGX_DLSSNR, NGX_DLSSD, NGX_DLSSG] {
             if let Some(p) = resolve_ngx_path(vault, rt_dir, ngx_name) {
                 binaries.push((p, ngx_name.to_string()));
@@ -219,7 +225,7 @@ pub(crate) fn stage_for_launch_in(
 
         // dlss5-feed.cfg: restore saved or vault config if present, else track if Feeder creates one
         let feeder_cfg_dst = exe_dir.join(FEEDER_CFG);
-        if !feeder_cfg_dst.exists() {
+        if with_feeder && !feeder_cfg_dst.exists() {
             let saved_fcfg = profile_dir.join(FEEDER_CFG);
             let vault_fcfg = feeder_dir(vault).join(FEEDER_CFG);
             if saved_fcfg.is_file() {

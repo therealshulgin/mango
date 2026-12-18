@@ -99,10 +99,11 @@ pub fn cleanup_exe_dir_in(vault: &Path, engine_id: &str, exe_dir: &Path) -> bool
         if !stays_in_root_on_disk(&target, exe_dir) {
             continue;
         }
-        if fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file()) {
-            if retrying(|| fs::remove_file(&target)).is_err() && target.exists() {
-                remaining.push(rel);
-            }
+        if fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file())
+            && retrying(|| fs::remove_file(&target)).is_err()
+            && target.exists()
+        {
+            remaining.push(rel);
         }
     }
 

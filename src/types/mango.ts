@@ -550,6 +550,27 @@ export interface Dlss5Status {
   ngx_dlssd: Dlss5ComponentStatus;
   ngx_dlssg: Dlss5ComponentStatus;
   missing_components: string[];
+  /** The graphics card DLSS 5 would run on, when it is an NVIDIA RTX. */
+  gpu?: string | null;
+  /** An RTX 50: NVIDIA's own neural rendering DLL runs on those alone. */
+  gpu_rtx50?: boolean;
+  /** The nvngx_dlssnr.dll games get fits this card. */
+  dlssnr_fits?: boolean;
+  /** Its version is one Deep Fried Chicken says it works with. */
+  dlssnr_known?: boolean;
+  /** A feeder is needed: only beside a Deep Fried Chicken from before 7.0. */
+  feeder_needed?: boolean;
+  dfc_altered?: string[];
+  dfc_missing?: string[];
+  addons?: Dlss5AddonStatus[];
+}
+
+export interface Dlss5AddonStatus {
+  id: string;
+  /** "feeder", "neural" or "other". */
+  kind: string;
+  bits: number;
+  enabled: boolean;
 }
 
 export interface Dlss5ImportResult {

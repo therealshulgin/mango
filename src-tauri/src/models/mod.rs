@@ -910,6 +910,39 @@ pub struct Dlss5Status {
     pub ngx_dlssd: Dlss5ComponentStatus,
     pub ngx_dlssg: Dlss5ComponentStatus,
     pub missing_components: Vec<String>,
+    /// The graphics card DLSS 5 would run on, when it is an NVIDIA RTX
+    #[serde(default)]
+    pub gpu: Option<String>,
+    /// An RTX 50: NVIDIA's own neural rendering DLL runs on those alone
+    #[serde(default)]
+    pub gpu_rtx50: bool,
+    /// The `nvngx_dlssnr.dll` games get fits this card (on an RTX 20, 30 or 40, a community one)
+    #[serde(default)]
+    pub dlssnr_fits: bool,
+    /// Its version is one Deep Fried Chicken says it works with
+    #[serde(default)]
+    pub dlssnr_known: bool,
+    /// A feeder is needed: only beside a Deep Fried Chicken from before 7.0
+    #[serde(default)]
+    pub feeder_needed: bool,
+    /// Deep Fried Chicken's files not as released, or not brought, by its own manifest
+    #[serde(default)]
+    pub dfc_altered: Vec<String>,
+    #[serde(default)]
+    pub dfc_missing: Vec<String>,
+    /// The other add-ons the player brought
+    #[serde(default)]
+    pub addons: Vec<Dlss5AddonStatus>,
+}
+
+/// An add-on the player brought besides Deep Fried Chicken, and whether it is switched on.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Dlss5AddonStatus {
+    pub id: String,
+    /// `feeder`, `neural` or `other`
+    pub kind: String,
+    pub bits: u8,
+    pub enabled: bool,
 }
 
 /// Summary returned after importing local files or downloading open-source DLSS 5 components.

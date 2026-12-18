@@ -594,13 +594,22 @@ pub(super) fn nothing_taken(unopened: &Unopened) -> String {
 
 /// Imports DLSS 5 files from a folder, a `.zip`, `.7z` or `.rar`, ReShade's add-on installer, or one file.
 pub(crate) fn import_from_path_into(source: &Path, vault: &Path, rt_dir: &Path) -> Result<Dlss5ImportResult, String> {
-    import_with(source, vault, rt_dir, seven_zip().as_deref())
+    import_with(source, vault, rt_dir, seven_zip().as_deref(), &crate::diagnostics::gpu_names())
 }
 
-pub(super) fn import_with(source: &Path, vault: &Path, rt_dir: &Path, tool: Option<&Path>) -> Result<Dlss5ImportResult, String> {
+/// The import with the 7-Zip and the graphics cards it is given: the neural rendering DLL games get is chosen for
+/// those cards once the files are in.
+pub(super) fn import_with(
+    source: &Path,
+    vault: &Path,
+    rt_dir: &Path,
+    tool: Option<&Path>,
+    gpus: &[String],
+) -> Result<Dlss5ImportResult, String> {
     if !source.exists() {
         return Err("DLSS5_NO_FILES_FOUND".into());
     }
+    let _vault = lock_recover(&VAULT_LOCK);
     fs::create_dir_all(vault).map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", vault.display()))?;
     // An import cut short before left its folders: they go
     for entry in fs::read_dir(vault).into_iter().flatten().flatten() {
@@ -688,7 +697,7 @@ pub(super) fn import_with(source: &Path, vault: &Path, rt_dir: &Path, tool: Opti
     Ok(Dlss5ImportResult {
         imported_files: imported.into_iter().collect(),
         notes: notes_of(&unopened, dfc_came),
-        status: inspect_status_in(vault, rt_dir),
+        status: inspect_status_held(vault, rt_dir, gpus),
     })
 }
 
@@ -704,6 +713,8 @@ pub fn import_from_path(source: &Path) -> Result<Dlss5ImportResult, String> {
 
 /// Removes all imported DLSS 5 binaries and shaders from the vault while keeping saved user profiles.
 pub fn clear_vault_in(vault: &Path, rt_dir: &Path) -> Result<Dlss5Status, String> {
+    let gpus = crate::diagnostics::gpu_names();
+    let _vault = lock_recover(&VAULT_LOCK);
     for sub in ["reshade", "layer", "dfc", "feeder", "shaders", "ngx", "addons"] {
         let p = vault.join(sub);
         if p.exists() {
@@ -719,7 +730,7 @@ pub fn clear_vault_in(vault: &Path, rt_dir: &Path) -> Result<Dlss5Status, String
             }
         }
     }
-    Ok(inspect_status_in(vault, rt_dir))
+    Ok(inspect_status_held(vault, rt_dir, &gpus))
 }
 
 pub fn clear_vault() -> Result<Dlss5Status, String> {

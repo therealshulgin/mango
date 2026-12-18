@@ -11,8 +11,8 @@
 //!   with per-engine crash-recovery journals and user preset/config preservation on exit.
 
 use crate::config::{app_data_dir, dlss5_dir, runtimes_dir, write_atomic};
-use crate::guards::{is_device_name, retrying, stays_in_root_on_disk};
-use crate::models::{Dlss5ComponentStatus, Dlss5ImportResult, Dlss5Status};
+use crate::guards::{is_device_name, lock_recover, retrying, stays_in_root_on_disk};
+use crate::models::{Dlss5AddonStatus, Dlss5ComponentStatus, Dlss5ImportResult, Dlss5Status};
 use crate::runtimes::{read_pe_file_version, signer_subject};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -26,7 +26,7 @@ mod status;
 mod import;
 mod stage;
 mod cleanup;
-pub use self::status::{inspect_status_in, inspect_status};
+pub use self::status::inspect_status;
 pub use self::import::{import_from_path, clear_vault};
 pub use self::stage::{prepare_for_launch};
 pub use self::cleanup::{cleanup_exe_dir_in, replay_pending_dlss5_cleanup, restore_dlss5_session};
@@ -41,6 +41,10 @@ use self::stage::*;
 use self::cleanup::*;
 
 /// Files an import looks at, in all its folders and archives
+/// Held while the vault is written: an import, its emptying, and the status that sets it out again or puts in
+/// place the DLL games get. Never while asking the system for its graphics cards.
+static VAULT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const MAX_ZIP_ENTRIES: usize = 20_000;
 /// One file: NVIDIA's neural rendering DLL alone is 158 MB
 const MAX_SINGLE_FILE_BYTES: u64 = 256 * 1024 * 1024;

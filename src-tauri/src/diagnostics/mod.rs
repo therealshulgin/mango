@@ -38,6 +38,11 @@ pub fn collect_system_diagnostics() -> SystemDiagnostics {
     }
 }
 
+/// The names of the PC's graphics cards ("NVIDIA GeForce RTX 4090"), asked of the system once a session.
+pub fn gpu_names() -> Vec<String> {
+    here::gpus().into_iter().map(|gpu| gpu.name).collect()
+}
+
 /// The makers of the PC's graphics cards, as a build option names one: "nvidia", "amd", "intel". Asked of
 /// the system once a session.
 pub fn gpu_vendors() -> Vec<&'static str> {

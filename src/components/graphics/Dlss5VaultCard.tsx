@@ -56,14 +56,26 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
     };
   }, []);
 
-  const ngxReady = status.ngx_dlss.present && status.ngx_dlssnr.present;
+  // On an RTX 20, 30 or 40, NVIDIA's own neural rendering DLL does nothing: a community one is needed
+  const dlssnrFits = status.dlssnr_fits ?? true;
+  const ngxReady = status.ngx_dlss.present && status.ngx_dlssnr.present && dlssnrFits;
   const ngxCount = Number(status.ngx_dlss.present) + Number(status.ngx_dlssnr.present);
+  // What a game needs: a feeder only beside a Deep Fried Chicken from before 7.0, shaders never
+  const feederNeeded = status.feeder_needed ?? true;
+  const totalCount = 3 + Number(feederNeeded);
+  const missing = status.missing_components;
   const doneCount =
-    Number(status.reshade.present) +
+    Number(status.reshade.present && !missing.includes("reshade_old")) +
     Number(status.dfc.present) +
-    Number(status.feeder.present) +
-    Number(status.shaders.present) +
+    Number(feederNeeded && status.feeder.present) +
     Number(ngxReady);
+  const blocker = missing.includes("gpu")
+    ? t(lang, "dlss5.needsRtx")
+    : missing.includes("ngx_dlssnr_modified")
+      ? t(lang, "dlss5.needsModified")
+      : missing.includes("reshade_old")
+        ? t(lang, "dlss5.reshadeOld")
+        : null;
   const hasVaultFiles =
     typeof status.has_vault_files === "boolean"
       ? status.has_vault_files
@@ -83,6 +95,7 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
     (status.ngx_dlss.nvidia_signed === false || status.ngx_dlssnr.nvidia_signed === false);
 
   const ngxDetail = (() => {
+    if (status.ngx_dlssnr.present && !dlssnrFits) return t(lang, "dlss5.rtx50Only");
     if (!ngxReady) return `${ngxCount}/2`;
     if (ngxHasCommunityPatch) return t(lang, "dlss5.communityPatch");
     if (ngxAllNvidiaSigned) return t(lang, "dlss5.nvidiaSigned");
@@ -110,11 +123,12 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
       key: "dfc",
       label: t(lang, "dlss5.compDfc"),
       present: status.dfc.present,
-      detail: `${status.dfc.file_count}/3`,
+      detail: status.dfc.present ? status.dfc.version || t(lang, "gfx.rtPresent") : t(lang, "gfx.rtMissing"),
       title: "deep-fried-chicken.addon64, deep-fried-chicken.cfg, deep-fried-chicken-nvngx.dll",
     },
     {
       key: "feeder",
+      shown: feederNeeded || status.feeder.present,
       label: t(lang, "dlss5.compFeeder"),
       present: status.feeder.present,
       detail: status.feeder.present
@@ -124,6 +138,7 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
     },
     {
       key: "shaders",
+      shown: status.shaders.present,
       label: t(lang, "dlss5.compShaders"),
       present: status.shaders.present,
       detail: status.shaders.present
@@ -208,7 +223,7 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
                 >
                   {status.ready
                     ? t(lang, "dlss5.ready")
-                    : t(lang, "dlss5.progress", { done: doneCount, total: 5 })}
+                    : t(lang, "dlss5.progress", { done: doneCount, total: totalCount })}
                 </span>
               </div>
               <p className="text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>
@@ -218,7 +233,7 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
           </div>
 
           <div className="flex flex-wrap gap-1.5 pt-0.5">
-            {pills.map((item) => (
+            {pills.filter((item) => item.shown !== false).map((item) => (
               <span
                 key={item.key}
                 title={item.title}
@@ -247,6 +262,11 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
               </span>
             ))}
           </div>
+          {blocker && (
+            <p className="text-[11px] font-semibold" style={{ color: "var(--warning)" }}>
+              {blocker}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

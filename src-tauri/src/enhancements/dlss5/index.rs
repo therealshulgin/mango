@@ -90,6 +90,16 @@ pub(super) fn write_index(vault: &Path, index: &VaultIndex) -> Result<(), String
     write_atomic(&vault.join(INDEX_FILE), &bytes)
 }
 
+/// Whether a game gets the feeder: as its switch says, or, in a vault not set out again yet, when Deep Fried
+/// Chicken needs it (before 7.0).
+pub(super) fn feeder_wanted(index: &VaultIndex) -> bool {
+    index
+        .addons
+        .iter()
+        .find(|a| a.id == FEEDER_ID)
+        .map_or_else(|| !dfc_works_alone(index.dfc.as_ref()), |a| a.enabled)
+}
+
 /// The kind of an add-on, from its name: the Feeder, a neural tool DFC replaces, or any other.
 pub(super) fn addon_kind(id: &str) -> &'static str {
     let id = id.to_ascii_lowercase();

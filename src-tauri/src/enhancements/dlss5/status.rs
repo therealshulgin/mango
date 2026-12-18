@@ -1,6 +1,113 @@
-//! What the vault holds, and whether it is enough for a game.
+//! What the vault holds, whether it is enough for a game, and which of NVIDIA's neural rendering DLLs games get on
+//! this PC's graphics card.
 
+use super::index::*;
 use super::*;
+
+/// The versions of `nvngx_dlssnr.dll` Deep Fried Chicken says it works with (its 7.0.1 README).
+const DLSSNR_KNOWN: &[&str] = &["310.8.0", "310.9.16"];
+/// The first ReShade with what Deep Fried Chicken 7 needs of it.
+const RESHADE_LEAST: &[u32] = &[6, 8, 0];
+
+/// A graphics card for DLSS 5: an NVIDIA RTX 50, an older RTX, or none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Rtx {
+    None,
+    Older,
+    Fifty,
+}
+
+/// What a card's name says it is: "NVIDIA GeForce RTX 5090" or "RTX PRO 6000 Blackwell" an RTX 50, "RTX 4090
+/// Laptop GPU", "RTX A6000" or "RTX 5000 Ada Generation" an older one, "GTX 1080" or a Radeon none.
+pub(crate) fn rtx_class(name: &str) -> Rtx {
+    let upper = name.to_ascii_uppercase();
+    let words: Vec<&str> = upper.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let Some(at) = words.iter().position(|w| *w == "RTX") else {
+        return Rtx::None;
+    };
+    if words.contains(&"BLACKWELL") {
+        return Rtx::Fifty;
+    }
+    // A GeForce is numbered by its generation then its tier, 4090 or 5070; a workstation card 5000 or 4500
+    let number = words.get(at + 1).copied().unwrap_or("");
+    let geforce = number.len() == 4
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && (b'5'..=b'9').contains(&number.as_bytes()[2]);
+    if geforce && &number[..2] >= "50" {
+        Rtx::Fifty
+    } else {
+        Rtx::Older
+    }
+}
+
+/// The best NVIDIA RTX among the PC's cards (a Radeon beside it does not count), with its name.
+pub(crate) fn best_rtx(names: &[String]) -> (Rtx, Option<String>) {
+    names
+        .iter()
+        .map(|name| (rtx_class(name), name))
+        .filter(|(class, _)| *class != Rtx::None)
+        .max_by_key(|(class, _)| *class)
+        .map_or((Rtx::None, None), |(class, name)| (class, Some(name.clone())))
+}
+
+fn known_dlssnr(version: Option<&str>) -> bool {
+    version.is_some_and(|v| DLSSNR_KNOWN.iter().any(|known| version_key(v).starts_with(&version_key(known))))
+}
+
+/// The `nvngx_dlssnr.dll` games get on this card, among those kept. NVIDIA's own runs neural rendering on an RTX
+/// 50 alone: there it comes first, on an older RTX only a community one fits. Then a version Deep Fried Chicken
+/// works with, then the latest, then the last one brought.
+pub(crate) fn chosen_dlssnr(kept: &[NgxKept], rtx: Rtx) -> Option<&NgxKept> {
+    kept.iter()
+        .enumerate()
+        .filter(|(_, n)| n.name == NGX_DLSSNR && (rtx == Rtx::Fifty || n.nvidia_signed == Some(false)))
+        .max_by_key(|(at, n)| {
+            (
+                rtx == Rtx::Fifty && n.nvidia_signed == Some(true),
+                known_dlssnr(n.version.as_deref()),
+                version_key(n.version.as_deref().unwrap_or("")),
+                *at,
+            )
+        })
+        .map(|(_, n)| n)
+}
+
+/// Signatures not asked yet (DLLs an earlier Mango kept): asked of Windows once, then kept in the index.
+fn sign_unknown(vault: &Path, index: &mut VaultIndex) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let mut asked = false;
+    for n in index.ngx.iter_mut().filter(|n| n.nvidia_signed.is_none()) {
+        n.nvidia_signed = Some(is_nvidia_signed(&vault.join(&n.file)));
+        asked = true;
+    }
+    asked
+}
+
+/// The chosen DLL put where games get it, `ngx/nvngx_dlssnr.dll`, when another one is there (or the file there was
+/// changed by hand).
+fn settle_dlssnr(vault: &Path, index: &mut VaultIndex, rtx: Rtx) -> bool {
+    if rtx == Rtx::None {
+        return false;
+    }
+    let Some(chosen) = chosen_dlssnr(&index.ngx, rtx).cloned() else {
+        return false;
+    };
+    let there = vault.join("ngx").join(NGX_DLSSNR);
+    let kept = vault.join(&chosen.file);
+    let size = |path: &Path| fs::metadata(path).map(|m| m.len()).ok();
+    if chosen.active && size(&there).is_some() && size(&there) == size(&kept) {
+        return false;
+    }
+    if copy_file_atomic(&kept, &there).is_err() {
+        return false;
+    }
+    for n in index.ngx.iter_mut().filter(|n| n.name == NGX_DLSSNR) {
+        n.active = n.sha256.eq_ignore_ascii_case(&chosen.sha256);
+    }
+    true
+}
 
 /// Counts shader files and checks for a real motion-vector shader pack (LumeniteFX or any
 /// non-feeder `.fx` shader) so `DLSS5_Feed.fx` alone does not trigger a false positive.
@@ -59,8 +166,17 @@ pub(super) fn vault_has_own_files(vault: &Path) -> bool {
     false
 }
 
-/// Fast launch-time readiness check: validates required files & PE64 headers WITHOUT spawning
-/// `powershell.exe` Authenticode checks under `ENGINE_LOCK`.
+/// How many of Deep Fried Chicken's three core files the vault has: its add-on, its settings, its NGX bridge.
+fn dfc_core_present(vault: &Path) -> usize {
+    let dfc = vault.join("dfc");
+    usize::from(dfc.join(DFC_ADDON).is_file() && is_valid_pe64_file(&dfc.join(DFC_ADDON)))
+        + usize::from(dfc.join(DFC_CFG).is_file() && is_valid_text_config(&dfc.join(DFC_CFG)))
+        + usize::from(dfc.join(DFC_NVNGX).is_file() && is_valid_pe64_file(&dfc.join(DFC_NVNGX)))
+}
+
+/// Fast launch-time readiness check: the files a game needs, read from the vault and its index, WITHOUT asking
+/// Windows for a signature nor for the graphics card under `ENGINE_LOCK`. A feeder is needed only beside a Deep
+/// Fried Chicken from before 7.0; shaders never.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn missing_components_in(vault: &Path, rt_dir: &Path) -> Vec<String> {
     let mut missing = Vec::new();
@@ -68,25 +184,12 @@ pub(crate) fn missing_components_in(vault: &Path, rt_dir: &Path) -> Vec<String> 
     if !(reshade_path.is_file() && is_valid_pe64_file(&reshade_path)) {
         missing.push("reshade".to_string());
     }
-    let dfc_addon = vault.join("dfc").join(DFC_ADDON);
-    let dfc_cfg = vault.join("dfc").join(DFC_CFG);
-    let dfc_nvngx = vault.join("dfc").join(DFC_NVNGX);
-    if !(dfc_addon.is_file()
-        && is_valid_pe64_file(&dfc_addon)
-        && dfc_cfg.is_file()
-        && is_valid_text_config(&dfc_cfg)
-        && dfc_nvngx.is_file()
-        && is_valid_pe64_file(&dfc_nvngx))
-    {
+    if dfc_core_present(vault) < 3 {
         missing.push("dfc".to_string());
     }
     let feeder_path = feeder_dir(vault).join(FEEDER_ADDON);
-    if !(feeder_path.is_file() && is_valid_pe64_file(&feeder_path)) {
+    if !dfc_works_alone(read_index(vault).dfc.as_ref()) && !(feeder_path.is_file() && is_valid_pe64_file(&feeder_path)) {
         missing.push("feeder".to_string());
-    }
-    let (_, has_pack_fx) = inspect_shader_pack(&vault.join("shaders"));
-    if !has_pack_fx {
-        missing.push("shaders".to_string());
     }
     if resolve_ngx_path(vault, rt_dir, NGX_DLSS).is_none() {
         missing.push("ngx_dlss".to_string());
@@ -97,10 +200,30 @@ pub(crate) fn missing_components_in(vault: &Path, rt_dir: &Path) -> Vec<String> 
     missing
 }
 
-/// Inspects the DLSS 5 vault at `vault` (with optional `rt_dir` fallback for `nvngx_dlss*.dll`).
+/// Inspects the DLSS 5 vault at `vault` (with optional `rt_dir` fallback for `nvngx_dlss*.dll`), for this PC's
+/// graphics cards.
 pub fn inspect_status_in(vault: &Path, rt_dir: &Path) -> Dlss5Status {
+    inspect_status_with(vault, rt_dir, &crate::diagnostics::gpu_names())
+}
+
+/// The status for the graphics cards named `gpus`. The neural rendering DLL games get is chosen for the best RTX
+/// among them, and put in place.
+pub(crate) fn inspect_status_with(vault: &Path, rt_dir: &Path, gpus: &[String]) -> Dlss5Status {
+    let _vault = lock_recover(&VAULT_LOCK);
+    inspect_status_held(vault, rt_dir, gpus)
+}
+
+/// The status, by whoever holds `VAULT_LOCK`.
+pub(super) fn inspect_status_held(vault: &Path, rt_dir: &Path, gpus: &[String]) -> Dlss5Status {
     // A vault an earlier Mango made is set out again once
-    let _ = super::index::settled_index(vault);
+    let mut index = settled_index(vault);
+    let (rtx, gpu) = best_rtx(gpus);
+    let asked = sign_unknown(vault, &mut index);
+    let moved = settle_dlssnr(vault, &mut index, rtx);
+    if (asked || moved) && vault.is_dir() {
+        let _ = write_index(vault, &index);
+    }
+
     let reshade_path = vault.join("reshade").join(RESHADE_DLL);
     let reshade_ok = reshade_path.is_file() && is_valid_pe64_file(&reshade_path);
     let reshade = Dlss5ComponentStatus {
@@ -110,19 +233,19 @@ pub fn inspect_status_in(vault: &Path, rt_dir: &Path) -> Dlss5Status {
         file_count: usize::from(reshade_ok),
     };
 
-    let dfc_addon = vault.join("dfc").join(DFC_ADDON);
-    let dfc_cfg = vault.join("dfc").join(DFC_CFG);
-    let dfc_nvngx = vault.join("dfc").join(DFC_NVNGX);
-    let dfc_count = usize::from(dfc_addon.is_file() && is_valid_pe64_file(&dfc_addon))
-        + usize::from(dfc_cfg.is_file() && is_valid_text_config(&dfc_cfg))
-        + usize::from(dfc_nvngx.is_file() && is_valid_pe64_file(&dfc_nvngx));
+    let dfc_count = dfc_core_present(vault);
+    let dfc_version = || {
+        index
+            .dfc
+            .as_ref()
+            .and_then(|d| d.version.clone())
+            .or_else(|| read_pe_file_version(&vault.join("dfc").join(DFC_ADDON)))
+    };
     let dfc = Dlss5ComponentStatus {
         present: dfc_count == 3,
-        version: (dfc_count == 3)
-            .then(|| read_pe_file_version(&dfc_addon))
-            .flatten(),
+        version: (dfc_count == 3).then(dfc_version).flatten(),
         nvidia_signed: None,
-        file_count: dfc_count,
+        file_count: index.dfc.as_ref().map_or(dfc_count, |d| d.files.max(dfc_count)),
     };
 
     let feeder_path = feeder_dir(vault).join(FEEDER_ADDON);
@@ -142,43 +265,60 @@ pub fn inspect_status_in(vault: &Path, rt_dir: &Path) -> Dlss5Status {
         file_count: shader_files,
     };
 
+    // Signatures as the index keeps them, asked of Windows only for a DLL it does not know (the runtimes')
     let inspect_ngx = |name: &str| -> Dlss5ComponentStatus {
         match resolve_ngx_path(vault, rt_dir, name) {
-            Some(path) => Dlss5ComponentStatus {
-                present: true,
-                version: read_pe_file_version(&path),
-                nvidia_signed: Some(is_nvidia_signed(&path)),
-                file_count: 1,
-            },
+            Some(path) => {
+                let kept = path.starts_with(vault).then(|| index.ngx.iter().find(|n| n.name == name && n.active)).flatten();
+                Dlss5ComponentStatus {
+                    present: true,
+                    version: read_pe_file_version(&path),
+                    nvidia_signed: kept.and_then(|n| n.nvidia_signed).or_else(|| Some(is_nvidia_signed(&path))),
+                    file_count: 1,
+                }
+            }
             None => Dlss5ComponentStatus::default(),
         }
     };
-
     let ngx_dlss = inspect_ngx(NGX_DLSS);
     let ngx_dlssnr = inspect_ngx(NGX_DLSSNR);
     let ngx_dlssd = inspect_ngx(NGX_DLSSD);
     let ngx_dlssg = inspect_ngx(NGX_DLSSG);
 
+    let dlssnr_fits = ngx_dlssnr.present
+        && match rtx {
+            Rtx::Fifty => true,
+            Rtx::Older => ngx_dlssnr.nvidia_signed == Some(false),
+            Rtx::None => false,
+        };
+    let feeder_needed = dfc.present && !dfc_works_alone(index.dfc.as_ref());
+    let reshade_recent = reshade.version.as_deref().is_none_or(|v| version_key(v).as_slice() >= RESHADE_LEAST);
+
     let mut missing = Vec::new();
+    if cfg!(windows) && rtx == Rtx::None {
+        missing.push("gpu".to_string());
+    }
     if !reshade.present {
         missing.push("reshade".to_string());
+    } else if !reshade_recent {
+        missing.push("reshade_old".to_string());
     }
     if !dfc.present {
         missing.push("dfc".to_string());
     }
-    if !feeder.present {
+    if feeder_needed && !feeder.present {
         missing.push("feeder".to_string());
-    }
-    if !shaders.present {
-        missing.push("shaders".to_string());
     }
     if !ngx_dlss.present {
         missing.push("ngx_dlss".to_string());
     }
     if !ngx_dlssnr.present {
         missing.push("ngx_dlssnr".to_string());
+    } else if rtx == Rtx::Older && !dlssnr_fits {
+        missing.push("ngx_dlssnr_modified".to_string());
     }
 
+    let dlssnr_known = ngx_dlssnr.present && known_dlssnr(ngx_dlssnr.version.as_deref());
     Dlss5Status {
         supported: cfg!(windows),
         ready: cfg!(windows) && missing.is_empty(),
@@ -193,10 +333,21 @@ pub fn inspect_status_in(vault: &Path, rt_dir: &Path) -> Dlss5Status {
         ngx_dlssd,
         ngx_dlssg,
         missing_components: missing,
+        gpu,
+        gpu_rtx50: rtx == Rtx::Fifty,
+        dlssnr_fits,
+        dlssnr_known,
+        feeder_needed,
+        dfc_altered: index.dfc.as_ref().map(|d| d.altered.clone()).unwrap_or_default(),
+        dfc_missing: index.dfc.as_ref().map(|d| d.missing.clone()).unwrap_or_default(),
+        addons: index
+            .addons
+            .iter()
+            .map(|a| Dlss5AddonStatus { id: a.id.clone(), kind: a.kind.clone(), bits: a.bits, enabled: a.enabled })
+            .collect(),
     }
 }
 
 pub fn inspect_status() -> Dlss5Status {
     inspect_status_in(&dlss5_dir(), &runtimes_dir())
 }
-
