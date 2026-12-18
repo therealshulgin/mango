@@ -46,6 +46,26 @@ fn biggest(platform: &str) -> u64 {
     }
 }
 
+/// `place` marked as being made ready: before anything comes out of its archives, and again before each game,
+/// so that another start, on another engine, leaves it alone however long it takes (RT-15).
+fn mark_readied(place: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(place).and_then(|()| fs::write(place.join(READIED), b""))
+}
+
+/// `place` taken for a start: marked first, then the other folders cleared (unless another game is being
+/// played), but one another start has just made ready or is still filling.
+fn claim(folder: &Path, place: &Path, keep_existing: bool) {
+    let _ = mark_readied(place);
+    if keep_existing {
+        return;
+    }
+    for other in fs::read_dir(folder).into_iter().flatten().flatten().filter(|other| other.path() != place) {
+        if !just_readied(&other.path()) {
+            let _ = fs::remove_dir_all(other.path());
+        }
+    }
+}
+
 /// Whether the folder `place` was made ready for a game a moment ago.
 fn just_readied(place: &Path) -> bool {
     let when = fs::metadata(place.join(READIED)).and_then(|meta| meta.modified());
@@ -114,14 +134,6 @@ fn take_out(
     said: &mut dyn FnMut(f64),
 ) -> Result<Vec<PathBuf>, String> {
     let place = folder.join(place_of(files));
-    if !keep_existing {
-        for other in fs::read_dir(folder).into_iter().flatten().flatten().filter(|other| other.path() != place) {
-            // One being played stays, and goes the next time; so does one another start has just made ready
-            if !just_readied(&other.path()) {
-                let _ = fs::remove_dir_all(other.path());
-            }
-        }
-    }
     let unreadable = |file: &Path| format!("ARCHIVE_UNREADABLE|{}", file.display());
     let mut games = Vec::new();
     for file in files {
@@ -129,6 +141,8 @@ fn take_out(
         let game = packed.then(|| GameFile::at(file).filter(|game| game.size <= biggest(platform)).ok_or_else(|| unreadable(file)));
         games.push(game.transpose()?);
     }
+    claim(folder, &place, keep_existing);
+    let mark = || mark_readied(&place);
     let whole: u64 = games.iter().flatten().map(|game| game.size).sum();
     let mut before = 0;
     let mut out = Vec::new();
@@ -141,22 +155,32 @@ fn take_out(
         let name = file.file_stem().unwrap_or_default().to_string_lossy();
         let to = place.join(rank.to_string()).join(format!("{name}.{}", game.ext));
         if fs::metadata(&to).map(|meta| meta.len()).ok() != Some(game.size) {
-            let mut last = Instant::now();
+            let _ = mark();
+            let (mut last, mut marked) = (Instant::now(), Instant::now());
             copy(game, &to, &mut |copied| {
+                // A long one stays marked while it comes out
+                if marked.elapsed() >= STARTING / 5 {
+                    marked = Instant::now();
+                    let _ = mark();
+                }
                 if whole >= SHOWN_FROM && last.elapsed() >= EVERY {
                     last = Instant::now();
                     said((before + copied) as f64 / whole as f64);
                 }
             })
-            .map_err(|e| match e {
-                Failed::Reading => unreadable(file),
-                Failed::Writing(e) => format!("FILE_WRITE_FAILED|{}|{e}", to.display()),
+            .map_err(|e| {
+                // Nothing left behind: what failed is not kept from being cleared
+                let _ = fs::remove_file(place.join(READIED));
+                match e {
+                    Failed::Reading => unreadable(file),
+                    Failed::Writing(e) => format!("FILE_WRITE_FAILED|{}|{e}", to.display()),
+                }
             })?;
         }
         before += game.size;
         out.push(to);
     }
-    let _ = fs::create_dir_all(&place).and_then(|()| fs::write(place.join(READIED), b""));
+    let _ = mark();
     Ok(out)
 }
 
@@ -239,6 +263,36 @@ mod tests {
         out(&b);
         assert!(!zelda.exists());
         assert_eq!(held(&folder), 2, "the game and its mark");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// RT-15: a start marks its folder before anything comes out of its archive, so a start on another engine,
+    /// meanwhile, leaves it alone; a folder whose mark is older than a start goes.
+    #[test]
+    fn a_folder_still_being_filled_is_not_cleared_by_another_start() {
+        let dir = temp_dir();
+        let folder = dir.join("unpacked");
+        let (zelda, mario, old) = (folder.join("zelda"), folder.join("mario"), folder.join("old"));
+        // Zelda's start has claimed its folder: marked, nothing out yet
+        claim(&folder, &zelda, false);
+        assert!(just_readied(&zelda), "marked before its game comes out");
+        fs::create_dir_all(zelda.join("0")).unwrap();
+        fs::write(zelda.join("0").join("Zelda.z64"), b"zel").unwrap();
+        // A game left from long ago
+        fs::create_dir_all(old.join("0")).unwrap();
+        fs::write(old.join("0").join("Old.z64"), b"old").unwrap();
+        let long_ago = std::time::SystemTime::now() - STARTING - Duration::from_secs(60);
+        fs::write(old.join(READIED), b"").unwrap();
+        fs::File::options().write(true).open(old.join(READIED)).unwrap().set_modified(long_ago).unwrap();
+        // Mario starts on another engine meanwhile
+        claim(&folder, &mario, false);
+        assert!(zelda.join("0").join("Zelda.z64").exists(), "still being filled");
+        assert!(!old.exists(), "left from long ago");
+        assert!(just_readied(&mario));
+        // With another game being played, nothing is cleared
+        fs::create_dir_all(old.join("0")).unwrap();
+        claim(&folder, &mario, true);
+        assert!(old.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
