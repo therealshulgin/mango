@@ -77,7 +77,7 @@ export const DEFAULT_LICHII_SETTINGS: LichiiSettings = {
   async_presentation: true,
   use_reactive_flushing: true,
   render_thread: true,
-  precache_shaders: "off",
+  precache_shaders: "always",
   native_async_draws: "bounded",
   mesh_shaders: "auto",
   dyna_state: "eds2",

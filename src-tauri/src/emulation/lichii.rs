@@ -710,6 +710,21 @@ mod tests {
     }
 
     #[test]
+    fn a_game_has_its_shaders_translated_before_it_starts() {
+        // Without it, Ocarina of Time froze twice for about two seconds the first time Kokiri Forest showed
+        let mut ini = QtIni::default();
+        apply_to_ini(&mut ini, &LichiiSettings::default(), &GlobalGraphicsConfig::default(), "en", &[], &[]);
+        let parsed = QtIni::parse(&ini.render());
+        assert_eq!(parsed.get("Renderer", "precache_shaders").as_deref(), Some("2"));
+        assert_eq!(parsed.get("Renderer", "precache_shaders\\default").as_deref(), Some("false"));
+        // Turned off by the player, it stays off
+        let off = LichiiSettings { precache_shaders: "off".into(), ..LichiiSettings::default() };
+        let mut ini = QtIni::default();
+        apply_to_ini(&mut ini, &off, &GlobalGraphicsConfig::default(), "en", &[], &[]);
+        assert_eq!(QtIni::parse(&ini.render()).get("Renderer", "precache_shaders").as_deref(), Some("0"));
+    }
+
+    #[test]
     fn per_game_overrides_merge_cleanly() {
         let base = LichiiSettings::default();
         let ov = serde_json::json!({ "resolution_setup": "2x", "frame_gen": "on", "render_thread": false });

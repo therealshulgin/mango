@@ -159,7 +159,8 @@ impl Default for LichiiSettings {
             async_presentation: true,
             use_reactive_flushing: true,
             render_thread: true,
-            precache_shaders: default_str("off"),
+            // A game's shaders translated before it starts, once: no freeze the first time a big place shows
+            precache_shaders: default_str("always"),
             native_async_draws: default_str("bounded"),
             mesh_shaders: default_str("auto"),
             dyna_state: default_str("eds2"),
