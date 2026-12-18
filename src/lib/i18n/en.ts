@@ -357,6 +357,7 @@ export const en: Record<keyof typeof fr, string> = {
   "progress.nupExtracted": "Game folder extracted",
   "progress.step": "Step {n} of {total} - {text}",
   "progress.wiiExtract": "Dolphin is extracting the game...",
+  "progress.wiiVerify": "Dolphin is checking the game...",
   "progress.engineDownload": "Downloading {engine} {version}...",
   "progress.verifying": "Checking the file...",
   "progress.engineInstalled": "{engine} {version} installed",

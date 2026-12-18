@@ -357,6 +357,7 @@ export const fr = {
   "progress.nupExtracted": "Dossier du jeu extrait",
   "progress.step": "Étape {n} sur {total} - {text}",
   "progress.wiiExtract": "Dolphin extrait le jeu...",
+  "progress.wiiVerify": "Dolphin vérifie le jeu...",
   "progress.engineDownload": "{engine} {version} en téléchargement...",
   "progress.verifying": "Vérification du fichier...",
   "progress.engineInstalled": "{engine} {version} installé",

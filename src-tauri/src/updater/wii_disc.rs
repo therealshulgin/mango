@@ -66,8 +66,112 @@ pub(super) async fn remove_laid_out(into: &Path) {
     .await;
 }
 
-/// The game's files of `image`, laid out by Dolphin in `into` (the disc's game partition: `sys`, `files`):
-/// in the banner as the builder is, and stopped as it is.
+/// Dolphin's tool given `args`, run as a preparation runs a program: in Mango's Dolphin's folder, without a
+/// window, its number known to the preparation, stopped at once when it was as it started.
+async fn tool_run(preparing: &Preparing, tool: &Path, args: &[&std::ffi::OsStr], stdout: std::process::Stdio, stderr: std::process::Stdio) -> Result<tokio::process::Child, String> {
+    let mut command = Command::new(tool);
+    command
+        .args(args)
+        .current_dir(tool.parent().unwrap_or(Path::new(".")))
+        .kill_on_drop(true)
+        .stdin(std::process::Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    let child = command.spawn().map_err(|e| format!("PROGRAM_START_FAILED|{}|{}", tool.display(), e))?;
+    preparing.runs(child.id());
+    if let Some(pid) = child.id().filter(|_| preparing.stopped()) {
+        let _ = crate::launcher::force_to_close(pid).await;
+    }
+    Ok(child)
+}
+
+/// Waits for Dolphin's tool, looked at as it works: never past `LAYING_OUT`, nor past a window of its own,
+/// which asks what nobody answers (RW-02). It has ended when this returns.
+async fn watched(child: &mut tokio::process::Child) -> Ended {
+    let (pid, started) = (child.id(), std::time::Instant::now());
+    let ended = loop {
+        tokio::select! {
+            status = child.wait() => break Ended::Status(status),
+            _ = tokio::time::sleep(LOOKED_AT) => {
+                if started.elapsed() >= LAYING_OUT {
+                    break Ended::Late;
+                }
+                if pid.is_some_and(asks_something) {
+                    break Ended::Asked;
+                }
+            }
+        }
+    };
+    if !matches!(ended, Ended::Status(_)) {
+        let _ = child.start_kill();
+        let _ = tokio::time::timeout(Duration::from_secs(10), child.wait()).await;
+    }
+    ended
+}
+
+/// What Dolphin's check of a disc found that may keep its game from working: the problems of medium or high
+/// severity, as Dolphin itself ranks them. Low ones are not: no update partition, the unused blocks a format
+/// leaves out (a `.wbfs` does), the size an image does not keep.
+fn serious_problems(report: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut severity = "";
+    for line in report.lines().map(str::trim) {
+        if let Some(said) = line.strip_prefix("Severity:") {
+            severity = said.trim();
+        } else if let Some(summary) = line.strip_prefix("Summary:").filter(|_| matches!(severity, "Medium" | "High")) {
+            found.push(summary.trim().to_string());
+        }
+    }
+    found
+}
+
+/// `image` read whole by Dolphin's tool before it is laid out: laid out, a damaged image gives its files as
+/// they are, without a word, and the builder would build a game from them. What is wrong goes to the banner's
+/// lines and to the report.
+async fn checked(app: &AppHandle, preparing: &Preparing, game: &GameEntry, tool: &Path, image: &Path) -> Result<(), String> {
+    use tokio::io::AsyncReadExt;
+    emit_progress(app, &game.id, &game.name, "build", 0.04, ProgressText::key("progress.wiiVerify"), None, false);
+    let word = std::ffi::OsStr::new;
+    let args = [word("verify"), word("-i"), image.as_os_str()];
+    let mut child = tool_run(preparing, tool, &args, std::process::Stdio::piped(), std::process::Stdio::null()).await?;
+    let stdout = child.stdout.take();
+    let reading = tokio::spawn(async move {
+        let mut report = String::new();
+        if let Some(out) = stdout {
+            let _ = out.take(64 * 1024).read_to_string(&mut report).await;
+        }
+        report
+    });
+    let ended = watched(&mut child).await;
+    preparing.runs(None);
+    let report = drained(reading, Duration::from_secs(3)).await;
+    let damaged = || format!("WII_EXTRACT_DAMAGED|{}", image.file_name().unwrap_or_default().to_string_lossy());
+    let failed = match ended {
+        _ if preparing.stopped() => Some(STOPPED.to_string()),
+        Ended::Late => Some("WII_EXTRACT_TIMEOUT".to_string()),
+        Ended::Status(Err(e)) => Some(format!("WII_EXTRACT_FAILED|{e}")),
+        // A window of its own, or an image it cannot read through: one cut short, for the most part
+        Ended::Asked => Some(damaged()),
+        Ended::Status(Ok(status)) if !status.success() => Some(damaged()),
+        Ended::Status(Ok(_)) => None,
+    };
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    let problems = serious_problems(&report);
+    for problem in &problems {
+        emit_progress(app, &game.id, &game.name, "build", 0.04, ProgressText::key("progress.wiiVerify"), Some(problem.clone()), false);
+    }
+    match problems.is_empty() {
+        true => Ok(()),
+        false => Err(damaged()),
+    }
+}
+
+/// The game's files of `image`, checked whole, then laid out by Dolphin in `into` (the disc's game partition:
+/// `sys`, `files`): in the banner as the builder is, and stopped as it is.
 pub(super) async fn laid_out(app: &AppHandle, preparing: &Preparing, game: &GameEntry, image: &Path, into: &Path) -> Result<PathBuf, String> {
     let tool = dolphin_tool().ok_or("WII_EXTRACT_NO_DOLPHIN")?;
     if preparing.stopped() {
@@ -87,26 +191,12 @@ pub(super) async fn laid_out(app: &AppHandle, preparing: &Preparing, game: &Game
         let removed = tokio::task::spawn_blocking(move || crate::guards::retrying(|| fs::remove_dir_all(&folder))).await;
         removed.map_err(|e| e.to_string())?.map_err(|e| refused(&gone, e))?;
     }
+    checked(app, preparing, game, &tool, image).await?;
     emit_progress(app, &game.id, &game.name, "build", 0.04, ProgressText::key("progress.wiiExtract"), None, false);
 
-    let mut command = Command::new(&tool);
-    command
-        .args(["extract", "-q", "-g", "-i"])
-        .arg(image)
-        .arg("-o")
-        .arg(into)
-        .current_dir(tool.parent().unwrap_or(Path::new(".")))
-        .kill_on_drop(true)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped());
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    let mut child = command.spawn().map_err(|e| format!("PROGRAM_START_FAILED|{}|{}", tool.display(), e))?;
-    preparing.runs(child.id());
-    if let Some(pid) = child.id().filter(|_| preparing.stopped()) {
-        let _ = crate::launcher::force_to_close(pid).await;
-    }
+    let word = std::ffi::OsStr::new;
+    let args = [word("extract"), word("-q"), word("-g"), word("-i"), image.as_os_str(), word("-o"), into.as_os_str()];
+    let mut child = tool_run(preparing, &tool, &args, std::process::Stdio::null(), std::process::Stdio::piped()).await?;
     // What it says is an error: kept for the failure, shown in the banner's lines
     let stderr = child.stderr.take();
     let (app_err, gid, title) = (app.clone(), game.id.clone(), game.name.clone());
@@ -126,26 +216,8 @@ pub(super) async fn laid_out(app: &AppHandle, preparing: &Preparing, game: &Game
         }
         lines
     });
-    // RW-02: a damaged image makes Dolphin's tool ask with a window of its own, then wait
-    let (pid, started) = (child.id(), std::time::Instant::now());
-    let ended = loop {
-        tokio::select! {
-            status = child.wait() => break Ended::Status(status),
-            _ = tokio::time::sleep(LOOKED_AT) => {
-                if started.elapsed() >= LAYING_OUT {
-                    break Ended::Late;
-                }
-                if pid.is_some_and(asks_something) {
-                    break Ended::Asked;
-                }
-            }
-        }
-    };
     // Gone before what it laid out goes: a file it still writes would stay
-    if !matches!(ended, Ended::Status(_)) {
-        let _ = child.start_kill();
-        let _ = tokio::time::timeout(Duration::from_secs(10), child.wait()).await;
-    }
+    let ended = watched(&mut child).await;
     preparing.runs(None);
     let lines: Vec<String> = drained(said, Duration::from_secs(3)).await;
     let failed = match ended {
@@ -238,6 +310,24 @@ mod tests {
         assert_eq!(to_lay_out(&specs, &inputs(&image, "")), None);
         assert!(spared_inputs(&specs).is_empty() && !spares("cemu"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// What Dolphin's check said of the player's own Super Mario Galaxy 2, sound, then damaged inside
+    /// (2026-12-18): only the problems that may keep the game from working count.
+    #[test]
+    fn a_damaged_image_is_known_by_what_dolphin_s_check_ranks_high() {
+        let low = |more: &str| {
+            format!(
+                "CRC32: 69c5b505\nMD5 not computed\nSHA1: 2879e4d7\nProblems Found: Yes\n\n{more}Severity: Low\nSummary: The update partition is missing.\n\n\n\
+                 Severity: Low\nSummary: The format that the disc image is saved in does not store the size of the disc image.\n\n\n\
+                 Severity: Low\nSummary: Errors were found in 92848 unused blocks in the DATA partition.\n"
+            )
+        };
+        assert!(serious_problems(&low("")).is_empty(), "a .wbfs leaves out what nothing reads");
+        let damaged = low("Severity: Medium\nSummary: Errors were found in 160 blocks in the DATA partition.\n\n\n");
+        assert_eq!(serious_problems(&damaged), ["Errors were found in 160 blocks in the DATA partition."]);
+        assert_eq!(serious_problems("Problems Found: Yes\n\nSeverity: High\nSummary: The disc image is too small.\n").len(), 1);
+        assert!(serious_problems("Problems Found: No\n").is_empty());
     }
 
     /// RW-02, on a real damaged image and Mango's own Dolphin, its tool run as a preparation runs it:
