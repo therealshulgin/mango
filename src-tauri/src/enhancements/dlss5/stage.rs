@@ -552,6 +552,13 @@ pub struct Dlss5Launch {
     pub note: Option<String>,
 }
 
+/// Whether DLSS 5 has what a game needs, as its start will check it: an emulator's own frame generation is cut only
+/// for a game DLSS 5 runs in.
+pub fn ready_for_a_game() -> bool {
+    cfg!(windows)
+        && missing_components_in(&dlss5_dir(), &runtimes_dir(), crate::diagnostics::gpu_names_if_asked().as_deref()).is_empty()
+}
+
 /// Prepares (or cleans up) DLSS 5 for an emulated game. It never stops the game: an incomplete pack, an emulator
 /// not on Vulkan or files that cannot be laid out leave it without DLSS 5, and say so once a session.
 pub fn prepare_for_launch(engine_id: &str, exe_path: &Path, enabled: bool, is_vulkan: bool) -> Dlss5Launch {

@@ -291,6 +291,9 @@ pub async fn prepare_launch(
             if let Some(docked) = session.switch_docked {
                 lichii_cfg.docked_mode = docked;
             }
+            // One frame generation at a time: with DLSS 5 about to run, Lichii's own is off for the game
+            let dlss5_runs = lichii_cfg.dlss5 && crate::enhancements::dlss5::ready_for_a_game();
+            let restore_frame_gen = lichii::frame_gen_off_for_dlss5(&mut lichii_cfg, graphics, dlss5_runs);
             let (g, restore) = prepare_switch2(
                 app,
                 game,
@@ -300,6 +303,7 @@ pub async fn prepare_launch(
                 graphics,
                 session.disable_mods,
                 restore_docked,
+                restore_frame_gen,
             )
             .await?;
             (g, restore, ("lichii", lichii_cfg.dlss5, true))

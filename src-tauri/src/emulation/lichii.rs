@@ -169,6 +169,24 @@ fn resolve_frame_gen(
     (enabled, mult)
 }
 
+/// What Lichii's `Renderer/frame_gen` reads with these settings: the value a DLSS 5 game puts back after it.
+pub fn frame_gen_value(s: &LichiiSettings, global: &GlobalGraphicsConfig) -> &'static str {
+    bool_str(resolve_frame_gen(&s.frame_gen, s.frame_gen_multiplier, &global.frame_gen).0)
+}
+
+/// One frame generation at a time: with DLSS 5 about to run, Lichii's own is off for the game, since Deep Fried
+/// Chicken pauses its neural rendering under DLSS-G and runs it on every made-up frame under the others. Returns
+/// the value the player's settings give, to put back after the game, when it was on; the settings kept in Mango
+/// never change.
+pub fn frame_gen_off_for_dlss5(s: &mut LichiiSettings, global: &GlobalGraphicsConfig, dlss5: bool) -> Option<String> {
+    let value = frame_gen_value(s, global);
+    if !dlss5 || value != "true" {
+        return None;
+    }
+    s.frame_gen = "off".into();
+    Some(value.to_string())
+}
+
 fn frame_gen_type_index(choice: &str) -> u8 {
     match choice {
         "lsfg" => 0,

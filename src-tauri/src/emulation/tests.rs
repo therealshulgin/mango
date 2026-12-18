@@ -104,6 +104,7 @@ fn disable_switch_mods_uppercases_tid_and_persists_crash_recovery_journal() {
         previous_disabled: Some(prev),
         previous_docked: Some("true".into()),
         exe: None,
+        previous_frame_gen: None,
     };
     persist_switch_restore_journal(&journal, &snap).unwrap();
     assert!(journal.is_file());
@@ -141,6 +142,7 @@ fn handheld_is_put_back_after_a_docked_session_as_eden_reads_it() {
             previous_disabled: None,
             previous_docked: Some(previous.to_string()),
             exe: None,
+            previous_frame_gen: None,
         };
         apply_switch_restore(&snap).unwrap();
         let after = switch_ini::QtIni::load_for_write(&ini_path).unwrap().get("System", "use_docked_mode");
@@ -166,6 +168,7 @@ fn a_session_journal_waits_for_its_emulator_to_close() {
         previous_disabled: None,
         previous_docked: Some("0".into()),
         exe: Some(exe),
+        previous_frame_gen: None,
     };
     let journal = root.join("pending-switch-restore-test.json");
     // Its emulator runs: here, the very program of this test
@@ -183,4 +186,46 @@ fn a_session_journal_waits_for_its_emulator_to_close() {
     assert!(gone);
     assert_eq!(after.as_deref(), Some("0"));
     assert_ne!(journal_for(&ini_path), journal_for(&lichii));
+}
+
+/// One frame generation at a time: a Switch 2 game DLSS 5 runs in has Lichii's own frame generation off, and the
+/// player's value is put back after it. Off already, or without DLSS 5, nothing changes; the settings kept in Mango
+/// never do.
+#[test]
+fn lichii_frame_generation_is_off_beside_dlss5_and_put_back_after() {
+    let global = GlobalGraphicsConfig::default();
+    let generating = GlobalGraphicsConfig { frame_gen: "2x".into(), ..GlobalGraphicsConfig::default() };
+    let mut on = crate::models::LichiiSettings { frame_gen: "on".into(), ..Default::default() };
+    assert_eq!(lichii::frame_gen_off_for_dlss5(&mut on.clone(), &global, false), None);
+    let put_back = lichii::frame_gen_off_for_dlss5(&mut on, &global, true);
+    assert_eq!(put_back.as_deref(), Some("true"));
+    assert_eq!(on.frame_gen, "off");
+    let mut from_global = crate::models::LichiiSettings::default();
+    assert_eq!(lichii::frame_gen_off_for_dlss5(&mut from_global, &generating, true).as_deref(), Some("true"));
+    let mut off = crate::models::LichiiSettings { frame_gen: "off".into(), ..Default::default() };
+    assert_eq!(lichii::frame_gen_off_for_dlss5(&mut off, &generating, true), None);
+    assert_eq!(off.frame_gen, "off");
+
+    let root = std::env::temp_dir().join(format!("mango-lichii-fg-{}", uuid::Uuid::new_v4()));
+    let ini_path = root.join("lichii").join("user").join("config").join("qt-config.ini");
+    let mut ini = switch_ini::QtIni::default();
+    lichii::apply_to_ini(&mut ini, &on, &global, "fr", &[], &[]);
+    assert_eq!(ini.get("Renderer", "frame_gen").as_deref(), Some("false"), "off for the game");
+    write_atomic(&ini_path, ini.render().as_bytes()).unwrap();
+    let snap = SwitchSessionRestore {
+        ini_path: ini_path.clone(),
+        title_id: None,
+        previous_disabled: None,
+        previous_docked: None,
+        exe: None,
+        previous_frame_gen: put_back,
+    };
+    apply_switch_restore(&snap).unwrap();
+    let after = switch_ini::QtIni::load_for_write(&ini_path).unwrap().get("Renderer", "frame_gen");
+    assert_eq!(after.as_deref(), Some("true"), "put back after it");
+    // A journal an earlier Mango wrote, without the field, puts nothing back
+    let older: SwitchSessionRestore =
+        serde_json::from_str(r#"{"ini_path":"x","title_id":null,"previous_disabled":null,"previous_docked":null}"#).unwrap();
+    assert_eq!(older.previous_frame_gen, None);
+    let _ = std::fs::remove_dir_all(&root);
 }

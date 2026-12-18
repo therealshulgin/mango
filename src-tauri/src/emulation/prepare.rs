@@ -233,6 +233,7 @@ pub(super) async fn prepare_switch(
             previous_disabled: disabled_snap.map(|(_, prev)| prev),
             previous_docked: restore_docked,
             exe: Some(exe.clone()),
+            previous_frame_gen: None,
         })
     } else {
         None
@@ -281,6 +282,7 @@ pub(super) async fn prepare_switch2(
     global: &GlobalGraphicsConfig,
     disable_mods: bool,
     restore_docked: Option<String>,
+    restore_frame_gen: Option<String>,
 ) -> Result<(GameEntry, Option<SwitchSessionRestore>), String> {
     replay_pending_switch_restore();
     let pin = &engine::LICHII;
@@ -329,13 +331,14 @@ pub(super) async fn prepare_switch2(
     } else {
         None
     };
-    let restore = if disabled_snap.is_some() || restore_docked.is_some() {
+    let restore = if disabled_snap.is_some() || restore_docked.is_some() || restore_frame_gen.is_some() {
         Some(SwitchSessionRestore {
             ini_path: cfg_file.clone(),
             title_id: disabled_snap.as_ref().map(|(tid, _)| *tid),
             previous_disabled: disabled_snap.map(|(_, prev)| prev),
             previous_docked: restore_docked,
             exe: Some(exe.clone()),
+            previous_frame_gen: restore_frame_gen,
         })
     } else {
         None

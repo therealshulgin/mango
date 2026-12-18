@@ -1,4 +1,4 @@
-//! What one session of a Switch game changes for itself (its mods turned off, docked or not), put back after the game, even after a crash.
+//! What one session of a Switch game changes for itself (its mods turned off, docked or not, Lichii's frame generation off beside DLSS 5), put back after the game, even after a crash.
 
 use super::*;
 
@@ -14,6 +14,9 @@ pub struct SwitchSessionRestore {
     /// The emulator's program: while it runs, the settings are its own, and it writes them back as it closes
     #[serde(default)]
     pub exe: Option<std::path::PathBuf>,
+    /// Lichii's `Renderer/frame_gen` as the player's settings give it, off for a game with DLSS 5
+    #[serde(default)]
+    pub previous_frame_gen: Option<String>,
 }
 
 /// The one journal of the builds before, for every emulator: still read, never written.
@@ -108,6 +111,9 @@ pub fn apply_switch_restore(restore: &SwitchSessionRestore) -> Result<(), String
             number => number,
         };
         ini.set_global("System", "use_docked_mode", docked);
+    }
+    if let Some(frame_gen) = restore.previous_frame_gen.as_deref().filter(|v| matches!(*v, "true" | "false")) {
+        ini.set_global("Renderer", "frame_gen", frame_gen);
     }
     write_atomic(&restore.ini_path, ini.render().as_bytes())
 }

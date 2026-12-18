@@ -4,8 +4,9 @@
 //! explicit Vulkan layer, Deep Fried Chicken, the add-ons the player brings and their NVIDIA NGX DLLs, isolated per
 //! process with zero Windows Registry mutations and manifest-tracked cleanup on exit.
 //!
-//! Phase 2 (future): Universal Frame Generation (`framegen` — HSF / Lossless Scaling) plugs
-//! into the same per-launch lifecycle (`trusted_env` + session restore journal).
+//! One frame generation at a time: Deep Fried Chicken's own stays off, and in a game DLSS 5 runs in, the emulator's
+//! own (Lichii's) is off too, the player's setting kept in Mango and put back after the game. Deep Fried Chicken pauses
+//! its neural rendering under DLSS-G, and runs it on every made-up frame under the others.
 
 pub mod dlss5;
 
