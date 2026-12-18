@@ -608,6 +608,42 @@ fn live_dlss5_the_players_own_files() {
     assert!(index.reshade.is_some());
     assert!(res.notes.is_empty(), "the sealed DFC beside its own copy says nothing: {:?}", res.notes);
 
+    // Each archive of the folder alone, in a vault of its own: what it gives, or why nothing
+    let archives: Vec<PathBuf> = WalkDir::new(&folder)
+        .max_depth(2)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.into_path())
+        .filter(|p| {
+            let name = p.to_string_lossy().to_ascii_lowercase();
+            [".zip", ".7z", ".rar", ".exe"].iter().any(|ext| name.ends_with(ext)) && !name.contains("installer")
+        })
+        .collect();
+    for (i, archive) in archives.iter().enumerate() {
+        let alone = root.join(format!("alone-{i}"));
+        let name = archive.file_name().unwrap().to_string_lossy().into_owned();
+        match import_from_path_into(archive, &alone, &rt) {
+            Ok(res) => {
+                let index = read_index(&alone);
+                println!(
+                    "{name}: {} files named, DFC {:?}, ReShade {:?}, NGX {:?}, add-ons {:?}, notes {:?}",
+                    res.imported_files.len(),
+                    index.dfc.as_ref().and_then(|d| d.version.clone()),
+                    index.reshade.as_ref().and_then(|r| r.version.clone()),
+                    index.ngx.iter().map(|n| format!("{} {}", n.name, if n.nvidia_signed == Some(false) { "modified" } else { "NVIDIA" })).collect::<Vec<_>>(),
+                    index.addons.iter().map(|a| a.id.clone()).collect::<Vec<_>>(),
+                    res.notes
+                );
+                assert!(!res.imported_files.is_empty(), "{name}");
+            }
+            Err(code) => {
+                println!("{name}: {code}");
+                assert!(code.starts_with("DLSS5_ARCHIVE_PASSWORD|"), "{name}: only DFC's sealed archive gives nothing");
+            }
+        }
+    }
+
     // Laid out beside a copy of each emulator named (MANGO_DLSS5_EMULATORS, folders apart by ';'), each file
     // checked against DFC's own list, then taken away: the folder as it was. Nothing is run.
     let emulators = std::env::var("MANGO_DLSS5_EMULATORS").unwrap_or_default();
