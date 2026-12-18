@@ -330,8 +330,8 @@ fn tells_the_game_from_its_update_by_their_tickets() {
     dumps.file("Switch/Zelda TotK.nsp", &nsp(0x0100_F2C0_115B_6000));
     dumps.file("Switch/Zelda TotK 1.2.1.nsp", &nsp(0x0100_F2C0_115B_6800));
     dumps.file("Switch/Zelda BotW.nsp", &nsp(0x0100_5090_0B85_8000));
-    dumps.file("Keys/prod.keys", b"keys");
-    dumps.file("Keys/title.keys", b"keys");
+    dumps.file("Keys/prod.keys", b"master_key_00 = 00112233445566778899aabbccddeeff\n");
+    dumps.file("Keys/title.keys", b"01007ef00011e000 = 00112233445566778899aabbccddeeff\n");
 
     let mut keys = spec("keys", "key", true, false, &["keys"]);
     keys.label = "Your console's prod.keys".into();
@@ -362,7 +362,7 @@ fn tells_the_game_from_its_update_by_their_tickets() {
 fn offers_the_keys_an_emulator_already_has() {
     let install = TempDir::new();
     let emulator = TempDir::new();
-    emulator.file("system/prod.keys", b"keys");
+    emulator.file("system/prod.keys", b"master_key_00 = 00112233445566778899aabbccddeeff\n");
     let inputs = [spec("prod", "key", true, false, &["keys"])];
     let found = find_candidates_in(
         "Any game",
@@ -381,7 +381,7 @@ fn offers_the_keys_an_emulator_already_has() {
 fn offers_the_keys_lichii_already_has() {
     let install = TempDir::new();
     let appdata = TempDir::new();
-    appdata.file("lichii/keys/prod.keys", b"keys");
+    appdata.file("lichii/keys/prod.keys", b"master_key_00 = 00112233445566778899aabbccddeeff\n");
     let inputs = [spec("prod", "key", true, false, &["keys"])];
     let found = find_candidates_in(
         "Any game",
@@ -394,6 +394,35 @@ fn offers_the_keys_lichii_already_has() {
     assert_eq!(best.reason, "emulator");
     assert_eq!(best.source.as_deref(), Some("Lichii"));
     assert!(best.path.ends_with("prod.keys"));
+}
+
+/// Dumped again after a system update, the console's keys hold more: that copy comes first,
+/// wherever it is, and a file by that name holding no key is never offered.
+#[test]
+fn offers_the_most_complete_keys_first_and_never_a_file_without_keys() {
+    let install = TempDir::new();
+    let dumps = TempDir::new();
+    dumps.file("A backup/prod.keys", b"master_key_00 = 00\n");
+    dumps.file("Switch/keys/prod.keys", b"master_key_00 = 00\nmaster_key_15 = 15\n");
+    dumps.file("Broken/prod.keys", b"not keys");
+    let emulator = TempDir::new();
+    emulator.file("keys/prod.keys", b"master_key_00 = 00\n");
+    let inputs = [spec("keys", "key", true, false, &["keys"])];
+    let found = find_candidates_in(
+        "Any game",
+        &install.0,
+        &inputs,
+        &[dumps.path()],
+        &[("Eden".to_string(), emulator.0.join("keys"))],
+    );
+    let offered: Vec<String> = found["keys"].iter().map(|c| c.path.replace('\\', "/")).collect();
+    assert_eq!(offered.len(), 3, "{offered:?}");
+    assert!(offered[0].ends_with("Switch/keys/prod.keys"), "{offered:?}");
+    assert!(found["keys"][0].confident);
+    // Among equals, the player's folders before an emulator's
+    assert!(offered[1].ends_with("A backup/prod.keys"), "{offered:?}");
+    assert_eq!(found["keys"][2].reason, "emulator");
+    assert!(!offered.iter().any(|p| p.contains("Broken")));
 }
 
 #[test]
@@ -513,6 +542,31 @@ fn a_dump_near_the_top_is_found_before_time_runs_out_below() {
     let extensions = HashSet::from(["nup".to_string()]);
     let found = walk(&[tmp.0.clone()], &extensions, &HashSet::new(), false, &reach, |_| false);
     assert_eq!(found.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), [nup]);
+}
+
+/// A dump folder listed inside another is searched once: below the other when its search goes
+/// there, by itself when it never does (under a hidden folder, or too deep).
+#[test]
+fn a_dump_folder_inside_another_is_searched_once() {
+    let tmp = TempDir::new();
+    let hidden = tmp.file(r".claude\trial\Old backup\game.nup", b"x");
+    let near = tmp.file(r"Games\game.nup", b"x");
+    let deep = tmp.file(r"a\b\c\d\e\Deep\game.nup", b"x");
+    let listed = |rel: &str| tmp.dir(rel).to_string_lossy().into_owned();
+    let dirs = [tmp.path(), listed(r".claude\trial\Old backup"), listed("Games"), listed(r"a\b\c\d\e\Deep")];
+    let roots = distinct_roots(&dirs);
+    assert_eq!(roots.len(), 3, "the games beside, searched with the top: {roots:?}");
+    let extensions = HashSet::from(["nup".to_string()]);
+    let mut found: Vec<PathBuf> =
+        walk(&roots, &extensions, &HashSet::new(), false, &LIBRARY, |_| false).into_iter().map(|f| f.path).collect();
+    found.sort();
+    let mut wanted = vec![hidden, near, deep];
+    wanted.sort();
+    assert_eq!(found, wanted);
+    // Listed twice, still once
+    let twice = [tmp.path(), listed("Games"), listed("Games")];
+    let found = walk(&distinct_roots(&twice), &extensions, &HashSet::new(), false, &LIBRARY, |_| false);
+    assert_eq!(found.len(), 1);
 }
 
 #[test]

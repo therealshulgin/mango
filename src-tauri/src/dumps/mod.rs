@@ -587,7 +587,26 @@ fn find_candidates_in(
             }
         }
 
-        list.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
+        if need.key_file.is_some() {
+            // The copy holding the most keys first (dumped again after a system update), and none
+            // that holds no key
+            let mut counted: Vec<(usize, (i32, DumpCandidate))> = list
+                .into_iter()
+                .map(|entry| {
+                    let held = crate::emulation::switch_ini::key_names(Path::new(&entry.1.path));
+                    (held.map_or(0, |names| names.len()), entry)
+                })
+                .filter(|(held, _)| *held > 0)
+                .collect();
+            counted.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then(b.1 .0.cmp(&a.1 .0))
+                    .then_with(|| a.1 .1.path.cmp(&b.1 .1.path))
+            });
+            list = counted.into_iter().map(|(_, entry)| entry).collect();
+        } else {
+            list.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
+        }
         list.truncate(MAX_CANDIDATES);
         if let Some((_, best)) = list.first() {
             if best.confident {

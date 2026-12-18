@@ -65,11 +65,17 @@ pub async fn install_vcredist(app: AppHandle, engine: String) -> Result<(), Stri
 }
 
 /// Live status of every supported emulator engine (installed, version, keys/firmware, config path).
+/// The keys found in the player's folders are handed to Mango's Switch emulators first: they are
+/// there as soon as the folder is set, not only once a game has started.
 #[tauri::command]
-pub async fn get_emulator_statuses() -> Result<Vec<EmulatorStatus>, String> {
-    tokio::task::spawn_blocking(emulation::list_emulator_statuses)
-        .await
-        .map_err(|e| e.to_string())
+pub async fn get_emulator_statuses(state: State<'_, AppState>) -> Result<Vec<EmulatorStatus>, String> {
+    let dump_dirs = lock_recover(&state.config).dump_dirs.clone();
+    tokio::task::spawn_blocking(move || {
+        emulation::hand_keys_to_own_switch_engines(&dump_dirs);
+        emulation::list_emulator_statuses()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Saves Mango's emulator settings to `config.json` and immediately applies them to the on-disk
@@ -292,7 +298,8 @@ fn ensure_no_switch_running(state: &AppState) -> Result<(), String> {
 }
 
 /// Imports a player-selected `prod.keys`, `title.keys`, or `console.keys` file into the selected
-/// Switch emulator and mirrors it to the sibling Switch engine if installed and missing that file.
+/// Switch emulator and mirrors it to the sibling Switch engine if installed and missing that file,
+/// or holding fewer of the same keys.
 #[tauri::command]
 pub async fn import_switch_keys(
     state: State<'_, AppState>,
@@ -308,8 +315,9 @@ pub async fn import_switch_keys(
     let (primary_user, sibling_user) = switch_target_user_dir(&cfg, &console)?;
     tokio::task::spawn_blocking(move || {
         let (target_name, _) = emulation::switch_ini::import_keys_file_named(&src, &primary_user)?;
+        // The other Switch gets them too when it has none, or when they hold all of its keys and more
         if let Some(sib) = sibling_user {
-            if !emulation::switch_ini::keys_dir(&sib).join(target_name).is_file() {
+            if emulation::switch_ini::improves(&src, &emulation::switch_ini::keys_dir(&sib).join(target_name)) {
                 let _ = emulation::switch_ini::import_keys_file_named(&src, &sib);
             }
         }

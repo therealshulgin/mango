@@ -23,7 +23,7 @@ pub use self::restore::{
 };
 pub use self::statuses::{list_emulator_statuses};
 pub use self::places::{cemu_dirs};
-pub use self::settings_sync::{apply_settings_to_installed};
+pub use self::settings_sync::{apply_settings_to_installed, hand_keys_to_own_switch_engines, own_switch_users};
 pub use self::display::{Display, display_for, Screen};
 pub(crate) use self::places::{switch_user_dir, switch_config_path, refresh_switch_library_paths};
 #[allow(unused_imports)]

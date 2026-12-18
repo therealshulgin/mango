@@ -1,10 +1,57 @@
 //! The player's own keys and firmware: where each emulator keeps them, and taken from the player's folders.
 
 use super::*;
+use std::collections::HashSet;
 
-/// Checks whether `prod.keys` is present in `<user_dir>/keys/`.
+/// The files the Switch emulators read in `<user>/keys`.
+const KEY_FILES: [&str; 4] = ["prod.keys", "title.keys", "console.keys", "key_retail.bin"];
+/// A keys file is a few kilobytes: past this, it is something else.
+const MAX_KEYS_BYTES: u64 = 1024 * 1024;
+
+/// Whether `<user_dir>/keys/prod.keys` holds the console's keys: with an empty or garbled file,
+/// the emulator would only say so in a window of its own.
 pub fn has_keys(user_dir: &Path) -> bool {
-    user_dir.join("keys").join("prod.keys").is_file()
+    key_names(&keys_dir(user_dir).join("prod.keys")).is_some()
+}
+
+/// The names of the keys a `name = value` file holds, or `None` when it holds none: missing,
+/// empty, not text, or past 1 MiB.
+pub(crate) fn key_names(path: &Path) -> Option<HashSet<String>> {
+    let bytes = read_bounded_key_file(path, MAX_KEYS_BYTES).ok()?;
+    let text = std::str::from_utf8(&bytes).ok()?;
+    let names: HashSet<String> = text
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim().trim_start_matches('\u{feff}');
+            if line.starts_with('#') {
+                return None;
+            }
+            let (name, value) = line.split_once('=')?;
+            let (name, value) = (name.trim(), value.trim());
+            (!name.is_empty() && !value.is_empty()).then(|| name.to_ascii_lowercase())
+        })
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
+/// Whether keys by these names should take the place of the file at `target`: it holds none, or
+/// they are all of its keys and more (dumped again after a system update). Never fewer keys, nor
+/// other ones: those the player imported stay.
+fn holds_more(target: &Path, found: &HashSet<String>) -> bool {
+    key_names(target).is_none_or(|have| have.len() < found.len() && have.is_subset(found))
+}
+
+/// Whether the keys file at `source` should take the place of the one at `target`.
+pub(crate) fn improves(source: &Path, target: &Path) -> bool {
+    key_names(source).is_some_and(|found| holds_more(target, &found))
+}
+
+/// Writes `source` over `target` whole: a game starting meanwhile reads the old file or the new
+/// one, never half of it.
+fn copy_key_file(source: &Path, target: &Path) -> bool {
+    read_bounded_key_file(source, MAX_KEYS_BYTES)
+        .and_then(|bytes| crate::config::write_atomic(target, &bytes))
+        .is_ok()
 }
 
 /// Folder where Switch decryption keys live (`<user_dir>/keys`).
@@ -35,20 +82,34 @@ pub fn has_firmware(user_dir: &Path) -> bool {
 }
 
 
-/// Auto-syncs missing Switch keys (`prod.keys`, `title.keys`, `console.keys`, `key_retail.bin`)
-/// and firmware NCAs into `<user_dir>` from `dump_dirs` (recursively, including firmware `.zip`
-/// archives) or existing emulator installs in AppData. Never overwrites existing files.
-pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appdata_dir: &str) {
+/// Hands `<user_dir>/keys` the console's keys found in the player's folders, or else in a Switch
+/// emulator they already use: of each file, the copy holding the most keys (the player's folders
+/// first among equals), written over Mango's only when it holds all of its keys and more.
+pub fn sync_keys(user_dir: &Path, dump_dirs: &[String], prefer_appdata_dir: &str) {
+    sync_keys_from(user_dir, dump_dirs, prefer_appdata_dir, dirs::config_dir().as_deref());
+}
+
+pub(super) fn sync_keys_from(
+    user_dir: &Path,
+    dump_dirs: &[String],
+    prefer_appdata_dir: &str,
+    appdata: Option<&Path>,
+) {
     let dest_keys = keys_dir(user_dir);
     let _ = fs::create_dir_all(&dest_keys);
 
-    let key_files = ["prod.keys", "title.keys", "console.keys", "key_retail.bin"];
-    let mut key_sources: Vec<PathBuf> = Vec::new();
-
-    if let Some(appdata) = dirs::config_dir() {
-        // Preferred emulator's own AppData first (e.g. %APPDATA%\lichii or %APPDATA%\eden)
-        key_sources.push(appdata.join(prefer_appdata_dir).join("keys"));
+    // The folders the player gave Mango come before the emulators they use
+    let mut places: Vec<PathBuf> = Vec::new();
+    for dir in dump_dirs {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            places.push(p.join("keys"));
+            places.push(p);
+        }
+    }
+    if let Some(appdata) = appdata {
         for (folder, sub) in [
+            (prefer_appdata_dir, "keys"),
             ("lichii", "keys"),
             ("eden", "keys"),
             ("Ryujinx", "system"),
@@ -58,45 +119,52 @@ pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appd
             ("yuzu", "keys"),
         ] {
             let p = appdata.join(folder).join(sub);
-            if !key_sources.contains(&p) {
-                key_sources.push(p);
+            if !places.contains(&p) {
+                places.push(p);
             }
-        }
-    }
-    for dir in dump_dirs {
-        let p = PathBuf::from(dir);
-        if p.is_dir() {
-            key_sources.push(p.clone());
-            key_sources.push(p.join("keys"));
         }
     }
 
-    // Collect nested key files in dump_dirs (bounded depth/entry walk) if any key is still missing
-    let mut nested_keys: HashMap<String, PathBuf> = HashMap::new();
-    for name in key_files {
+    // Deeper in the player's folders, looked for once for all the files
+    let mut deeper: Option<HashMap<String, PathBuf>> = None;
+    for name in KEY_FILES {
         let target = dest_keys.join(name);
-        if target.is_file() {
+        let mut found: Vec<PathBuf> =
+            places.iter().map(|p| p.join(name)).filter(|p| p.is_file()).collect();
+        if found.is_empty() {
+            let nested = deeper.get_or_insert_with(|| find_keys_in_dump_dirs(dump_dirs, &KEY_FILES));
+            found.extend(nested.get(name).cloned());
+        }
+        if name == "key_retail.bin" {
+            // Not a list of keys, and the same on every console: copied once
+            if !target.is_file() {
+                if let Some(source) = found.first() {
+                    copy_key_file(source, &target);
+                }
+            }
             continue;
         }
-        let mut copied = false;
-        for src_dir in &key_sources {
-            let candidate = src_dir.join(name);
-            if candidate.is_file() {
-                if fs::copy(&candidate, &target).is_ok() {
-                    copied = true;
+        let mut best: Option<(&PathBuf, HashSet<String>)> = None;
+        for source in &found {
+            if let Some(names) = key_names(source) {
+                if best.as_ref().is_none_or(|(_, held)| names.len() > held.len()) {
+                    best = Some((source, names));
                 }
-                break;
             }
         }
-        if !copied && nested_keys.is_empty() {
-            nested_keys = find_keys_in_dump_dirs(dump_dirs, &key_files);
-        }
-        if !copied {
-            if let Some(found) = nested_keys.get(name) {
-                let _ = fs::copy(found, &target);
+        if let Some((source, names)) = best {
+            if holds_more(&target, &names) {
+                copy_key_file(source, &target);
             }
         }
     }
+}
+
+/// Hands `<user_dir>` the console's keys (`sync_keys`) and, when it has none, the firmware NCAs
+/// found in `dump_dirs` (recursively, firmware `.zip` archives included) or in an emulator
+/// installed in AppData, copied once.
+pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appdata_dir: &str) {
+    sync_keys(user_dir, dump_dirs, prefer_appdata_dir);
 
     // Firmware NCAs: copy once from existing Lichii/Eden/yuzu NAND or dump folders / firmware zips
     if !has_firmware(user_dir) {
@@ -501,14 +569,13 @@ pub(super) fn valid_key_file_bytes(bytes: &[u8]) -> bool {
 }
 
 /// Imports a player-selected `prod.keys`, `title.keys`, or `console.keys` file into
-/// `dest_user/keys/`, also copying a valid sibling `title.keys` (only if not already present)
-/// when importing `prod.keys`. Refuses UNC paths, symlinks, arbitrary filenames, and invalid files.
+/// `dest_user/keys/`, also copying a valid sibling `title.keys` (when Mango has none, or that one
+/// holds all of its keys and more) when importing `prod.keys`. Refuses UNC paths, symlinks, arbitrary filenames, and invalid files.
 /// Returns `(canonical_target_name, imported_file_count)`.
 pub(crate) fn import_keys_file_named(
     source: &Path,
     dest_user: &Path,
 ) -> Result<(&'static str, usize), String> {
-    const MAX_KEYS_BYTES: u64 = 1024 * 1024; // 1 MiB
     if is_unc_path(source) {
         return Err("PATH_NOT_ALLOWED".into());
     }
@@ -546,17 +613,17 @@ pub(crate) fn import_keys_file_named(
     let mut imported = 1usize;
 
     if target_name == "prod.keys" {
+        // Its title.keys beside it, when Mango has none or this one holds all of its keys and more
         let dst_title = dst_dir.join("title.keys");
-        if fs::symlink_metadata(&dst_title).is_err() {
-            if let Some(sibling) = source.parent().map(|p| p.join("title.keys")) {
-                if let Ok(sm) = fs::symlink_metadata(&sibling) {
-                    if !sm.file_type().is_symlink() && sm.is_file() {
-                        if let Ok(title_bytes) = read_bounded_key_file(&sibling, MAX_KEYS_BYTES) {
-                            if valid_key_file_bytes(&title_bytes)
-                                && crate::config::write_atomic(&dst_title, &title_bytes).is_ok()
-                            {
-                                imported += 1;
-                            }
+        let linked = fs::symlink_metadata(&dst_title).is_ok_and(|m| m.file_type().is_symlink());
+        if let Some(sibling) = source.parent().map(|p| p.join("title.keys")) {
+            if let Ok(sm) = fs::symlink_metadata(&sibling) {
+                if !linked && !sm.file_type().is_symlink() && sm.is_file() && improves(&sibling, &dst_title) {
+                    if let Ok(title_bytes) = read_bounded_key_file(&sibling, MAX_KEYS_BYTES) {
+                        if valid_key_file_bytes(&title_bytes)
+                            && crate::config::write_atomic(&dst_title, &title_bytes).is_ok()
+                        {
+                            imported += 1;
                         }
                     }
                 }

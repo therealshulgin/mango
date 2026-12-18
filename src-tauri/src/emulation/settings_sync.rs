@@ -158,3 +158,22 @@ pub(super) async fn probe_sdl_pads_if_available() -> Vec<sdl::Pad> {
     Vec::new()
 }
 
+
+/// The Switch emulators Mango installed itself, by id and name, with their own folder: Mango hands
+/// them the console's keys, and the setup wizard offers the keys they hold.
+pub fn own_switch_users() -> Vec<(&'static str, &'static str, std::path::PathBuf)> {
+    [(&engine::EDEN, library::SWITCH.platform), (&engine::LICHII, library::SWITCH2.platform)]
+        .into_iter()
+        .filter(|(pin, _)| engine::is_installed(pin))
+        .map(|(pin, platform)| (pin.id, pin.name, switch_user_dir(platform, None, &engine::engine_dir(pin))))
+        .collect()
+}
+
+/// Hands the console's keys found in the player's folders to the Switch emulators Mango installed,
+/// outside any game: its settings say they are there as soon as the folder is set. Each file is
+/// written whole, so a game starting meanwhile reads the old one or the new one.
+pub fn hand_keys_to_own_switch_engines(dump_dirs: &[String]) {
+    for (id, _, user) in own_switch_users() {
+        switch_ini::sync_keys(&user, dump_dirs, id);
+    }
+}

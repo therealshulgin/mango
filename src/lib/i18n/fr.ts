@@ -606,7 +606,7 @@ export const fr = {
     "Avec un dossier de dumps, les fichiers requis sont trouvés automatiquement.",
   "prep.addDumpDir": "Ajouter un dossier de dumps",
   "prep.found": "trouvé dans les dumps ({reason})",
-  "prep.foundEmulator": "trouvé dans le dossier de {name}",
+  "prep.foundEmulator": "trouvé dans le dossier {name}",
   "prep.reasonVerified": "copie vérifiée",
   "prep.reasonId": "identifiant du jeu",
   "prep.reasonFile": "nom attendu",

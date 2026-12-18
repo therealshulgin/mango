@@ -20,7 +20,13 @@ pub(super) const WIZARD: Reach =
 pub(super) const LIBRARY: Reach =
     Reach { depth: 5, entries: 250_000, time: Duration::from_secs(12) };
 
-/// The dump folders that exist, without the ones inside another.
+/// How deep below a dump folder another one listed is surely searched with it: no search goes
+/// less deep than this.
+const SURELY_REACHED: usize = 4;
+
+/// The dump folders that exist, without the ones inside another whose search goes through them. One
+/// under a folder that search leaves out (`.hidden`, `$RECYCLE.BIN`...), or deeper than it surely
+/// goes, is searched by itself.
 pub(super) fn distinct_roots(dirs: &[String]) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = dirs
         .iter()
@@ -33,10 +39,13 @@ pub(super) fn distinct_roots(dirs: &[String]) -> Vec<PathBuf> {
     let mut kept: Vec<PathBuf> = Vec::new();
     for root in roots {
         let lower = PathBuf::from(root.to_string_lossy().to_lowercase());
-        let inside = kept
-            .iter()
-            .any(|k| lower.starts_with(PathBuf::from(k.to_string_lossy().to_lowercase())));
-        if !inside {
+        let reached = kept.iter().any(|k| {
+            lower.strip_prefix(k.to_string_lossy().to_lowercase()).is_ok_and(|below| {
+                let names: Vec<String> = below.iter().map(|n| n.to_string_lossy().into_owned()).collect();
+                names.len() <= SURELY_REACHED && !names.iter().any(|n| skipped_dir(n))
+            })
+        });
+        if !reached {
             kept.push(root);
         }
     }
@@ -66,11 +75,15 @@ pub(super) fn walk(
     let mut listed = 0usize;
     let mut out = Vec::new();
     let mut queue: VecDeque<(PathBuf, usize)> = roots.iter().map(|r| (r.clone(), 0)).collect();
+    // A dump folder inside another is listed once, as a folder of its own or below the other
+    let mut seen: HashSet<PathBuf> = HashSet::new();
     while let Some((dir, depth)) = queue.pop_front() {
         if listed >= reach.entries || started.elapsed() > reach.time {
             break;
         }
-        if left_out(&dir) {
+        // Windows names a folder whatever the case of its letters
+        let key = if cfg!(windows) { PathBuf::from(dir.to_string_lossy().to_lowercase()) } else { dir.clone() };
+        if left_out(&dir) || !seen.insert(key) {
             continue;
         }
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -155,11 +168,18 @@ pub(super) fn found(path: PathBuf, folder: bool, ext: String, size: u64) -> Foun
     }
 }
 
-/// Where Switch emulators keep the console's keys, which the player has often set up already.
+/// Where Switch emulators keep the console's keys: those Mango installed, which it gave them or
+/// the player imported there, then those the player uses on their own.
 pub(super) fn emulator_key_folders() -> Vec<(String, PathBuf)> {
-    dirs::config_dir()
-        .map(|appdata| emulator_key_folders_in(&appdata))
-        .unwrap_or_default()
+    let mut folders: Vec<(String, PathBuf)> = crate::emulation::own_switch_users()
+        .into_iter()
+        .map(|(_, name, user)| (name.to_string(), crate::emulation::switch_ini::keys_dir(&user)))
+        .filter(|(_, p)| p.is_dir())
+        .collect();
+    if let Some(appdata) = dirs::config_dir() {
+        folders.extend(emulator_key_folders_in(&appdata));
+    }
+    folders
 }
 
 /// The emulators' key folders that exist under `appdata` (`%APPDATA%` on Windows).

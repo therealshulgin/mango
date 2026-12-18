@@ -49,6 +49,7 @@ pub use self::keys::{
     firmware_dir,
     firmware_count,
     has_firmware,
+    sync_keys,
     sync_keys_and_firmware,
 };
 pub use self::lists::{
@@ -61,7 +62,7 @@ pub use self::lists::{
 #[cfg(test)]
 pub use self::lists::write_game_dirs;
 pub use self::titles::{known_switch_title};
-pub(crate) use self::keys::{import_keys_file_named, import_firmware_source};
+pub(crate) use self::keys::{import_keys_file_named, import_firmware_source, improves, key_names};
 #[allow(unused_imports)]
 use self::settings::*;
 #[allow(unused_imports)]

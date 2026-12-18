@@ -400,6 +400,102 @@ fn firmware_zip_and_dir_reject_partial_copy_device_names_and_stage_autosync() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// The keys set in the player's folders reach Mango's emulators before those of another emulator
+/// they use; dumped again after a system update, they take the place of the old ones; never fewer
+/// keys, other ones, nor an empty file.
+#[test]
+fn the_players_keys_reach_the_emulators_and_stay_the_most_complete() {
+    let root = std::env::temp_dir().join(format!("mango-sw-keys-sync-{}", uuid::Uuid::new_v4()));
+    let folder = root.join("Switch 1 et 2");
+    let theirs = root.join("appdata").join("yuzu").join("keys");
+    let user = root.join("user");
+    fs::create_dir_all(folder.join("keys")).unwrap();
+    fs::create_dir_all(&theirs).unwrap();
+    let old = "master_key_00 = 00\nheader_key = 11\n";
+    let new = "master_key_00 = 00\nheader_key = 11\nmaster_key_15 = 22\n";
+    fs::write(folder.join("keys").join("prod.keys"), old).unwrap();
+    fs::write(folder.join("keys").join("title.keys"), "0100000000010000 = 33\n").unwrap();
+    fs::write(folder.join("keys").join("key_retail.bin"), [7u8; 16]).unwrap();
+    // As many keys in another emulator: the player's folder first
+    fs::write(theirs.join("prod.keys"), "master_key_00 = 99\nheader_key = 99\n").unwrap();
+    let dirs = [folder.to_string_lossy().into_owned()];
+    let appdata = root.join("appdata");
+    let prod = keys_dir(&user).join("prod.keys");
+    let sync = || sync_keys_from(&user, &dirs, "eden", Some(&appdata));
+
+    assert!(!has_keys(&user));
+    sync();
+    assert!(has_keys(&user));
+    assert_eq!(fs::read_to_string(&prod).unwrap(), old);
+    assert!(keys_dir(&user).join("title.keys").is_file());
+    assert_eq!(fs::read(keys_dir(&user).join("key_retail.bin")).unwrap(), [7u8; 16]);
+
+    // Dumped again after a system update: all the keys and one more
+    fs::write(folder.join("keys").join("prod.keys"), new).unwrap();
+    sync();
+    assert_eq!(fs::read_to_string(&prod).unwrap(), new);
+
+    // An older copy never takes their place
+    fs::write(folder.join("keys").join("prod.keys"), old).unwrap();
+    sync();
+    assert_eq!(fs::read_to_string(&prod).unwrap(), new);
+
+    // More complete in the other emulator: that one
+    let newest = format!("{new}master_key_16 = 44\n");
+    fs::write(theirs.join("prod.keys"), &newest).unwrap();
+    sync();
+    assert_eq!(fs::read_to_string(&prod).unwrap(), newest);
+
+    // An empty or garbled copy holds no key: said missing, then replaced
+    fs::write(&prod, "").unwrap();
+    assert!(!has_keys(&user));
+    sync();
+    assert_eq!(fs::read_to_string(&prod).unwrap(), newest);
+    fs::write(&prod, [0xFFu8, 0xFE, 0x00]).unwrap();
+    assert!(!has_keys(&user));
+    sync();
+    assert!(has_keys(&user));
+
+    // The amiibo key is copied once, never over the one there
+    fs::write(folder.join("keys").join("key_retail.bin"), [8u8; 16]).unwrap();
+    sync();
+    assert_eq!(fs::read(keys_dir(&user).join("key_retail.bin")).unwrap(), [7u8; 16]);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Keys imported, or found, take the place of Mango's copy only when they hold all of its keys
+/// and more.
+#[test]
+fn keys_improve_a_copy_only_with_all_of_its_keys_and_more() {
+    let root = std::env::temp_dir().join(format!("mango-sw-keys-more-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let file = |name: &str, body: &[u8]| {
+        let path = root.join(name);
+        fs::write(&path, body).unwrap();
+        path
+    };
+    let two = file("two.keys", b"a = 1\nb = 2\n");
+    let three = file("three.keys", b"\xEF\xBB\xBFa = 1\r\n# a comment\r\nb = 2\r\nc = 3\r\n");
+    let other = file("other.keys", b"a = 1\nb = 2\nd = 4\n");
+    let empty = file("empty.keys", b"");
+    let binary = file("binary.keys", &[0xFF, 0xFE, 0x00]);
+    let missing = root.join("missing.keys");
+
+    assert_eq!(key_names(&three).map(|n| n.len()), Some(3), "a BOM, CRLF and comments are no keys");
+    assert!(improves(&two, &missing));
+    assert!(improves(&two, &empty));
+    assert!(improves(&two, &binary));
+    assert!(improves(&three, &two));
+    assert!(!improves(&two, &three));
+    assert!(!improves(&two, &two));
+    assert!(!improves(&three, &other), "other keys than those there");
+    assert!(!improves(&binary, &missing));
+    assert!(!improves(&empty, &missing));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn import_keys_validates_sibling_title_keys_and_rejects_arbitrary_keys_rename() {
     let root = std::env::temp_dir().join(format!("mango-sw-keys-hard-{}", uuid::Uuid::new_v4()));
