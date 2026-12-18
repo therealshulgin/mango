@@ -22,6 +22,7 @@ use std::sync::Mutex;
 use tauri::AppHandle;
 
 mod disc;
+mod dkr;
 mod first;
 mod pads;
 mod rom;
@@ -61,6 +62,8 @@ pub enum Setup {
     /// Mango.
     WindWakerHd,
     Nsmbu,
+    /// DKR-R: past its screen with `--rom` and the ROM it played last, which it notes in `last-rom.txt`.
+    DkrR,
 }
 
 impl Setup {
@@ -76,6 +79,7 @@ impl Setup {
             "paper-cut" => Self::PaperCut,
             "wind-waker-hd" => Self::WindWakerHd,
             "nsmbu" => Self::Nsmbu,
+            "dkr-r" => Self::DkrR,
             _ => return None,
         })
     }
@@ -208,6 +212,9 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         if matches!(setup, Setup::WindWakerHd | Setup::Nsmbu) {
             prepared.screen_args.push("--setup".into());
         }
+        if let Some(rom) = (setup == Setup::DkrR).then(dkr::last_rom).flatten() {
+            prepared.direct_args = vec!["--rom".into(), rom];
+        }
     }
     if let Some((setup, built)) = setup.and_then(|setup| Some((setup, wiiu::built_game(setup, Path::new(&game.install_dir))?))) {
         let language = match config.global_graphics.game_language.as_str() {
@@ -259,7 +266,7 @@ mod tests {
 
     #[test]
     fn setups_and_programs_are_mangos_own() {
-        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu"] {
+        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r"] {
             assert!(Setup::named(name).is_some(), "{name}");
         }
         assert!(Setup::named("SNESRECOMP").is_none());

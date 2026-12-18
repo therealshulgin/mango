@@ -605,6 +605,9 @@
       "description_en": "Static PC recompilation of Xenoblade Chronicles 2 - Nintendo Switch 2 Edition.",
       "tags_en": [
         "JRPG"
+      ],
+      "play_args": [
+        "--play"
       ]
     },
     {
@@ -3401,6 +3404,7 @@
       "n64_ids": [
         "DY"
       ],
+      "setup": "dkr-r",
       "linux": true
     },
     {
@@ -5204,6 +5208,9 @@
       ],
       "n64_ids": [
         "TU"
+      ],
+      "play_args": [
+        "--boot"
       ],
       "linux": true
     },

@@ -92,7 +92,7 @@ pub(super) async fn give_player_one(setup: Setup, dir: &Path) {
             }
         }
         Setup::Sdl2 | Setup::PhaseDistorter | Setup::Nookery | Setup::MeleePc | Setup::PaperCut => {}
-        Setup::WindWakerHd | Setup::Nsmbu => {}
+        Setup::WindWakerHd | Setup::Nsmbu | Setup::DkrR => {}
     }
 }
 
