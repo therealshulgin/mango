@@ -139,6 +139,13 @@ pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Resu
     };
 
     let mut lines: Vec<String> = original.lines().map(|l| l.to_string()).collect();
+    // A key the file does not have yet is written as its other keys are: `key=value` or `key = value`
+    let file_joiner = lines
+        .iter()
+        .map(|l| l.trim())
+        .filter(|t| !t.starts_with(['#', ';', '[']))
+        .find_map(joiner_of)
+        .unwrap_or_else(|| " = ".to_string());
 
     // Apply in a stable order so repeated runs produce identical files
     let mut specs: Vec<(&String, &String)> = updates.iter().collect();
@@ -204,7 +211,10 @@ pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Resu
             commented_idx = global_commented;
         }
 
-        let formatted = format!("{} = {}", target_key, new_val);
+        // As the line it replaces was written: a game may not read `key = value` where it wrote `key=value`
+        // (HeyListen and Hookshot's hookshot_options.ini kept their window for that)
+        let joiner = active_idx.and_then(|i| joiner_of(lines[i].trim())).unwrap_or_else(|| file_joiner.clone());
+        let formatted = format!("{target_key}{joiner}{new_val}");
         if let Some(idx) = active_idx {
             lines[idx] = formatted;
         } else if let Some(idx) = commented_idx {
@@ -244,9 +254,42 @@ pub fn write_ini_updates(path: &Path, updates: &HashMap<String, String>) -> Resu
     replace(path, &bytes.map_err(|_| format!("INI_REFUSED|{}", path.display()))?)
 }
 
+/// What stands between a key and its value in `line`: `=`, ` = `, `= ` or ` =`.
+fn joiner_of(line: &str) -> Option<String> {
+    let (key, value) = line.split_once('=')?;
+    let before = if key.ends_with([' ', '\t']) { " " } else { "" };
+    let after = if value.starts_with([' ', '\t']) { " " } else { "" };
+    Some(format!("{before}={after}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_keeps_the_way_its_file_writes_it() {
+        let dir = std::env::temp_dir().join(format!("mango-ini-style-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let set = |file: &Path, key: &str, value: &str| {
+            write_ini_updates(file, &HashMap::from([(key.to_string(), value.to_string())])).unwrap();
+            fs::read_to_string(file).unwrap()
+        };
+        // HeyListen writes key=value and reads nothing else
+        let tight = dir.join("hookshot_options.ini");
+        fs::write(&tight, "quality_preset=0\nfullscreen=0\nvsync=0\n").unwrap();
+        assert_eq!(set(&tight, "fullscreen", "1"), "quality_preset=0\nfullscreen=1\nvsync=0\n");
+        assert_eq!(set(&tight, "hdr", "0"), "quality_preset=0\nfullscreen=1\nvsync=0\nhdr=0\n", "a new key as the others");
+        // Savage Wind and the Switch recomps write key = value
+        let spaced = dir.join("savagewind.ini");
+        fs::write(&spaced, "# settings\nfullscreen = 0\nvsync = fast\n").unwrap();
+        assert_eq!(set(&spaced, "fullscreen", "1"), "# settings\nfullscreen = 1\nvsync = fast\n");
+        // A section written tight keeps it too; an empty file gets key = value
+        let sectioned = dir.join("pd.ini");
+        fs::write(&sectioned, "[Video]\nDefaultFullscreen=0\n").unwrap();
+        assert_eq!(set(&sectioned, "Video/DefaultFullscreen", "1"), "[Video]\nDefaultFullscreen=1\n");
+        assert_eq!(set(&dir.join("new.ini"), "display/fullscreen", "1").replace("\r\n", "\n"), "[display]\nfullscreen = 1\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_settings_file_in_the_windows_code_page_stays_in_it() {
