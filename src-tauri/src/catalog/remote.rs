@@ -10,6 +10,9 @@ pub(super) struct Published {
     pub(super) updated_at: Option<String>,
     /// Read from its address just now, not from the copy kept.
     pub(super) live: bool,
+    /// With every list as published. A copy kept by Mango 0.8.1 holds only the lists it read: it never
+    /// withdrew the projects of `newer_items`.
+    pub(super) whole: bool,
 }
 
 /// What came of reading an address: its catalog, live or kept, and why it could not be read again.
@@ -63,19 +66,22 @@ pub(super) fn read_copy(path: &Path, url: &str) -> Option<Published> {
     if kept.source_url.as_deref() != Some(url) {
         return None;
     }
-    let updated_at = kept.updated_at.clone();
-    Some(Published { items: read_items(kept.all()).ok()?, updated_at, live: false })
+    let (updated_at, whole) = (kept.updated_at.clone(), kept.kept_whole);
+    Some(Published { items: read_items(kept.all()).ok()?, updated_at, live: false, whole })
 }
 
-pub(super) fn keep_copy(path: &Path, url: &str, catalog: &Published) {
-    let copy = RemoteCatalogEnvelope {
-        updated_at: catalog.updated_at.clone(),
-        source_url: Some(url.to_string()),
-        items: catalog.items.clone(),
-        more_items: Vec::new(),
-        newer_items: Vec::new(),
+/// Keeps the catalog at `url` as it was published, every list apart: an older Mango reads from it the
+/// lists it knows, and never shows a project of another; a later one finds there the lists this one
+/// does not know.
+pub(super) fn keep_copy(path: &Path, url: &str, body: &str) {
+    let mut copy = match serde_json::from_str::<serde_json::Value>(body.trim_start_matches('\u{feff}')) {
+        Ok(serde_json::Value::Array(items)) => serde_json::json!({ "items": items }),
+        Ok(object @ serde_json::Value::Object(_)) => object,
+        _ => return,
     };
-    let written = serde_json::to_string_pretty(&copy)
+    copy["source_url"] = url.into();
+    copy["kept_whole"] = true.into();
+    let written = serde_json::to_string(&copy)
         .map_err(|e| e.to_string())
         .and_then(|json| write_atomic(path, json.as_bytes()));
     if let Err(e) = written {
@@ -90,11 +96,11 @@ pub(super) fn catalog_in(body: &[u8], least: usize) -> Result<Published, String>
     if items.len() < least {
         return Err(INVALID_CATALOG.into());
     }
-    Ok(Published { items, updated_at, live: true })
+    Ok(Published { items, updated_at, live: true, whole: true })
 }
 
-/// Public https only, and of a bounded size.
-async fn download(url: &str, least: usize) -> Result<Published, String> {
+/// Public https only, and of a bounded size: the catalog, and the text it came as.
+async fn download(url: &str, least: usize) -> Result<(Published, String), String> {
     let address = crate::net::validate_public_https_url(url).await?;
     let resp = crate::net::http_client(10)?
         .get(address)
@@ -104,7 +110,9 @@ async fn download(url: &str, least: usize) -> Result<Published, String> {
     if !resp.status().is_success() {
         return Err(format!("CATALOG_HTTP|{}", resp.status().as_u16()));
     }
-    catalog_in(&crate::net::read_body_limited(resp, MAX_CATALOG_BYTES).await?, least)
+    let body = crate::net::read_body_limited(resp, MAX_CATALOG_BYTES).await?;
+    let catalog = catalog_in(&body, least)?;
+    Ok((catalog, String::from_utf8_lossy(&body).into_owned()))
 }
 
 /// The catalog at `url`: its copy while that is recent, unless `force`d, else the address itself,
@@ -120,8 +128,8 @@ pub(super) async fn read(url: &str, copy_path: &Path, least: usize, force: bool)
         return Reading { catalog: copy, error: None };
     }
     match download(url, least).await {
-        Ok(catalog) => {
-            keep_copy(copy_path, url, &catalog);
+        Ok((catalog, body)) => {
+            keep_copy(copy_path, url, &body);
             Reading { catalog: Some(catalog), error: None }
         }
         Err(e) => Reading { catalog: copy, error: Some(e) },

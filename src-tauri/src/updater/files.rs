@@ -178,7 +178,9 @@ pub(crate) fn declared_zip_entries(file: &mut fs::File) -> Result<u64, String> {
 fn only_records_at(file: &mut fs::File, from: u64, places: &[u64]) -> std::io::Result<bool> {
     use std::io::{Seek, SeekFrom};
     file.seek(SeekFrom::Start(from))?;
-    let mut chunk = vec![0u8; 1 << 20];
+    // A megabyte at most, never more than what is left to read: an NES zip is forty kilobytes
+    let left = file.metadata()?.len().saturating_sub(from);
+    let mut chunk = vec![0u8; left.clamp(1, 1 << 20) as usize];
     // The last 3 bytes of the chunk before, where a record may start
     let mut window: Vec<u8> = Vec::new();
     let mut window_at = from;

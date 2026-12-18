@@ -13,6 +13,14 @@ pub async fn get_system_diagnostics() -> Result<SystemDiagnostics, String> {
         .map_err(|e| e.to_string())
 }
 
+/// The makers of the PC's graphics cards: a build option made for one is checked only where it is there.
+#[tauri::command]
+pub async fn gpu_vendors() -> Result<Vec<String>, String> {
+    tokio::task::spawn_blocking(|| diagnostics::gpu_vendors().into_iter().map(String::from).collect())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn read_game_logs(
     state: State<'_, AppState>,

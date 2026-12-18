@@ -200,7 +200,19 @@ pub fn default_config() -> MangoConfig {
         custom_graphics_presets: Vec::new(),
         offline_mode: false,
         linux_game_options: std::collections::HashMap::new(),
+        settled: Vec::new(),
     }
+}
+
+/// The files that name the player's own folders and dumps.
+#[cfg_attr(windows, allow(dead_code))]
+fn is_private(path: &Path) -> bool {
+    const LISTS: [&str; 4] = ["archives.json", "rom-index.json", "nes-rom-index.json", "preparations.json"];
+    let in_data = path.parent() == Some(app_data_dir().as_path());
+    path == config_path()
+        || path == library_path()
+        || path == sessions_path()
+        || in_data && path.file_name().is_some_and(|name| LISTS.iter().any(|list| name == *list))
 }
 
 /// Writes `bytes` to `path` through a unique temporary file in the same directory, flushed to
@@ -224,9 +236,10 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
-    // Settings, library, and session history are private to the player's account on Unix
+    // Settings, library, session history, and the lists of the player's own dumps and their folders, are
+    // private to the player's account on Unix (RN-09)
     #[cfg(not(windows))]
-    if path == config_path() || path == library_path() || path == sessions_path() {
+    if is_private(path) {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     }
     let write_result = (|| -> std::io::Result<()> {
@@ -339,6 +352,23 @@ pub const CONSOLES: [&str; 8] = ["Switch", "Switch 2", "Wii U", "Wii", "GameCube
 /// The consoles a first launch shows. The others are turned on in the settings.
 pub const FIRST_CONSOLES: [&str; 2] = ["Switch", "Switch 2"];
 
+/// Lichii translating a game's shaders before its start came with Mango 0.8.2, "always" by default.
+/// Mango 0.8.1 had it off and saved it so, before anyone chose: once, it is turned on (B-4 of the fourth
+/// review, on the player's word). A player who turns it off since keeps it off. True when the settings
+/// changed, to be saved.
+pub fn settle_lichii_precache(cfg: &mut MangoConfig) -> bool {
+    const SETTLED: &str = "lichii-precache";
+    if cfg.settled.iter().any(|done| done == SETTLED) {
+        return false;
+    }
+    cfg.settled.push(SETTLED.into());
+    let lichii = &mut cfg.emulator_settings.lichii;
+    if lichii.precache_shaders == "off" {
+        lichii.precache_shaders = "always".into();
+    }
+    true
+}
+
 /// Settings older than the choice of consoles keep what they showed: the Switches, each console
 /// whose games the library holds, and the N64, recomps and emulation, if its emulation was on. A
 /// first launch gets the Switches only. True when something was settled, to be saved.
@@ -426,6 +456,26 @@ mod tests {
         assert!(settle_consoles(&mut cfg, &[]));
         assert_eq!(cfg.recomp_consoles, switches_and(&[]));
         assert!(cfg.emulated_consoles.is_empty());
+    }
+
+    /// B-4: the precompilation Mango 0.8.1 saved off, before anyone chose, is turned
+    /// on once; turned off since, it stays off.
+    #[test]
+    fn lichii_precompiles_once_the_settings_of_081_are_read() {
+        let saved_by_081 = r#"{ "scan_dirs": [], "emulator_settings": { "lichii": { "precache_shaders": "off" } } }"#;
+        let mut cfg: MangoConfig = serde_json::from_str(saved_by_081).unwrap();
+        assert_eq!(cfg.emulator_settings.lichii.precache_shaders, "off");
+        assert!(settle_lichii_precache(&mut cfg));
+        assert_eq!(cfg.emulator_settings.lichii.precache_shaders, "always");
+        // Read again after it was saved, the player having turned it off since
+        let mut cfg: MangoConfig = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        cfg.emulator_settings.lichii.precache_shaders = "off".into();
+        assert!(!settle_lichii_precache(&mut cfg));
+        assert_eq!(cfg.emulator_settings.lichii.precache_shaders, "off");
+        // Settings older than the option have it on already
+        let mut older: MangoConfig = serde_json::from_str(r#"{ "scan_dirs": [] }"#).unwrap();
+        assert!(settle_lichii_precache(&mut older));
+        assert_eq!(older.emulator_settings.lichii.precache_shaders, "always");
     }
 
     #[test]

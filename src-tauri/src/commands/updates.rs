@@ -270,7 +270,7 @@ pub async fn run_prepare_wizard(
             .ok_or("GAME_NOT_FOUND")?
     };
     let updated =
-        updater::run_prepare_wizard(app.clone(), game, inputs, option_ids, room_seen.unwrap_or(false)).await?;
+        updater::run_prepare_wizard(app.clone(), game, inputs, option_ids, room_seen.unwrap_or(false), true).await?;
     sync_asset_scope(&app, std::slice::from_ref(&updated));
     Ok(updated)
 }

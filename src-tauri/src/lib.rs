@@ -99,6 +99,9 @@ pub fn run() {
     if (!library.is_empty() || cfg.scan_dirs.is_empty()) && config::settle_consoles(&mut cfg, &library) {
         let _ = config::save_config(&cfg);
     }
+    if config::settle_lichii_precache(&mut cfg) {
+        let _ = config::save_config(&cfg);
+    }
     scanner::sort_library(&mut library);
     catalog::open(&cfg.catalog_url);
     let emulated = cfg.emulated_consoles.clone();
@@ -128,6 +131,8 @@ pub fn run() {
         .setup(move |app| {
             sync_asset_scope(app.handle(), &scope_seed);
             tauri::async_runtime::spawn_blocking(artwork::prune_thumbnails);
+            let laid_out = scope_seed.clone();
+            tauri::async_runtime::spawn_blocking(move || updater::sweep_laid_out(&laid_out));
             let handle = app.handle().clone();
             instance.on_call(move || backstage::called(&handle));
             if let Some(game) = game {
@@ -207,6 +212,7 @@ pub fn run() {
             commands::settings::import_dlss5_path,
             commands::settings::clear_dlss5_vault,
             commands::diagnostics::get_system_diagnostics,
+            commands::diagnostics::gpu_vendors,
             commands::diagnostics::read_game_logs,
             commands::diagnostics::build_diagnostic_report,
             commands::diagnostics::failure_report,

@@ -1195,6 +1195,10 @@ export default function App() {
               setPrepareGameId(null);
             }}
             onStartPrepare={handleStartPrepare}
+            onPlayAsItIs={(game) => {
+              setPrepareGameId(null);
+              void handleLaunch({ ...game, needs_prepare: false });
+            }}
           />
         </WindowBoundary>
       )}

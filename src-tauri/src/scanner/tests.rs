@@ -47,6 +47,16 @@ fn a_port_known_by_its_names_alone_gets_its_console() {
     // An NES port by its name
     assert_eq!(console(&["Port", "MetroidNESRecomp"]), "NES");
     assert_eq!(infer_accent_and_platform(Some("someone/zelda-fork"), "Zelda NES").1, "NES");
+    // E-5: in words of their own, as their authors write them
+    assert_eq!(console(&["Port", "SuperMarioBrosNESRecomp"]), "NES");
+    assert_eq!(console(&["Super NES Classics"]), "SNES");
+    assert_eq!(console(&["SuperFamicomWars"]), "SNES");
+    assert_eq!(console(&["Famicom Wars"]), "NES");
+    assert_eq!(console(&["Port", "SuperMarioGalaxyWii"]), "Wii");
+    // RN-10: an accented letter is a letter, never the end of a word
+    for name in ["Les Arènes de Hyrule", "Scènes de crime", "Les Sirènes", "Schönes Spiel", "Préwii"] {
+        assert!(!["NES", "Wii"].contains(&console(&[name]).as_str()), "{name}");
+    }
     // Ocarina of Time has an N64 port and a Switch 2 one: its name alone tells nothing
     assert!(crate::catalog::find_by_name("The Legend of Zelda: Ocarina of Time").is_none());
 }

@@ -1,5 +1,6 @@
 //! Takes out of a report what names the player: their folders, their account, their computer, their
-//! e-mail addresses and the addresses of the computers on their network.
+//! e-mail addresses and the addresses of the computers on their network, and what would let someone in:
+//! the tokens and keys a program may print, the serial number of a disk.
 
 /// Case-insensitive UTF-8 substring replacement without repeated lowercase allocations.
 fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> String {
@@ -83,7 +84,7 @@ impl Identity {
         }
         Identity {
             profiles,
-            user: std::env::var("USERNAME").or_else(|_| std::env::var("USER")).ok(),
+            user: ["USERNAME", "USER", "LOGNAME"].iter().find_map(|name| std::env::var(name).ok()),
             host: super::here::computer_name(),
         }
     }
@@ -96,6 +97,9 @@ pub(super) fn anonymize_user(input: &str) -> String {
 fn anonymize_as(input: &str, me: &Identity) -> String {
     // E-mail addresses first: an account name replaced inside one would leave the rest of it
     let mut out = redact_ip_addresses(&redact_emails(input));
+    // B-8, RP-08
+    out = redact_secrets(&out);
+    out = redact_network_names(&out);
 
     // 1. Full profile folders, as paths and as file:/// URLs (a space written %20, an é %C3%A9)
     for prof in &me.profiles {
@@ -199,6 +203,145 @@ fn redact_emails(input: &str) -> String {
                 i = end;
                 continue;
             }
+        }
+        i += 1;
+    }
+    out.push_str(&input[copied..]);
+    out
+}
+
+/// Where a token begins at `at` of `lower`: how much of what is there stays, the word that says a secret
+/// follows (`Bearer `), nothing of one that is a token itself (`ghp_`).
+fn token_at(lower: &[u8], at: usize) -> Option<usize> {
+    const PREFIXES: [&str; 6] = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
+    const BEFORE_A_SECRET: [&str; 12] = [
+        "bearer ", "access_token=", "token=", "x-amz-signature=", "x-amz-credential=", "x-amz-security-token=",
+        "signature=", "sig=", "api_key=", "apikey=", "password=", "client_secret=",
+    ];
+    let rest = &lower[at..];
+    if at > 0 && (lower[at - 1].is_ascii_alphanumeric() || lower[at - 1] == b'_') {
+        return None;
+    }
+    if PREFIXES.iter().any(|prefix| rest.starts_with(prefix.as_bytes())) {
+        return Some(0);
+    }
+    BEFORE_A_SECRET.iter().find(|said| rest.starts_with(said.as_bytes())).map(|said| said.len())
+}
+
+/// Whether `hay` holds `needle`.
+fn holds(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|window| window == needle)
+}
+
+/// `token ghp_abc…`, `Authorization: Bearer eyJ…`, `?access_token=…`, a signed URL's signature, a key in
+/// hexadecimal after a word that says it is one (`header_key = 0123…`), and a disk's serial number:
+/// what would let someone in, or tell this PC apart.
+fn redact_secrets(input: &str) -> String {
+    // ASCII lowercase keeps every byte offset of `input`
+    let lower = input.to_ascii_lowercase();
+    let b = input.as_bytes();
+    let secret = |c: u8| c.is_ascii_alphanumeric() || b"-._~+/=%".contains(&c);
+    let mut out = String::with_capacity(input.len());
+    let (mut copied, mut i) = (0, 0);
+    let lower = lower.as_bytes();
+    while i < b.len() {
+        if let Some(said) = token_at(lower, i) {
+            let start = i + said;
+            let end = start + b[start..].iter().take_while(|c| secret(**c)).count();
+            if end - start >= 8 {
+                out.push_str(&input[copied..start]);
+                out.push_str("<TOKEN>");
+                copied = end;
+                i = end;
+                continue;
+            }
+        }
+        // A run of 32 hexadecimal digits or more, a key when a word before it on its line says so
+        let joined = i > 0 && b[i - 1].is_ascii_alphanumeric();
+        if !joined && b[i].is_ascii_hexdigit() {
+            let end = i + b[i..].iter().take_while(|c| c.is_ascii_hexdigit()).count();
+            let alone = b.get(end).is_none_or(|c| !c.is_ascii_alphanumeric());
+            let line_start = lower[..i].iter().rposition(|c| matches!(c, b'\n' | b'\r')).map_or(0, |at| at + 1);
+            let said = &lower[line_start.max(i.saturating_sub(48))..i];
+            if end - i >= 32 && alone && holds(said, b"key") {
+                out.push_str(&input[copied..i]);
+                out.push_str("<KEY>");
+                copied = end;
+                i = end;
+                continue;
+            }
+            // `Volume Serial Number is 1A2B-3C4D`
+            let serial = end - i == 4 && b.get(end) == Some(&b'-') && b.len() >= end + 5
+                && b[end + 1..end + 5].iter().all(u8::is_ascii_hexdigit)
+                && b.get(end + 5).is_none_or(|c| !c.is_ascii_alphanumeric())
+                && holds(said, b"serial");
+            if serial {
+                out.push_str(&input[copied..i]);
+                out.push_str("<SERIAL>");
+                copied = end + 5;
+                i = end + 5;
+                continue;
+            }
+            i = end.max(i + 1);
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(&input[copied..]);
+    out
+}
+
+/// Whether `b[at..end]` stands alone, nothing that makes a word of it on either side.
+fn stands_alone(b: &[u8], at: usize, end: usize) -> bool {
+    let word = |c: &u8| c.is_ascii_alphanumeric() || b":._".contains(c);
+    (at == 0 || !word(&b[at - 1])) && b.get(end).is_none_or(|c| !word(c))
+}
+
+/// An IPv6 address (`2a01:cb00:1234:5600::1`) and a network card's address (`00:1A:2B:3C:4D:5E`) ->
+/// `<IP>` and `<MAC>`; the host of a shared folder (`\\NAS-DUPONT\jeux`) -> `\\<HOST>\jeux`. Not a time
+/// (`12:30:45`), a type of a program's (`std::vector`), nor the computer itself (`::1`).
+fn redact_network_names(input: &str) -> String {
+    let b = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let (mut copied, mut i) = (0, 0);
+    while i < b.len() {
+        let address = |c: &u8| c.is_ascii_hexdigit() || *c == b':' || *c == b'-';
+        if address(&b[i]) && (i == 0 || !address(&b[i - 1])) {
+            let end = i + b[i..].iter().take_while(|c| address(c)).count();
+            let text = &input[i..end];
+            let mac = [':', '-'].iter().any(|sep| {
+                let parts: Vec<&str> = text.split(*sep).collect();
+                parts.len() == 6 && parts.iter().all(|p| p.len() == 2 && p.bytes().all(|c| c.is_ascii_hexdigit()))
+            });
+            let groups: Vec<&str> = text.split(':').collect();
+            let ipv6 = !text.contains('-')
+                && groups.len() >= 3
+                && groups.iter().all(|g| g.len() <= 4)
+                && (text.contains("::") || groups.len() == 8)
+                && groups.iter().any(|g| !g.is_empty())
+                && text != "::1";
+            if (mac || ipv6) && stands_alone(b, i, end) {
+                out.push_str(&input[copied..i]);
+                out.push_str(if mac { "<MAC>" } else { "<IP>" });
+                copied = end;
+            }
+            i = end;
+            continue;
+        }
+        // Two backslashes, or four as JSON writes them, then a host: never a drive's (`C:\\Users`), nor
+        // Windows' own (`\\?\C:`, `\\.\pipe`)
+        if b[i] == b'\\' && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b":\\".contains(&b[i - 1]))) {
+            let slashes = b[i..].iter().take_while(|c| **c == b'\\').count();
+            let host_at = i + slashes;
+            let host = b[host_at..].iter().take_while(|c| c.is_ascii_alphanumeric() || b"-_.".contains(c)).count();
+            let unc = matches!(slashes, 2 | 4) && host > 0 && b.get(host_at + host) == Some(&b'\\') && &input[host_at..host_at + host] != ".";
+            if unc {
+                out.push_str(&input[copied..host_at]);
+                out.push_str("<HOST>");
+                copied = host_at + host;
+            }
+            i = host_at + host.max(1);
+            continue;
         }
         i += 1;
     }
@@ -343,6 +486,41 @@ mod tests {
             "256.1.1.1",
         ] {
             assert_eq!(anonymize_as(line, &me), line);
+        }
+    }
+
+    /// B-8, RP-08: what would let someone in, or tell this PC or its network apart.
+    #[test]
+    fn a_report_holds_no_secret_and_no_address_of_the_network() {
+        let me = Identity { profiles: vec![], user: None, host: None };
+        for (line, clean) in [
+            ("token ghp_abcdefghijklmnopqrstuvwxyz0123456789", "token <TOKEN>"),
+            ("GITHUB_TOKEN=github_pat_11ABCDEFG0123456789_abcdefghij", "GITHUB_TOKEN=<TOKEN>"),
+            ("Authorization: Bearer eyJhbGciOi.x.y_z-1234567", "Authorization: Bearer <TOKEN>"),
+            ("GET https://x.org/a.zip?access_token=abcdef0123456789&b=1", "GET https://x.org/a.zip?access_token=<TOKEN>&b=1"),
+            ("https://s3.example/a?X-Amz-Signature=0123456789abcdef0123", "https://s3.example/a?X-Amz-Signature=<TOKEN>"),
+            ("header_key = 0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789abcdef", "header_key = <KEY>"),
+            ("Volume Serial Number is 1A2B-3C4D", "Volume Serial Number is <SERIAL>"),
+            ("connect to 2a01:cb00:1234:5600::1 port 443 failed", "connect to <IP> port 443 failed"),
+            ("from fe80::1c2b:3c4d:5e6f:7a8b%12", "from <IP>%12"),
+            ("2001:0db8:0000:0000:0000:ff00:0042:8329 down", "<IP> down"),
+            ("card 00:1A:2B:3C:4D:5E up, and 00-1a-2b-3c-4d-5e", "card <MAC> up, and <MAC>"),
+            (r"open \\NAS-DUPONT\jeux\x.nup", r"open \\<HOST>\jeux\x.nup"),
+            (r#"open "\\\\NAS-DUPONT\\jeux""#, r#"open "\\\\<HOST>\\jeux""#),
+        ] {
+            assert_eq!(anonymize_as(line, &me), clean, "{line}");
+        }
+        // What says nothing of anyone stays as it is
+        for line in [
+            "12:30:45 ready, 2026-12-18",
+            "std::vector<int> and Foo::Bar::baz",
+            "listening on ::1 port 80",
+            r"D:\Games\x and \\?\C:\long and \\.\pipe\x",
+            "sha256 085e5397a3487357c263dfa159fb0fe20a5f3ea8ef82d7af6a7e848d3b9364e8",
+            "crc d445f698, size 40960, version 1.0.2-beta",
+            "token=short",
+        ] {
+            assert_eq!(anonymize_as(line, &me), line, "{line}");
         }
     }
 }

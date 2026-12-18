@@ -308,7 +308,7 @@ pub(super) async fn unpack_release(
         // manifest too
         fs::copy(&release.archive_path, target_dir.join(&release.asset_name))
             .map_err(|e| e.to_string())?;
-        crate::recomp_setup::lay_manifest(repo, target_dir);
+        crate::recomp_setup::lay_manifest(repo, target_dir, Some(&release.asset_name));
         return Ok(release.staging_root.clone());
     }
     emit_progress(app, op_id, title, "extract", 0.78, ProgressText::key("progress.extractInstall"), None, false);
@@ -332,6 +332,6 @@ pub(super) async fn unpack_release(
     })
     .await
     .map_err(|e| e.to_string())??;
-    crate::recomp_setup::lay_manifest(repo, target_dir);
+    crate::recomp_setup::lay_manifest(repo, target_dir, None);
     Ok(unpacked_root)
 }

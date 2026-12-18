@@ -1,6 +1,6 @@
-//! A game kept in an archive, taken out of it for its engine: ares alone opens a `.zip` by itself. The last
-//! one taken out stays, and starts at once the next time; the one before goes, so that the disk never
-//! holds more than one.
+//! A game kept in an archive, taken out of it for its engine: ares alone opens a `.zip` by itself, an SNES
+//! or an NES one. The last one taken out stays, and starts at once the next time; the one before goes, so
+//! that the disk never holds more than one.
 
 use super::library;
 use crate::dumps::archives::{is_archive, GameFile};
@@ -16,6 +16,11 @@ use tauri::AppHandle;
 const SHOWN_FROM: u64 = 200 * 1024 * 1024;
 /// How often the banner moves.
 const EVERY: Duration = Duration::from_millis(200);
+/// A game taken out this recently may be on its way to its engine, from another start than this one: it
+/// stays.
+const STARTING: Duration = Duration::from_secs(5 * 60);
+/// Touched each time its game is made ready.
+const READIED: &str = "readied";
 
 fn folder() -> PathBuf {
     crate::config::app_data_dir().join("unpacked")
@@ -23,8 +28,28 @@ fn folder() -> PathBuf {
 
 /// What its engine cannot open by itself.
 fn has_to_come_out(platform: &str, path: &Path) -> bool {
-    let read_as_it_is = platform == library::SNES.platform && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
+    let by_ares = platform == library::SNES.platform || platform == library::NES.platform;
+    let read_as_it_is = by_ares && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
     is_archive(path) && !read_as_it_is
+}
+
+/// More than any game of the console holds: an archive that says it holds more is not taken out.
+fn biggest(platform: &str) -> u64 {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    match platform {
+        p if p == library::N64.platform => super::rom::MAX_ROM_SIZE,
+        p if p == library::SNES.platform => super::snes::MAX_ROM_SIZE + 512,
+        p if p == library::NES.platform => super::nes::MAX_ROM_SIZE,
+        // A mini DVD; a dual-layer Wii disc
+        p if p == library::GAMECUBE.platform => 3 * GIB / 2,
+        _ => 9 * GIB,
+    }
+}
+
+/// Whether the folder `place` was made ready for a game a moment ago.
+fn just_readied(place: &Path) -> bool {
+    let when = fs::metadata(place.join(READIED)).and_then(|meta| meta.modified());
+    when.is_ok_and(|when| when.elapsed().map_or(true, |since| since < STARTING))
 }
 
 /// Where the game of the archives `files` is taken out: the same place as long as they do not change.
@@ -91,15 +116,18 @@ fn take_out(
     let place = folder.join(place_of(files));
     if !keep_existing {
         for other in fs::read_dir(folder).into_iter().flatten().flatten().filter(|other| other.path() != place) {
-            // One being played stays, and goes the next time
-            let _ = fs::remove_dir_all(other.path());
+            // One being played stays, and goes the next time; so does one another start has just made ready
+            if !just_readied(&other.path()) {
+                let _ = fs::remove_dir_all(other.path());
+            }
         }
     }
     let unreadable = |file: &Path| format!("ARCHIVE_UNREADABLE|{}", file.display());
     let mut games = Vec::new();
     for file in files {
         let packed = has_to_come_out(platform, file);
-        games.push(if packed { Some(GameFile::at(file).ok_or_else(|| unreadable(file))?) } else { None });
+        let game = packed.then(|| GameFile::at(file).filter(|game| game.size <= biggest(platform)).ok_or_else(|| unreadable(file)));
+        games.push(game.transpose()?);
     }
     let whole: u64 = games.iter().flatten().map(|game| game.size).sum();
     let mut before = 0;
@@ -128,6 +156,7 @@ fn take_out(
         before += game.size;
         out.push(to);
     }
+    let _ = fs::create_dir_all(&place).and_then(|()| fs::write(place.join(READIED), b""));
     Ok(out)
 }
 
@@ -201,10 +230,26 @@ mod tests {
         // Cut short once, it is taken out again
         fs::write(&zelda, b"ZEL").unwrap();
         assert_eq!(fs::read(out(&a)).unwrap(), b"zelda");
+        // RN-05: one another start has just made ready stays
         let mario = out(&b);
         assert_eq!(fs::read(&mario).unwrap(), b"mario");
+        assert!(zelda.exists(), "made ready a moment ago");
+        let long_ago = std::time::SystemTime::now() - STARTING - Duration::from_secs(60);
+        fs::File::options().write(true).open(zelda.parent().unwrap().parent().unwrap().join(READIED)).unwrap().set_modified(long_ago).unwrap();
+        out(&b);
         assert!(!zelda.exists());
-        assert_eq!(held(&folder), 1);
+        assert_eq!(held(&folder), 2, "the game and its mark");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// RN-01: an archive that says it holds more than any game of its console is not taken out.
+    #[test]
+    fn an_archive_bigger_than_its_console_s_games_is_not_taken_out() {
+        let dir = temp_dir();
+        let file = dir.join("Zelda.7z");
+        sevenzipped(&file, &[("Zelda.nes", &vec![0u8; (crate::emulation::nes::MAX_ROM_SIZE + 1) as usize])], false);
+        let failed = take_out(&dir.join("unpacked"), "NES", std::slice::from_ref(&file), false, &mut |_| {}).unwrap_err();
+        assert!(failed.starts_with("ARCHIVE_UNREADABLE|"), "{failed}");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -218,6 +263,7 @@ mod tests {
         sevenzipped(&packed, &[("disc 2.iso", b"two")], false);
         let files = [zip.clone(), loose.clone(), packed.clone()];
         assert_eq!(files.each_ref().map(|f| has_to_come_out("SNES", f)), [false, false, true]);
+        assert_eq!(files.each_ref().map(|f| has_to_come_out("NES", f)), [false, false, true]);
         assert_eq!(files.each_ref().map(|f| has_to_come_out("N64", f)), [true, false, true]);
         // A game on two discs, one of them packed
         let out = take_out(&folder, "GameCube", &[loose.clone(), packed], false, &mut |_| {}).unwrap();

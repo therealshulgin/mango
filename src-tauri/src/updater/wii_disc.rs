@@ -6,14 +6,16 @@
 use super::*;
 use crate::models::PrepareInputSpec;
 
-/// Dolphin's tool beside it, once Mango installed Dolphin. On Windows only: the Wii's recomp is.
+/// Dolphin's tool beside it, once Mango installed Dolphin: the version Mango has now, or one before it that
+/// an update of Mango has not replaced yet, which lays out a disc as well. On Windows only: the Wii's
+/// recomp is.
 fn dolphin_tool() -> Option<PathBuf> {
+    use crate::emulation::engine::{engine_dir, has_earlier, is_installed, DOLPHIN};
     if cfg!(not(windows)) {
         return None;
     }
-    let pin = &crate::emulation::engine::DOLPHIN;
-    let tool = crate::emulation::engine::engine_dir(pin).join("DolphinTool.exe");
-    (crate::emulation::engine::is_installed(pin) && tool.is_file()).then_some(tool)
+    let tool = engine_dir(&DOLPHIN).join("DolphinTool.exe");
+    ((is_installed(&DOLPHIN) || has_earlier(&DOLPHIN)) && tool.is_file()).then_some(tool)
 }
 
 /// Whether Mango has `engine` now, which lays out what an input is needed for without it.
@@ -41,21 +43,49 @@ pub(super) fn to_lay_out(specs: &[PrepareInputSpec], inputs: &HashMap<String, St
 
 /// How long Dolphin has to lay out a disc's files: a few seconds a gigabyte on a fast disk.
 const LAYING_OUT: Duration = Duration::from_secs(20 * 60);
+/// How often its tool is looked at while it works.
+const LOOKED_AT: Duration = Duration::from_millis(500);
+
+/// How Dolphin's tool ended.
+enum Ended {
+    Status(std::io::Result<std::process::ExitStatus>),
+    /// Past `LAYING_OUT`
+    Late,
+    /// A window of its own asked something: a damaged image, it waits for an answer nobody gives
+    Asked,
+}
+
+/// Removes what Dolphin laid out, once its tool is gone: a file it still held would stay. Away from the
+/// tasks that answer the window.
+pub(super) async fn remove_laid_out(into: &Path) {
+    let into = into.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || match into.exists() {
+        true => crate::guards::retrying(|| fs::remove_dir_all(&into)),
+        false => Ok(()),
+    })
+    .await;
+}
 
 /// The game's files of `image`, laid out by Dolphin in `into` (the disc's game partition: `sys`, `files`):
 /// in the banner as the builder is, and stopped as it is.
 pub(super) async fn laid_out(app: &AppHandle, preparing: &Preparing, game: &GameEntry, image: &Path, into: &Path) -> Result<PathBuf, String> {
-    let tool = dolphin_tool().ok_or("WII_EXTRACT_FAILED|Dolphin")?;
+    let tool = dolphin_tool().ok_or("WII_EXTRACT_NO_DOLPHIN")?;
     if preparing.stopped() {
         return Err(STOPPED.into());
     }
+    let refused = |path: &Path, e: std::io::Error| {
+        let code = if matches!(e.raw_os_error(), Some(32 | 33)) && cfg!(windows) { "FILE_IN_USE" } else { "FILE_WRITE_FAILED" };
+        format!("{code}|{}|{e}", path.display())
+    };
     // Its settings beside it, in Mango's folder: never in the player's own Dolphin's
     let portable = tool.with_file_name("portable.txt");
     if !portable.is_file() {
-        fs::write(&portable, "").map_err(|e| e.to_string())?;
+        fs::write(&portable, "").map_err(|e| refused(&portable, e))?;
     }
     if into.exists() {
-        crate::guards::retrying(|| fs::remove_dir_all(into)).map_err(|e| format!("{} : {}", into.display(), e))?;
+        let (folder, gone) = (into.to_path_buf(), into.to_path_buf());
+        let removed = tokio::task::spawn_blocking(move || crate::guards::retrying(|| fs::remove_dir_all(&folder))).await;
+        removed.map_err(|e| e.to_string())?.map_err(|e| refused(&gone, e))?;
     }
     emit_progress(app, &game.id, &game.name, "build", 0.04, ProgressText::key("progress.wiiExtract"), None, false);
 
@@ -85,10 +115,10 @@ pub(super) async fn laid_out(app: &AppHandle, preparing: &Preparing, game: &Game
         if let Some(err) = stderr {
             let mut reader = BufReader::new(err);
             let mut raw = Vec::new();
-            while matches!(reader.read_until(b'\n', &mut raw).await, Ok(n) if n > 0) {
+            while let Ok(Some(over)) = read_console_line(&mut reader, &mut raw).await {
                 let line = decode_console_line(&raw);
                 raw.clear();
-                if !line.is_empty() {
+                if !line.is_empty() && !over {
                     emit_progress(&app_err, &gid, &title, "build", 0.04, ProgressText::key("progress.wiiExtract"), Some(line.clone()), false);
                     lines.push(line);
                 }
@@ -96,29 +126,76 @@ pub(super) async fn laid_out(app: &AppHandle, preparing: &Preparing, game: &Game
         }
         lines
     });
-    let status = tokio::time::timeout(LAYING_OUT, child.wait()).await;
+    // RW-02: a damaged image makes Dolphin's tool ask with a window of its own, then wait
+    let (pid, started) = (child.id(), std::time::Instant::now());
+    let ended = loop {
+        tokio::select! {
+            status = child.wait() => break Ended::Status(status),
+            _ = tokio::time::sleep(LOOKED_AT) => {
+                if started.elapsed() >= LAYING_OUT {
+                    break Ended::Late;
+                }
+                if pid.is_some_and(asks_something) {
+                    break Ended::Asked;
+                }
+            }
+        }
+    };
+    // Gone before what it laid out goes: a file it still writes would stay
+    if !matches!(ended, Ended::Status(_)) {
+        let _ = child.start_kill();
+        let _ = tokio::time::timeout(Duration::from_secs(10), child.wait()).await;
+    }
     preparing.runs(None);
     let lines: Vec<String> = drained(said, Duration::from_secs(3)).await;
-    let gone = |e: String| {
-        let _ = fs::remove_dir_all(into);
-        Err(e)
-    };
-    match status {
-        _ if preparing.stopped() => return gone(STOPPED.into()),
-        Err(_) => return gone("WII_EXTRACT_FAILED|timeout".into()),
-        Ok(Err(e)) => return gone(format!("WII_EXTRACT_FAILED|{e}")),
-        Ok(Ok(status)) if !status.success() => {
+    let failed = match ended {
+        _ if preparing.stopped() => Some(STOPPED.to_string()),
+        Ended::Late => Some("WII_EXTRACT_TIMEOUT".to_string()),
+        Ended::Asked => Some(format!("WII_EXTRACT_DAMAGED|{}", image.file_name().unwrap_or_default().to_string_lossy())),
+        Ended::Status(Err(e)) => Some(format!("WII_EXTRACT_FAILED|{e}")),
+        Ended::Status(Ok(status)) if !status.success() => {
             let why = lines.last().cloned().unwrap_or_else(|| format!("exit {}", status.code().unwrap_or(-1)));
-            return gone(format!("WII_EXTRACT_FAILED|{why}"));
+            Some(format!("WII_EXTRACT_FAILED|{why}"))
         }
-        Ok(Ok(_)) => {}
-    }
+        Ended::Status(Ok(_)) => None,
+    };
     // The game partition, as Dolphin names it
     let files = into.join("DATA");
-    if !files.join("sys").join("main.dol").is_file() {
-        return gone("WII_EXTRACT_FAILED|sys/main.dol".into());
+    let failed = failed.or_else(|| (!files.join("sys").join("main.dol").is_file()).then(|| "WII_EXTRACT_FAILED|sys/main.dol".to_string()));
+    match failed {
+        Some(e) => {
+            remove_laid_out(into).await;
+            Err(e)
+        }
+        None => Ok(files),
     }
-    Ok(files)
+}
+
+/// Whether the program `pid` shows a window: Dolphin's tool shows none but to ask what to do.
+#[cfg(windows)]
+fn asks_something(pid: u32) -> bool {
+    crate::front::windows_shown(pid) > 0
+}
+
+#[cfg(not(windows))]
+fn asks_something(_pid: u32) -> bool {
+    false
+}
+
+/// Where Dolphin lays out a game's files for its builder, in the game's folder.
+pub(super) fn laid_out_in(install_dir: &Path) -> PathBuf {
+    install_dir.join(".mango-disc")
+}
+
+/// What Dolphin laid out for preparations cut short as Mango closed, which nothing would remove: one
+/// folder a game whose image Dolphin may lay out (W-3, RW-01).
+pub fn sweep_laid_out(library: &[GameEntry]) {
+    let spared = |game: &&GameEntry| game.prepare_inputs.iter().any(|spec| spec.spared_by.is_some());
+    for folder in library.iter().filter(spared).map(|game| laid_out_in(Path::new(&game.install_dir))) {
+        if folder.is_dir() && !super::is_preparing() {
+            let _ = crate::guards::retrying(|| fs::remove_dir_all(&folder));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -141,6 +218,7 @@ mod tests {
             extensions: vec!["bin".into()],
             needed_for: [("game".to_string(), vec!["wbfs".to_string(), "iso".to_string()])].into(),
             spared_by: Some("dolphin".into()),
+            disc_ids: Vec::new(),
         };
         let mut specs = vec![key];
         let inputs = |game_file: &Path, key: &str| {
@@ -160,5 +238,50 @@ mod tests {
         assert_eq!(to_lay_out(&specs, &inputs(&image, "")), None);
         assert!(spared_inputs(&specs).is_empty() && !spares("cemu"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// RW-02, on a real image cut short and Mango's own Dolphin, its tool run as a preparation runs
+    /// it: `MANGO_DOLPHIN_TOOL=<DolphinTool.exe> MANGO_DAMAGED_IMAGE=<.wbfs>`, with `--ignored --nocapture`.
+    /// Takes the screen a moment: the window the tool opens is what Mango looks for.
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore]
+    async fn live_a_damaged_image_is_stopped_by_the_window_it_opens() {
+        let (Some(tool), Some(image)) = (std::env::var_os("MANGO_DOLPHIN_TOOL"), std::env::var_os("MANGO_DAMAGED_IMAGE")) else {
+            return;
+        };
+        let out = std::env::temp_dir().join(format!("mango-damaged-{}", uuid::Uuid::new_v4()));
+        let mut command = Command::new(&tool);
+        command
+            .args(["extract", "-q", "-g", "-i"])
+            .arg(&image)
+            .arg("-o")
+            .arg(&out)
+            .current_dir(Path::new(&tool).parent().unwrap())
+            .kill_on_drop(true)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        command.creation_flags(0x08000000);
+        let mut child = command.spawn().unwrap();
+        let pid = child.id().unwrap();
+        let started = std::time::Instant::now();
+        let (mut asked, mut ended) = (false, None);
+        while started.elapsed() < Duration::from_secs(60) {
+            if let Ok(Some(status)) = child.try_wait() {
+                ended = Some(status);
+                break;
+            }
+            if asks_something(pid) {
+                asked = true;
+                break;
+            }
+            tokio::time::sleep(LOOKED_AT).await;
+        }
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        let _ = fs::remove_dir_all(&out);
+        println!("a window: {asked}, ended by itself: {ended:?}, after {:?}", started.elapsed());
+        assert!(asked || ended.is_some_and(|status| !status.success()), "neither a window nor an error");
     }
 }

@@ -171,7 +171,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
                 <Square className="w-4 h-4" />
               </button>
             )}
-            {event.error && (
+            {event.error && event.reportable && (
               <button
                 type="button"
                 onClick={() => void handleReport()}

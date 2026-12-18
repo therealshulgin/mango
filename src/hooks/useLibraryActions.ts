@@ -1,6 +1,7 @@
 import React, { useCallback, useRef } from "react";
 import { api, baseName, samePath } from "../lib/api";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
+import { failedEvent } from "../lib/updates";
 import { isConsoleShown } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
 import type {
@@ -269,15 +270,17 @@ export function useLibraryActions({
           showToast(t(lang, "prep.stopped", { name: game.name }));
           return "stopped";
         }
-        setProgressEv({
-          game_id: game.id,
-          title: game.name,
-          stage: "error",
-          progress: 1,
-          message: t(lang, "toast.updateFailed"),
-          done: true,
-          error: formatBackendError(lang, e),
-        });
+        setProgressEv((prev) =>
+          failedEvent(prev, {
+            game_id: game.id,
+            title: game.name,
+            stage: "error",
+            progress: 1,
+            message: t(lang, "toast.updateFailed"),
+            done: true,
+            error: formatBackendError(lang, e),
+          })
+        );
         return "failed";
       } finally {
         opLockRef.current = null;
@@ -335,15 +338,17 @@ export function useLibraryActions({
       try {
         entry = await api.installFromCatalog(item.id, customDir);
       } catch (e) {
-        setProgressEv({
-          game_id: item.id,
-          title: item.name,
-          stage: "error",
-          progress: 1,
-          message: t(lang, "toast.installFailed"),
-          done: true,
-          error: formatBackendError(lang, e),
-        });
+        setProgressEv((prev) =>
+          failedEvent(prev, {
+            game_id: item.id,
+            title: item.name,
+            stage: "error",
+            progress: 1,
+            message: t(lang, "toast.installFailed"),
+            done: true,
+            error: formatBackendError(lang, e),
+          })
+        );
       } finally {
         opLockRef.current = null;
         progressTargetRef.current = null;
@@ -398,15 +403,17 @@ export function useLibraryActions({
         // The latest release is what got installed
         markUpToDate(game.id);
       } catch (e) {
-        setProgressEv({
-          game_id: game.id,
-          title: game.name,
-          stage: "error",
-          progress: 1,
-          message: t(lang, "toast.reinstallFailed"),
-          done: true,
-          error: formatBackendError(lang, e),
-        });
+        setProgressEv((prev) =>
+          failedEvent(prev, {
+            game_id: game.id,
+            title: game.name,
+            stage: "error",
+            progress: 1,
+            message: t(lang, "toast.reinstallFailed"),
+            done: true,
+            error: formatBackendError(lang, e),
+          })
+        );
       } finally {
         opLockRef.current = null;
         progressTargetRef.current = null;

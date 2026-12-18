@@ -42,12 +42,13 @@ pub(super) fn same_choice(game: &GameEntry) -> Option<(HashMap<String, String>, 
     let mut inputs = HashMap::new();
     for spec in &game.prepare_inputs {
         match choice.inputs.get(&spec.id) {
+            // A builder that keeps what it needs of the dump does without it (`keeps_copy`): given again, an
+            // image would be read whole once more, laid out by Dolphin for minutes (RW-08)
+            Some(_) if spec.optional && spec.role == "game" => {}
             Some(path) if refusal(spec, Path::new(path)).is_none() => {
                 inputs.insert(spec.id.clone(), path.clone());
             }
-            // A builder that keeps what it needs of the dump does without it (`keeps_copy`). Any
-            // other file was there for something: an update, a DLC left out would not be noticed
-            Some(_) if spec.optional && spec.role == "game" => {}
+            // Any other file was there for something: an update, a DLC left out would not be noticed
             None if spec.optional => {}
             _ => return None,
         }
@@ -63,7 +64,7 @@ pub(super) fn same_choice(game: &GameEntry) -> Option<(HashMap<String, String>, 
 pub async fn prepare_again(app: AppHandle, game: GameEntry) -> Result<Option<GameEntry>, String> {
     match same_choice(&game).filter(|_| game.needs_prepare) {
         // Nobody is there to be told the disk is short: it stops before it starts
-        Some((inputs, options)) => run_prepare_wizard(app, game, inputs, options, false).await.map(Some),
+        Some((inputs, options)) => run_prepare_wizard(app, game, inputs, options, false, false).await.map(Some),
         None => Ok(None),
     }
 }
@@ -135,6 +136,7 @@ mod tests {
             extensions: Vec::new(),
             needed_for: Default::default(),
             spared_by: None,
+            disc_ids: Vec::new(),
         }
     }
 

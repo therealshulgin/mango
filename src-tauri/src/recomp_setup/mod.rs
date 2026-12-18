@@ -38,10 +38,9 @@ use self::first::{player_data, write_first_settings};
 use self::pads::give_player_one;
 pub use self::rom::is_sound;
 use self::rom::{name_rom_in_cfg, place_rom};
-#[cfg(test)]
 pub(crate) use self::rom::crc32;
 pub use self::saves::{is_place as is_saves_place, known as known_saves};
-pub use self::manifests::lay_manifest;
+pub use self::manifests::{lay_manifest, replaced_by};
 
 /// What Mango knows of how a project is set up beyond its ROM, named by its catalog entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,9 +70,9 @@ pub enum Setup {
     /// FaceShip, the Wii's Super Mario Galaxy 2: its release is its setup program alone, which builds the
     /// game; Mango gives it a manifest and starts the game it built.
     FaceShip,
-    /// The NES recomps of nesrecomp (mstan), on SDL 2 and recomp-ui: the ROM named in `rom.cfg` and given
-    /// as the first argument, its launcher skipped by `NESRECOMP_NO_LAUNCHER` (any other argument ends it
-    /// at once), full screen in `config.ini [Display]` the first time.
+    /// The NES recomps of nesrecomp (mstan), on SDL 2 and recomp-ui: the ROM given as the first argument,
+    /// its launcher skipped by `NESRECOMP_NO_LAUNCHER` (any other argument ends it at once), full screen in
+    /// `config.ini [Display]` beside its program the first time.
     NesRecomp,
 }
 
@@ -114,11 +113,16 @@ impl Setup {
 
     /// It finds its ROM by the path `rom.cfg` holds, beside its exe.
     fn reads_rom_cfg(self) -> bool {
-        matches!(self, Self::Dkc | Self::FZeroRecomp | Self::NesRecomp)
+        matches!(self, Self::Dkc | Self::FZeroRecomp)
     }
 
     /// Past its launcher, it is told of its ROM as its first argument too.
     fn takes_rom_argument(self) -> bool {
+        self == Self::NesRecomp
+    }
+
+    /// It ends at once on any argument but its ROM: neither the catalog's nor its manifest's are given.
+    pub fn takes_only_its_rom(self) -> bool {
         self == Self::NesRecomp
     }
 }
@@ -165,6 +169,17 @@ async fn import_rom(exe: &Path, rom: &Path) -> bool {
     )
 }
 
+/// How a ROM beside its program is told of, which opens it with `fopen` in its own folder: by its path, or
+/// by its name alone when the path has letters the system's old code page may not hold (an accented
+/// account's name), or when Wine runs it.
+fn as_told(rom: &Path, file: &str) -> String {
+    let path = rom.to_string_lossy();
+    match path.is_ascii() && cfg!(windows) {
+        true => path.into_owned(),
+        false => file.to_string(),
+    }
+}
+
 /// The text of a project's settings file, empty when there is none yet. Nothing for one that cannot be
 /// read: written again, it would lose what the player chose.
 fn settings_text(path: &Path) -> Option<String> {
@@ -194,6 +209,8 @@ pub struct Prepared {
     pub disc: Option<PathBuf>,
     /// What opens the project's own screen, when its program would otherwise start the game at once.
     pub screen_args: Vec<String>,
+    /// Its program takes no argument but its ROM, past its launcher.
+    pub only_its_rom: bool,
 }
 
 impl Prepared {
@@ -208,6 +225,7 @@ impl Prepared {
             direct_folder: None,
             disc: None,
             screen_args: Vec::new(),
+            only_its_rom: false,
         }
     }
 }
@@ -221,6 +239,7 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
     };
     let setup = item.setup.as_deref().and_then(Setup::named);
     let full_screen = config.global_graphics.display_mode != "windowed";
+    prepared.only_its_rom = setup.is_some_and(Setup::takes_only_its_rom);
     if let Some(setup) = setup {
         write_first_settings(setup, &dir, full_screen);
         give_player_one(setup, &dir).await;
@@ -269,11 +288,14 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         let rom = dir.join(&wanted.file);
         // Their Linux builds are not all as recent: an early one knows its ROM as its first argument
         // alone, and takes `--no-launcher` for one
-        if (cfg!(not(windows)) && setup == Some(Setup::SnesRecomp)) || setup.is_some_and(Setup::takes_rom_argument) {
+        if cfg!(not(windows)) && setup == Some(Setup::SnesRecomp) {
             prepared.rom_arg = Some(rom.to_string_lossy().into_owned());
         }
+        if setup.is_some_and(Setup::takes_rom_argument) {
+            prepared.rom_arg = Some(as_told(&rom, &wanted.file));
+        }
         if setup.is_some_and(Setup::reads_rom_cfg) {
-            name_rom_in_cfg(&dir, &rom);
+            name_rom_in_cfg(&dir, &as_told(&rom, &wanted.file));
         }
         if setup == Some(Setup::PhaseDistorter) && earthbound_pack().is_some_and(|pack| !pack.is_file()) {
             import_rom(Path::new(&game.exe_path), &rom).await;
@@ -299,12 +321,20 @@ mod tests {
         assert!(Setup::Sdl2.needs_places() && Setup::Sdl2.launcher_variable().is_none());
         // An NES recomp ends at once on an argument it does not know: its launcher is skipped by its variable
         let nes = Setup::NesRecomp;
-        assert!(nes.launcher_variable() == Some("NESRECOMP_NO_LAUNCHER") && nes.needs_places() && nes.reads_rom_cfg() && nes.takes_rom_argument());
+        assert!(nes.launcher_variable() == Some("NESRECOMP_NO_LAUNCHER") && nes.needs_places() && nes.takes_rom_argument());
+        assert!(nes.takes_only_its_rom() && !nes.reads_rom_cfg(), "it reads no rom.cfg, only its argument");
         for good in ["DKC2RecompSDL.exe", "Phase Distorter.exe", "zamn.exe", "TOPGEAR.EXE"] {
             assert!(is_plain_exe_name(good), "{good}");
         }
         for bad in ["../zamn.exe", "C:\\zamn.exe", "sub/zamn.exe", "zamn.bat", ".exe", "zamn", "zamn.exe.txt"] {
             assert!(!is_plain_exe_name(bad), "{bad}");
         }
+        // R-3: a ROM in a folder with accents is told by its name alone, which its program
+        // opens in its own folder
+        let file = "Monster Party (USA).nes";
+        assert_eq!(as_told(&Path::new("C:/Users/Jérôme/Jeux/Monster Party").join(file), file), file);
+        let plain = Path::new("C:/Games/Monster Party").join(file);
+        let expected = if cfg!(windows) { plain.to_string_lossy().into_owned() } else { file.to_string() };
+        assert_eq!(as_told(&plain, file), expected);
     }
 }

@@ -17,10 +17,15 @@ const LISTS = [
 const GAMECUBE_NAMES = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/redump/Nintendo%20-%20GameCube.dat";
 const WII_NAMES = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/redump/Nintendo%20-%20Wii.dat";
 
-/** Every list, or those named (`nes`, `snes`...): one console's added without the others' moving. */
+/** Every list, or those named (`nes`, `snes`...): one console's added without the others' moving. A name
+ * that is no list's is said, never passed over. */
 export async function boxes(write, only = []) {
+  const known = LISTS.map(([name]) => name.replace(/-boxes\.txt$/, ""));
+  const asked = only.map((name) => name.toLowerCase());
+  const unknown = asked.filter((name) => !known.includes(name));
+  if (unknown.length) throw new Error(`no such list: ${unknown.join(", ")} (lists: ${known.join(", ")})`);
   for (const [name, collections] of LISTS) {
-    if (only.length && !only.includes(name.replace(/-boxes\.txt$/, ""))) continue;
+    if (asked.length && !asked.includes(name.replace(/-boxes\.txt$/, ""))) continue;
     await boxList(new URL(`../../src-tauri/src/artwork/${name}`, import.meta.url), collections, write);
   }
 }

@@ -148,8 +148,9 @@ async fn start_game_with_session(
     // Past the project's own screen, unless the player asks for it from the game's sheet
     if prepared.ready && past_screen {
         game.launch_env.extend(prepared.direct_env);
-        // Another program than its launcher, which its manifest's command is for
-        if prepared.direct_program.is_some() && !typed {
+        // Another program than its launcher, which its manifest's command is for, or one that takes nothing
+        // but its ROM
+        if (prepared.direct_program.is_some() || prepared.only_its_rom) && !typed {
             game.launch_args.clear();
         }
         let direct = launcher::direct_args(&game).into_iter().chain(prepared.direct_args).collect();

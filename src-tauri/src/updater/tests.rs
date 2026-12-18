@@ -1263,3 +1263,33 @@ fn a_path_is_put_in_an_argument_as_it_is() {
     let odd = [("game", "/dumps/{input:game}/{install}.nsp"), ("update", "/dumps/{input:game}.nsp")];
     assert_eq!(told(&["{input:game}", "{input:update}"], &odd), ["/dumps/{input:game}/{install}.nsp", "/dumps/{input:game}.nsp"]);
 }
+
+/// RP-06: a builder's step drawn in colors is a step all the same, its colors left out of what is
+/// shown.
+#[test]
+fn a_colored_step_is_a_step() {
+    assert_eq!(parse_prepare_line("\u{1b}[1;32m[2/3]\u{1b}[0m Compiling game"), PrepareLine::Step(2, 3, "Compiling game".into()));
+    assert_eq!(decode_console_line(b"\x1b[1;32m[2/3]\x1b[0m Compiling \x1b]0;title\x07game\r"), "[2/3] Compiling game");
+}
+
+/// RP-07: a progress bar a terminal writes over its own line is read a line at a time, never kept
+/// whole for thirty minutes; `\r\n` ends a line as `\n` does; a line past any length comes in parts.
+#[tokio::test]
+async fn a_line_written_over_is_read_as_it_comes() {
+    use super::prepare::read_console_line;
+    let printed: &[u8] = b"a\r\nb 10%\rb 20%\rc\n";
+    let mut reader = tokio::io::BufReader::new(printed);
+    let mut lines = Vec::new();
+    let mut raw = Vec::new();
+    while let Some(over) = read_console_line(&mut reader, &mut raw).await.unwrap() {
+        lines.push((String::from_utf8_lossy(&raw).into_owned(), over));
+        raw.clear();
+    }
+    let expected = [("a", false), ("b 10%", true), ("b 20%", true), ("c", false)];
+    assert_eq!(lines, expected.map(|(line, over)| (line.to_string(), over)));
+    let long = vec![b'x'; 40_000];
+    let mut reader = tokio::io::BufReader::new(&long[..]);
+    let mut raw = Vec::new();
+    assert_eq!(read_console_line(&mut reader, &mut raw).await.unwrap(), Some(false));
+    assert!(raw.len() < 40_000, "cut at {}", raw.len());
+}

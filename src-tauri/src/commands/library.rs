@@ -14,12 +14,18 @@ pub fn get_config(state: State<AppState>) -> Result<MangoConfig, String> {
 }
 
 #[tauri::command]
-pub fn save_config(state: State<AppState>, new_config: MangoConfig) -> Result<MangoConfig, String> {
+pub fn save_config(state: State<AppState>, mut new_config: MangoConfig) -> Result<MangoConfig, String> {
     let trimmed_url = new_config.catalog_url.trim();
     if !trimmed_url.is_empty() {
         net::check_https_url(trimmed_url)?;
     }
     let mut cfg = lock_recover(&state.config);
+    // What Mango settled once stays settled, whatever the window sends back
+    for done in &cfg.settled {
+        if !new_config.settled.contains(done) {
+            new_config.settled.push(done.clone());
+        }
+    }
     config::save_config(&new_config)?;
     net::set_offline_mode(new_config.offline_mode);
     *cfg = new_config.clone();

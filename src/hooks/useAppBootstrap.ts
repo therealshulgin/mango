@@ -174,6 +174,7 @@ export function useAppBootstrap({
                 ...ev,
                 message: formatBackendError(langRef.current, ev.message),
                 error: formatBackendError(langRef.current, ev.error),
+                reportable: true,
               }
             : ev
         );

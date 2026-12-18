@@ -180,6 +180,24 @@ pub(super) fn merge_catalog(mango: Vec<CatalogItem>, added: Vec<CatalogItem>) ->
     merged
 }
 
+/// The projects of Mango's list on a console this build knows: those of a later one are a later build's,
+/// as the ones whose setup it does not know (`sanitize_remote_item`). A list the player adds may show
+/// others, under consoles of their own.
+fn known_here(items: Vec<CatalogItem>) -> Vec<CatalogItem> {
+    items.into_iter().filter(|item| crate::config::CONSOLES.contains(&item.platform.as_str())).collect()
+}
+
+/// The built-in projects of `newer_items`, which a copy kept by Mango 0.8.1 could not hold, nor withdraw.
+fn newer_than_081(builtin: &[CatalogItem], items: &[CatalogItem]) -> Vec<CatalogItem> {
+    let newer = builtin_newer_ids();
+    builtin
+        .iter()
+        .filter(|b| newer.contains(&b.id.to_ascii_lowercase()))
+        .filter(|b| !items.iter().any(|i| i.id.eq_ignore_ascii_case(&b.id)) && !folder_taken(items, b))
+        .cloned()
+        .collect()
+}
+
 /// The catalog in use, from what was read of Mango's and of the player's own.
 pub(super) fn assemble(official: Reading, added: Option<Reading>) -> CatalogResponse {
     let (builtin, built_at) = builtin();
@@ -189,12 +207,18 @@ pub(super) fn assemble(official: Reading, added: Option<Reading>) -> CatalogResp
         .catalog
         .filter(|c| dated(c.updated_at.as_deref()) >= dated(built_at.as_deref()));
     let mut catalog = match published {
-        Some(c) => CatalogResponse {
-            items: over_builtin(builtin, c.items),
-            source: if c.live { "remote" } else { "cache" }.into(),
-            updated_at: c.updated_at,
-            warning: official.error,
-        },
+        Some(c) => {
+            let mut items = over_builtin(builtin, known_here(c.items));
+            if !c.whole {
+                items.extend(newer_than_081(builtin, &items));
+            }
+            CatalogResponse {
+                items,
+                source: if c.live { "remote" } else { "cache" }.into(),
+                updated_at: c.updated_at,
+                warning: official.error,
+            }
+        }
         None => CatalogResponse {
             items: builtin.clone(),
             source: "builtin".into(),

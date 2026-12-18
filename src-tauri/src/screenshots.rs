@@ -35,6 +35,8 @@ pub(crate) struct ScreenshotRoot {
     pub dir: PathBuf,
     pub source: String,
     pub platform: Option<String>,
+    /// For an engine of several consoles, the consoles whose games its pictures may be of.
+    pub among: &'static [&'static str],
     pub game_id: Option<String>,
     pub game_name: Option<String>,
 }
@@ -90,6 +92,7 @@ pub(crate) fn screenshot_roots(config: &MangoConfig, library: &[GameEntry]) -> V
             dir: user.join("screenshots"),
             source: "Lichii".into(),
             platform: Some("Switch 2".into()),
+            among: &[],
             game_id: None,
             game_name: None,
         });
@@ -105,6 +108,7 @@ pub(crate) fn screenshot_roots(config: &MangoConfig, library: &[GameEntry]) -> V
             dir: user.join("screenshots"),
             source: "Eden".into(),
             platform: Some("Switch".into()),
+            among: &[],
             game_id: None,
             game_name: None,
         });
@@ -115,6 +119,7 @@ pub(crate) fn screenshot_roots(config: &MangoConfig, library: &[GameEntry]) -> V
         dir: dolphin::user_dir(&dolphin_dir).join("ScreenShots"),
         source: "Dolphin".into(),
         platform: None,
+        among: &["GameCube", "Wii"],
         game_id: None,
         game_name: None,
     });
@@ -128,6 +133,7 @@ pub(crate) fn screenshot_roots(config: &MangoConfig, library: &[GameEntry]) -> V
             dir: cemu_shots,
             source: "Cemu".into(),
             platform: Some("Wii U".into()),
+            among: &[],
             game_id: None,
             game_name: None,
         });
@@ -137,15 +143,18 @@ pub(crate) fn screenshot_roots(config: &MangoConfig, library: &[GameEntry]) -> V
         dir: engine_dir_of(&GOPHER64).join("portable_data").join("screenshots"),
         source: "gopher64".into(),
         platform: Some("N64".into()),
+        among: &[],
         game_id: None,
         game_name: None,
     });
 
-    // ares plays the SNES and the NES: a picture is matched with either's games, as Dolphin's
+    // ares plays the SNES and the NES: a picture is matched with either's games, never another console's,
+    // as Dolphin's with the GameCube's and the Wii's
     push(ScreenshotRoot {
         dir: engine_dir_of(&ARES).join("screenshots"),
         source: "ares".into(),
         platform: None,
+        among: &["SNES", "NES"],
         game_id: None,
         game_name: None,
     });
@@ -164,6 +173,7 @@ pub(crate) fn screenshot_roots(config: &MangoConfig, library: &[GameEntry]) -> V
                         dir: candidate,
                         source: g.name.clone(),
                         platform: Some(g.platform.clone()),
+                        among: &[],
                         game_id: Some(g.id.clone()),
                         game_name: Some(g.name.clone()),
                     });
@@ -180,6 +190,14 @@ pub(crate) fn screenshot_dirs(config: &MangoConfig, library: &[GameEntry]) -> Ve
         .into_iter()
         .map(|r| r.dir)
         .collect()
+}
+
+/// Whether a picture of `root` may be of `game`: one of its console, or of one of its engine's.
+fn root_holds(root: &ScreenshotRoot, game: &GameEntry) -> bool {
+    match &root.platform {
+        Some(platform) => &game.platform == platform,
+        None => root.among.is_empty() || root.among.contains(&game.platform.as_str()),
+    }
 }
 
 fn match_game_for_shot<'a>(
@@ -209,10 +227,8 @@ fn match_game_for_shot<'a>(
         else {
             continue;
         };
-        if let Some(ref root_plat) = root.platform {
-            if &g.platform != root_plat {
-                continue;
-            }
+        if !root_holds(root, g) {
+            continue;
         }
         let code_lc = code.to_ascii_lowercase();
         if rel_str.contains(&code_lc) || name_lc.contains(&code_lc) {
@@ -230,10 +246,8 @@ fn match_game_for_shot<'a>(
     let shot_norm = normalize(file_name);
     if shot_norm.len() >= 5 {
         for g in library {
-            if let Some(ref root_plat) = root.platform {
-                if &g.platform != root_plat {
-                    continue;
-                }
+            if !root_holds(root, g) {
+                continue;
             }
             let game_norm = normalize(&g.name);
             if game_norm.len() >= 5 && shot_norm.starts_with(&game_norm) {
@@ -379,6 +393,20 @@ mod tests {
         .unwrap()
     }
 
+    /// E-6, RW-06: a picture of ares's is of an SNES or an NES game, never of another
+    /// console's whose name starts the same.
+    #[test]
+    fn an_engine_s_picture_is_of_its_own_consoles_games() {
+        let ares = ScreenshotRoot { dir: PathBuf::new(), source: "ares".into(), platform: None, among: &["SNES", "NES"], game_id: None, game_name: None };
+        let shot = "Metroid Dread 2026-12-18.png";
+        let switch = emulated_game("sw-metroid", "Metroid Dread", "Switch", "010093801237C000");
+        let found = match_game_for_shot(&ares, Path::new(shot), shot, std::slice::from_ref(&switch));
+        assert_eq!(found, (None, None, None));
+        let nes = emulated_game("nes-metroid", "Metroid", "NES", "");
+        let found = match_game_for_shot(&ares, Path::new(shot), shot, &[switch, nes]);
+        assert_eq!(found.0.as_deref(), Some("nes-metroid"));
+    }
+
     #[test]
     fn scans_matches_games_and_confines_deletes_to_screenshot_roots() {
         let root = std::env::temp_dir().join(format!("mango-album-{}", uuid::Uuid::new_v4()));
@@ -403,6 +431,7 @@ mod tests {
                 dir: lichii_shots.clone(),
                 source: "Lichii".into(),
                 platform: Some("Switch 2".into()),
+                among: &[],
                 game_id: None,
                 game_name: None,
             },
@@ -410,6 +439,7 @@ mod tests {
                 dir: root.join("dolphin").join("user").join("ScreenShots"),
                 source: "Dolphin".into(),
                 platform: None,
+                among: &["GameCube", "Wii"],
                 game_id: None,
                 game_name: None,
             },

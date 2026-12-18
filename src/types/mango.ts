@@ -342,6 +342,8 @@ export interface ProgressEvent {
   warning?: boolean;
   /** Seconds a build has left, when something tells it: the builder, its last time, its pace. */
   seconds_left?: number | null;
+  /** A failure Mango told of itself, whose report it kept: set by the window, never by Mango. */
+  reportable?: boolean;
 }
 
 export interface GameStatusEvent {
@@ -375,7 +377,7 @@ export interface CatalogItem {
   /** What starts the game past its project's own screen, for "start the game directly". */
   play_args?: string[];
   /** The player's own ROM the project looks for beside its exe: Mango finds it and puts it there. */
-  rom?: { name: string; file: string; crc32: string; sha256?: string };
+  rom?: { name: string; file: string; crc32: string; sha256?: string; sha1?: string };
   /** The player's own disc the project starts on, found in the dump folders and left there. */
   disc?: { name: string; ids: string[]; formats?: string[]; args?: string[]; env?: Record<string, string> };
   /** Where the project keeps its saves, when its folder says nothing of it. */

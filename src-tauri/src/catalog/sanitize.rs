@@ -129,7 +129,10 @@ fn sanitize_remote_item(mut item: CatalogItem) -> Option<CatalogItem> {
     item.rom = item.rom.filter(crate::recomp_setup::is_sound);
     item.disc = item.disc.filter(crate::recomp_setup::is_sound_disc);
     item.saves = item.saves.into_iter().filter(|s| crate::recomp_setup::is_saves_place(s)).take(6).collect();
-    item.setup = item.setup.filter(|s| crate::recomp_setup::Setup::named(s).is_some());
+    // A setup this build does not know is a later Mango's: so is its project
+    if item.setup.as_deref().is_some_and(|s| crate::recomp_setup::Setup::named(s).is_none()) {
+        return None;
+    }
     item.exe = item.exe.filter(|e| crate::recomp_setup::is_plain_exe_name(e));
     Some(item)
 }

@@ -8,7 +8,7 @@ use std::path::Path;
 /// Bytes read for the library: the header is enough for the identity and the title.
 const HEADER_SIZE: usize = 0x40;
 /// More than a cartridge holds: what says it is bigger is not read whole.
-const MAX_ROM_SIZE: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_ROM_SIZE: u64 = 128 * 1024 * 1024;
 
 /// What the library keeps of an N64 ROM's header.
 #[derive(Debug, Clone, PartialEq, Eq)]

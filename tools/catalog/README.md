@@ -11,9 +11,9 @@ A list with fewer than half of the projects is refused, as it can only be damage
 
 The projects of the Wii U and the GameCube are in a list of their own, `more_items`: Mango 0.7.0 and older
 read `items` alone, and do not know these consoles. Those Mango 0.8.1 could not set up, whose `setup` came
-after it (FaceShip), or whose console came after it (the NES), are in a third one, `newer_items`: 0.8.1 reads
-the first two alone. The tool puts each
-project in its list.
+after it (FaceShip), and those of a console Mango 0.7.5 did not know (the Wii, the NES), are in a third one,
+`newer_items`: 0.8.1 reads the first two alone. The tool puts each project in its list. Mango keeps a copy of
+the list as it was published, each list apart: an older Mango reads the ones it knows from it.
 
 ## The tool
 

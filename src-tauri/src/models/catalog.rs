@@ -79,6 +79,9 @@ pub struct RomWanted {
     /// Its SHA-256, when the project checks that too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// Its SHA-1, as No-Intro gives it: the dump itself, not one that shares its CRC-32.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha1: Option<String>,
 }
 
 /// The disc a GameCube recomp starts on, one per region most of the time, and how it is told of it.

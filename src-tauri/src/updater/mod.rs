@@ -14,7 +14,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 mod names;
@@ -74,7 +74,7 @@ pub use self::prepare::{run_prepare_wizard, start_args};
 pub use self::room::{room_for, Room};
 pub(crate) use self::history::left_unfinished;
 pub use self::trail::{last_failure, Failure};
-pub use self::wii_disc::spared_inputs;
+pub use self::wii_disc::{spared_inputs, sweep_laid_out};
 pub(crate) use self::prepare::waits_for_files;
 pub use self::again::{prepare_again, with_last_files};
 pub use self::builder::{holds_mango_open, is_preparing, keep_preparing, stop_all, stop_preparing};
@@ -89,13 +89,14 @@ pub(crate) use self::pages::release_on_pages;
 pub(crate) use self::release::pick_asset_for;
 pub(crate) use self::release::up_to_date_info;
 
-/// Always removes a temporary `staging/<id>` folder when dropped (success, error, or cancellation).
+/// Always removes a temporary `staging/<id>` folder when dropped (success, error, or cancellation), tried
+/// again while another program holds one of its files a moment.
 struct StagingGuard(PathBuf);
 
 impl Drop for StagingGuard {
     fn drop(&mut self) {
         if self.0.exists() {
-            let _ = fs::remove_dir_all(&self.0);
+            let _ = crate::guards::retrying(|| fs::remove_dir_all(&self.0));
         }
     }
 }

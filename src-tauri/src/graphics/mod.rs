@@ -100,10 +100,11 @@ fn compute_emulated_preview(platform: &str, cfg: &GlobalGraphicsConfig) -> BTree
     if is_active(&cfg.vsync) {
         out.insert("vsync".into(), cfg.vsync.clone());
     }
-    if is_active(&cfg.resolution) && platform != "SNES" {
+    // ares takes neither for the SNES nor for the NES
+    if is_active(&cfg.resolution) && !matches!(platform, "SNES" | "NES") {
         out.insert("resolution".into(), cfg.resolution.clone());
     }
-    if is_active(&cfg.aspect_ratio) && platform != "SNES" {
+    if is_active(&cfg.aspect_ratio) && !matches!(platform, "SNES" | "NES") {
         out.insert("aspect_ratio".into(), cfg.aspect_ratio.clone());
     }
     if is_active(&cfg.aniso) && matches!(platform, "Switch 2" | "Switch" | "GameCube" | "Wii") {
@@ -193,7 +194,7 @@ pub fn apply_to_game(game: &GameEntry, cfg: &GlobalGraphicsConfig) -> Result<boo
         NonIniTarget::SettingsKv(path) => {
             patch_plain_kv_file(&path, &overrides, '=', " = ")?;
         }
-        NonIniTarget::NxrtControls(path) => {
+        NonIniTarget::NxrtControls(path) | NonIniTarget::NesIni(path) => {
             let map: HashMap<String, String> = overrides.into_iter().collect();
             ini_editor::write_ini_updates(&path, &map)?;
         }

@@ -3,11 +3,13 @@
 
 use super::*;
 use crate::dumps::archives::GameFile;
+use std::io::Read;
 
 const ROM_EXTENSIONS: [&str; 3] = ["sfc", "smc", "nes"];
 
 /// What a project's ROM is, by the name it wants: an SNES ROM goes beside its exe without the header old
-/// copiers added; an NES one keeps its iNES header, which its program reads, and is known by what follows.
+/// copiers added; an NES one keeps its iNES header, which its program reads, and is known by what follows:
+/// without that header, it is no dump its program can read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Snes,
@@ -18,25 +20,17 @@ fn kind_of(wanted: &RomWanted) -> Kind {
     if wanted.file.to_ascii_lowercase().ends_with(".nes") { Kind::Nes } else { Kind::Snes }
 }
 
-/// An NES ROM without its iNES header, nor the trainer some carry after it: what No-Intro's CRC-32 is of.
-pub fn nes_payload(data: &[u8]) -> &[u8] {
-    if data.len() < 16 || data[..4] != *b"NES\x1A" {
-        return data;
-    }
-    let trainer = if data[6] & 0x04 != 0 { 512 } else { 0 };
-    data.get(16 + trainer..).unwrap_or_default()
-}
-
-/// The part of a ROM that tells which dump it is, as No-Intro gives its CRC-32.
-fn identity(kind: Kind, rom: &[u8]) -> &[u8] {
+/// The part of a ROM that tells which dump it is, as No-Intro gives its CRC-32: nothing for an NES file
+/// without its iNES header.
+fn identity(kind: Kind, rom: &[u8]) -> Option<&[u8]> {
     match kind {
-        Kind::Snes => headerless(rom),
-        Kind::Nes => nes_payload(rom),
+        Kind::Snes => Some(headerless(rom)),
+        Kind::Nes => crate::emulation::nes::payload(rom),
     }
 }
 
 /// A catalog's ROM Mango can act on: a name for the player, a plain file name for the project's
-/// folder, a CRC-32, and a SHA-256 if any.
+/// folder, a CRC-32, and a SHA-256 and a SHA-1 if any.
 pub fn is_sound(rom: &RomWanted) -> bool {
     let hex = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
     !rom.name.trim().is_empty()
@@ -44,15 +38,18 @@ pub fn is_sound(rom: &RomWanted) -> bool {
         && is_plain_rom_name(&rom.file)
         && hex(&rom.crc32, 8)
         && rom.sha256.as_deref().is_none_or(|s| hex(s, 64))
+        && rom.sha1.as_deref().is_none_or(|s| hex(s, 40))
 }
 
-/// A file name of the project's folder, never a path: `zelda.sfc`, `Super Metroid (Japan, USA).sfc`.
+/// A file name of the project's folder, never a path nor a device: `zelda.sfc`, `Super Metroid (Japan,
+/// USA).sfc`.
 fn is_plain_rom_name(file: &str) -> bool {
     (1..=120).contains(&file.len())
         && !file.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
         && !file.chars().any(char::is_control)
         && !file.starts_with('.')
         && !file.ends_with([' ', '.'])
+        && !crate::guards::is_device_name(file)
         && Path::new(file)
             .extension()
             .and_then(|e| e.to_str())
@@ -96,12 +93,49 @@ fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// SHA-1, as No-Intro gives each dump's (FIPS 180-4): what tells it from any other of its CRC-32.
+fn sha1_hex(data: &[u8]) -> String {
+    let mut state: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
+    let mut message = data.to_vec();
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
+    }
+    message.extend_from_slice(&((data.len() as u64).wrapping_mul(8)).to_be_bytes());
+    for block in message.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for (i, word) in block.chunks_exact(4).enumerate() {
+            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = state;
+        for (i, word) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | (!b & d), 0x5A82_7999),
+                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
+                _ => (b ^ c ^ d, 0xCA62_C1D6),
+            };
+            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*word);
+            (e, d, c, b, a) = (d, c, b.rotate_left(30), a, t);
+        }
+        for (kept, value) in state.iter_mut().zip([a, b, c, d, e]) {
+            *kept = kept.wrapping_add(value);
+        }
+    }
+    state.iter().map(|word| format!("{word:08x}")).collect()
+}
+
 /// `rom` is the dump `wanted` names: an SNES ROM with or without a copier header, an NES one with its
 /// iNES header, as the file beside the exe holds them.
 pub fn is_wanted(rom: &[u8], wanted: &RomWanted) -> bool {
-    let rom = identity(kind_of(wanted), rom);
-    format!("{:08x}", crc32(rom)).eq_ignore_ascii_case(&wanted.crc32)
-        && wanted.sha256.as_deref().is_none_or(|s| sha256_hex(rom).eq_ignore_ascii_case(s))
+    identity(kind_of(wanted), rom).is_some_and(|rom| {
+        format!("{:08x}", crc32(rom)).eq_ignore_ascii_case(&wanted.crc32)
+            && wanted.sha256.as_deref().is_none_or(|s| sha256_hex(rom).eq_ignore_ascii_case(s))
+            && wanted.sha1.as_deref().is_none_or(|s| sha1_hex(rom).eq_ignore_ascii_case(s))
+    })
 }
 
 /// A file of this extension is a ROM of this console's: never another console's of the same content.
@@ -120,23 +154,49 @@ fn max_rom(kind: Kind) -> u64 {
     }
 }
 
-/// The ROM a dump file holds, as it goes beside the exe: a `.sfc` or a `.smc` without a copier header, a
-/// `.nes` whole, or the one such file of an archive.
-fn rom_in(path: &Path, kind: Kind) -> Option<Vec<u8>> {
-    let rom = GameFile::at(path).filter(|rom| rom.size <= max_rom(kind) && is_of(kind, &rom.ext))?;
-    let data = rom.start(rom.size)?;
-    Some(match kind {
-        Kind::Snes => headerless(&data).to_vec(),
-        Kind::Nes => data,
-    })
+/// A ROM as it goes beside the exe: an SNES one without a copier header, an NES one with its iNES header
+/// and without the trainer some carry, which no recomp reads.
+fn as_placed(kind: Kind, data: Vec<u8>) -> Option<Vec<u8>> {
+    match kind {
+        Kind::Snes => Some(headerless(&data).to_vec()),
+        Kind::Nes => crate::emulation::nes::without_trainer(&data),
+    }
 }
 
-/// The CRC-32 of the ROM a dump file holds, as No-Intro gives it. An archive tells it without being
-/// unpacked, unless its ROM carries a header: a copier's (SNES), always (NES).
-fn crc_in(path: &Path, kind: Kind) -> Option<u32> {
-    let rom = GameFile::at(path).filter(|rom| is_of(kind, &rom.ext))?;
-    let told = rom.crc32.filter(|_| kind == Kind::Snes && rom.size % 1024 != 512);
-    told.or_else(|| rom_in(path, kind).map(|rom| crc32(identity(kind, &rom))))
+/// All of the ROM of `rom`, as its archive or its file says it holds.
+fn whole(rom: &GameFile) -> Option<Vec<u8>> {
+    rom.start(rom.size).filter(|data| data.len() as u64 == rom.size)
+}
+
+/// The ROM a dump file holds, as it goes beside the exe: a `.sfc` or a `.smc`, a `.nes`, or the one such
+/// file of an archive.
+fn rom_in(path: &Path, kind: Kind) -> Option<Vec<u8>> {
+    let rom = GameFile::at(path).filter(|rom| rom.size <= max_rom(kind) && is_of(kind, &rom.ext))?;
+    as_placed(kind, whole(&rom)?)
+}
+
+/// A file that opens and reads: one that does not may be a ROM all the same, on a disk asleep or held by
+/// another program.
+fn readable(path: &Path) -> bool {
+    std::fs::File::open(path).and_then(|mut file| file.read(&mut [0u8; 1])).is_ok()
+}
+
+/// What a dump file holds: the CRC-32 of its ROM, as No-Intro gives it, and the ROM as it goes beside the
+/// exe when it had to be read for it. An archive tells the CRC-32 without being unpacked, unless its ROM
+/// carries a header: a copier's (SNES), always (NES). `Err` when the file could not be read this time.
+fn read_dump(path: &Path, kind: Kind) -> Result<(Option<u32>, Option<Vec<u8>>), ()> {
+    let Some(rom) = GameFile::at(path) else {
+        return if readable(path) { Ok((None, None)) } else { Err(()) };
+    };
+    if !is_of(kind, &rom.ext) || rom.size > max_rom(kind) {
+        return Ok((None, None));
+    }
+    if let Some(told) = rom.crc32.filter(|_| kind == Kind::Snes && rom.size % 1024 != 512) {
+        return Ok((Some(told), None));
+    }
+    let data = whole(&rom).ok_or(())?;
+    let crc = identity(kind, &data).map(crc32);
+    Ok((crc, as_placed(kind, data)))
 }
 
 /// What each file of the dump folders was found to hold, kept between sessions: the 1,847 zips of
@@ -157,6 +217,11 @@ struct Known {
 /// One search at a time: two at once would each write the index.
 static SEARCH: Mutex<()> = Mutex::new(());
 
+/// Past this many files, those not seen in a search are forgotten, wherever they are.
+const MAX_INDEXED: usize = 50_000;
+/// A long search keeps what it read every this many files: stopped, it starts again from there.
+const KEPT_EVERY: usize = 200;
+
 /// One index a console: a search forgets the files it no longer sees, which would be the other's.
 fn index_path(kind: Kind) -> PathBuf {
     crate::config::app_data_dir().join(match kind {
@@ -173,12 +238,8 @@ fn load_index(path: &Path) -> Index {
 }
 
 fn save_index(path: &Path, index: &Index) {
-    let Ok(bytes) = serde_json::to_vec(index) else {
-        return;
-    };
-    let part = path.with_extension("json.part");
-    if std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, path)).is_err() {
-        let _ = std::fs::remove_file(&part);
+    if let Ok(bytes) = serde_json::to_vec(index) {
+        let _ = crate::config::write_atomic(path, &bytes);
     }
 }
 
@@ -196,36 +257,62 @@ fn stamp(path: &Path) -> (u64, u64) {
 
 /// The dump `wanted` names among `files`, by the CRC-32 of each (from `index`, or read and kept
 /// there), then checked whole.
+#[cfg(test)]
 fn search(wanted: &RomWanted, files: Vec<PathBuf>, index: &mut Index) -> (Option<Vec<u8>>, bool) {
+    search_keeping(wanted, files, index, &mut |_| {})
+}
+
+/// The same, giving `keep` what it read so far, now and then.
+fn search_keeping(wanted: &RomWanted, files: Vec<PathBuf>, index: &mut Index, keep: &mut dyn FnMut(&Index)) -> (Option<Vec<u8>>, bool) {
     let Ok(want) = u32::from_str_radix(&wanted.crc32, 16) else {
         return (None, false);
     };
     let kind = kind_of(wanted);
-    let mut changed = false;
+    let (mut changed, mut read) = (false, 0);
     let mut seen = HashSet::new();
     for path in files {
         let key = path.to_string_lossy().into_owned();
         let (size, modified) = stamp(&path);
-        let crc = match index.files.get(&key) {
-            Some(known) if (known.size, known.modified) == (size, modified) => known.crc32,
-            _ => {
-                let crc32 = crc_in(&path, kind);
-                index.files.insert(key.clone(), Known { size, modified, crc32 });
-                changed = true;
-                crc32
+        seen.insert(key.clone());
+        let known = index.files.get(&key).filter(|known| (known.size, known.modified) == (size, modified));
+        let (crc, rom) = match known {
+            Some(known) => (known.crc32, None),
+            None => {
+                // Not read this time: asked again the next, never taken for a file without a ROM
+                let Ok((crc32, rom)) = read_dump(&path, kind) else {
+                    continue;
+                };
+                index.files.insert(key, Known { size, modified, crc32 });
+                (changed, read) = (true, read + 1);
+                if read % KEPT_EVERY == 0 {
+                    keep(index);
+                }
+                (crc32, rom)
             }
         };
-        seen.insert(key);
-        if crc == Some(want) {
-            if let Some(rom) = rom_in(&path, kind).filter(|rom| is_wanted(rom, wanted)) {
-                return (Some(rom), changed);
-            }
+        if crc != Some(want) {
+            continue;
+        }
+        if let Some(rom) = rom.or_else(|| rom_in(&path, kind)).filter(|rom| is_wanted(rom, wanted)) {
+            return (Some(rom), changed);
         }
     }
-    // Every file seen: those gone are forgotten
+    (None, forget_gone(index, &seen) || changed)
+}
+
+/// Every file of the dump folders seen: those gone are forgotten, unless their folder is not there at all,
+/// on a disk unplugged or a NAS asleep. Whether any was.
+fn forget_gone(index: &mut Index, seen: &HashSet<String>) -> bool {
     let before = index.files.len();
-    index.files.retain(|key, _| seen.contains(key));
-    (None, changed || index.files.len() != before)
+    let mut there: HashMap<PathBuf, bool> = HashMap::new();
+    index.files.retain(|key, _| {
+        let folder = Path::new(key).parent().map(Path::to_path_buf).unwrap_or_default();
+        seen.contains(key) || !*there.entry(folder).or_insert_with_key(|folder| folder.is_dir())
+    });
+    if index.files.len() > MAX_INDEXED {
+        index.files.retain(|key, _| seen.contains(key));
+    }
+    index.files.len() != before
 }
 
 /// The dump `wanted` names, from the SNES or NES ROMs of the dump folders.
@@ -238,41 +325,42 @@ pub fn find(wanted: &RomWanted, dump_dirs: &[String]) -> Option<Vec<u8>> {
         Kind::Snes => crate::dumps::snes_roms(dump_dirs),
         Kind::Nes => crate::dumps::nes_roms(dump_dirs),
     };
-    let (found, changed) = search(wanted, candidates, &mut index);
+    // What the archives of the dump folders hold, learned on the way, is kept for the next time
+    crate::dumps::archives::keep();
+    let (found, changed) = search_keeping(wanted, candidates, &mut index, &mut |index| save_index(&path, index));
     if changed {
         save_index(&path, &index);
     }
     found
 }
 
-/// Whether the dump `wanted` names is beside the exe already.
+/// Whether the dump `wanted` names is beside the exe already: a file the size of a ROM, never more.
 pub fn rom_in_place(dir: &Path, wanted: &RomWanted) -> bool {
-    std::fs::read(dir.join(&wanted.file)).is_ok_and(|data| is_wanted(&data, wanted))
+    if !is_plain_rom_name(&wanted.file) {
+        return false;
+    }
+    let path = dir.join(&wanted.file);
+    let fits = std::fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() <= max_rom(kind_of(wanted)));
+    fits && std::fs::read(&path).is_ok_and(|data| is_wanted(&data, wanted))
 }
 
 /// Puts `rom` beside the exe under the name the project looks for. False when it could not.
 pub fn put_rom(dir: &Path, wanted: &RomWanted, rom: &[u8]) -> bool {
-    if !is_plain_rom_name(&wanted.file) {
-        return false;
-    }
-    let target = dir.join(&wanted.file);
-    let part = dir.join(format!("{}.part", wanted.file));
-    let written = std::fs::write(&part, rom).and_then(|()| std::fs::rename(&part, &target));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    written.is_ok()
+    is_plain_rom_name(&wanted.file) && crate::config::write_atomic(&dir.join(&wanted.file), rom).is_ok()
 }
 
-/// Puts the path of `rom` on the first line of `rom.cfg`, beside the exe.
-pub(super) fn name_rom_in_cfg(dir: &Path, rom: &Path) {
+/// Puts `rom` on the first line of `rom.cfg`, beside the exe: a file name, never a path that would not
+/// read back as one line.
+pub(super) fn name_rom_in_cfg(dir: &Path, rom: &str) {
+    if rom.is_empty() || rom.contains(['\n', '\r']) {
+        return;
+    }
     let cfg = dir.join("rom.cfg");
-    let path = rom.to_string_lossy();
     let first = std::fs::read_to_string(&cfg)
         .ok()
         .and_then(|text| text.lines().next().map(|line| line.trim().to_string()));
-    if first.as_deref() != Some(path.as_ref()) {
-        let _ = std::fs::write(&cfg, format!("{path}\n"));
+    if first.as_deref() != Some(rom) {
+        let _ = crate::config::write_atomic(&cfg, format!("{rom}\n").as_bytes());
     }
 }
 
@@ -329,6 +417,7 @@ mod tests {
             file: "game.sfc".into(),
             crc32: format!("{:08X}", crc32(rom)),
             sha256: Some(sha256_hex(rom)),
+            sha1: None,
         }
     }
 
@@ -347,6 +436,21 @@ mod tests {
     fn crc32_is_the_one_of_zip_files() {
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
         assert_eq!(crc32(b""), 0);
+    }
+
+    /// RN-14: the SHA-1 No-Intro gives, checked on FIPS 180's own examples.
+    #[test]
+    fn sha1_is_the_one_no_intro_gives() {
+        assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+        assert_eq!(sha1_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
+        assert_eq!(sha1_hex(&[b'a'; 1_000_000]), "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
+        // A dump of the same CRC-32 and another SHA-1 is not the one wanted
+        let rom = rom_bytes(1);
+        let want = RomWanted { sha256: None, sha1: Some(sha1_hex(&rom)), ..wanted(&rom) };
+        assert!(is_sound(&want) && is_wanted(&rom, &want));
+        assert!(!is_wanted(&rom, &RomWanted { sha1: Some("0".repeat(40)), ..want.clone() }));
+        assert!(!is_sound(&RomWanted { sha1: Some("abc".into()), ..want }));
     }
 
     #[test]
@@ -432,6 +536,7 @@ mod tests {
             file: "Test Game (USA).nes".into(),
             crc32: format!("{:08x}", crc32(&payload)),
             sha256: Some(sha256_hex(&payload)),
+            sha1: None,
         };
         assert!(is_sound(&want));
         zip_of(&dumps.join("Test Game (USA).zip"), "Test Game (USA).nes", &nes);
@@ -473,23 +578,96 @@ mod tests {
         let rom = rom_bytes(1);
         zip_of(&dir.path().join("a.zip"), "a.sfc", &rom);
         let mut index = Index::default();
-        index.files.insert("Z:\\gone.zip".into(), Known { size: 1, modified: 1, crc32: Some(1) });
+        let gone = dir.path().join("gone.zip").to_string_lossy().into_owned();
+        index.files.insert(gone.clone(), Known { size: 1, modified: 1, crc32: Some(1) });
         let (_, changed) = search(&wanted(&rom_bytes(9)), vec![dir.path().join("a.zip")], &mut index);
         assert!(changed);
-        assert!(!index.files.contains_key("Z:\\gone.zip"));
+        assert!(!index.files.contains_key(&gone));
         assert_eq!(index.files.len(), 1);
     }
 
     #[test]
     fn rom_cfg_names_the_rom_put_beside_the_exe() {
         let dir = TempDir::new();
-        let rom = dir.path().join("dkc2.sfc");
+        let rom = dir.path().join("dkc2.sfc").to_string_lossy().into_owned();
         name_rom_in_cfg(dir.path(), &rom);
         let text = std::fs::read_to_string(dir.path().join("rom.cfg")).unwrap();
-        assert_eq!(text.trim_end(), rom.to_string_lossy());
+        assert_eq!(text.trim_end(), rom);
         // The game rewrites it as it was: left alone
-        std::fs::write(dir.path().join("rom.cfg"), format!("{}\r\n", rom.to_string_lossy())).unwrap();
+        std::fs::write(dir.path().join("rom.cfg"), format!("{rom}\r\n")).unwrap();
         name_rom_in_cfg(dir.path(), &rom);
         assert!(std::fs::read_to_string(dir.path().join("rom.cfg")).unwrap().ends_with("\r\n"));
+        // RN-09: never a name on two lines
+        name_rom_in_cfg(dir.path(), "Mario.nes\nother");
+        assert!(std::fs::read_to_string(dir.path().join("rom.cfg")).unwrap().starts_with(&rom));
+        name_rom_in_cfg(dir.path(), "Monster Party (USA).nes");
+        assert_eq!(std::fs::read_to_string(dir.path().join("rom.cfg")).unwrap(), "Monster Party (USA).nes\n");
+    }
+
+    /// R-2 and RN-04: an NES file without its iNES header is not the dump its program
+    /// reads; one with a trainer goes beside the exe without it.
+    #[test]
+    fn an_nes_file_without_its_header_is_not_the_wanted_dump() {
+        let dir = TempDir::new();
+        let payload = rom_bytes(5);
+        let want = RomWanted {
+            name: "Test Game (USA)".into(),
+            file: "Test Game (USA).nes".into(),
+            crc32: format!("{:08x}", crc32(&payload)),
+            sha256: None,
+            sha1: None,
+        };
+        std::fs::write(dir.path().join("Test Game (USA).nes"), &payload).unwrap();
+        let (found, _) = search(&want, vec![dir.path().join("Test Game (USA).nes")], &mut Index::default());
+        assert!(found.is_none(), "a headerless file was taken for the dump");
+        assert!(!rom_in_place(dir.path(), &want), "a headerless file beside the exe was kept");
+        // With a trainer: found, and put there without it
+        let mut header = b"NES\x1A\x02\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00".to_vec();
+        let mut trained = header.clone();
+        trained.extend_from_slice(&[0xAA; 512]);
+        trained.extend_from_slice(&payload);
+        std::fs::write(dir.path().join("trained.nes"), &trained).unwrap();
+        let (found, _) = search(&want, vec![dir.path().join("trained.nes")], &mut Index::default());
+        header[6] = 0;
+        header.extend_from_slice(&payload);
+        assert_eq!(found, Some(header));
+        // Said to carry a trainer, too short for one
+        std::fs::write(dir.path().join("short.nes"), &trained[..100]).unwrap();
+        let (found, _) = search(&want, vec![dir.path().join("short.nes")], &mut Index::default());
+        assert!(found.is_none());
+    }
+
+    /// RN-09: a ROM beside the exe is a file of a ROM's size, under a plain name.
+    #[test]
+    fn what_is_beside_the_exe_is_read_only_when_it_may_be_the_rom() {
+        let dir = TempDir::new();
+        let rom = rom_bytes(1);
+        for file in ["CON.nes", "nul.sfc", "COM1.nes"] {
+            assert!(!is_sound(&RomWanted { file: file.into(), ..wanted(&rom) }), "{file}");
+        }
+        let big = RomWanted { file: "big.nes".into(), ..wanted(&rom) };
+        std::fs::File::create(dir.path().join("big.nes")).unwrap().set_len(crate::emulation::nes::MAX_ROM_SIZE + 1).unwrap();
+        assert!(!rom_in_place(dir.path(), &big));
+    }
+
+    /// R-5: a file that could not be read is asked again, never noted as holding nothing;
+    /// RN-07: the files of a folder that is not there stay in the index.
+    #[test]
+    fn a_file_not_read_and_a_folder_not_there_are_not_forgotten() {
+        let dir = TempDir::new();
+        let rom = rom_bytes(1);
+        let want = wanted(&rom);
+        let gone = dir.path().join("gone.zip");
+        let mut index = Index::default();
+        let (_, changed) = search(&want, vec![gone.clone()], &mut index);
+        assert!(!index.files.contains_key(&*gone.to_string_lossy()), "a file not read is not noted");
+        assert!(!changed);
+        let unplugged = Path::new("Q:\\unplugged\\Zelda.zip").to_string_lossy().into_owned();
+        index.files.insert(unplugged.clone(), Known { size: 1, modified: 1, crc32: Some(1) });
+        zip_of(&dir.path().join("a.zip"), "a.sfc", &rom);
+        let (found, _) = search(&want, vec![dir.path().join("a.zip")], &mut index);
+        assert!(found.is_some());
+        let (_, _) = search(&wanted(&rom_bytes(9)), vec![dir.path().join("a.zip")], &mut index);
+        assert!(index.files.contains_key(&unplugged), "its disk is not there: kept for when it is");
     }
 }

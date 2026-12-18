@@ -6,10 +6,44 @@ use crate::models::PrepareInputSpec;
 
 /// Decodes a line from a Windows child process without aborting on non-UTF-8 CP850/CP1252 bytes.
 pub(super) fn decode_console_line(bytes: &[u8]) -> String {
-    if let Ok(s) = std::str::from_utf8(bytes) {
-        s.trim().to_string()
-    } else {
-        String::from_utf8_lossy(bytes).trim().to_string()
+    // Without a terminal's colors: `\x1b[1;32m[2/3]\x1b[0m Compiling` is a step all the same
+    crate::diagnostics::without_colors(&String::from_utf8_lossy(bytes)).trim().to_string()
+}
+
+/// Longer than any line worth reading: what is past it comes as another line.
+const MAX_LINE_BYTES: usize = 16 * 1024;
+
+/// What a program printed up to its next line break, in `raw`: `None` at its end. A line that ends on a
+/// `\r` alone is one a terminal writes over (a progress bar): `Some(true)`.
+pub(super) async fn read_console_line<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R, raw: &mut Vec<u8>) -> std::io::Result<Option<bool>> {
+    use tokio::io::AsyncBufReadExt;
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            return Ok((!raw.is_empty()).then_some(false));
+        }
+        let room = MAX_LINE_BYTES.saturating_sub(raw.len());
+        if let Some(at) = available.iter().take(room).position(|b| matches!(b, b'\n' | b'\r')) {
+            let over = available[at] == b'\r';
+            raw.extend_from_slice(&available[..at]);
+            reader.consume(at + 1);
+            if !over {
+                return Ok(Some(false));
+            }
+            // `\r\n` ends a line as `\n` does
+            let next = reader.fill_buf().await?;
+            if next.first() == Some(&b'\n') {
+                reader.consume(1);
+                return Ok(Some(false));
+            }
+            return Ok(Some(true));
+        }
+        let taken = available.len().min(room);
+        raw.extend_from_slice(&available[..taken]);
+        reader.consume(taken);
+        if raw.len() >= MAX_LINE_BYTES {
+            return Ok(Some(false));
+        }
     }
 }
 
@@ -39,6 +73,10 @@ pub(super) enum PrepareLine {
 }
 
 pub(super) fn parse_prepare_line(line: &str) -> PrepareLine {
+    // Drawn in colors, a step is a step all the same (RP-06)
+    if line.contains('\u{1b}') {
+        return parse_prepare_line(crate::diagnostics::without_colors(line).trim());
+    }
     let fraction = |s: &str| s.parse::<f64>().ok().filter(|f| f.is_finite());
     if let Some(rest) = line.strip_prefix("progress ") {
         let (num, text) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -194,6 +232,11 @@ pub(super) async fn run_prepare_stream(
         .spawn()
         .map_err(|e| format!("PROGRAM_START_FAILED|{}|{}", program.display(), e))?;
     preparing.runs(child.id());
+    // The game's own build has begun: it shows to prepare until it goes through. One that never started
+    // left the game as it was
+    if timed {
+        to_prepare_meanwhile(app, game_id);
+    }
     // Stopped as it started
     if let Some(pid) = child.id().filter(|_| preparing.stopped()) {
         let _ = crate::launcher::force_to_close(pid).await;
@@ -227,9 +270,10 @@ pub(super) async fn run_prepare_stream(
             let mut raw = Vec::new();
             loop {
                 raw.clear();
-                match reader.read_until(b'\n', &mut raw).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
+                match read_console_line(&mut reader, &mut raw).await {
+                    Ok(None) | Err(_) => break,
+                    // A line written over next, a progress bar's, is shown, never kept
+                    Ok(Some(over)) => {
                         let line = decode_console_line(&raw);
                         if line.is_empty() {
                             continue;
@@ -264,14 +308,18 @@ pub(super) async fn run_prepare_stream(
                                 }
                                 // Of no step: a line like another
                                 PrepareLine::Percent(_) => {
-                                    keep_last(&mut last_lines, line.clone());
+                                    if !over {
+                                        keep_last(&mut last_lines, line.clone());
+                                    }
                                     shown.1 = ProgressText::Raw(line.clone());
                                 }
                                 PrepareLine::Eta(seconds) => said = Some((seconds, std::time::Instant::now())),
                                 PrepareLine::Error(text) => reported = Some(text),
                                 PrepareLine::Machine => {}
                                 PrepareLine::Text(text) => {
-                                    keep_last(&mut last_lines, text.clone());
+                                    if !over {
+                                        keep_last(&mut last_lines, text.clone());
+                                    }
                                     shown.1 = ProgressText::Raw(text);
                                 }
                             }
@@ -279,11 +327,15 @@ pub(super) async fn run_prepare_stream(
                                 let done = (shown.0 - start_p) / (end_p - start_p).max(f64::EPSILON);
                                 let steady = moved.is_some_and(|at| at.elapsed() < STEADY_FOR);
                                 let left = seconds_left(left_now(said), took_before, began.elapsed().as_secs(), done, steady);
-                                shown.2 = left.map(|seconds| (seconds, std::time::Instant::now()));
+                                // An estimate stays, counting down, until another is made: a line that comes late
+                                // is no reason to say nothing (W-9)
+                                if let Some(seconds) = left {
+                                    shown.2 = Some((seconds, std::time::Instant::now()));
+                                }
                             }
                             shown.clone()
                         };
-                        emit_building(&app_out, &gid_out, &title_out, p, text, Some(line), left_now(left));
+                        emit_building(&app_out, &gid_out, &title_out, p, text, (!over).then_some(line), left_now(left));
                     }
                 }
             }
@@ -302,21 +354,21 @@ pub(super) async fn run_prepare_stream(
             let mut raw = Vec::new();
             loop {
                 raw.clear();
-                match reader.read_until(b'\n', &mut raw).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
+                match read_console_line(&mut reader, &mut raw).await {
+                    Ok(None) | Err(_) => break,
+                    Ok(Some(over)) => {
                         let line = decode_console_line(&raw);
                         if line.is_empty() {
                             continue;
                         }
                         match parse_prepare_line(&line) {
                             PrepareLine::Error(text) => reported = Some(text),
-                            PrepareLine::Text(text) => keep_last(&mut errs, text),
-                            PrepareLine::Percent(_) => keep_last(&mut errs, line.clone()),
+                            PrepareLine::Text(text) if !over => keep_last(&mut errs, text),
+                            PrepareLine::Percent(_) if !over => keep_last(&mut errs, line.clone()),
                             _ => {}
                         }
                         let (p, text, left) = shown.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                        emit_building(&app_err, &gid_err, &title_err, p, text, Some(line), left_now(left));
+                        emit_building(&app_err, &gid_err, &title_err, p, text, (!over).then_some(line), left_now(left));
                     }
                 }
             }
@@ -454,28 +506,60 @@ pub(super) fn is_needed(spec: &PrepareInputSpec, inputs: &HashMap<String, String
 }
 
 /// Runs a game's `prepare` pipeline interactively with user-selected dump paths and build options.
-/// `room_seen`: the player was told how much room the disk has, and goes on.
+/// `room_seen`: the player was told how much room the disk has, and goes on. `back_up`: the saves of a
+/// game built before are backed up first, its builder run again over them (W-5);
+/// an update did so already.
 pub async fn run_prepare_wizard(
     app: AppHandle,
     game: GameEntry,
     inputs: HashMap<String, String>,
     option_ids: Vec<String>,
     room_seen: bool,
+    back_up: bool,
 ) -> Result<GameEntry, String> {
+    // What an operation before printed is no part of this one's report
+    super::trail::ended(&game.id);
     ensure_game_not_running(&app, &game.id)?;
     let gid = game.id.clone();
     let gname = game.name.clone();
-    let folder = PathBuf::from(&game.install_dir);
+    // The disks it writes on: the game's, those of the files given (a .nup unpacked beside it), the
+    // temporary folder's
+    let mut places = vec![PathBuf::from(&game.install_dir), std::env::temp_dir()];
+    places.extend(inputs.values().map(|value| PathBuf::from(value.trim())).filter(|path| path.is_absolute()));
     // A disk filled on the way is said as such, rather than in the builder's words
-    let res = run_prepare_wizard_inner(&app, game, inputs, option_ids, room_seen)
+    let res = run_prepare_wizard_inner(&app, game, inputs, option_ids, room_seen, back_up)
         .await
-        .map_err(|e| super::room::or_disk_full(e, &folder));
+        .map_err(|e| super::room::or_disk_full(e, &places));
     match res.as_ref().err() {
         Some(e) if e == STOPPED => super::trail::ended(&gid),
         Some(e) => emit_failure(&app, &gid, &gname, e),
         None => {}
     }
     res
+}
+
+/// Whether anything of the game's folder `folder` changed since `since`, Mango's own copy of a disc aside.
+/// One that cannot be read is taken for changed.
+fn touched_since(folder: &Path, since: std::time::SystemTime) -> bool {
+    // A file system that keeps a time to two seconds only
+    let since = since.checked_sub(Duration::from_secs(2)).unwrap_or(since);
+    let mut entries = walkdir::WalkDir::new(folder).into_iter().filter_entry(|entry| entry.file_name() != ".mango-disc");
+    entries.any(|entry| {
+        let changed = entry.ok().and_then(|entry| entry.metadata().ok()).and_then(|meta| meta.modified().ok());
+        changed.is_none_or(|changed| changed >= since)
+    })
+}
+
+/// A build that failed or was stopped before it touched the game's folder: the game is as it was, playable
+/// when it was. It goes on asking to be prepared otherwise.
+fn as_it_was(app: &AppHandle, game: &GameEntry) {
+    super::history::left_as_it_was(&game.id);
+    let state = app.state::<AppState>();
+    let mut lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = lib.iter_mut().find(|g| g.id == game.id && g.needs_prepare != game.needs_prepare) {
+        slot.needs_prepare = game.needs_prepare;
+        let _ = save_library(&lib);
+    }
 }
 
 /// The game shows to prepare while its build runs: one stopped or cut short may leave the files
@@ -496,6 +580,7 @@ pub(super) async fn run_prepare_wizard_inner(
     inputs: HashMap<String, String>,
     option_ids: Vec<String>,
     room_seen: bool,
+    back_up: bool,
 ) -> Result<GameEntry, String> {
     let prog_rel = game.prepare_program.as_deref().ok_or("PREPARE_NONE")?;
     let install_dir = PathBuf::from(&game.install_dir);
@@ -529,6 +614,14 @@ pub(super) async fn run_prepare_wizard_inner(
         if let Some(code) = refusal(spec, Path::new(val)) {
             return Err(format!("{}|{}|{}", code, val, spec.label));
         }
+        // A disc of another game, or of another region than the one its builder takes, before Dolphin lays
+        // it out for minutes (W-1)
+        if !spec.disc_ids.is_empty() {
+            let found = crate::dumps::discs::disc_id_of(Path::new(val));
+            if let Some(found) = found.filter(|found| !spec.disc_ids.iter().any(|id| found.starts_with(id.as_str()))) {
+                return Err(format!("PREPARE_WRONG_DISC|{}|{}", found, spec.label));
+            }
+        }
     }
 
     // Too little room on the game's disk: nothing is written, unless the player was told and goes on
@@ -541,6 +634,11 @@ pub(super) async fn run_prepare_wizard_inner(
         if let Some(refused) = room.as_ref().and_then(super::room::refusal) {
             return Err(refused);
         }
+    }
+
+    // Built before: its saves are kept aside before its builder runs over its folder again
+    if back_up && game.prepared_version.is_some() {
+        super::update::backup_saves_before(app, &game, "pre-prepare", 0.03).await?;
     }
 
     // The player's own files, kept for the next release
@@ -561,12 +659,14 @@ pub(super) async fn run_prepare_wizard_inner(
     }
 
     // An encrypted Wii image given without its key: Mango's Dolphin reads it with its own and lays out its
-    // files, which the builder takes and copies; they go once the preparation ends
+    // files, which the builder takes and copies; they go once the preparation ends. Those a preparation cut
+    // short as Mango closed left go first
+    let staged = super::wii_disc::laid_out_in(&install_dir);
+    super::wii_disc::remove_laid_out(&staged).await;
     let mut laid_out = None;
     if let Some((id, image)) = super::wii_disc::to_lay_out(&game.prepare_inputs, &inputs) {
-        let folder = install_dir.join(".mango-disc");
-        laid_out = Some(StagingGuard(folder.clone()));
-        let files = super::wii_disc::laid_out(app, &preparing, &game, &image, &folder).await?;
+        laid_out = Some(StagingGuard(staged.clone()));
+        let files = super::wii_disc::laid_out(app, &preparing, &game, &image, &staged).await?;
         inputs.insert(id, files.to_string_lossy().to_string());
     }
 
@@ -596,10 +696,10 @@ pub(super) async fn run_prepare_wizard_inner(
         false,
     );
 
-    to_prepare_meanwhile(app, &game.id);
     preparing.time_the_build(super::history::last_took(&game.id));
     let began = std::time::Instant::now();
-    run_prepare_stream(
+    let started_at = std::time::SystemTime::now();
+    let built = run_prepare_stream(
         app,
         &preparing,
         &game.name,
@@ -611,9 +711,20 @@ pub(super) async fn run_prepare_wizard_inner(
         0.96,
         label,
     )
-    .await?;
+    .await;
+    // Gone before the game shows ready or the failure is told: the builder has its own copy of the files
+    if laid_out.is_some() {
+        super::wii_disc::remove_laid_out(&staged).await;
+    }
+    if let Err(e) = built {
+        let folder = install_dir.clone();
+        let untouched = tokio::task::spawn_blocking(move || !touched_since(&folder, started_at)).await.unwrap_or(false);
+        if untouched {
+            as_it_was(app, &game);
+        }
+        return Err(e);
+    }
     super::history::went_through(&game.id, began.elapsed().as_secs());
-    // Gone before the game shows ready: the builder has its own copy of the files
     drop(laid_out);
 
     let fresh = release_scan(&install_dir).unwrap_or_else(|| game.clone());

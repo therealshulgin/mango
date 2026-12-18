@@ -27,7 +27,8 @@ pub(super) fn facts_of(f: &Found, open: bool) -> Facts {
                 },
                 "nsp" | "nsz" => facts.title_ids = nsp_ticket_ids(&f.path),
                 "wua" => facts.wiiu = wiiu::archive_titles(&f.path).unwrap_or_default(),
-                ext if discs::DISC_EXTENSIONS.contains(&ext) => facts.disc = discs::read_disc(&f.path),
+                // A Wii disc's code too: a disc of another game or region is no game's input (W-1)
+                ext if discs::DISC_EXTENSIONS.contains(&ext) => facts.disc = discs::read_any_disc(&f.path),
                 ext if N64_EXTENSIONS.contains(&ext) => facts.n64 = n64_game_code(&f.path),
                 _ => {}
             }

@@ -17,8 +17,15 @@ const NES_IN_ARCHIVES: [&str; 1] = ["nes"];
 /// More than a game comes with, pictures and notes included. One that says it holds millions of files would
 /// take the memory before it is read.
 const MAX_FILES: u64 = 10_000;
-/// What opening a `.7z` may take of the memory, in kilobytes: its dictionary, for the most part.
+/// What opening a `.7z` may take of the memory, in kilobytes: its dictionary, for the most part. 7-Zip
+/// never gives a small archive more than it holds, a disc's at most a gigabyte.
 const MAX_MEMORY_KB: usize = 1 << 20;
+const SMALL_MEMORY_KB: usize = 256 << 10;
+/// What a small archive is, there: a cartridge's.
+const SMALL_ARCHIVE: u64 = 64 * 1024 * 1024;
+/// What may come before the game in the block of a `.7z`, which has to be unpacked to reach it: notes and
+/// pictures, never this much.
+const MAX_AHEAD: u64 = 256 * 1024 * 1024;
 
 fn extension_of(name: &str) -> String {
     name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default()
@@ -70,10 +77,12 @@ impl GameFile {
             return Some(found(entry.name(), entry.size(), Some(entry.crc32()), Some(entry.name().to_string())));
         }
         let reader = open_7z(path).ok()?;
-        let mut games = reader.archive().files.iter().filter(|f| f.has_stream() && !f.is_directory() && names_a_game(f.name()));
-        let (first, second) = (games.next()?, games.next());
+        let archive = reader.archive();
+        let mut games = archive.files.iter().enumerate().filter(|(_, f)| f.has_stream() && !f.is_directory() && names_a_game(f.name()));
+        let ((index, first), second) = (games.next()?, games.next());
         let crc32 = first.has_crc.then_some(first.crc as u32);
-        second.is_none().then(|| found(first.name(), first.size(), crc32, Some(first.name().to_string())))
+        (second.is_none() && ahead_of(archive, index) <= MAX_AHEAD)
+            .then(|| found(first.name(), first.size(), crc32, Some(first.name().to_string())))
     }
 
     /// Gives what it holds to `read`, from its start; with `whole`, all of it, then checked.
@@ -116,24 +125,41 @@ impl GameFile {
         Some(head)
     }
 
-    /// Copies it whole to `to`, saying how much is done as it goes.
+    /// Copies it whole to `to`, saying how much is done as it goes. Never more than its archive says it
+    /// holds: one that unpacks to more would fill the disk first.
     pub(crate) fn copy_to(&self, to: &mut dyn Write, said: &mut dyn FnMut(u64)) -> io::Result<()> {
         let mut copied = 0u64;
         let mut chunk = vec![0u8; 1 << 20];
-        self.read_with(true, &mut |content| loop {
-            let n = content.read(&mut chunk)?;
-            if n == 0 {
-                return Ok(());
+        let size = self.size;
+        self.read_with(true, &mut |content| {
+            let mut content = content.take(size.saturating_add(1));
+            loop {
+                let n = content.read(&mut chunk)?;
+                if n == 0 {
+                    return Ok(());
+                }
+                copied += n as u64;
+                if copied > size {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                to.write_all(&chunk[..n])?;
+                said(copied);
             }
-            to.write_all(&chunk[..n])?;
-            copied += n as u64;
-            said(copied);
         })?;
         match copied == self.size {
             true => Ok(()),
             false => Err(io::ErrorKind::UnexpectedEof.into()),
         }
     }
+}
+
+/// What has to be unpacked before the file `index` of a `.7z`, in its block.
+fn ahead_of(archive: &sevenz_rust2::Archive, index: usize) -> u64 {
+    let map = &archive.stream_map;
+    let Some(first) = map.file_block_index.get(index).copied().flatten().and_then(|block| map.block_first_file_index.get(block)) else {
+        return 0;
+    };
+    archive.files.get(*first..index).unwrap_or_default().iter().filter(|f| f.has_stream()).map(|f| f.size()).fold(0, u64::saturating_add)
 }
 
 fn is_zip(path: &Path) -> bool {
@@ -149,8 +175,12 @@ fn open_zip(path: &Path) -> io::Result<zip::ZipArchive<BufReader<File>>> {
 }
 
 fn open_7z(path: &Path) -> io::Result<ArchiveReader<BufReader<File>>> {
-    let file = BufReader::new(File::open(path)?);
-    let reader = ArchiveReader::new_with_memory_limit(file, Password::empty(), MAX_MEMORY_KB).map_err(io::Error::other)?;
+    let file = File::open(path)?;
+    let memory = match file.metadata()?.len() <= SMALL_ARCHIVE {
+        true => SMALL_MEMORY_KB,
+        false => MAX_MEMORY_KB,
+    };
+    let reader = ArchiveReader::new_with_memory_limit(BufReader::new(file), Password::empty(), memory).map_err(io::Error::other)?;
     match reader.archive().files.len() as u64 > MAX_FILES {
         true => Err(io::ErrorKind::InvalidData.into()),
         false => Ok(reader),
@@ -222,10 +252,12 @@ fn known() -> MutexGuard<'static, Option<Known>> {
 }
 
 impl Known {
-    /// What was written by a Mango that knew less: the archives it found nothing in are opened again.
+    /// What was written by a Mango that knew less: the archives it found nothing in, and that may hold
+    /// what it did not know, are opened again (2: an NES ROM, so a small archive).
     fn catch_up(&mut self) {
         if self.knows < KNOWS {
-            self.files.retain(|_, (_, _, console)| !console.is_empty());
+            let small = crate::emulation::nes::MAX_PACKED_SIZE;
+            self.files.retain(|_, (size, _, console)| !console.is_empty() || *size > small);
             self.knows = KNOWS;
             self.changed = true;
         }
@@ -260,14 +292,12 @@ pub(crate) fn learn<'a>(games: impl Iterator<Item = (&'a str, (u64, u64), &'a st
     }
 }
 
-/// Keeps what was learned for the next session.
+/// Keeps what was learned for the next session: tried again the next time when the disk refuses it.
 pub(crate) fn keep() {
     let mut known = known();
     if let Some(known) = known.as_mut().filter(|known| known.changed) {
-        if let Ok(text) = serde_json::to_vec(known) {
-            let _ = crate::config::write_atomic(&known_path(), &text);
-        }
-        known.changed = false;
+        let written = serde_json::to_vec(known).map_err(|e| e.to_string()).and_then(|text| crate::config::write_atomic(&known_path(), &text));
+        known.changed = written.is_err();
     }
 }
 
@@ -410,6 +440,42 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// RN-01 (E-4): an archive that unpacks to more than it says is never
+    /// written past what it says.
+    #[test]
+    fn what_an_archive_holds_is_never_copied_past_its_size() {
+        let dir = temp_dir();
+        let data = rom(70_000);
+        let path = dir.join("game.zip");
+        zipped(&path, &[("Zelda.z64", &data)]);
+        let mut game = GameFile::at(&path).unwrap();
+        game.size = 50_000;
+        let mut out = Vec::new();
+        assert!(game.copy_to(&mut out, &mut |_| {}).is_err());
+        assert!(out.len() <= 50_000, "{} written", out.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// RN-01: what has to be unpacked before a game in its block of a `.7z` is counted, and only that.
+    #[test]
+    fn what_comes_before_a_game_in_a_7z_is_counted() {
+        let dir = temp_dir();
+        let (filler, game) = (vec![0u8; 300_000], rom(1000));
+        let ahead = |path: &Path, name: &str| {
+            let reader = open_7z(path).unwrap();
+            let index = reader.archive().files.iter().position(|f| f.name() == name).unwrap();
+            ahead_of(reader.archive(), index)
+        };
+        let (solid, apart) = (dir.join("solid.7z"), dir.join("apart.7z"));
+        sevenzipped(&solid, &[("filler.bin", &filler), ("notes.txt", b"hello"), ("Zelda.z64", &game)], true);
+        sevenzipped(&apart, &[("filler.bin", &filler), ("Zelda.z64", &game)], false);
+        assert_eq!(ahead(&solid, "Zelda.z64"), 300_005);
+        assert_eq!(ahead(&solid, "filler.bin"), 0);
+        assert_eq!(ahead(&apart, "Zelda.z64"), 0, "a block of its own");
+        assert!(GameFile::at(&solid).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn an_nes_zip_is_an_nes_game() {
         let dir = temp_dir();
@@ -422,10 +488,15 @@ pub(crate) mod tests {
     #[test]
     fn what_a_mango_before_the_nes_found_nothing_in_is_opened_again() {
         // As Mango 0.8.1 wrote it: an NES zip held nothing, an SNES one its game
-        let mut known: Known = serde_json::from_str(r#"{"files":{"a.zip":[10,1,""],"b.zip":[20,2,"SNES"]}}"#).unwrap();
+        let mut known: Known =
+            serde_json::from_str(r#"{"files":{"a.zip":[10,1,""],"b.zip":[20,2,""],"c.zip":[30,3,"SNES"]}}"#).unwrap();
+        // E-3: too big for an NES ROM, it is not opened again
+        known.files.get_mut("b.zip").unwrap().0 = crate::emulation::nes::MAX_PACKED_SIZE + 1;
+        let big = (crate::emulation::nes::MAX_PACKED_SIZE + 1, 2);
         known.catch_up();
         assert_eq!(known.get("a.zip", (10, 1)), None, "to be opened again");
-        assert_eq!(known.get("b.zip", (20, 2)), Some("SNES"));
+        assert_eq!(known.get("b.zip", big), Some(""), "a disc's archive, nothing in it all the same");
+        assert_eq!(known.get("c.zip", (30, 3)), Some("SNES"));
         assert!(known.changed && known.knows == KNOWS);
         // Once caught up, nothing is forgotten any more
         known.add("a.zip".into(), (10, 1), "");

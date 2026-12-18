@@ -1,6 +1,7 @@
 import React, { useCallback } from "react";
 import { api } from "../lib/api";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
+import { failedEvent } from "../lib/updates";
 import { sounds } from "../lib/sounds";
 import type { GameEntry, ProgressEvent } from "../types/mango";
 
@@ -92,15 +93,17 @@ export function usePreparation({
           showToast(t(lang, "prep.stopped", { name: game.name }));
           return "stopped";
         }
-        setProgressEv({
-          game_id: game.id,
-          title: game.name,
-          stage: "error",
-          progress: 1,
-          message: t(lang, "prep.failed"),
-          done: true,
-          error: formatBackendError(lang, e),
-        });
+        setProgressEv((prev) =>
+          failedEvent(prev, {
+            game_id: game.id,
+            title: game.name,
+            stage: "error",
+            progress: 1,
+            message: t(lang, "prep.failed"),
+            done: true,
+            error: formatBackendError(lang, e),
+          })
+        );
         return "failed";
       } finally {
         opLockRef.current = null;

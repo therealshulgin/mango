@@ -298,6 +298,8 @@ export const api = {
 
   getSystemDiagnostics: () =>
     invoke<SystemDiagnostics>("get_system_diagnostics"),
+  /** The makers of the PC's graphics cards: "nvidia", "amd", "intel". */
+  gpuVendors: () => invoke<string[]>("gpu_vendors"),
   readGameLogs: (gameId: string, filePath?: string | null, maxLines = 400) =>
     invoke<GameLogsResponse>("read_game_logs", {
       gameId,

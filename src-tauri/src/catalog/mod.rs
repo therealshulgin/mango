@@ -79,6 +79,10 @@ struct RemoteCatalogEnvelope<T = CatalogItem> {
     /// it reads `items` and `more_items` alone, and never shows them.
     #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
     newer_items: Vec<T>,
+    /// A copy kept as published, every list apart. One kept by Mango 0.8.1 put together the lists it
+    /// read, and holds no `newer_items`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    kept_whole: bool,
 }
 
 impl<T> RemoteCatalogEnvelope<T> {

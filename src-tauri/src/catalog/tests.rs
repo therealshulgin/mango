@@ -30,7 +30,7 @@ fn project(id: &str, repo: &str, folder: &str) -> CatalogItem {
 
 fn read_as(items: Vec<CatalogItem>, updated_at: Option<&str>) -> Reading {
     Reading {
-        catalog: Some(Published { items, updated_at: updated_at.map(String::from), live: true }),
+        catalog: Some(Published { items, updated_at: updated_at.map(String::from), live: true, whole: true }),
         error: None,
     }
 }
@@ -300,10 +300,12 @@ fn builtin_catalog_is_valid() {
     // Nothing may be dropped by the sanitizer that remote catalogs also go through.
     let raw: RemoteCatalogEnvelope =
         serde_json::from_str(BUILTIN_CATALOG_JSON).expect("catalog.json parses");
-    // Mango 0.7.0 reads `items` alone, and knows four consoles
+    // Mango 0.7.0 reads `items` alone, and knows four consoles; 0.7.5 reads `more_items` too, and knows
+    // the Wii U and the GameCube, not the Wii (R-7)
     let first = |item: &CatalogItem| ["Switch", "Switch 2", "N64", "SNES"].contains(&item.platform.as_str());
     assert!(raw.items.iter().all(first), "a later console in items");
     assert!(!raw.more_items.iter().any(first), "a first console in more_items");
+    assert!(raw.more_items.iter().all(|item| ["Wii U", "GameCube"].contains(&item.platform.as_str())), "a console 0.7.5 does not know in more_items");
     // Mango 0.8.1 reads `items` and `more_items`: what it could not set up, and the consoles it does not
     // know (the NES), are kept from it
     let set_up_by_081 = ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r"];
@@ -315,6 +317,12 @@ fn builtin_catalog_is_valid() {
     assert!(raw.newer_items.iter().all(later), "a project Mango 0.8.1 could set up in newer_items");
     assert!(raw.newer_items.iter().any(|item| item.id == "faceship"));
     assert!(raw.newer_items.iter().any(|item| item.platform == "NES" && item.setup.as_deref() == Some("nesrecomp")));
+    // An NES recomp ends at once on any argument but its ROM (R-4, RN-08)
+    let nes = raw.newer_items.iter().filter(|item| item.setup.as_deref() == Some("nesrecomp"));
+    assert!(nes.clone().all(|item| item.play_args.is_empty()), "an argument for an NES recomp");
+    // Each NES dump is known by what No-Intro gives of it, its SHA-1 at least (RN-14)
+    let dumps = raw.newer_items.iter().filter(|item| item.platform == "NES").filter_map(|item| item.rom.as_ref());
+    assert!(dumps.clone().count() == 17 && dumps.clone().all(|rom| rom.sha1.is_some()), "an NES dump known by its CRC-32 alone");
     // To the second, and not ahead of time: the most recent list wins over the others
     let updated_at = raw.updated_at.clone().expect("updated_at in catalog.json");
     let items = builtin_catalog();
@@ -634,7 +642,7 @@ fn a_project_this_build_knows_is_not_withdrawn_by_an_entry_it_cannot_read() {
     // Read just now, then from the copy kept of it, at the next launch
     let dir = std::env::temp_dir().join(format!("mango-catalog-{}", uuid::Uuid::new_v4()));
     let copy = dir.join("catalog-cache.json");
-    keep_copy(&copy, OFFICIAL_URL, &published);
+    keep_copy(&copy, OFFICIAL_URL, &served.to_string());
     for catalog in [Some(published), read_copy(&copy, OFFICIAL_URL)] {
         let items = assemble(Reading { catalog, error: None }, None).items;
         assert_eq!(items.len(), builtin().0.len(), "the other unreadable entry is left out");
@@ -658,6 +666,7 @@ fn a_cached_catalog_is_only_served_for_its_own_address() {
             items: vec![item.clone()],
             more_items: Vec::new(),
             newer_items: Vec::new(),
+            kept_whole: false,
         };
         fs::write(&cache, serde_json::to_string(&cached).unwrap()).unwrap();
     };
@@ -810,4 +819,72 @@ fn linux_offers_no_project_it_cannot_install_proton_or_not() {
         assert_eq!(offered, ["lin-ok"], "Proton {proton}");
     }
     assert_eq!(offered_on_with_proton(Os::Windows, false, &resp).items.len(), 3);
+}
+
+/// R-1, RU-01: the copy Mango 0.8.1 kept of the published list (its `items` and
+/// `more_items` together, under the same date) does not hide from this build the projects of
+/// `newer_items`.
+#[test]
+fn a_copy_kept_by_081_keeps_the_newer_projects() {
+    let dir = std::env::temp_dir().join(format!("mango-catalog-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("catalog-cache.json");
+    let raw: RemoteCatalogEnvelope<serde_json::Value> = serde_json::from_str(BUILTIN_CATALOG_JSON).unwrap();
+    let (_, built_at) = builtin();
+    let older: Vec<&serde_json::Value> = raw.items.iter().chain(raw.more_items.iter()).collect();
+    let copy = serde_json::json!({ "updated_at": built_at, "source_url": OFFICIAL_URL, "items": older });
+    fs::write(&path, copy.to_string()).unwrap();
+    let kept = read_copy(&path, OFFICIAL_URL).expect("its copy");
+    let _ = fs::remove_dir_all(&dir);
+    assert!(!kept.whole);
+    let items = assemble(Reading { catalog: Some(kept), error: None }, None).items;
+    let ids: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    assert!(ids.contains("supermariobrosnesrecomp") && ids.contains("faceship"));
+    assert_eq!(items.len(), builtin().0.len());
+}
+
+/// RU-02 (W-7): the copy this build keeps holds each list apart, so that Mango
+/// 0.8.1, which reads the same file, never shows the projects it could not set up.
+#[test]
+fn the_copy_kept_shows_081_only_what_it_can_set_up() {
+    let dir = std::env::temp_dir().join(format!("mango-catalog-{}", uuid::Uuid::new_v4()));
+    let path = dir.join("catalog-cache.json");
+    keep_copy(&path, OFFICIAL_URL, BUILTIN_CATALOG_JSON);
+    let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let read_by_081: Vec<&serde_json::Value> =
+        kept["items"].as_array().unwrap().iter().chain(kept["more_items"].as_array().unwrap()).collect();
+    assert!(read_by_081.len() > 300);
+    assert!(read_by_081.iter().all(|item| item["platform"] != "NES" && item["setup"] != "faceship"));
+    assert_eq!(kept["source_url"], OFFICIAL_URL);
+    // Read again by this build: the whole list
+    let again = read_copy(&path, OFFICIAL_URL).unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(again.whole && again.items.len() == builtin().0.len());
+}
+
+/// R-6: what Mango's list holds for a later build, a console or a setup this one does not
+/// know, is left to that build; a list the player adds may show consoles of its own.
+#[test]
+fn what_mangos_list_holds_for_a_later_build_is_left_to_it() {
+    let mut served: serde_json::Value = serde_json::from_str(BUILTIN_CATALOG_JSON).unwrap();
+    served["updated_at"] = LATER.into();
+    let newer = served["newer_items"].as_array_mut().unwrap();
+    let later = |id: &str, field: &str, value: &str| {
+        let mut item = newer[0].clone();
+        item["id"] = id.into();
+        item["repo"] = format!("someone/{id}").into();
+        item["default_folder_name"] = id.into();
+        item[field] = value.into();
+        item
+    };
+    let (console, setup) = (later("a-later-console", "platform", "Virtual Boy"), later("a-later-setup", "setup", "a-later-setup"));
+    newer.push(console.clone());
+    newer.push(setup);
+    let published = catalog_in(served.to_string().as_bytes(), builtin().0.len() / 2).unwrap();
+    let items = assemble(Reading { catalog: Some(published), error: None }, None).items;
+    assert!(!items.iter().any(|i| i.id.starts_with("a-later")));
+    // From a list the player adds, a console of its own is shown
+    let added = catalog_in(serde_json::json!({ "items": [console] }).to_string().as_bytes(), 1).unwrap();
+    let items = assemble(Reading::default(), Some(Reading { catalog: Some(added), error: None })).items;
+    assert!(items.iter().any(|i| i.id == "a-later-console"));
 }

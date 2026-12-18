@@ -4,7 +4,7 @@
 //! Wii's common key, for an encrypted image), the setup run without a window, then the game it built
 //! started at once, past its launcher.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Its manifest, but for the name of the setup program, which carries the release's version.
 const MANIFEST: &str = include_str!("faceship.json");
@@ -19,19 +19,36 @@ fn version_of(name: &str) -> Vec<u32> {
     number.split('.').filter_map(|n| n.parse().ok()).collect()
 }
 
-/// The setup program a release laid in `dir`: the newest, when an update left the last one beside it.
-pub(super) fn setup_program(dir: &Path) -> Option<String> {
-    let names = std::fs::read_dir(dir).ok()?.flatten().filter_map(|entry| entry.file_name().into_string().ok());
-    let setups = names.filter(|name| {
-        let name = name.to_ascii_lowercase();
-        name.starts_with("faceship-setup") && name.ends_with(".exe")
-    });
-    setups.max_by(|a, b| version_of(a).cmp(&version_of(b)).then_with(|| a.cmp(b)))
+/// A setup program of FaceShip's, by its name: `FaceShip-Setup-v1.0.1-windows-x64.exe`, or as a release
+/// may name it another time.
+fn is_setup(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.starts_with("faceship") && name.ends_with(".exe") && super::is_plain_exe_name(&name)
+}
+
+/// The setup programs in `dir`.
+fn setups_in(dir: &Path) -> Vec<String> {
+    let names = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok());
+    names.filter(|name| is_setup(name)).collect()
+}
+
+/// The setup program a release laid in `dir`: the one just laid (`laid`), whatever its name says of its
+/// version, else the newest, when an update left the last one beside it.
+pub(super) fn setup_program(dir: &Path, laid: Option<&str>) -> Option<String> {
+    if let Some(laid) = laid.filter(|name| is_setup(name) && dir.join(name).is_file()) {
+        return Some(laid.to_string());
+    }
+    setups_in(dir).into_iter().max_by(|a, b| version_of(a).cmp(&version_of(b)).then_with(|| a.cmp(b)))
+}
+
+/// The setup programs of the releases before the one just laid in `dir`, which its update replaces.
+pub(super) fn older_setups(dir: &Path, laid: &str) -> Vec<PathBuf> {
+    setups_in(dir).into_iter().filter(|name| !name.eq_ignore_ascii_case(laid)).map(|name| dir.join(name)).collect()
 }
 
 /// Mango's manifest for the release laid in `dir`, naming its setup program. Nothing without one.
-pub(super) fn manifest(dir: &Path) -> Option<String> {
-    let program = setup_program(dir)?;
+pub(super) fn manifest(dir: &Path, laid: Option<&str>) -> Option<String> {
+    let program = setup_program(dir, laid)?;
     let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).ok()?;
     manifest["prepare"]["program"] = serde_json::json!([program]);
     serde_json::to_string_pretty(&manifest).ok()
@@ -46,12 +63,20 @@ mod tests {
     fn the_manifest_names_the_newest_setup_program() {
         let dir = std::env::temp_dir().join(format!("mango-faceship-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(manifest(&dir), None, "no setup program yet");
+        assert_eq!(manifest(&dir, None), None, "no setup program yet");
         for name in ["FaceShip-Setup-v1.0.1-windows-x64.exe", "FaceShip-Setup-v1.0.10-windows-x64.exe", "FaceShip-Setup-v1.0.9-windows-x64.exe", "notes.txt"] {
             std::fs::write(dir.join(name), "MZ").unwrap();
         }
-        let laid: Value = serde_json::from_str(&manifest(&dir).unwrap()).unwrap();
+        let laid: Value = serde_json::from_str(&manifest(&dir, None).unwrap()).unwrap();
         assert_eq!(laid["prepare"]["program"], json!(["FaceShip-Setup-v1.0.10-windows-x64.exe"]));
+        // W-6, RW-05: the one an update just laid, whatever its name says
+        std::fs::write(dir.join("FaceShip-Setup-windows-x64.exe"), "MZ").unwrap();
+        let named = |laid: Option<&str>| serde_json::from_str::<Value>(&manifest(&dir, laid).unwrap()).unwrap()["prepare"]["program"][0].clone();
+        assert_eq!(named(Some("FaceShip-Setup-windows-x64.exe")), "FaceShip-Setup-windows-x64.exe");
+        assert_eq!(named(Some("gone.exe")), "FaceShip-Setup-v1.0.10-windows-x64.exe", "one not there, the newest");
+        let older = older_setups(&dir, "FaceShip-Setup-windows-x64.exe");
+        assert_eq!(older.len(), 3, "{older:?}");
+        assert!(older.iter().all(|path| !path.ends_with("notes.txt")));
         assert_eq!(laid["written_by"], "Mango");
         // Built without a window or a question, into its own folder, which the game is then started from
         let args = laid["prepare"]["args"].as_array().unwrap();
@@ -77,7 +102,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mango-faceship-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("FaceShip-Setup-v1.0.1-windows-x64.exe"), "MZ").unwrap();
-        std::fs::write(dir.join("recomplauncher.json"), manifest(&dir).unwrap()).unwrap();
+        std::fs::write(dir.join("recomplauncher.json"), manifest(&dir, None).unwrap()).unwrap();
         let game = crate::scanner::scan_described_folder(&dir).expect("a game");
         assert!(game.needs_prepare, "nothing built yet");
         assert!(game.prepare_program.as_deref().unwrap().ends_with("FaceShip-Setup-v1.0.1-windows-x64.exe"));
@@ -91,6 +116,11 @@ mod tests {
         assert_eq!(key.needed_for.get("game").unwrap(), &["wbfs", "iso", "ciso"]);
         let dlss = game.prepare_options.iter().find(|o| o.id == "dlss").unwrap();
         assert!(dlss.default_checked && dlss.gpu.as_deref() == Some("nvidia"));
+        // W-2: each upscaler is checked of itself where the PC has its maker's card
+        let gpus: Vec<_> = game.prepare_options.iter().filter_map(|o| Some((o.id.as_str(), o.gpu.as_deref()?, o.default_checked))).collect();
+        assert_eq!(gpus, [("dlss", "nvidia", true), ("fsr", "amd", true), ("xess", "intel", true)]);
+        // W-1: the American disc alone
+        assert_eq!(game.prepare_inputs[0].disc_ids, ["SB4E01"]);
         assert_eq!((dlss.args.as_slice(), dlss.off_args.as_slice()), (&["--dlss".to_string()][..], &["--no-dlss".to_string()][..]));
         assert!(game.saves_dir.as_deref().unwrap().replace('\\', "/").ends_with("FaceShip/game/nand"));
         let _ = std::fs::remove_dir_all(&dir);

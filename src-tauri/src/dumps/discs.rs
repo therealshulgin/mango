@@ -66,6 +66,20 @@ pub(crate) fn read_disc(path: &Path) -> Option<Disc> {
     read_any_disc(path).filter(|d| d.console == DiscConsole::GameCube)
 }
 
+/// The code of the disc `path` holds: an image's, alone or in an archive, or a folder's laid out from one
+/// (`sys/boot.bin`, Dolphin's `DATA/sys/boot.bin`). `None` when nothing tells it.
+pub(crate) fn disc_id_of(path: &Path) -> Option<String> {
+    if !path.is_dir() {
+        return read_any_disc(path).map(|disc| disc.id);
+    }
+    let boot = [path.join("sys").join("boot.bin"), path.join("DATA").join("sys").join("boot.bin")];
+    boot.iter().find_map(|boot| {
+        let mut id = [0u8; 6];
+        File::open(boot).and_then(|mut file| file.read_exact(&mut id)).ok()?;
+        id.iter().all(u8::is_ascii_alphanumeric).then(|| String::from_utf8_lossy(&id).into_owned())
+    })
+}
+
 /// The Wii disc an image holds, alone or in an archive. `None` for GameCube discs or any other file.
 pub(crate) fn read_wii_disc(path: &Path) -> Option<Disc> {
     read_any_disc(path).filter(|d| d.console == DiscConsole::Wii)

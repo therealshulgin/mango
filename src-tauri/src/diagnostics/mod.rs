@@ -38,6 +38,31 @@ pub fn collect_system_diagnostics() -> SystemDiagnostics {
     }
 }
 
+/// The makers of the PC's graphics cards, as a build option names one: "nvidia", "amd", "intel". Asked of
+/// the system once a session.
+pub fn gpu_vendors() -> Vec<&'static str> {
+    vendors_of(here::gpus().iter().map(|gpu| gpu.name.as_str()))
+}
+
+fn vendors_of<'a>(names: impl Iterator<Item = &'a str>) -> Vec<&'static str> {
+    let mut vendors = Vec::new();
+    for name in names.map(str::to_lowercase) {
+        let vendor = if ["nvidia", "geforce", "quadro", "rtx "].iter().any(|word| name.contains(word)) {
+            "nvidia"
+        } else if ["amd", "radeon", "ati "].iter().any(|word| name.contains(word)) {
+            "amd"
+        } else if name.contains("intel") || name.starts_with("arc ") {
+            "intel"
+        } else {
+            continue;
+        };
+        if !vendors.contains(&vendor) {
+            vendors.push(vendor);
+        }
+    }
+    vendors
+}
+
 fn classify_log_line(line: &str) -> &'static str {
     let lc = line.to_lowercase();
     if lc.contains("[error]")
@@ -264,30 +289,51 @@ fn about_the_pc(sys: &SystemDiagnostics) -> String {
 /// takes 65,536 characters at most).
 fn as_code(text: &str) -> String {
     const LONGEST: usize = 400;
-    let line = anonymize_user(&without_colors(text)).replace('`', "'");
+    // Cut well past what is kept before the names are looked for: a line of megabytes, a progress bar that
+    // never went to the next line, is not read whole, and no name cut at the end can reach what is kept
+    let head: String = text.chars().take(LONGEST * 40).collect();
+    let line = anonymize_user(&without_colors(&head)).replace('`', "'");
     match line.char_indices().nth(LONGEST) {
         Some((cut, _)) => format!("{}…", &line[..cut]),
         None => line,
     }
 }
 
-/// `\x1b[32mok\x1b[0m` -> `ok`: the colors and moves of a terminal.
-fn without_colors(text: &str) -> String {
+/// `\x1b[32mok\x1b[0m` -> `ok`: the colors and moves of a terminal, the titles and links it is given
+/// (`\x1b]0;title\x07`), and the characters that are no text: a line break would end a line of the
+/// report's code where it must not.
+pub(crate) fn without_colors(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
+    let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
-        if c != '\u{1b}' {
-            out.push(c);
-            continue;
-        }
-        if chars.clone().next() == Some('[') {
-            chars.next();
-            // Its numbers, up to the letter that ends it
-            for n in chars.by_ref() {
-                if ('@'..='~').contains(&n) {
-                    break;
+        match c {
+            '\u{1b}' => match chars.next() {
+                // Its numbers, up to the letter that ends it
+                Some('[') => {
+                    for n in chars.by_ref() {
+                        if ('@'..='~').contains(&n) {
+                            break;
+                        }
+                    }
                 }
-            }
+                // A title or a link, up to its bell or to `ESC \`
+                Some(']') => {
+                    while let Some(n) = chars.next() {
+                        if n == '\u{7}' {
+                            break;
+                        }
+                        if n == '\u{1b}' {
+                            chars.next_if_eq(&'\\');
+                            break;
+                        }
+                    }
+                }
+                // Any other sequence is a character long
+                _ => {}
+            },
+            '\t' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
         }
     }
     out
@@ -546,5 +592,19 @@ mod failure_report_tests {
         let long = as_code(&"clang -c x.c ".repeat(100));
         assert_eq!(long.chars().count(), 401);
         assert!(long.ends_with('…'));
+        // B-9, RP-06: a terminal's title and link, and what is no text
+        assert_eq!(as_code("\u{1b}]0;build\u{7}ok \u{1b}]8;;https://x.org\u{1b}\\here\u{1b}]8;;\u{1b}\\"), "ok here");
+        assert_eq!(as_code("PREPARE_FAILED|one\rtwo\nthree\u{0}\ttab"), "PREPARE_FAILED|onetwothree tab");
+        // RP-07: a progress bar that never went to the next line is cut before it is read
+        let started = std::time::Instant::now();
+        assert_eq!(as_code(&"x\r".repeat(2_000_000)).chars().count(), 401);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
+    fn gpu_makers_are_told_by_their_cards_names() {
+        let names = ["NVIDIA GeForce RTX 4090", "AMD Radeon(TM) Graphics", "Intel(R) Arc(TM) A770", "Microsoft Basic Display Adapter", "NVIDIA RTX A2000"];
+        assert_eq!(vendors_of(names.into_iter()), ["nvidia", "amd", "intel"]);
+        assert!(vendors_of(["Parsec Virtual Display Adapter"].into_iter()).is_empty());
     }
 }

@@ -400,7 +400,9 @@ pub async fn auto_fetch_artwork_for_game(
             // "1080° Snowboarding" in the catalog)
             let cartridge = rom.game_code.get(1..3).filter(|_| game.platform == "N64");
             let known = cartridge.and_then(crate::catalog::cover_by_n64_id);
-            let urls = boxes::box_urls(&boxes::name_of(rom, &game.platform), &game.platform, known);
+            // Thousands of boxes to weigh, away from the tasks that answer the window
+            let (name, platform) = (boxes::name_of(rom, &game.platform), game.platform.clone());
+            let urls = tokio::task::spawn_blocking(move || boxes::box_urls(&name, &platform, known)).await.unwrap_or_default();
             for url in urls {
                 match download_artwork(&game.id, &url).await {
                     Ok(paths) => return Ok(paths),
@@ -410,15 +412,14 @@ pub async fn auto_fetch_artwork_for_game(
             // None by its name: a hack shows the box of the game it changes. An NES ROM has no
             // title of its own: its file's name alone tells which
             if game.platform == "SNES" || game.platform == "NES" {
-                let path = rom.path.clone();
-                let snes = game.platform == "SNES";
-                let header = tokio::task::spawn_blocking(move || {
-                    snes.then(|| crate::emulation::snes::read_header(std::path::Path::new(&path)).map(|h| h.title)).flatten()
+                let (path, platform) = (rom.path.clone(), game.platform.clone());
+                let urls = tokio::task::spawn_blocking(move || {
+                    let header = (platform == "SNES").then(|| crate::emulation::snes::read_header(std::path::Path::new(&path)).map(|h| h.title));
+                    boxes::fallback_box_urls(&path, &platform, header.flatten().as_deref())
                 })
                 .await
-                .ok()
-                .flatten();
-                for url in boxes::fallback_box_urls(&rom.path, &game.platform, header.as_deref()) {
+                .unwrap_or_default();
+                for url in urls {
                     match download_artwork(&game.id, &url).await {
                         Ok(paths) => return Ok(paths),
                         Err(e) => last_err = e,

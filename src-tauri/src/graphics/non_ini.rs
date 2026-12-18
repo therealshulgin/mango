@@ -27,6 +27,8 @@ pub enum NonIniTarget {
     Sm64Config(std::path::PathBuf),
     /// DKR-R's `dkr-port-settings.ini` in its data folder: `window_mode=1` (0, a window)
     DkrSettings(std::path::PathBuf),
+    /// An NES recomp's `config.ini` beside its program: `[Display] Fullscreen = 1` (0, a window)
+    NesIni(std::path::PathBuf),
 }
 
 /// The settings file of a port or recomp known by its program, which it reads at its start. Harbour
@@ -144,6 +146,9 @@ pub fn detect_non_ini_target(game: &GameEntry) -> Option<NonIniTarget> {
             }
             Setup::Dkc => {
                 return Some(NonIniTarget::DkcCfg(exe_dir.join("launcher.cfg")));
+            }
+            Setup::NesRecomp => {
+                return Some(NonIniTarget::NesIni(exe_dir.join("config.ini")));
             }
             Setup::WindWakerHd => {
                 let p = install_dir.join("data").join("user").join("settings.ini");
@@ -355,6 +360,12 @@ pub fn compute_non_ini_overrides(
                     "window_mode".into(),
                     if cfg.display_mode == "windowed" { "0" } else { "1" }.into(),
                 );
+            }
+        }
+        NonIniTarget::NesIni(_) => {
+            // Borderless for any full screen (1): Mango's Stop closes it as a window, an exclusive one (2) not
+            if is_active(&cfg.display_mode) {
+                out.insert("Display/Fullscreen".into(), if cfg.display_mode == "windowed" { "0" } else { "1" }.into());
             }
         }
         NonIniTarget::PdIni(_) => {

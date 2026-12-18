@@ -40,6 +40,24 @@ fn stamp_in(folder: &Path) -> Option<String> {
         .map(|s| s.trim().to_string())
 }
 
+/// Whether preparing with `package` unpacks a whole folder of it beside it first, none being there yet:
+/// what that writes is on the package's disk. Decided as `whole_game_folder` decides it.
+pub(super) fn will_unpack(install_dir: &Path, package: &Path) -> bool {
+    if extraction_tool(install_dir).is_none() {
+        return false;
+    }
+    let Some(titles) = nup::titles(package) else {
+        return false;
+    };
+    let Some(plan) = nup::split_package(&titles) else {
+        return false;
+    };
+    let (Some(stamp), Some(_)) = (stamp_of(package, &plan), extraction_steps(&titles, &plan)) else {
+        return false;
+    };
+    folder_for(package, &stamp).is_some_and(|(_, done)| !done)
+}
+
 fn partial_of(folder: &Path) -> PathBuf {
     PathBuf::from(format!("{}.part", folder.display()))
 }

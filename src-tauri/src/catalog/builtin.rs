@@ -23,6 +23,16 @@ pub(super) fn builtin() -> &'static (Vec<CatalogItem>, Option<String>) {
     })
 }
 
+/// The ids of the built-in `newer_items`, which Mango 0.8.1 does not read.
+pub(super) fn builtin_newer_ids() -> &'static HashSet<String> {
+    static IDS: OnceLock<HashSet<String>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        let list = serde_json::from_str::<RemoteCatalogEnvelope<serde_json::Value>>(BUILTIN_CATALOG_JSON);
+        let ids = list.map(|list| list.newer_items.iter().filter_map(|item| Some(item.get("id")?.as_str()?.to_ascii_lowercase())).collect());
+        ids.unwrap_or_default()
+    })
+}
+
 #[cfg(test)]
 pub fn builtin_catalog() -> Vec<CatalogItem> {
     builtin().0.clone()

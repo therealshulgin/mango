@@ -4,7 +4,9 @@
 //! Dumps are not always named as No-Intro names them: "Quake 64 (Europe)" is "Quake (Europe)"
 //! there, "Rakuga Kids" is "Rakugakids", and the 64DD's disks have a list of their own.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// libretro's collections: the word that marks their boxes in the lists, the console they are for and
 /// their repository.
@@ -53,14 +55,32 @@ fn url(name: &str, kind: &str) -> String {
     format!("https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Boxarts/{name}.png")
 }
 
-/// The boxes libretro has for a console: their names, and their collection ("N64", "64DD", "SNES"...).
-fn listed(platform: &str) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
-    LISTED.iter().flat_map(|list| list.lines()).filter_map(move |line| {
-        let mut fields = line.split('\t');
-        let (kind, name) = (fields.next()?, fields.next()?);
-        let (_, console, _) = COLLECTIONS.iter().find(|(k, ..)| *k == kind)?;
-        (*console == platform).then_some((name.trim_end(), kind))
-    })
+/// A box libretro has: its name, its collection ("N64", "64DD", "SNES"...), and the words of its title.
+struct Boxed {
+    name: &'static str,
+    kind: &'static str,
+    words: Vec<String>,
+}
+
+/// The boxes libretro has for a console, read from the lists once: a collection of two thousand games
+/// asks for them two thousand times.
+fn listed(platform: &str) -> &'static [Boxed] {
+    static BY_CONSOLE: OnceLock<HashMap<&'static str, Vec<Boxed>>> = OnceLock::new();
+    let all = BY_CONSOLE.get_or_init(|| {
+        let mut all: HashMap<&'static str, Vec<Boxed>> = HashMap::new();
+        for line in LISTED.iter().flat_map(|list| list.lines()) {
+            let mut fields = line.split('\t');
+            let (Some(kind), Some(name)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            if let Some((_, console, _)) = COLLECTIONS.iter().find(|(k, ..)| *k == kind) {
+                let name = name.trim_end();
+                all.entry(*console).or_default().push(Boxed { name, kind, words: words(title_of(name)) });
+            }
+        }
+        all
+    });
+    all.get(platform).map_or(&[], Vec::as_slice)
 }
 
 /// The name Redump gives a GameCube game, from its disc's code: "GZ2P01" is "Legend of Zelda, The -
@@ -199,9 +219,10 @@ fn fit(rom: &[String], boxed: &[String]) -> Option<(u8, usize)> {
     if (rom.len() == boxed.len() && within(&rom, boxed)) || letters(&rom) == letters(boxed) {
         return Some((0, 0));
     }
-    // The box's title says more: "John Romero's Daikatana", "RR64 - Ridge Racer 64"
+    // The box's title says more: "John Romero's Daikatana", "RR64 - Ridge Racer 64". A word the file's
+    // name says twice is in it once ("1942 1942 (USA)")
     if rom.iter().any(|w| w.len() >= 4) && within(&rom, boxed) {
-        return Some((1, boxed.len() - rom.len()));
+        return Some((1, boxed.len().abs_diff(rom.len())));
     }
     // Or one word less ("Roadsters" for "Roadsters Trophy"), never a subtitle less: that is
     // another game, as "Kyojin no Doshin" is not its "Kaiho Sensen"
@@ -219,10 +240,10 @@ pub(super) fn box_urls(stem: &str, platform: &str, by_cartridge: Option<String>)
     if stem.is_empty() {
         return Vec::new();
     }
-    let own = listed(platform).find(|(name, _)| *name == stem);
+    let own = listed(platform).iter().find(|boxed| boxed.name == stem);
     // The list may be older than libretro's: the dump's own name is asked for anyway
     let first = COLLECTIONS.iter().find(|(_, console, _)| *console == platform).map_or("N64", |(kind, ..)| *kind);
-    let kind = own.map_or(first, |(_, kind)| kind);
+    let kind = own.map_or(first, |boxed| boxed.kind);
     let mut urls = vec![url(stem, kind)];
 
     let rom = words(title_of(stem));
@@ -235,11 +256,12 @@ pub(super) fn box_urls(stem: &str, platform: &str, by_cartridge: Option<String>)
         _ => 4,
     };
     let mut fitting: Vec<_> = listed(platform)
-        .filter(|(name, _)| *name != stem)
-        .filter_map(|(name, kind)| {
-            let (how, apart) = fit(&rom, &words(title_of(name)))?;
-            let unfinished = unfinished(name) && !unfinished(stem);
-            Some(((how, rank(name), apart, unfinished, name.len()), url(name, kind)))
+        .iter()
+        .filter(|boxed| boxed.name != stem)
+        .filter_map(|boxed| {
+            let (how, apart) = fit(&rom, &boxed.words)?;
+            let unfinished = unfinished(boxed.name) && !unfinished(stem);
+            Some(((how, rank(boxed.name), apart, unfinished, boxed.name.len()), url(boxed.name, boxed.kind)))
         })
         .collect();
     fitting.sort();
@@ -287,8 +309,10 @@ pub(super) fn fallback_box_urls(rom_path: &str, platform: &str, header_title: Op
             continue;
         }
         let mut fitting: Vec<_> = listed(platform)
-            .filter_map(|(name, kind)| {
-                let (how, apart) = fit(&rom, &words(title_of(name)))?;
+            .iter()
+            .filter_map(|boxed| {
+                let (how, apart) = fit(&rom, &boxed.words)?;
+                let (name, kind) = (boxed.name, boxed.kind);
                 Some(((how, rank(name), unfinished(name) || reissue(name), apart, name.len()), url(name, kind)))
             })
             .collect();
@@ -314,6 +338,14 @@ fn regions_of(name: &str) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RN-11: a word said twice in a file's name never makes the fit go below zero.
+    #[test]
+    fn a_word_said_twice_fits_all_the_same() {
+        let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert_eq!(fit(&words(&["abadox", "abadox"]), &words(&["abadox"])), Some((1, 1)));
+        assert!(!box_urls("Abadox Abadox (USA)", "NES", None).is_empty());
+    }
 
     const N64_BOXES: &str =
         "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/";
@@ -352,8 +384,9 @@ mod tests {
         let next = urls.get(1)?;
         let encoded = next.rsplit('/').next()?.trim_end_matches(".png");
         listed("N64")
-            .find(|(name, _)| file_name(name) == encoded)
-            .map(|(name, kind)| format!("{}{name}", if kind == "64DD" { "64DD " } else { "" }))
+            .iter()
+            .find(|boxed| file_name(boxed.name) == encoded)
+            .map(|boxed| format!("{}{}", if boxed.kind == "64DD" { "64DD " } else { "" }, boxed.name))
     }
 
     #[test]

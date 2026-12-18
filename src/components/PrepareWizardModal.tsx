@@ -37,6 +37,9 @@ interface PrepareWizardModalProps {
     inputs: Record<string, string>,
     optionIds: string[]
   ) => void;
+  /** Starts the game as it is: one prepared for its release before, whose last preparation did not go
+   * through, or that the player built without Mango. */
+  onPlayAsItIs?: (game: GameEntry) => void;
 }
 
 export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
@@ -48,8 +51,11 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   onAddDumpDir,
   onClose,
   onStartPrepare,
+  onPlayAsItIs,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  // Prepared for this release before: the build there may still play
+  const playable = Boolean(onPlayAsItIs && game.prepared_version && game.prepared_version === game.installed_version);
   useDialog(dialogRef);
   const [inputs, setInputs] = useState<Record<string, string>>(
     () => lastTries.get(game.id)?.inputs ?? {}
@@ -59,7 +65,8 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
     const last = game.prepare_choice?.options ?? {};
     const initial = new Set<string>();
     for (const opt of game.prepare_options || []) {
-      const checked = before ? before.includes(opt.id) : own(last, opt.id) ?? opt.default_checked;
+      // One made for a maker's card waits to know the PC's cards (below)
+      const checked = before ? before.includes(opt.id) : own(last, opt.id) ?? (opt.default_checked && !opt.gpu);
       if (checked) initial.add(opt.id);
     }
     return initial;
@@ -82,6 +89,44 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   const [room, setRoom] = useState<PrepareRoom | null>(null);
   const [measuring, setMeasuring] = useState(false);
   useEffect(() => setRoom(null), [inputs]);
+  // Open, and what is chosen now: measured, the disk is told of only for these choices, in this window
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  const chosen = useRef({ inputs, checkedOptions });
+  chosen.current = { inputs, checkedOptions };
+
+  // An option made for one maker's card (DLSS for NVIDIA's) is checked of itself only where the PC has
+  // one, unless the player chose before
+  const touched = useRef(false);
+  useEffect(() => {
+    let current = true;
+    const forCards = (game.prepare_options || []).filter((opt) => opt.gpu);
+    if (!forCards.length || lastTries.get(game.id)?.options) return;
+    void api
+      .gpuVendors()
+      .then((vendors) => {
+        if (!current || touched.current) return;
+        const last = game.prepare_choice?.options ?? {};
+        setCheckedOptions((prev) => {
+          const next = new Set(prev);
+          for (const opt of forCards) {
+            if (own(last, opt.id) === undefined && opt.default_checked && vendors.includes((opt.gpu ?? "").toLowerCase())) {
+              next.add(opt.id);
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [game.id, game.prepare_options, game.prepare_choice]);
 
   // Look for the player's files in their dump folders, and fill in the rows found for sure
   useEffect(() => {
@@ -186,6 +231,7 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
 
   const toggleOption = (id: string) => {
     sounds.tick();
+    touched.current = true;
     setCheckedOptions((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -196,10 +242,14 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
 
   const handleLaunchPrepare = async () => {
     if (!allRequiredFilled || busy || measuring) return;
+    const asked = chosen.current;
     if (!room) {
       setMeasuring(true);
       const found = await api.prepareRoom(game.id, inputs).catch(() => null);
+      // Closed meanwhile, or chosen otherwise: nothing starts (B-2, RU-03)
+      if (!open.current) return;
       setMeasuring(false);
+      if (chosen.current.inputs !== asked.inputs || chosen.current.checkedOptions !== asked.checkedOptions) return;
       if (found && found.free < found.needed) {
         sounds.tick();
         setRoom(found);
@@ -590,6 +640,23 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 ml-auto">
+            {playable && (
+              <button
+                type="button"
+                onClick={() => {
+                  sounds.confirm();
+                  onPlayAsItIs?.(game);
+                }}
+                disabled={busy || measuring}
+                className="px-4 py-2 rounded-2xl text-xs font-bold cursor-pointer hover:brightness-110 disabled:opacity-40"
+                style={{
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                {t(lang, "prep.playAnyway")}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

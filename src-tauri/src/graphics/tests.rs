@@ -274,6 +274,16 @@ fn own_settings_files_get_the_display_mode_and_keep_the_rest() {
     patch_plain_kv_file(&settings, &ov, '=', "=").unwrap();
     assert_eq!(std::fs::read_to_string(&settings).unwrap(), "language=fr\nwindow_mode=1\ndisplay_aspect=1\n");
 
+    // E-7, RN-12: an NES recomp's config.ini, as it writes it, [Display] Fullscreen
+    let nes = folder("nes");
+    let config = nes.join("config.ini");
+    std::fs::write(&config, "[Display]\nWindowScale = 3\nFullscreen = 0\n[Audio]\nVolume = 80\n").unwrap();
+    let ov = compute_non_ini_overrides(&NonIniTarget::NesIni(config.clone()), &mode("fullscreen"));
+    crate::ini_editor::write_ini_updates(&config, &ov.into_iter().collect()).unwrap();
+    let written = std::fs::read_to_string(&config).unwrap();
+    assert!(written.contains("Fullscreen = 1") && written.contains("Volume = 80") && written.contains("WindowScale = 3"), "{written}");
+    assert!(compute_non_ini_overrides(&NonIniTarget::NesIni(config), &mode("windowed")).get("Display/Fullscreen").is_some_and(|v| v == "0"));
+
     // sm64coopdx: fullscreen true, one space between, other lines kept (its real folder is never written here)
     let sm64 = folder("sm64");
     let config = sm64.join("sm64config.txt");
@@ -283,4 +293,16 @@ fn own_settings_files_get_the_display_mode_and_keep_the_rest() {
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "fullscreen true\nwindow_w 1024\n");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// E-7, RN-13: ares takes neither a resolution nor an aspect for the NES, as for the
+/// SNES: the preview says nothing of them.
+#[test]
+fn the_preview_of_an_nes_game_says_what_ares_applies() {
+    let cfg = full_global();
+    for platform in ["SNES", "NES"] {
+        let preview = compute_emulated_preview(platform, &cfg);
+        assert!(!preview.contains_key("resolution") && !preview.contains_key("aspect_ratio"), "{platform}: {preview:?}");
+    }
+    assert!(compute_emulated_preview("N64", &cfg).contains_key("resolution"));
 }

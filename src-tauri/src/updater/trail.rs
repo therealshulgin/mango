@@ -6,6 +6,8 @@ use std::sync::{Mutex, MutexGuard};
 
 /// The lines a report keeps: a builder's last steps, and what it said as it stopped.
 const KEPT_LINES: usize = 40;
+/// Of each, its start: the report shows 400 characters of a line (RP-07).
+const KEPT_CHARS: usize = 2000;
 
 /// An operation that failed: what it was about, its error, and the last lines it printed.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,7 +50,7 @@ pub(super) fn printed(game_id: &str, line: &str) {
     if trail.lines.len() == KEPT_LINES {
         trail.lines.pop_front();
     }
-    trail.lines.push_back(line.to_string());
+    trail.lines.push_back(line.chars().take(KEPT_CHARS).collect());
 }
 
 /// The operation on `game_id` failed: kept until another one begins.
@@ -98,5 +100,22 @@ mod tests {
         assert!(last_failure(&game).unwrap().lines.is_empty());
         ended(&game);
         assert_eq!(last_failure(&game), None);
+    }
+
+    /// B-7, RP-03 and RU-04: an operation begins with nothing of the one before, and
+    /// keeps no line whole past what a report shows.
+    #[test]
+    fn a_retry_refused_at_once_carries_nothing_of_the_last_one() {
+        let game = format!("game-{}", uuid::Uuid::new_v4().simple());
+        printed(&game, "Traceback ... KeyError: 'romfs'");
+        failed(&game, "HeyListen", "PREPARE_FAILED|KeyError");
+        // What each operation does as it begins
+        ended(&game);
+        failed(&game, "HeyListen", r"PREPARE_PATH_NOT_FOUND|D:\x.nup|Jeu");
+        assert!(last_failure(&game).unwrap().lines.is_empty());
+        printed(&game, &"x".repeat(5_000_000));
+        failed(&game, "HeyListen", "PREPARE_EXIT_CODE|1");
+        assert_eq!(last_failure(&game).unwrap().lines[0].len(), KEPT_CHARS);
+        ended(&game);
     }
 }

@@ -4,6 +4,8 @@ use super::*;
 
 /// Runs the end-to-end update pipeline for an installed game.
 pub async fn run_game_update(app: AppHandle, game: GameEntry) -> Result<GameEntry, String> {
+    // What an operation before printed is no part of this one's report
+    super::trail::ended(&game.id);
     ensure_game_not_running(&app, &game.id)?;
     let gid = game.id.clone();
     let gname = game.name.clone();
@@ -74,6 +76,8 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         .ok()
         .map(Path::to_path_buf);
     let mut renamed_program: Option<PathBuf> = None;
+    // The release's program alone, laid as it is
+    let mut lone_program: Option<String> = None;
 
     // Every file written into the game folder from here, so that a failure puts the previous
     // release back (NET-03)
@@ -138,6 +142,15 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         if old_program.as_deref() != Some(Path::new(&asset_name)) {
             renamed_program = Some(target);
         }
+        // The program alone of the release before goes, put back if the update does not go through (W-6, RW-05)
+        let replaced = game.repo.as_deref().map(|repo| crate::recomp_setup::replaced_by(repo, &install_dir, &asset_name));
+        for old in replaced.into_iter().flatten() {
+            if let Err(e) = journal.set_aside(&old) {
+                undo_overlay(journal).await;
+                return Err(e);
+            }
+        }
+        lone_program = Some(asset_name.clone());
     }
 
     // A rebuild that fails puts the previous release's files back too
@@ -147,7 +160,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
     }
     let _ = tokio::task::spawn_blocking(move || journal.commit()).await;
     if let Some(repo) = &game.repo {
-        crate::recomp_setup::lay_manifest(repo, &install_dir);
+        crate::recomp_setup::lay_manifest(repo, &install_dir, lone_program.as_deref());
     }
 
     let replaced = renamed_program.is_some() && named_after_version(&game.exe_path);
@@ -309,6 +322,7 @@ pub(super) async fn backup_saves_before(
     }
     let before = match label {
         "pre-reinstall" => "progress.backupBeforeReinstall",
+        "pre-prepare" => "progress.backupBeforePrepare",
         _ => "progress.backupBeforeUpdate",
     };
     emit_progress(app, &game.id, &game.name, "backup", progress, ProgressText::key(before), None, false);

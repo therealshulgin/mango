@@ -196,6 +196,18 @@ fn manifest_program(raw: &str, dir: &Path, data: &Path, repo: Option<&str>) -> O
     }
 }
 
+/// The disc codes of an input's `check.ids`, a GameCube's or a Wii's game ("GZ2P01", or "GZ2P" for every
+/// maker): a title ID of the Switch's is none.
+fn disc_ids_of(item: &Value) -> Vec<String> {
+    let ids = item.get("check").and_then(|check| check.get("ids")).and_then(Value::as_array);
+    let codes = ids.into_iter().flatten().filter_map(Value::as_str);
+    codes
+        .filter(|code| (4..=6).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map(str::to_ascii_uppercase)
+        .take(16)
+        .collect()
+}
+
 /// An input that some formats of another one require, and others do without (`requires`), is optional
 /// until such a file is chosen: the keys of an encrypted Wii U image, which an archive needs none of.
 fn ask_when_needed(manifest: &Value, inputs: &mut [PrepareInputSpec]) {
@@ -592,6 +604,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                 needed_for: BTreeMap::new(),
                 // Only an engine Mango knows, one that lays out what this input is needed for
                 spared_by: item.get("spared_by").and_then(|v| v.as_str()).filter(|e| *e == "dolphin").map(String::from),
+                disc_ids: disc_ids_of(item),
             });
         }
     } else if let Some(game_obj) = manifest.get("game").and_then(|v| v.as_object()) {
@@ -614,6 +627,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             extensions: Vec::new(),
             needed_for: BTreeMap::new(),
             spared_by: None,
+            disc_ids: Vec::new(),
         });
     }
 

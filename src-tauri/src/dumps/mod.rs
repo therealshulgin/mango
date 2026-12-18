@@ -142,8 +142,8 @@ pub(crate) fn snes_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
 /// The files of the dump folders that may be an NES ROM, alone or in an archive. Their content is read by
 /// the library.
 pub(crate) fn nes_roms(dump_dirs: &[String]) -> Vec<PathBuf> {
-    use crate::emulation::nes::{MAX_ROM_SIZE, MIN_ROM_SIZE, ROM_EXTENSIONS};
-    games_of(dump_dirs, "NES", &ROM_EXTENSIONS, MIN_ROM_SIZE..=MAX_ROM_SIZE, MAX_ROM_SIZE + 0x10_0000)
+    use crate::emulation::nes::{MAX_PACKED_SIZE, MAX_ROM_SIZE, MIN_ROM_SIZE, ROM_EXTENSIONS};
+    games_of(dump_dirs, "NES", &ROM_EXTENSIONS, MIN_ROM_SIZE..=MAX_ROM_SIZE, MAX_PACKED_SIZE)
 }
 
 /// The disc images of the dump folders that may be a GameCube game's, alone or in an archive. Their header is

@@ -62,6 +62,43 @@ pub fn infer_accent_and_platform_from_names(
         .unwrap_or_else(|| ("#FF6B4A".into(), "Switch 2".into()))
 }
 
+/// The words of a name, as its author wrote them: apart where there is neither a letter nor a digit, an
+/// accented letter being one ("Arènes"), and where a capital starts a word ("SuperMarioBrosNESRecomp":
+/// super, mario, bros, nes, recomp).
+fn words_of(name: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for part in name.split(|c: char| !c.is_alphanumeric()) {
+        let chars: Vec<char> = part.chars().collect();
+        let mut start = 0;
+        for i in 1..chars.len() {
+            let (before, here) = (chars[i - 1], chars[i]);
+            let small_next = chars.get(i + 1).is_some_and(|c| c.is_lowercase());
+            // "BrosNES": a capital after a small letter; "NESRecomp": the last capital of a run, small ones after
+            if here.is_uppercase() && (before.is_lowercase() || (before.is_uppercase() && small_next)) {
+                words.push(chars[start..i].iter().collect::<String>().to_lowercase());
+                start = i;
+            }
+        }
+        if start < chars.len() {
+            words.push(chars[start..].iter().collect::<String>().to_lowercase());
+        }
+    }
+    words
+}
+
+/// The console the words of a name say, an SNES's or an NES's: "Super NES" and "Super Famicom" are the
+/// SNES, "NES" and "Famicom" alone the NES.
+fn nintendo_said(words: &[String]) -> Option<&'static str> {
+    let is = |word: &String, said: &str| word == said;
+    let snes = words.windows(2).any(|pair| is(&pair[0], "super") && (is(&pair[1], "nes") || is(&pair[1], "famicom")))
+        || words.iter().any(|word| word.starts_with("snes") || ["supernes", "superfamicom"].iter().any(|said| is(word, said)));
+    if snes {
+        return Some("SNES");
+    }
+    let nes = words.iter().any(|word| ["nes", "famicom"].iter().any(|said| is(word, said)) || word.starts_with("nesrecomp") || word.starts_with("fdsrecomp"));
+    nes.then_some("NES")
+}
+
 /// What a project's repository or name tells of its accent and console, if anything.
 pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Option<(String, String)> {
     // A project of the catalog knows its own console, found by its repository or, for a folder
@@ -76,20 +113,24 @@ pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Optio
     // An account's name says nothing of the console ("someone64/odyssey-fork")
     let project = repo.map(|r| r.rsplit('/').next().unwrap_or(r)).unwrap_or("");
     let n64_key = format!("{} {}", project, name).to_lowercase();
-    let found: (String, String) = if n64_key.contains("snes") || key.contains("super famicom") {
+    let words = words_of(&format!("{project} {name}"));
+    // In words of their own first, then run together, as a repository may name them
+    let said = nintendo_said(&words).or_else(|| {
+        if n64_key.contains("snes") || n64_key.contains("superfamicom") || key.contains("super famicom") {
+            Some("SNES")
+        } else {
+            ["nesrecomp", "fdsrecomp", "famicom"].iter().any(|word| n64_key.contains(word)).then_some("NES")
+        }
+    });
+    let found: (String, String) = if said == Some("SNES") {
         ("#7C3AED".into(), "SNES".into())
-    } else if ["nesrecomp", "fdsrecomp", "famicom"].iter().any(|word| n64_key.contains(word))
-        || n64_key.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| word == "nes")
-    {
+    } else if said == Some("NES") {
         ("#D7202F".into(), "NES".into())
     } else if n64_key.contains("gamecube") {
         ("#5650A8".into(), "GameCube".into())
     } else if ["wii u", "wiiu", "wii-u"].iter().any(|word| n64_key.contains(word)) {
         ("#007BA3".into(), "Wii U".into())
-    } else if n64_key
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|word| word == "wii")
-    {
+    } else if words.iter().any(|word| word == "wii") {
         ("#00A9E0".into(), "Wii".into())
     } else if looks_like_n64(&n64_key) {
         ("#E4000F".into(), "N64".into())

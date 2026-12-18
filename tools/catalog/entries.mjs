@@ -4,14 +4,16 @@ import fs from "node:fs";
 
 const FILE = new URL("../../catalog.json", import.meta.url);
 
-// Mango 0.7.0 and older read `items` alone, and would show these consoles without knowing them: their
-// projects are kept apart in the file, and one list with the others here.
+// Mango 0.7.0 and older read `items` alone, and know four consoles; 0.7.5 and 0.7.6 read `more_items` too,
+// and know these two more. Each would show a project of a console it does not know.
+const FIRST = ["Switch", "Switch 2", "N64", "SNES"];
 const LATER = ["Wii U", "GameCube"];
 // Mango 0.8.1 reads `items` and `more_items`, and could not set up a project whose setup came after it
-// (FaceShip's), nor knows a console that came after it (the NES): those are in a third list, `newer_items`.
+// (FaceShip's): those, and the projects of the consoles 0.7.5 did not know (the Wii, the NES), are in a
+// third list, `newer_items`. A Wii project 0.8.1 could set up is left to 0.8.2 and later all the same: no
+// list is read by 0.8.1 and not by 0.7.5.
 const SET_UP_BY_081 = ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r"];
-const KNOWN_BY_081 = ["Switch", "Switch 2", "Wii U", "Wii", "GameCube", "N64", "SNES"];
-const isNewer = (item) => (Boolean(item.setup) && !SET_UP_BY_081.includes(item.setup)) || !KNOWN_BY_081.includes(item.platform);
+const isNewer = (item) => (Boolean(item.setup) && !SET_UP_BY_081.includes(item.setup)) || ![...FIRST, ...LATER].includes(item.platform);
 
 export function load() {
   const { more_items: later = [], newer_items: newer = [], ...catalog } = JSON.parse(fs.readFileSync(FILE, "utf8"));

@@ -275,6 +275,18 @@ fn n64_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
 }
 
 /// ares gets each game's own saves folder: its backups take it whole.
+/// The saves of a game whose id changed, in a folder named after its id beside the others' (ares's): moved
+/// to the folder of its new id, when there is none yet. Any other place is the engine's own, left alone.
+fn carry_saves(old: Option<&str>, new: Option<&str>, old_id: &str, new_id: &str) {
+    let (Some(old), Some(new)) = (old.map(Path::new), new.map(Path::new)) else {
+        return;
+    };
+    let named = |dir: &Path, id: &str| dir.file_name().is_some_and(|name| name == id);
+    if named(old, old_id) && named(new, new_id) && old.parent() == new.parent() && old.is_dir() && !new.exists() {
+        let _ = std::fs::rename(old, new);
+    }
+}
+
 fn ares_files(platform: &str, dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     let settings = dir.map(ares::settings_path).unwrap_or_default();
     let saves = dir.map(|d| ares::saves_dir(d, &found.rom.id));
@@ -746,6 +758,12 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
                 } else {
                     None
                 };
+                // Known by another id now, read better or patched in place: its saves and their backups go
+                // with it (RN-02)
+                if prev.id != fresh.id {
+                    carry_saves(prev.saves_dir.as_deref(), fresh.saves_dir.as_deref(), &prev.id, &fresh.id);
+                    crate::backups::adopt(&prev.id, &fresh.id);
+                }
                 prev.id = fresh.id.clone();
                 if is_switch && !prev.manual && !fresh.name.is_empty() {
                     prev.name = fresh.name.clone();
@@ -911,6 +929,28 @@ pub fn find_orphan_switch_addons(dump_dirs: &[String]) -> Vec<crate::models::Orp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RN-02: a game known by another id keeps its saves, in the folder of its new id; any other
+    /// folder is its engine's, left alone.
+    #[test]
+    fn saves_follow_a_game_to_its_new_id() {
+        let root = std::env::temp_dir().join(format!("mango-saves-{}", uuid::Uuid::new_v4()));
+        let (old, new) = (root.join("nes-old"), root.join("nes-new"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("game.sav"), b"save").unwrap();
+        let path = |dir: &Path| dir.to_string_lossy().into_owned();
+        carry_saves(Some(&path(&old)), Some(&path(&new)), "nes-old", "nes-new");
+        assert!(!old.exists() && std::fs::read(new.join("game.sav")).unwrap() == b"save");
+        // The new one's own saves are never replaced, and a folder not named after the id is not moved
+        std::fs::create_dir_all(&old).unwrap();
+        carry_saves(Some(&path(&old)), Some(&path(&new)), "nes-old", "nes-new");
+        assert!(old.exists());
+        let shared = root.join("nand");
+        std::fs::create_dir_all(&shared).unwrap();
+        carry_saves(Some(&path(&shared)), Some(&path(&root.join("nes-other"))), "nes-old", "nes-other");
+        assert!(shared.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
     use crate::system::test_kit::native;
 
     fn header(crc1: u32, code: &str) -> RomHeader {

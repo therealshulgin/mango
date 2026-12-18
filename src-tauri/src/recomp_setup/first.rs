@@ -31,20 +31,26 @@ fn first_settings(setup: Setup, install: &Path, data: &Path, full_screen: bool) 
         Setup::FaceShip if !full_screen => {
             (data.join("sb4-recomp").join("settings.toml"), "[display]\nwindow_mode = \"windowed\"\n")
         }
-        // An NES recomp opens a window, and keeps its settings beside its exe on Windows: 1 is a
-        // borderless full screen, which Mango's Stop closes as a window
-        Setup::NesRecomp if full_screen && cfg!(windows) => (install.join("config.ini"), "[Display]\nFullscreen = 1\n"),
+        // An NES recomp opens a window, and keeps its settings beside its program, an AppImage's included: 1
+        // is a borderless full screen, which Mango's Stop closes as a window. What the file leaves out, it
+        // takes as its own default
+        Setup::NesRecomp if full_screen => (install.join("config.ini"), "[Display]\nFullscreen = 1\n"),
         _ => return None,
     })
 }
 
-/// Writes them, when the project has no such file yet.
+/// Writes them, when the project has no such file yet. One the player keeps beside its exe
+/// (`portable.txt`) is left as they set it, unless its settings are never anywhere else.
 pub(super) fn write_first_settings(setup: Setup, install: &Path, full_screen: bool) {
-    let Some((file, text)) = player_data().and_then(|data| first_settings(setup, install, &data, full_screen)) else {
+    let data = player_data();
+    let Some((file, text)) = first_settings(setup, install, data.as_deref().unwrap_or(Path::new("")), full_screen) else {
         return;
     };
-    let there = file.symlink_metadata().is_ok() || install.join("portable.txt").is_file();
-    if there || file.parent().is_none_or(|folder| std::fs::create_dir_all(folder).is_err()) {
+    let always_beside = setup == Setup::NesRecomp;
+    if !always_beside && (data.is_none() || install.join("portable.txt").is_file()) {
+        return;
+    }
+    if file.symlink_metadata().is_ok() || file.parent().is_none_or(|folder| std::fs::create_dir_all(folder).is_err()) {
         return;
     }
     if let Err(e) = std::fs::write(&file, text) {
@@ -69,11 +75,9 @@ mod tests {
         assert!(first(Setup::FaceShip, true).is_none(), "full screen is what it opens by itself");
         let (file, text) = first(Setup::FaceShip, false).unwrap();
         assert!(file.ends_with(Path::new("sb4-recomp/settings.toml")) && text.contains("window_mode = \"windowed\""));
-        #[cfg(windows)]
-        {
-            let (file, text) = first(Setup::NesRecomp, true).unwrap();
-            assert!(file == install.join("config.ini") && text == "[Display]\nFullscreen = 1\n");
-        }
+        // Beside its program on Linux too (RN-12)
+        let (file, text) = first(Setup::NesRecomp, true).unwrap();
+        assert!(file == install.join("config.ini") && text == "[Display]\nFullscreen = 1\n");
         assert!(first(Setup::NesRecomp, false).is_none(), "a window is what it opens by itself");
     }
 
@@ -95,6 +99,10 @@ mod tests {
             write_first_settings(Setup::Nookery, &install, true);
             assert_eq!(std::fs::read_to_string(&config).unwrap(), "{\"video.windowMode\": 0}");
         }
+        // RN-12: an NES recomp's settings are beside it, whatever `portable.txt` says
+        std::fs::write(install.join("portable.txt"), "").unwrap();
+        write_first_settings(Setup::NesRecomp, &install, true);
+        assert_eq!(std::fs::read_to_string(install.join("config.ini")).unwrap(), "[Display]\nFullscreen = 1\n");
         let _ = std::fs::remove_dir_all(&install);
     }
 }

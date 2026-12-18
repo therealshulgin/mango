@@ -217,6 +217,10 @@ pub struct MangoConfig {
     /// Per-game Linux / Steam Deck launch tweaks (MangoHud, Gamescope FPS limit).
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub linux_game_options: HashMap<String, LinuxGameOptions>,
+    /// What a release of Mango changed once in the settings an older one saved, never again after:
+    /// `lichii-precache` (0.8.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settled: Vec<String>,
 }
 
 /// Per-game Linux / Steam Deck launch options stored in `config.json`.
@@ -390,6 +394,10 @@ pub struct PrepareInputSpec {
     /// the Wii's common key, which Mango never gives (Dolphin lays out an encrypted image with its own).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spared_by: Option<String>,
+    /// The codes of the discs its builder takes (`check.ids`): "SB4E01", the American Super Mario Galaxy 2.
+    /// A disc of another game, or of another region, is refused before anything is laid out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disc_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

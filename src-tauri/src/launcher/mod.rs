@@ -118,6 +118,8 @@ pub fn direct_args(game: &GameEntry) -> Vec<String> {
             .repo
             .as_deref()
             .and_then(crate::catalog::find_by_repo)
+            // A program that takes nothing but its ROM ends at once on anything else
+            .filter(|item| !item.setup.as_deref().and_then(crate::recomp_setup::Setup::named).is_some_and(|setup| setup.takes_only_its_rom()))
             .map(|item| item.play_args)
             .unwrap_or_default(),
     }

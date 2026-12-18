@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-18T13:27:02Z",
+  "updated_at": "2026-12-18T16:12:56Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -8003,7 +8003,8 @@
       "rom": {
         "name": "Super Mario Bros. (World)",
         "file": "Super Mario Bros. (World).nes",
-        "crc32": "d445f698"
+        "crc32": "d445f698",
+        "sha1": "facee9c577a5262dbe33ac4930bb0b58c8c037f7"
       },
       "setup": "nesrecomp",
       "linux": true
@@ -8032,6 +8033,7 @@
         "name": "Legend of Zelda, The (USA)",
         "file": "Legend of Zelda, The (USA).nes",
         "crc32": "3fe272fb",
+        "sha1": "a12d74c73a0481599a5d832361d168f4737bbcf6",
         "sha256": "085e5397a3487357c263dfa159fb0fe20a5f3ea8ef82d7af6a7e848d3b9364e8"
       },
       "setup": "nesrecomp"
@@ -8059,7 +8061,8 @@
       "rom": {
         "name": "Metroid (USA)",
         "file": "Metroid (USA).nes",
-        "crc32": "70080810"
+        "crc32": "70080810",
+        "sha1": "fdbfc7871962f72a1ef57e5a7e456164fb93430b"
       },
       "setup": "nesrecomp"
     },
@@ -8088,7 +8091,8 @@
       "rom": {
         "name": "Mega Man (USA)",
         "file": "Mega Man (USA).nes",
-        "crc32": "6ee4bb0a"
+        "crc32": "6ee4bb0a",
+        "sha1": "6047e52929dfe8ed4708d325766ccb8d3d583c7d"
       },
       "setup": "nesrecomp"
     },
@@ -8119,7 +8123,8 @@
       "rom": {
         "name": "Mega Man 2 (USA)",
         "file": "Mega Man 2 (USA).nes",
-        "crc32": "0fcfc04d"
+        "crc32": "0fcfc04d",
+        "sha1": "2ec08f9341003ded125458df8697ca5ef09d2209"
       },
       "setup": "nesrecomp"
     },
@@ -8146,7 +8151,8 @@
       "rom": {
         "name": "Mega Man 3 (USA)",
         "file": "Mega Man 3 (USA).nes",
-        "crc32": "603aaa57"
+        "crc32": "603aaa57",
+        "sha1": "6780b3fcc547c013ee45afac6bb30c6fc6d8b46e"
       },
       "setup": "nesrecomp"
     },
@@ -8177,7 +8183,8 @@
       "rom": {
         "name": "Mega Man 4 (USA)",
         "file": "Mega Man 4 (USA).nes",
-        "crc32": "2bc67aa8"
+        "crc32": "2bc67aa8",
+        "sha1": "673a888c468abe33fb0b3f063c6837dd21d5d32b"
       },
       "setup": "nesrecomp"
     },
@@ -8204,7 +8211,8 @@
       "rom": {
         "name": "Mega Man 5 (USA)",
         "file": "Mega Man 5 (USA).nes",
-        "crc32": "3edcf7e8"
+        "crc32": "3edcf7e8",
+        "sha1": "36842491bb513c80beb9f2fb2aa30edaa1121ca4"
       },
       "setup": "nesrecomp"
     },
@@ -8233,7 +8241,8 @@
       "rom": {
         "name": "Mega Man 6 (USA)",
         "file": "Mega Man 6 (USA).nes",
-        "crc32": "988798a8"
+        "crc32": "988798a8",
+        "sha1": "26d33987cff21c651fe3d638f4a739c33a18c240"
       },
       "setup": "nesrecomp"
     },
@@ -8260,7 +8269,8 @@
       "rom": {
         "name": "Duck Hunt (World)",
         "file": "Duck Hunt (World).nes",
-        "crc32": "24598791"
+        "crc32": "24598791",
+        "sha1": "fb853a77e02f1ceae933dff762cd0c2f6e0b2e27"
       },
       "setup": "nesrecomp"
     },
@@ -8285,7 +8295,8 @@
       "rom": {
         "name": "Dr. Mario (Japan, USA) (En) (Rev 1)",
         "file": "Dr. Mario (Japan, USA) (En) (Rev 1).nes",
-        "crc32": "de581355"
+        "crc32": "de581355",
+        "sha1": "59b43881456c0720e9a35e391b11c4b2c55a8f91"
       },
       "setup": "nesrecomp",
       "linux": false
@@ -8313,7 +8324,8 @@
       "rom": {
         "name": "Faxanadu (USA)",
         "file": "Faxanadu (USA).nes",
-        "crc32": "57dd23d1"
+        "crc32": "57dd23d1",
+        "sha1": "5b05c8859f356013d37f0545f5de5fa1693da5da"
       },
       "setup": "nesrecomp"
     },
@@ -8338,7 +8350,8 @@
       "rom": {
         "name": "Yoshi (USA)",
         "file": "Yoshi (USA).nes",
-        "crc32": "e7ead93b"
+        "crc32": "e7ead93b",
+        "sha1": "4e48695ed4ef4db19fbb3806d25397c371a479cd"
       },
       "setup": "nesrecomp",
       "linux": false
@@ -8364,7 +8377,8 @@
       "rom": {
         "name": "Yoshi's Cookie (USA)",
         "file": "Yoshi's Cookie (USA).nes",
-        "crc32": "52b58732"
+        "crc32": "52b58732",
+        "sha1": "44aae1649a4ad3ae73d5f24962590c2b7c0314ea"
       },
       "setup": "nesrecomp"
     },
@@ -8393,7 +8407,8 @@
       "rom": {
         "name": "Gumshoe (USA, Europe)",
         "file": "Gumshoe (USA, Europe).nes",
-        "crc32": "beb8ab01"
+        "crc32": "beb8ab01",
+        "sha1": "f3250a728e7a1c21e011f187b90ee553c2d7fa7c"
       },
       "setup": "nesrecomp"
     },
@@ -8420,7 +8435,8 @@
       "rom": {
         "name": "Monster Party (USA)",
         "file": "Monster Party (USA).nes",
-        "crc32": "02b9e7c2"
+        "crc32": "02b9e7c2",
+        "sha1": "216a5b83111c2936998af147e19a8a8cd73d8870"
       },
       "setup": "nesrecomp",
       "linux": true
@@ -8446,7 +8462,8 @@
       "rom": {
         "name": "Pac-Man (USA) (Namco)",
         "file": "Pac-Man (USA) (Namco).nes",
-        "crc32": "9e4e9cc2"
+        "crc32": "9e4e9cc2",
+        "sha1": "92c3361b9e3b28a51fd30e7845c988a6d576ee65"
       }
     }
   ]

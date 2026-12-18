@@ -8,6 +8,7 @@
       "id": "game",
       "label": "Super Mario Galaxy 2 (USA)",
       "role": "game",
+      "check": { "ids": ["SB4E01"] },
       "formats": [
         { "type": "file", "extensions": ["rvz", "wia"] },
         { "type": "file", "extensions": ["wbfs", "iso", "ciso"], "requires": ["key"] },
@@ -38,8 +39,8 @@
     ],
     "options": [
       { "id": "dlss", "label": "NVIDIA DLSS", "note": "276 MB", "args": ["--dlss"], "off": ["--no-dlss"], "gpu": "nvidia", "default": true },
-      { "id": "fsr", "label": "AMD FSR 3", "note": "73 MB", "args": ["--fsr"], "off": ["--no-fsr"] },
-      { "id": "xess", "label": "Intel XeSS", "note": "77 MB", "args": ["--xess"], "off": ["--no-xess"] },
+      { "id": "fsr", "label": "AMD FSR 3", "note": "73 MB", "args": ["--fsr"], "off": ["--no-fsr"], "gpu": "amd", "default": true },
+      { "id": "xess", "label": "Intel XeSS", "note": "77 MB", "args": ["--xess"], "off": ["--no-xess"], "gpu": "intel", "default": true },
       { "id": "hd", "label": "HD textures", "note": "About 50 more minutes", "args": ["--hd"], "off": ["--no-hd"] }
     ],
     "done": ["{install}/FaceShip/game/target/release/sb4-game.exe"],
