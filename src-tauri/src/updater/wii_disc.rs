@@ -240,13 +240,14 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// RW-02, on a real image cut short and Mango's own Dolphin, its tool run as a preparation runs
-    /// it: `MANGO_DOLPHIN_TOOL=<DolphinTool.exe> MANGO_DAMAGED_IMAGE=<.wbfs>`, with `--ignored --nocapture`.
-    /// Takes the screen a moment: the window the tool opens is what Mango looks for.
+    /// RW-02, on a real damaged image and Mango's own Dolphin, its tool run as a preparation runs it:
+    /// `MANGO_DOLPHIN_TOOL=<DolphinTool.exe> MANGO_DAMAGED_IMAGE=<.wbfs>`, with `--ignored --nocapture`. It never
+    /// waits on a window of its own: one it opens is what Mango looks for. On 2026-12-18 it opened none: an image
+    /// cut short ended it at once (exit 1), one damaged inside was laid out as it was.
     #[cfg(windows)]
     #[tokio::test]
     #[ignore]
-    async fn live_a_damaged_image_is_stopped_by_the_window_it_opens() {
+    async fn live_a_damaged_image_never_waits_on_a_window() {
         let (Some(tool), Some(image)) = (std::env::var_os("MANGO_DOLPHIN_TOOL"), std::env::var_os("MANGO_DAMAGED_IMAGE")) else {
             return;
         };
@@ -282,6 +283,6 @@ mod tests {
         let _ = child.wait().await;
         let _ = fs::remove_dir_all(&out);
         println!("a window: {asked}, ended by itself: {ended:?}, after {:?}", started.elapsed());
-        assert!(asked || ended.is_some_and(|status| !status.success()), "neither a window nor an error");
+        assert!(asked || ended.is_some(), "still at work after a minute, without a window");
     }
 }

@@ -193,19 +193,16 @@ fn disk_named(error: &str) -> Option<PathBuf> {
 }
 
 /// The error of a preparation that filled a disk, as such: the disk and the room left on it. The disk is
-/// the one the error names, else, of those it wrote on (`places`: the game's folder, the files given, the
-/// temporary folder), the one with the least room left (B-5). Any other error as
-/// it is.
+/// the one the error names, else, of those it wrote on (`places`: the game's folder first, the files given,
+/// the temporary folder), one that is nearly full, else the game's (B-5). Any other error as it is.
 pub(super) fn or_disk_full(error: String, places: &[PathBuf]) -> String {
     if !ran_out_of_room(&error) {
         return error;
     }
-    let named = disk_named(&error).and_then(|disk| Some((crate::drives::room_of(&disk)?.0, disk_of(&disk))));
-    let least = || {
-        let free = places.iter().filter_map(|place| Some((crate::drives::room_of(place)?.0, disk_of(place))));
-        free.min_by_key(|(free, _)| *free)
-    };
-    match named.or_else(least) {
+    let room = |place: &Path| Some((crate::drives::room_of(place)?.0, disk_of(place)));
+    let named = disk_named(&error).and_then(|disk| room(&disk));
+    let nearly_full = || places.iter().filter_map(|place| room(place)).filter(|(free, _)| *free < TOOLS).min_by_key(|(free, _)| *free);
+    match named.or_else(nearly_full).or_else(|| places.first().and_then(|game| room(game))) {
         Some((free, disk)) => format!("DISK_FULL|{}|{}", gigabytes(free, false), disk),
         None => error,
     }
