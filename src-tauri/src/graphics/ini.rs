@@ -735,8 +735,21 @@ pub fn compute_overrides_for_game(
                     }
                 }
             }
+            // Savage Wind's window, which its manifest does not declare: `fullscreen = 1` at the top of
+            // savagewind.ini (its `fullscreen_mode` left to it)
+            if is_active(&cfg.display_mode) && is_savage_wind(game) {
+                let full = cfg.display_mode != "windowed";
+                out.insert("fullscreen".into(), if full { "1" } else { "0" }.into());
+            }
         }
     }
 
     out
+}
+
+/// Savage Wind (Breath of the Wild), started by `savagewind.exe` and set by its `savagewind.ini`.
+fn is_savage_wind(game: &GameEntry) -> bool {
+    let program = Path::new(&game.exe_path).file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    program.eq_ignore_ascii_case("savagewind")
+        || game.repo.as_deref().is_some_and(|repo| repo.to_ascii_lowercase().contains("savagewind"))
 }

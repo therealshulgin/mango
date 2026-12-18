@@ -12,7 +12,7 @@ mod non_ini;
 mod tests;
 
 pub use ini::compute_overrides_for_game;
-use non_ini::{patch_json_file, patch_plain_kv_file};
+use non_ini::{patch_json_file, patch_json_paths, patch_plain_kv_file};
 pub use non_ini::{compute_non_ini_overrides, detect_non_ini_target, NonIniTarget};
 
 fn is_active(val: &str) -> bool {
@@ -181,11 +181,21 @@ pub fn apply_to_game(game: &GameEntry, cfg: &GlobalGraphicsConfig) -> Result<boo
             let map: HashMap<String, String> = overrides.into_iter().collect();
             ini_editor::write_ini_updates(&path, &map)?;
         }
-        NonIniTarget::DkcCfg(path) | NonIniTarget::WiiuIni(path) => {
-            patch_plain_kv_file(&path, &overrides, '=')?;
+        NonIniTarget::DkcCfg(path) | NonIniTarget::WiiuIni(path) | NonIniTarget::PdIni(path) => {
+            patch_plain_kv_file(&path, &overrides, '=', "=")?;
         }
-        NonIniTarget::MeleeCfg(path) => {
-            patch_plain_kv_file(&path, &overrides, ' ')?;
+        NonIniTarget::MeleeCfg(path) | NonIniTarget::Sm64Config(path) => {
+            patch_plain_kv_file(&path, &overrides, ' ', " ")?;
+        }
+        NonIniTarget::ShipJson(path) => {
+            patch_json_paths(&path, &overrides)?;
+        }
+        NonIniTarget::SettingsKv(path) => {
+            patch_plain_kv_file(&path, &overrides, '=', " = ")?;
+        }
+        NonIniTarget::NxrtControls(path) => {
+            let map: HashMap<String, String> = overrides.into_iter().collect();
+            ini_editor::write_ini_updates(&path, &map)?;
         }
     }
     Ok(true)

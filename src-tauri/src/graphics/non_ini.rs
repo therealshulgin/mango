@@ -13,6 +13,70 @@ pub enum NonIniTarget {
     WiiuIni(std::path::PathBuf),
     NookeryJson(std::path::PathBuf),
     MeleeCfg(std::path::PathBuf),
+    /// Harbour Masters' ports (Ship of Harkinian, 2 Ship 2 Harkinian): the JSON beside the program,
+    /// `Window.Fullscreen.Enabled`
+    ShipJson(std::path::PathBuf),
+    /// LAS Recomp's `larecomp.ini`, one `key = value` a line: `fullscreen = 1`
+    SettingsKv(std::path::PathBuf),
+    /// Xenoblade 2's `controls.ini`: `[display] window_mode = windowed | borderless | exclusive`
+    NxrtControls(std::path::PathBuf),
+    /// The Perfect Dark port's `pd.ini`: `DefaultFullscreen=1`, `ExclusiveFullscreen=0` (in `[Video]`, the only
+    /// keys of that name), written as it writes them
+    PdIni(std::path::PathBuf),
+    /// sm64coopdx's `sm64config.txt`, `key value` a line: `fullscreen true`
+    Sm64Config(std::path::PathBuf),
+}
+
+/// The settings file of a port or recomp known by its program, which it reads at its start. Harbour
+/// Masters' ports write their whole JSON at their first start: it is left alone until then.
+fn own_settings_file(game: &GameEntry, exe_dir: &Path) -> Option<NonIniTarget> {
+    let program = Path::new(&game.exe_path).file_name()?.to_str()?.to_ascii_lowercase();
+    let ship = match program.as_str() {
+        "soh.exe" | "soh" => Some("shipofharkinian.json"),
+        "2ship.exe" | "2ship" => Some("2ship2harkinian.json"),
+        _ => None,
+    };
+    if let Some(name) = ship {
+        let json = exe_dir.join(name);
+        return json.is_file().then_some(NonIniTarget::ShipJson(json));
+    }
+    if game.adapter == AdapterKind::LasRecomp {
+        return las_data_root(exe_dir).map(|root| NonIniTarget::SettingsKv(root.join("larecomp.ini")));
+    }
+    // Written by its Set up, beside the runtime's own nxrt.ini
+    if exe_dir.join("nxrt.ini").is_file() && exe_dir.join("controls.ini").is_file() {
+        return Some(NonIniTarget::NxrtControls(exe_dir.join("controls.ini")));
+    }
+    // pd.x86_64.exe, pd.pal.x86_64.exe, pd.jpn.x86_64.exe: pd.ini beside them, written whole at their first start
+    if game.platform == "N64" && program.starts_with("pd.") {
+        let ini = exe_dir.join("pd.ini");
+        return ini.is_file().then_some(NonIniTarget::PdIni(ini));
+    }
+    if program.starts_with("sm64coopdx") {
+        let base = if cfg!(windows) {
+            std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+        } else {
+            dirs::data_dir()
+        }?;
+        let data = base.join("sm64coopdx");
+        return data.is_dir().then(|| NonIniTarget::Sm64Config(data.join("sm64config.txt")));
+    }
+    None
+}
+
+/// Where LAS Recomp keeps its settings: beside its program on Windows, unless the player moved its data
+/// (Settings > System > Data folder), which `data_root.txt` there then names.
+fn las_data_root(exe_dir: &Path) -> Option<std::path::PathBuf> {
+    let default = if cfg!(windows) {
+        exe_dir.to_path_buf()
+    } else {
+        dirs::data_dir()?.join("lasrecomp")
+    };
+    let moved = std::fs::read_to_string(default.join("data_root.txt"))
+        .ok()
+        .map(|text| std::path::PathBuf::from(text.trim()))
+        .filter(|path| path.is_absolute() && path.is_dir());
+    Some(moved.unwrap_or(default))
 }
 
 fn known_rt64_app_folders(game: &GameEntry) -> Vec<String> {
@@ -99,6 +163,10 @@ pub fn detect_non_ini_target(game: &GameEntry) -> Option<NonIniTarget> {
             }
             _ => {}
         }
+    }
+
+    if let Some(target) = own_settings_file(game, exe_dir) {
+        return Some(target);
     }
 
     // N64Recomp / RT64 JSON (`graphics.json` portable or in %LOCALAPPDATA%\<AppName>\)
@@ -244,8 +312,74 @@ pub fn compute_non_ini_overrides(
                 );
             }
         }
+        NonIniTarget::ShipJson(_) | NonIniTarget::Sm64Config(_) => {
+            if is_active(&cfg.display_mode) {
+                let full = cfg.display_mode != "windowed";
+                let key = if matches!(target, NonIniTarget::ShipJson(_)) { "Window.Fullscreen.Enabled" } else { "fullscreen" };
+                out.insert(key.into(), full.to_string());
+            }
+        }
+        NonIniTarget::SettingsKv(_) => {
+            if is_active(&cfg.display_mode) {
+                out.insert(
+                    "fullscreen".into(),
+                    if cfg.display_mode == "windowed" { "0" } else { "1" }.into(),
+                );
+            }
+        }
+        NonIniTarget::NxrtControls(_) => {
+            if is_active(&cfg.display_mode) {
+                let mode = match cfg.display_mode.as_str() {
+                    "windowed" => "windowed",
+                    "borderless" => "borderless",
+                    _ => "exclusive",
+                };
+                out.insert("display/window_mode".into(), mode.into());
+            }
+        }
+        NonIniTarget::PdIni(_) => {
+            if is_active(&cfg.display_mode) {
+                let full = cfg.display_mode != "windowed";
+                out.insert("DefaultFullscreen".into(), if full { "1" } else { "0" }.into());
+                if full {
+                    let exclusive = cfg.display_mode == "fullscreen";
+                    out.insert("ExclusiveFullscreen".into(), if exclusive { "1" } else { "0" }.into());
+                }
+            }
+        }
     }
     out
+}
+
+/// Sets the values of a JSON file at dotted paths (`Window.Fullscreen.Enabled`), its other keys kept.
+/// A file that is not a JSON object is left as it is.
+pub(super) fn patch_json_paths(path: &Path, overrides: &BTreeMap<String, String>) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("FILE_READ_FAILED|{}|{e}", path.display()))?;
+    let Ok(mut root) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Ok(());
+    };
+    if !root.is_object() {
+        return Ok(());
+    }
+    for (dotted, value) in overrides {
+        let value = match value.as_str() {
+            "true" => serde_json::json!(true),
+            "false" => serde_json::json!(false),
+            other => other.parse::<i64>().map_or_else(|_| serde_json::json!(other), |n| serde_json::json!(n)),
+        };
+        let mut node = &mut root;
+        let mut parts = dotted.split('.').peekable();
+        while let Some(part) = parts.next() {
+            let Some(object) = node.as_object_mut() else { break };
+            if parts.peek().is_none() {
+                object.insert(part.to_string(), value);
+                break;
+            }
+            node = object.entry(part.to_string()).or_insert_with(|| serde_json::json!({}));
+        }
+    }
+    let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
+    crate::config::write_atomic(path, format!("{text}\n").as_bytes())
 }
 
 pub(super) fn patch_json_file(path: &Path, overrides: &BTreeMap<String, String>) -> Result<(), String> {
@@ -277,6 +411,7 @@ pub(super) fn patch_plain_kv_file(
     path: &Path,
     overrides: &BTreeMap<String, String>,
     sep: char,
+    joiner: &str,
 ) -> Result<(), String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -286,7 +421,7 @@ pub(super) fn patch_plain_kv_file(
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines: Vec<String> = text.lines().map(String::from).collect();
     for (key, value) in overrides {
-        let formatted = format!("{key}{sep}{value}");
+        let formatted = format!("{key}{joiner}{value}");
         let mut found = false;
         for line in &mut lines {
             if let Some((k, _)) = line.split_once(sep) {

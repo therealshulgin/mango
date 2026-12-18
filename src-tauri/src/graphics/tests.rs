@@ -184,3 +184,95 @@ fn non_ini_recomps_rt64_snes_wiiu_gc_apply_and_preserve_other_keys() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The ports and recomps that keep their window in a file of their own get Mango's display mode there,
+/// written as they write it, every other key kept.
+#[test]
+fn own_settings_files_get_the_display_mode_and_keep_the_rest() {
+    let dir = std::env::temp_dir().join(format!("mango-own-settings-{}", uuid::Uuid::new_v4()));
+    let mode = |m: &str| GlobalGraphicsConfig { display_mode: m.into(), ..GlobalGraphicsConfig::default() };
+    let folder = |name: &str| {
+        let d = dir.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    };
+    let program = |adapter: AdapterKind, platform: &str, path: &std::path::Path| {
+        let mut game = base_game(adapter, platform, None);
+        game.exe_path = path.to_string_lossy().into_owned();
+        game
+    };
+
+    // Ship of Harkinian: Window.Fullscreen.Enabled in its JSON, CVars and size kept
+    let soh = folder("soh");
+    let json = soh.join("shipofharkinian.json");
+    std::fs::write(&json, "{\"CVars\": {\"gLanguage\": 1}, \"ConfigVersion\": 3, \"Window\": {\"Fullscreen\": {\"Enabled\": false}, \"Width\": 640}}\n").unwrap();
+    let ship = program(AdapterKind::RecompManifest, "N64", &soh.join("soh.exe"));
+    assert!(apply_to_game(&ship, &mode("fullscreen")).unwrap());
+    let parsed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+    assert_eq!(parsed["Window"]["Fullscreen"]["Enabled"], true);
+    assert_eq!(parsed["Window"]["Width"], 640);
+    assert_eq!(parsed["CVars"]["gLanguage"], 1);
+    assert_eq!(parsed["ConfigVersion"], 3);
+    assert!(!apply_to_game(&ship, &mode("game")).unwrap(), "left to the game");
+    // 2 Ship before its first start: no JSON written in its place
+    let two = folder("2ship");
+    assert!(!apply_to_game(&program(AdapterKind::RecompManifest, "N64", &two.join("2ship.exe")), &mode("fullscreen")).unwrap());
+    assert!(!two.join("2ship2harkinian.json").exists());
+
+    // Xenoblade 2: [display] window_mode of its controls.ini, beside nxrt.ini
+    let xc2 = folder("xc2");
+    std::fs::write(xc2.join("nxrt.ini"), "[gfx]\n").unwrap();
+    std::fs::write(xc2.join("controls.ini"), "[display]\nwindow_mode = windowed\nvsync = 0\n").unwrap();
+    let launcher = program(AdapterKind::RecompManifest, "Switch 2", &xc2.join("xc2-launcher.exe"));
+    assert!(apply_to_game(&launcher, &mode("fullscreen")).unwrap());
+    let controls = ini_editor::read_ini_map(&xc2.join("controls.ini")).unwrap();
+    assert_eq!(controls.get("display/window_mode").map(String::as_str), Some("exclusive"));
+    assert_eq!(controls.get("display/vsync").map(String::as_str), Some("0"));
+    assert!(apply_to_game(&launcher, &mode("borderless")).unwrap());
+    let controls = ini_editor::read_ini_map(&xc2.join("controls.ini")).unwrap();
+    assert_eq!(controls.get("display/window_mode").map(String::as_str), Some("borderless"));
+
+    // Perfect Dark: DefaultFullscreen and ExclusiveFullscreen as it writes them, nothing added
+    let pd = folder("pd");
+    std::fs::write(pd.join("pd.ini"), "[Video]\nDefaultFullscreen=0\nExclusiveFullscreen=1\nCenterWindow=0\n[Game]\nCrouchMode=1\n").unwrap();
+    let port = program(AdapterKind::RecompManifest, "N64", &pd.join("pd.pal.x86_64.exe"));
+    assert!(apply_to_game(&port, &mode("borderless")).unwrap());
+    let text = std::fs::read_to_string(pd.join("pd.ini")).unwrap();
+    assert_eq!(text, "[Video]\nDefaultFullscreen=1\nExclusiveFullscreen=0\nCenterWindow=0\n[Game]\nCrouchMode=1\n");
+    assert!(apply_to_game(&port, &mode("windowed")).unwrap());
+    assert!(std::fs::read_to_string(pd.join("pd.ini")).unwrap().starts_with("[Video]\nDefaultFullscreen=0\nExclusiveFullscreen=0\n"));
+    let first_start = folder("pd-new");
+    assert!(!apply_to_game(&program(AdapterKind::RecompManifest, "N64", &first_start.join("pd.x86_64.exe")), &mode("fullscreen")).unwrap());
+
+    // Savage Wind: fullscreen = 1 at the top of savagewind.ini, which has no sections
+    let sw = folder("savagewind");
+    let ini = sw.join("savagewind.ini");
+    std::fs::write(&ini, "# Savage Wind settings\nsettings_version = 7\nfullscreen = 0\nfullscreen_mode = auto\n").unwrap();
+    let mut wind = base_game(AdapterKind::RecompManifest, "Switch", Some(ini.to_string_lossy().into_owned()));
+    wind.exe_path = sw.join("savagewind.exe").to_string_lossy().into_owned();
+    assert!(apply_to_game(&wind, &mode("fullscreen")).unwrap());
+    let text = std::fs::read_to_string(&ini).unwrap();
+    assert!(text.contains("fullscreen = 1"), "{text}");
+    assert!(text.contains("settings_version = 7") && text.contains("fullscreen_mode = auto"), "{text}");
+    assert!(!text.contains('['), "no section added: {text}");
+
+    // LAS Recomp (beside its program on Windows): larecomp.ini made with fullscreen = 1, then set again
+    if cfg!(windows) {
+        let las = folder("las");
+        let recomp = program(AdapterKind::LasRecomp, "Switch", &las.join("lasrecomp.exe"));
+        assert!(apply_to_game(&recomp, &mode("fullscreen")).unwrap());
+        assert_eq!(std::fs::read_to_string(las.join("larecomp.ini")).unwrap().trim(), "fullscreen = 1");
+        assert!(apply_to_game(&recomp, &mode("windowed")).unwrap());
+        assert_eq!(std::fs::read_to_string(las.join("larecomp.ini")).unwrap().trim(), "fullscreen = 0");
+    }
+
+    // sm64coopdx: fullscreen true, one space between, other lines kept (its real folder is never written here)
+    let sm64 = folder("sm64");
+    let config = sm64.join("sm64config.txt");
+    std::fs::write(&config, "fullscreen false\nwindow_w 1024\n").unwrap();
+    let ov = compute_non_ini_overrides(&NonIniTarget::Sm64Config(config.clone()), &mode("borderless"));
+    patch_plain_kv_file(&config, &ov, ' ', " ").unwrap();
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "fullscreen true\nwindow_w 1024\n");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
