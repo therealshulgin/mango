@@ -240,6 +240,93 @@ pub fn read_game_logs(
     }
 }
 
+/// The lines of a report on the PC: its system, its checks, its graphics cards.
+fn about_the_pc(sys: &SystemDiagnostics) -> String {
+    let there = |present: bool| if present { "OK" } else { "MISSING" };
+    let mut out = format!(
+        "- **System**: {} | {} CPU threads | Vulkan: {}",
+        sys.os_info,
+        sys.cpu_threads,
+        there(sys.vulkan_present),
+    );
+    if cfg!(windows) {
+        out.push_str(&format!(" | VC++: {}", there(sys.vcredist_present)));
+    }
+    out.push('\n');
+    for g in &sys.gpus {
+        out.push_str(&format!("- **GPU**: {} (Driver `{}`)\n", g.name, g.driver_version));
+    }
+    out
+}
+
+/// A line of text a report puts in code: a backtick in it would end the block before its end, the
+/// colors of a terminal say nothing there, and a compiler's whole command line is cut short (an issue
+/// takes 65,536 characters at most).
+fn as_code(text: &str) -> String {
+    const LONGEST: usize = 400;
+    let line = anonymize_user(&without_colors(text)).replace('`', "'");
+    match line.char_indices().nth(LONGEST) {
+        Some((cut, _)) => format!("{}…", &line[..cut]),
+        None => line,
+    }
+}
+
+/// `\x1b[32mok\x1b[0m` -> `ok`: the colors and moves of a terminal.
+fn without_colors(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+            continue;
+        }
+        if chars.clone().next() == Some('[') {
+            chars.next();
+            // Its numbers, up to the letter that ends it
+            for n in chars.by_ref() {
+                if ('@'..='~').contains(&n) {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A report of an operation on a game that failed, ready for an issue on its project's page: the
+/// game, the PC, the error and the last lines its program printed. It names nobody.
+pub fn failure_report(failure: &crate::updater::Failure, game: Option<&GameEntry>) -> String {
+    let sys = collect_system_diagnostics();
+    let mut out = format!("## Mango Failure Report - {}\n\n", anonymize_user(&failure.title));
+    out.push_str(&format!(
+        "- **Mango**: v{} ({})\n",
+        sys.mango_version,
+        if sys.portable_mode { "Portable" } else { "Standard" }
+    ));
+    if let Some(game) = game {
+        out.push_str(&format!(
+            "- **Game**: {} ({}) | Version: `{}`\n",
+            anonymize_user(&game.name),
+            game.platform,
+            game.installed_version.as_deref().unwrap_or("unknown")
+        ));
+        if let Some(repo) = &game.repo {
+            out.push_str(&format!("- **Repository**: `{}`\n", repo));
+        }
+    }
+    out.push_str(&about_the_pc(&sys));
+    out.push_str(&format!("- **Error**: `{}`\n", as_code(&failure.error)));
+    if !failure.lines.is_empty() {
+        out.push_str("\n### Last Lines\n```text\n");
+        for line in &failure.lines {
+            out.push_str(&as_code(line));
+            out.push('\n');
+        }
+        out.push_str("```\n");
+    }
+    out
+}
+
 /// Builds a clean, anonymized Markdown diagnostic report suitable for bug reports or Discord support.
 pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConfig) -> String {
     let sys = collect_system_diagnostics();
@@ -271,23 +358,7 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
     if let Some(repo) = &game.repo {
         out.push_str(&format!("- **Repository**: `{}`\n", repo));
     }
-    let there = |present: bool| if present { "OK" } else { "MISSING" };
-    out.push_str(&format!(
-        "- **System**: {} | {} CPU threads | Vulkan: {}",
-        sys.os_info,
-        sys.cpu_threads,
-        there(sys.vulkan_present),
-    ));
-    if cfg!(windows) {
-        out.push_str(&format!(" | VC++: {}", there(sys.vcredist_present)));
-    }
-    out.push('\n');
-    for g in &sys.gpus {
-        out.push_str(&format!(
-            "- **GPU**: {} (Driver `{}`)\n",
-            g.name, g.driver_version
-        ));
-    }
+    out.push_str(&about_the_pc(&sys));
 
     #[cfg(windows)]
     {
@@ -446,5 +517,34 @@ mod linux_report_tests {
         assert!(md.contains("`GE-Proton9-20` (ge)"));
         assert!(md.contains("`dolphin` (flatpak)"));
         assert!(!md.contains("/home/"));
+    }
+}
+
+#[cfg(test)]
+mod failure_report_tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_report_is_ready_for_an_issue_and_names_nobody() {
+        let home = dirs::home_dir().expect("a home folder").to_string_lossy().to_string();
+        let file = Path::new(&home).join("AppData").join("x.bin").to_string_lossy().to_string();
+        let failure = crate::updater::Failure {
+            title: "HeyListen".into(),
+            error: "PREPARE_FAILED|OSError: [Errno 28] No space left on device".into(),
+            lines: vec![format!("copying `{file}`"), "connecting to 192.168.1.23:8080".into()],
+        };
+        let report = failure_report(&failure, None);
+        assert!(report.starts_with("## Mango Failure Report - HeyListen\n"), "{report}");
+        assert!(report.contains("- **Error**: `PREPARE_FAILED|OSError: [Errno 28] No space left on device`\n"));
+        assert!(report.contains("- **System**: "));
+        assert!(report.contains("\n### Last Lines\n```text\ncopying '<USER_HOME>"), "{report}");
+        assert!(report.contains("connecting to <IP>:8080\n```\n"), "{report}");
+        assert!(!report.contains(&home) && !report.contains("192.168"));
+
+        // A terminal's colors, and a compiler's whole command line
+        assert_eq!(as_code("\u{1b}[1;32m[2/3]\u{1b}[0m Compiling \u{1b}[Kgame"), "[2/3] Compiling game");
+        let long = as_code(&"clang -c x.c ".repeat(100));
+        assert_eq!(long.chars().count(), 401);
+        assert!(long.ends_with('…'));
     }
 }

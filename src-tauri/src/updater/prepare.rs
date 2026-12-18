@@ -28,6 +28,8 @@ pub(super) enum PrepareLine {
     Step(u32, u32, String),
     /// How far that step is (0..1)
     Percent(f64),
+    /// The seconds it says it has left
+    Eta(u64),
     /// The program stops on this error
     Error(String),
     /// Another machine line: nothing to show
@@ -59,6 +61,9 @@ pub(super) fn parse_prepare_line(line: &str) -> PrepareLine {
             PrepareLine::Stage(if text.is_empty() { id } else { text }.to_string())
         }
         "progress" => fraction(tail).map_or(PrepareLine::Machine, |f| PrepareLine::Progress(f, None)),
+        "eta" => fraction(tail)
+            .filter(|seconds| *seconds >= 0.0 && *seconds < 1e9)
+            .map_or(PrepareLine::Machine, |seconds| PrepareLine::Eta(seconds.round() as u64)),
         "error" if !tail.is_empty() => PrepareLine::Error(tail.to_string()),
         _ => PrepareLine::Machine,
     }
@@ -103,6 +108,28 @@ fn keep_last(lines: &mut Vec<String>, line: String) {
     }
 }
 
+/// Seconds a build has left after `elapsed` seconds, `done` (0..1) of the way: its builder's own word
+/// while it holds, else what is left of the time it took last time, else its pace so far once there
+/// is enough of it to go by. Nothing when nothing tells.
+pub(super) fn seconds_left(said: Option<u64>, took_before: Option<u64>, elapsed: u64, done: f64) -> Option<u64> {
+    if let Some(said) = said.filter(|seconds| *seconds > 0) {
+        return Some(said);
+    }
+    if let Some(before) = took_before.filter(|before| *before > elapsed) {
+        return Some(before - elapsed);
+    }
+    (elapsed >= 60 && (0.05..1.0).contains(&done)).then(|| (elapsed as f64 * (1.0 - done) / done).round() as u64)
+}
+
+/// What the banner shows of a build: how far, in what words, and the seconds it had left when last
+/// told, with when.
+type Shown = (f64, ProgressText, Option<(u64, std::time::Instant)>);
+
+/// The seconds left now, of an estimate made a while ago.
+fn left_now(told: Option<(u64, std::time::Instant)>) -> Option<u64> {
+    told.map(|(seconds, at)| seconds.saturating_sub(at.elapsed().as_secs()))
+}
+
 /// Runs one program of a preparation, what it says shown in the banner.
 pub(super) async fn run_prepare_stream(
     app: &AppHandle,
@@ -123,8 +150,11 @@ pub(super) async fn run_prepare_stream(
         return Err(STOPPED.into());
     }
     let game_id = preparing.game_id();
+    let (timed, took_before) = preparing.timing();
+    let began = std::time::Instant::now();
+    let first_left = took_before.filter(|_| timed).map(|seconds| (seconds, began));
     // Before its first line, which may be long to come: the player can stop it from now on
-    emit_progress(app, game_id, title, "build", start_p, initial.clone(), None, false);
+    emit_building(app, game_id, title, start_p, initial.clone(), None, left_now(first_left));
 
     // Invoke `Command::new(program)` directly even for `.cmd`/`.bat` so Rust's native Windows
     // batch-argument escaping (`cmd.exe /d /s /c` with outer quotes & metacharacter protection) applies.
@@ -166,7 +196,8 @@ pub(super) async fn run_prepare_stream(
 
     // What the banner shows, for both streams: a line on stderr (Python's logging, a warning)
     // goes to the log without taking the bar back to its start
-    let shown = std::sync::Arc::new(std::sync::Mutex::new((start_p, initial)));
+    let shown: std::sync::Arc<std::sync::Mutex<Shown>> =
+        std::sync::Arc::new(std::sync::Mutex::new((start_p, initial, first_left)));
 
     let app_out = app.clone();
     let gid_out = game_id.to_string();
@@ -179,6 +210,8 @@ pub(super) async fn run_prepare_stream(
         let mut step: Option<String> = None;
         // The step begun, of how many
         let mut counted: Option<(u32, u32)> = None;
+        // The seconds it said it had left, and when
+        let mut said: Option<(u64, std::time::Instant)> = None;
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out);
             let mut raw = Vec::new();
@@ -192,7 +225,7 @@ pub(super) async fn run_prepare_stream(
                             continue;
                         }
                         // Every line goes to the log; the message shows what is being done
-                        let (p, text) = {
+                        let (p, text, left) = {
                             let mut shown = shown_out.lock().unwrap_or_else(|e| e.into_inner());
                             match parse_prepare_line(&line) {
                                 PrepareLine::Progress(frac, text) => {
@@ -208,7 +241,10 @@ pub(super) async fn run_prepare_stream(
                                 PrepareLine::Step(n, total, text) => {
                                     counted = Some((n, total));
                                     shown.0 = start_p + (end_p - start_p) * f64::from(n - 1) / f64::from(total);
-                                    shown.1 = ProgressText::Raw(text);
+                                    shown.1 = ProgressText::with(
+                                        "progress.step",
+                                        json!({ "n": n, "total": total, "text": text }),
+                                    );
                                 }
                                 PrepareLine::Percent(done) if counted.is_some() => {
                                     let (n, total) = counted.unwrap_or((1, 1));
@@ -219,6 +255,7 @@ pub(super) async fn run_prepare_stream(
                                     keep_last(&mut last_lines, line.clone());
                                     shown.1 = ProgressText::Raw(line.clone());
                                 }
+                                PrepareLine::Eta(seconds) => said = Some((seconds, std::time::Instant::now())),
                                 PrepareLine::Error(text) => reported = Some(text),
                                 PrepareLine::Machine => {}
                                 PrepareLine::Text(text) => {
@@ -226,9 +263,14 @@ pub(super) async fn run_prepare_stream(
                                     shown.1 = ProgressText::Raw(text);
                                 }
                             }
+                            if timed {
+                                let done = (shown.0 - start_p) / (end_p - start_p).max(f64::EPSILON);
+                                let left = seconds_left(left_now(said), took_before, began.elapsed().as_secs(), done);
+                                shown.2 = left.map(|seconds| (seconds, std::time::Instant::now()));
+                            }
                             shown.clone()
                         };
-                        emit_progress(&app_out, &gid_out, &title_out, "build", p, text, Some(line), false);
+                        emit_building(&app_out, &gid_out, &title_out, p, text, Some(line), left_now(left));
                     }
                 }
             }
@@ -260,8 +302,8 @@ pub(super) async fn run_prepare_stream(
                             PrepareLine::Percent(_) => keep_last(&mut errs, line.clone()),
                             _ => {}
                         }
-                        let (p, text) = shown.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                        emit_progress(&app_err, &gid_err, &title_err, "build", p, text, Some(line), false);
+                        let (p, text, left) = shown.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        emit_building(&app_err, &gid_err, &title_err, p, text, Some(line), left_now(left));
                     }
                 }
             }
@@ -409,11 +451,29 @@ pub async fn run_prepare_wizard(
     ensure_game_not_running(&app, &game.id)?;
     let gid = game.id.clone();
     let gname = game.name.clone();
-    let res = run_prepare_wizard_inner(&app, game, inputs, option_ids, room_seen).await;
-    if let Some(e) = res.as_ref().err().filter(|e| *e != STOPPED) {
-        emit_failure(&app, &gid, &gname, e);
+    let folder = PathBuf::from(&game.install_dir);
+    // A disk filled on the way is said as such, rather than in the builder's words
+    let res = run_prepare_wizard_inner(&app, game, inputs, option_ids, room_seen)
+        .await
+        .map_err(|e| super::room::or_disk_full(e, &folder));
+    match res.as_ref().err() {
+        Some(e) if e == STOPPED => super::trail::ended(&gid),
+        Some(e) => emit_failure(&app, &gid, &gname, e),
+        None => {}
     }
     res
+}
+
+/// The game shows to prepare while its build runs: one stopped or cut short may leave the files
+/// that make it look built. Its success says otherwise.
+fn to_prepare_meanwhile(app: &AppHandle, game_id: &str) {
+    super::history::began(game_id);
+    let state = app.state::<AppState>();
+    let mut lib = state.library.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = lib.iter_mut().find(|g| g.id == game_id && !g.needs_prepare) {
+        slot.needs_prepare = true;
+        let _ = save_library(&lib);
+    }
 }
 
 pub(super) async fn run_prepare_wizard_inner(
@@ -512,6 +572,9 @@ pub(super) async fn run_prepare_wizard_inner(
         false,
     );
 
+    to_prepare_meanwhile(app, &game.id);
+    preparing.time_the_build(super::history::last_took(&game.id));
+    let began = std::time::Instant::now();
     run_prepare_stream(
         app,
         &preparing,
@@ -525,6 +588,7 @@ pub(super) async fn run_prepare_wizard_inner(
         label,
     )
     .await?;
+    super::history::went_through(&game.id, began.elapsed().as_secs());
 
     let fresh = release_scan(&install_dir).unwrap_or_else(|| game.clone());
     let mut updated = persist_merged_game(app, fresh, &game, game.installed_version.as_deref(), None, false)?;

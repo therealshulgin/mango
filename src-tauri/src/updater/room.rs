@@ -95,6 +95,36 @@ pub fn refusal(room: &Room) -> Option<String> {
     })
 }
 
+/// Whether a program failed on a full disk, by what it said: in the words of Python, Rust and Windows
+/// in English or in French, and by the codes that read the same in every language.
+pub(super) fn ran_out_of_room(said: &str) -> bool {
+    let said = said.to_lowercase();
+    [
+        "no space left on device",
+        "not enough space on the disk",
+        "espace insuffisant sur le disque",
+        "[errno 28]",
+        "(os error 28)",
+        "[winerror 112]",
+        "(os error 112)",
+        "error_disk_full",
+    ]
+    .iter()
+    .any(|sign| said.contains(sign))
+}
+
+/// The error of a preparation that filled the disk of `folder`, as such: the disk and the room left
+/// on it. Any other error as it is.
+pub(super) fn or_disk_full(error: String, folder: &Path) -> String {
+    if !ran_out_of_room(&error) {
+        return error;
+    }
+    match crate::drives::room_of(folder) {
+        Some((free, _)) => format!("DISK_FULL|{}|{}", disk_of(folder), gigabytes(free, false)),
+        None => error,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,6 +158,29 @@ mod tests {
         let enough = Room { needed: 31 * GIB, free: 31 * GIB, disk: "F:".into() };
         assert!(!enough.is_short());
         assert_eq!(refusal(&enough), None);
+    }
+
+    #[test]
+    fn a_full_disk_is_known_by_what_the_builder_said() {
+        for said in [
+            "PREPARE_FAILED|OSError: [Errno 28] No space left on device: 'romfs/Scene/x.bin'",
+            "PREPARE_FAILED|error: failed to write: Espace insuffisant sur le disque. (os error 112)",
+            "PREPARE_FAILED|OSError: [WinError 112] Espace insuffisant sur le disque",
+            "PREPARE_FAILED|IOException: There is not enough space on the disk.",
+            "PREPARE_FAILED|io error: No space left on device (os error 28)",
+        ] {
+            assert!(ran_out_of_room(said), "{said}");
+        }
+        for said in ["PREPARE_EXIT_CODE|28", "PREPARE_FAILED|[Errno 2] No such file", "PREPARE_FAILED|os error 1120", "PREPARE_CANCELLED"] {
+            assert!(!ran_out_of_room(said), "{said}");
+        }
+
+        let folder = std::env::temp_dir();
+        assert_eq!(or_disk_full("PREPARE_EXIT_CODE|1".into(), &folder), "PREPARE_EXIT_CODE|1");
+        let full = or_disk_full("PREPARE_FAILED|[Errno 28] No space left on device".into(), &folder);
+        let parts: Vec<&str> = full.split('|').collect();
+        assert_eq!((parts.len(), parts[0], parts[1]), (3, "DISK_FULL", disk_of(&folder).as_str()), "{full}");
+        assert!(parts[2].parse::<u64>().is_ok(), "{full}");
     }
 
     #[test]

@@ -518,6 +518,10 @@ pub struct ProgressEvent {
     /// still to install. Shown apart from a success.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub warning: bool,
+    /// Seconds a build has left, when something tells it: the builder itself, the time it took
+    /// last time, or its pace so far.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds_left: Option<u64>,
 }
 
 /// One cover found by the automatic search, sent as soon as it is saved.

@@ -25,6 +25,8 @@ mod files;
 mod linux_release;
 mod prepare;
 mod room;
+mod history;
+mod trail;
 mod again;
 mod builder;
 mod install;
@@ -69,6 +71,8 @@ pub use self::install::install_catalog_project;
 pub(crate) use self::install::INSTALL_MARKER;
 pub use self::prepare::{run_prepare_wizard, start_args};
 pub use self::room::{room_for, Room};
+pub(crate) use self::history::left_unfinished;
+pub use self::trail::{last_failure, Failure};
 pub(crate) use self::prepare::waits_for_files;
 pub use self::again::{prepare_again, with_last_files};
 pub use self::builder::{holds_mango_open, is_preparing, keep_preparing, stop_all, stop_preparing};
@@ -129,12 +133,25 @@ pub(crate) fn emit_progress(
     log_line: Option<String>,
     done: bool,
 ) {
-    emit_text(app, game_id, title, stage, progress, text, log_line, done, false);
+    emit_text(app, game_id, title, stage, progress, text, log_line, done, false, None);
+}
+
+/// How a game's build goes, with the seconds it has left when something tells it.
+pub(crate) fn emit_building(
+    app: &AppHandle,
+    game_id: &str,
+    title: &str,
+    progress: f64,
+    text: ProgressText,
+    log_line: Option<String>,
+    seconds_left: Option<u64>,
+) {
+    emit_text(app, game_id, title, "build", progress, text, log_line, false, false, seconds_left);
 }
 
 /// The end of an operation that leaves the player something to do, in Mango's own words.
 pub(crate) fn emit_warning(app: &AppHandle, game_id: &str, title: &str, text: ProgressText) {
-    emit_text(app, game_id, title, "done", 1.0, text, None, true, true);
+    emit_text(app, game_id, title, "done", 1.0, text, None, true, true, None);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -148,7 +165,15 @@ fn emit_text(
     log_line: Option<String>,
     done: bool,
     warning: bool,
+    seconds_left: Option<u64>,
 ) {
+    // Kept for the report of a failure; an operation that ends needs none
+    if let Some(line) = &log_line {
+        trail::printed(game_id, line);
+    }
+    if done {
+        trail::ended(game_id);
+    }
     let (message, key, values) = match text {
         ProgressText::Key(key, values) => (String::new(), Some(key.to_string()), values),
         ProgressText::Raw(text) => (text, None, serde_json::Map::new()),
@@ -167,12 +192,14 @@ fn emit_text(
             done,
             error: None,
             warning,
+            seconds_left,
         },
     );
 }
 
 /// The end of an operation that failed. A coded error (`CODE|value`) is worded by the interface.
 pub(crate) fn emit_failure(app: &AppHandle, game_id: &str, title: &str, error: &str) {
+    trail::failed(game_id, title, error);
     let _ = app.emit(
         "update-progress",
         ProgressEvent {
@@ -187,6 +214,7 @@ pub(crate) fn emit_failure(app: &AppHandle, game_id: &str, title: &str, error: &
             done: true,
             error: Some(error.to_string()),
             warning: false,
+            seconds_left: None,
         },
     );
 }

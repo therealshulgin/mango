@@ -87,8 +87,44 @@ pub(super) fn vcredist_present() -> bool {
         || Path::new(r"C:\Windows\System32\vcruntime140.dll").is_file()
 }
 
+/// The Windows a report names, once asked.
+static NAMED: OnceLock<String> = OnceLock::new();
+
 pub(super) fn os_info() -> String {
-    format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH)
+    NAMED
+        .get_or_init(|| {
+            let ver = Command::new(crate::system::tool("cmd.exe"))
+                .args(["/d", "/c", "ver"])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(0x08000000) // CREATE_NO_WINDOW
+                .output()
+                .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+                .unwrap_or_default();
+            windows_named(&ver)
+        })
+        .clone()
+}
+
+/// `Microsoft Windows [version 10.0.26200.7462]`, in any language, -> `Windows 11 (10.0.26200.7462,
+/// x86_64)`: Windows 11 still says 10.0, its build tells it apart.
+fn windows_named(ver: &str) -> String {
+    let arch = std::env::consts::ARCH;
+    let number = ver
+        .split(['[', ']'])
+        .nth(1)
+        .and_then(|inside| inside.split_whitespace().last())
+        .filter(|n| n.split('.').count() >= 3 && n.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let Some(number) = number else {
+        return format!("Windows ({arch})");
+    };
+    let build: u32 = number.split('.').nth(2).and_then(|b| b.parse().ok()).unwrap_or(0);
+    let name = match number.starts_with("10.0.") {
+        true if build >= 22000 => "Windows 11",
+        true => "Windows 10",
+        false => "Windows",
+    };
+    format!("{name} ({number}, {arch})")
 }
 
 pub(super) fn computer_name() -> Option<String> {
@@ -106,6 +142,17 @@ mod tests {
         assert!(from.elapsed() < Duration::from_secs(10));
         assert_eq!(answer_to("'in time'", LIMIT).as_deref().map(str::trim), Some("in time"));
         assert_eq!(answer_to("'in time'; exit 3", LIMIT), None);
+    }
+
+    #[test]
+    fn a_report_names_the_windows_with_its_build() {
+        let arch = std::env::consts::ARCH;
+        let named = windows_named("\r\nMicrosoft Windows [version 10.0.26200.7462]\r\n");
+        assert_eq!(named, format!("Windows 11 (10.0.26200.7462, {arch})"));
+        let named = windows_named("Microsoft Windows [Version 10.0.19045.5965]");
+        assert_eq!(named, format!("Windows 10 (10.0.19045.5965, {arch})"));
+        assert_eq!(windows_named(""), format!("Windows ({arch})"));
+        assert!(os_info().starts_with("Windows 1"), "{}", os_info());
     }
 
     #[test]

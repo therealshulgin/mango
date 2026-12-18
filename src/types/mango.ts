@@ -338,6 +338,8 @@ export interface ProgressEvent {
   error?: string | null;
   /** The end of an operation that leaves the player something to do: shown apart from a success. */
   warning?: boolean;
+  /** Seconds a build has left, when something tells it: the builder, its last time, its pace. */
+  seconds_left?: number | null;
 }
 
 export interface GameStatusEvent {

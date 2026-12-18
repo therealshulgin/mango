@@ -833,7 +833,10 @@ fn a_prepare_program_s_machine_lines_are_read_not_shown() {
     assert_eq!(parse_prepare_line("@@stage compile"), PrepareLine::Stage("compile".into()));
     assert_eq!(parse_prepare_line("@@progress 0.5"), PrepareLine::Progress(0.5, None));
     assert_eq!(parse_prepare_line("@@progress nan"), PrepareLine::Machine);
-    assert_eq!(parse_prepare_line("@@eta 120"), PrepareLine::Machine);
+    assert_eq!(parse_prepare_line("@@eta 120"), PrepareLine::Eta(120));
+    assert_eq!(parse_prepare_line("@@eta 95.4"), PrepareLine::Eta(95));
+    assert_eq!(parse_prepare_line("@@eta soon"), PrepareLine::Machine);
+    assert_eq!(parse_prepare_line("@@eta -3"), PrepareLine::Machine);
     assert_eq!(parse_prepare_line("@@stage"), PrepareLine::Machine);
     // Wind Waker HD's setup, written for a terminal
     assert_eq!(parse_prepare_line("[3/7] Getting the compiler"), PrepareLine::Step(3, 7, "Getting the compiler".into()));
@@ -849,6 +852,21 @@ fn a_prepare_program_s_machine_lines_are_read_not_shown() {
         parse_prepare_line("title 0: 040015100b514001 v0"),
         PrepareLine::Text("title 0: 040015100b514001 v0".into())
     );
+}
+
+#[test]
+fn a_build_tells_the_time_it_has_left() {
+    // The builder's own word first, while it holds
+    assert_eq!(seconds_left(Some(300), Some(1800), 600, 0.5), Some(300));
+    assert_eq!(seconds_left(Some(0), Some(1800), 600, 0.5), Some(1200));
+    // Else what is left of the time it took last time
+    assert_eq!(seconds_left(None, Some(1800), 600, 0.1), Some(1200));
+    // Longer than last time, or never built: its pace, once there is enough of it to go by
+    assert_eq!(seconds_left(None, Some(500), 600, 0.5), Some(600));
+    assert_eq!(seconds_left(None, None, 120, 0.25), Some(360));
+    assert_eq!(seconds_left(None, None, 30, 0.5), None);
+    assert_eq!(seconds_left(None, None, 600, 0.01), None);
+    assert_eq!(seconds_left(None, None, 600, 1.0), None);
 }
 
 #[test]

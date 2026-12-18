@@ -52,3 +52,13 @@ pub async fn build_diagnostic_report(
         .await
         .map_err(|e| e.to_string())
 }
+
+/// The report of the last operation on a game, when it failed: ready for an issue, it names nobody.
+#[tauri::command]
+pub async fn failure_report(state: State<'_, AppState>, game_id: String) -> Result<String, String> {
+    let failure = crate::updater::last_failure(&game_id).ok_or("NO_FAILURE")?;
+    let game = lock_recover(&state.library).iter().find(|g| g.id == game_id).cloned();
+    tokio::task::spawn_blocking(move || diagnostics::failure_report(&failure, game.as_ref()))
+        .await
+        .map_err(|e| e.to_string())
+}

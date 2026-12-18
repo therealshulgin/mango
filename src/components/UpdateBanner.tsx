@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCopy,
   Loader2,
   Square,
   X,
@@ -11,7 +12,8 @@ import {
 import { api } from "../lib/api";
 import { topDialog } from "../lib/dialog";
 import { startOn } from "../lib/gridNav";
-import { progressText, t, type Lang } from "../lib/i18n";
+import { formatBackendError, progressText, t, type Lang } from "../lib/i18n";
+import { sounds } from "../lib/sounds";
 import type { ProgressEvent } from "../types/mango";
 
 interface UpdateBannerProps {
@@ -22,6 +24,24 @@ interface UpdateBannerProps {
   /** Stops the preparation going on: it may take all the processor for an hour. False when it
    * could not. */
   onStop: () => Promise<boolean>;
+  onToast: (msg: string) => void;
+}
+
+/** The time a build has left, rounded up the further it is: a builder's pace is not that even. */
+function timeLeft(lang: Lang, seconds: number): string {
+  if (seconds < 60) return t(lang, "banner.lastMinute");
+  let minutes = Math.ceil(seconds / 60);
+  if (minutes > 60) minutes = Math.ceil(minutes / 10) * 10;
+  else if (minutes > 10) minutes = Math.ceil(minutes / 5) * 5;
+  const h = String(Math.floor(minutes / 60));
+  const m = minutes % 60;
+  const time =
+    minutes < 60
+      ? t(lang, "banner.minutes", { m: String(minutes) })
+      : m === 0
+        ? t(lang, "banner.wholeHours", { h })
+        : t(lang, "banner.hours", { h, mm: String(m).padStart(2, "0") });
+  return t(lang, "banner.timeLeft", { time });
 }
 
 export const UpdateBanner: React.FC<UpdateBannerProps> = ({
@@ -30,6 +50,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   logs,
   onDismiss,
   onStop,
+  onToast,
 }) => {
   const [expanded, setExpanded] = useState(false);
   // Asked twice: a slip on the button, or on the cross of the window, would lose an hour of building
@@ -56,6 +77,36 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   const handleStop = async () => {
     setStopping(true);
     if (!(await onStop())) setStopping(false);
+  };
+  // The time left as last told, counted down until the builder tells it again
+  const [told, setTold] = useState<{ seconds: number; at: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const seconds = building ? event.seconds_left : null;
+    setTold(seconds == null ? null : { seconds, at: Date.now() });
+    setNow(Date.now());
+  }, [building, event]);
+  useEffect(() => {
+    if (!told) return;
+    const tick = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(tick);
+  }, [told]);
+  const secondsLeft = told ? told.seconds - (now - told.at) / 1000 : 0;
+  // Past its estimate, a build says nothing rather than something wrong
+  const left = told && secondsLeft > 0 ? timeLeft(lang, secondsLeft) : null;
+  // A report of the failure, for an issue on the project's page
+  const [reporting, setReporting] = useState(false);
+  const handleReport = async () => {
+    setReporting(true);
+    try {
+      await navigator.clipboard.writeText(await api.failureReport(event.game_id));
+      sounds.confirm();
+      onToast(t(lang, "banner.reportCopied"));
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setReporting(false);
+    }
   };
   const pct = Math.round(event.progress * 100);
   const toggleLabel = t(lang, expanded ? "banner.hideLogs" : "banner.showLogs");
@@ -118,6 +169,18 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
                 className="p-1.5 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer"
               >
                 <Square className="w-4 h-4" />
+              </button>
+            )}
+            {event.error && (
+              <button
+                type="button"
+                onClick={() => void handleReport()}
+                disabled={reporting}
+                title={t(lang, "banner.report")}
+                aria-label={t(lang, "banner.report")}
+                className="p-1.5 rounded-full hover:bg-[var(--hover-bg)] cursor-pointer disabled:opacity-50"
+              >
+                <ClipboardCopy className="w-4 h-4" />
               </button>
             )}
             {logs.length > 0 && (
@@ -206,6 +269,14 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             {pct}%
           </span>
         </div>
+        {left && (
+          <div
+            className="text-[11px] font-semibold"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {left}
+          </div>
+        )}
       </div>
 
       {expanded && logs.length > 0 && (

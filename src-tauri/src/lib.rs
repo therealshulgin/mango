@@ -209,6 +209,7 @@ pub fn run() {
             commands::diagnostics::get_system_diagnostics,
             commands::diagnostics::read_game_logs,
             commands::diagnostics::build_diagnostic_report,
+            commands::diagnostics::failure_report,
             commands::updates::install_from_catalog,
             commands::updates::reinstall_game,
             commands::artwork::sgdb_search_games,

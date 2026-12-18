@@ -2,7 +2,7 @@
 //! itself after an update is not always welcome: the player can stop it. It ends with Mango too,
 //! rather than go on with nothing to show for it, once the player is asked.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 /// A preparation, by the game it builds.
@@ -24,17 +24,35 @@ fn running() -> MutexGuard<'static, Vec<Builder>> {
 /// Held as long as a game is prepared, whatever programs that takes.
 pub(super) struct Preparing {
     game_id: String,
+    /// The game's own build runs: the time it has left is told. Not for Mango's steps before it,
+    /// whose time says nothing of the build's.
+    timed: AtomicBool,
+    /// How long the build took the last time it went through, in seconds: 0 when it never did
+    took_before: AtomicU64,
 }
 
 impl Preparing {
     pub(super) fn start(game_id: &str) -> Self {
         running().push(Builder { game_id: game_id.to_string(), pid: None, stopped: false });
         WARNED.store(false, Ordering::SeqCst);
-        Preparing { game_id: game_id.to_string() }
+        Preparing { game_id: game_id.to_string(), timed: AtomicBool::new(false), took_before: AtomicU64::new(0) }
     }
 
     pub(super) fn game_id(&self) -> &str {
         &self.game_id
+    }
+
+    /// The game's own build begins: from now on the time it has left is told, from how long it took
+    /// the last time it went through.
+    pub(super) fn time_the_build(&self, took_before: Option<u64>) {
+        self.took_before.store(took_before.unwrap_or(0), Ordering::SeqCst);
+        self.timed.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the time left is told, and how long the build took last time.
+    pub(super) fn timing(&self) -> (bool, Option<u64>) {
+        let before = self.took_before.load(Ordering::SeqCst);
+        (self.timed.load(Ordering::SeqCst), (before > 0).then_some(before))
     }
 
     /// The program it runs from now on, none once it has ended: its number may then be another's.

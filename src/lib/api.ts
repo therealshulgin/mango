@@ -306,6 +306,8 @@ export const api = {
     }),
   buildDiagnosticReport: (gameId: string) =>
     invoke<string>("build_diagnostic_report", { gameId }),
+  /** The report of the last operation on a game, when it failed: ready for an issue, it names nobody. */
+  failureReport: (gameId: string) => invoke<string>("failure_report", { gameId }),
 
   createShortcut: (gameId: string, roundedIcon = true) =>
     invoke<string>("create_shortcut", { gameId, roundedIcon }),

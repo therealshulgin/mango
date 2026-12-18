@@ -43,6 +43,19 @@ export function usePreparation({
   setPrepareGameId,
   setDetailGameId,
 }: UsePreparationParams) {
+  // A build stopped or failed leaves its game to prepare: what it wrote may make it look built
+  const showToPrepare = useCallback(
+    async (gameId: string) => {
+      try {
+        const fresh = (await api.getLibrary()).find((g) => g.id === gameId);
+        if (fresh) updateLib((prev) => prev.map((g) => (g.id === fresh.id ? fresh : g)));
+      } catch {
+        // The next scan shows it
+      }
+    },
+    [updateLib]
+  );
+
   const run = useCallback(
     async (game: GameEntry, prepare: () => Promise<GameEntry | null>): Promise<Preparation> => {
       if (opLockRef.current) {
@@ -73,6 +86,7 @@ export function usePreparation({
         showToast(t(lang, "prep.finished", { name: game.name }));
         return "done";
       } catch (e) {
+        void showToPrepare(game.id);
         if (wasStopped(e)) {
           setProgressEv(null);
           showToast(t(lang, "prep.stopped", { name: game.name }));
@@ -101,6 +115,7 @@ export function usePreparation({
       setProgressEv,
       setProgressLogs,
       setUpdatingGameId,
+      showToPrepare,
       showToast,
       updateLib,
     ]

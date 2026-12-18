@@ -66,7 +66,8 @@ fn project_icon(game: &GameEntry, cover: &str) -> bool {
 
 /// What a game's folder alone does not tell: where its project keeps its saves, when the catalog
 /// knows (better than a manifest written for another launcher), and that it starts on files the player
-/// has not given yet. One that starts on a disc the catalog names has nothing to prepare: its own
+/// has not given yet, or that its last build never went through. One that starts on a disc the catalog
+/// names has nothing to prepare: its own
 /// preparation would only note where the disc is, which Mango tells it at each start.
 pub(crate) fn completed(mut game: GameEntry) -> GameEntry {
     let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
@@ -79,7 +80,8 @@ pub(crate) fn completed(mut game: GameEntry) -> GameEntry {
     if item.is_some_and(|item| item.disc.is_some()) {
         game.needs_prepare &= !crate::system::is_program(Path::new(&game.exe_path));
     } else if game.prepare_program.is_some() {
-        game.needs_prepare |= crate::updater::waits_for_files(&game);
+        // A build begun and never gone through may have left the files that make it look built
+        game.needs_prepare |= crate::updater::waits_for_files(&game) || crate::updater::left_unfinished(&game.id);
     }
     game
 }

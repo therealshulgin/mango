@@ -1292,6 +1292,7 @@ export default function App() {
           event={progressEv}
           logs={progressLogs}
           onDismiss={() => setProgressEv(null)}
+          onToast={showToast}
           onStop={async () => {
             sounds.back();
             try {

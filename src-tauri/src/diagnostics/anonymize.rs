@@ -1,5 +1,5 @@
-//! Takes out of a report what names the player: their folders, their account, their computer and
-//! their e-mail addresses.
+//! Takes out of a report what names the player: their folders, their account, their computer, their
+//! e-mail addresses and the addresses of the computers on their network.
 
 /// Case-insensitive UTF-8 substring replacement without repeated lowercase allocations.
 fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> String {
@@ -95,7 +95,7 @@ pub(super) fn anonymize_user(input: &str) -> String {
 
 fn anonymize_as(input: &str, me: &Identity) -> String {
     // E-mail addresses first: an account name replaced inside one would leave the rest of it
-    let mut out = redact_emails(input);
+    let mut out = redact_ip_addresses(&redact_emails(input));
 
     // 1. Full profile folders, as paths and as file:/// URLs (a space written %20, an é %C3%A9)
     for prof in &me.profiles {
@@ -206,6 +206,60 @@ fn redact_emails(input: &str) -> String {
     out
 }
 
+/// `192.168.1.23` -> `<IP>`: a computer on the network, the player's own included. Not a version with
+/// as many numbers (`v1.2.3.4`, `10.0.26200.0`), nor the computer itself (`127.0.0.1`).
+fn redact_ip_addresses(input: &str) -> String {
+    let b = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let (mut copied, mut i) = (0, 0);
+    while i < b.len() {
+        // A number that nothing joins to what comes before
+        let joined = i > 0 && (b[i - 1].is_ascii_alphanumeric() || b"._".contains(&b[i - 1]));
+        if b[i].is_ascii_digit() && !joined {
+            if let Some(end) = ipv4_at(b, i) {
+                let address = &input[i..end];
+                if !address.starts_with("127.") && address != "0.0.0.0" {
+                    out.push_str(&input[copied..i]);
+                    out.push_str("<IP>");
+                    copied = end;
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&input[copied..]);
+    out
+}
+
+/// The end of the IPv4 address at `start`: four numbers up to 255 joined by dots, and nothing after
+/// them that makes them something else.
+fn ipv4_at(b: &[u8], start: usize) -> Option<usize> {
+    let mut at = start;
+    for part in 0..4 {
+        let digits = b[at..].iter().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 || digits > 3 {
+            return None;
+        }
+        let value: u32 = std::str::from_utf8(&b[at..at + digits]).ok()?.parse().ok()?;
+        if value > 255 {
+            return None;
+        }
+        at += digits;
+        if part < 3 {
+            if b.get(at) != Some(&b'.') {
+                return None;
+            }
+            at += 1;
+        }
+    }
+    // A fifth number, or a letter joined to the fourth: a version, a name
+    let joined = b.get(at).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_');
+    let fifth = b.get(at) == Some(&b'.') && b.get(at + 1).is_some_and(u8::is_ascii_digit);
+    (!joined && !fifth).then_some(at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::decode_log;
@@ -263,6 +317,31 @@ mod tests {
         let neutral =
             ["[info] 12 shaders, 3 missing", "vsync @ 144 Hz", r"D:\Mods~2\a.pak", "ü@ünï ~1"];
         for line in neutral {
+            assert_eq!(anonymize_as(line, &me), line);
+        }
+    }
+
+    #[test]
+    fn a_report_names_no_computer_on_the_network() {
+        let me = Identity { profiles: vec![], user: None, host: None };
+        for (line, clean) in [
+            ("connecting to 192.168.1.23:8080", "connecting to <IP>:8080"),
+            ("GET http://10.0.0.5/setup.txt failed.", "GET http://<IP>/setup.txt failed."),
+            ("no answer from 203.0.113.7.", "no answer from <IP>."),
+        ] {
+            assert_eq!(anonymize_as(line, &me), clean);
+        }
+        // Versions with as many numbers, and the computer itself, stay
+        for line in [
+            "Windows 11 Pro 10.0.26200.0",
+            "driver 32.0.15.6094",
+            "v1.2.3.4",
+            "1.2.3.4.5",
+            "a1.2.3.4",
+            "listening on 127.0.0.1:5000",
+            "bound to 0.0.0.0",
+            "256.1.1.1",
+        ] {
             assert_eq!(anonymize_as(line, &me), line);
         }
     }
