@@ -63,24 +63,31 @@ export const RuntimeVaultCard: React.FC<RuntimeVaultCardProps> = ({
         ].map((item) => (
           <span
             key={item.label}
+            data-runtime-dll={item.info.name}
             className="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold"
             style={
-              item.info.present
+              !item.info.present
                 ? {
-                    background: "rgba(34, 197, 94, 0.14)",
-                    color: "var(--success)",
-                    border: "1px solid rgba(34, 197, 94, 0.3)",
-                  }
-                : {
                     background: "var(--bg-canvas)",
                     color: "var(--text-muted)",
                     border: "1px solid var(--border-subtle)",
                   }
+                : item.info.modified
+                  ? {
+                      background: "rgba(59, 130, 246, 0.14)",
+                      color: "var(--info)",
+                      border: "1px solid rgba(59, 130, 246, 0.3)",
+                    }
+                  : {
+                      background: "rgba(34, 197, 94, 0.14)",
+                      color: "var(--success)",
+                      border: "1px solid rgba(34, 197, 94, 0.3)",
+                    }
             }
           >
             {item.label}:{" "}
             {item.info.present
-              ? item.info.version || t(lang, "gfx.rtPresent")
+              ? `${item.info.version || t(lang, "gfx.rtPresent")}${item.info.modified ? `, ${t(lang, "gfx.rtModified")}` : ""}`
               : t(lang, "gfx.rtMissing")}
           </span>
         ))}

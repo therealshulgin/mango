@@ -205,7 +205,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
       const info = await api.importRuntimeDll(file);
       sounds.confirm();
       onToast(
-        t(lang, "gfx.rtImported", {
+        t(lang, info.modified ? "gfx.rtImportedModified" : "gfx.rtImported", {
           name: info.name,
           ver: info.version || "OK",
         })

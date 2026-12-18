@@ -495,6 +495,8 @@ export interface DllInfo {
   path?: string | null;
   version?: string | null;
   size_bytes: number;
+  /** A build the player brought that NVIDIA or AMD did not sign (in the runtimes vault). */
+  modified?: boolean;
 }
 
 export interface GameRuntimeStatus {

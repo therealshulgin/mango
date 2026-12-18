@@ -3,7 +3,8 @@ use crate::models::{
     AdapterKind, DllInfo, GameEntry, GameRuntimeStatus, RuntimeDeployResult, RuntimeOverview,
     RuntimeVaultStatus,
 };
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -102,6 +103,59 @@ pub const DLL_FSR_LOADER: &str = "amd_fidelityfx_loader_vk.dll";
 pub const DLL_FSR_UPSCALER: &str = "amd_fidelityfx_upscaler_vk.dll";
 pub const DLL_FSR_FG: &str = "amd_fidelityfx_framegeneration_vk.dll";
 
+/// Every DLL the vault keeps for the games.
+const TRACKED: [&str; 5] = [DLL_DLSS, DLL_DLSSG, DLL_FSR_LOADER, DLL_FSR_UPSCALER, DLL_FSR_FG];
+
+/// The DLLs the player brought themself that NVIDIA or AMD did not sign, a modified build: kept as they are, given to
+/// the games like the signed ones, never taken back by a harvest. By name, with the print they came with: one changed
+/// since, or put there by anything else, is never given.
+const BROUGHT_FILE: &str = "modified.json";
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Brought {
+    sha256: String,
+    size: u64,
+}
+
+fn read_brought(vdir: &Path) -> BTreeMap<String, Brought> {
+    fs::read(vdir.join(BROUGHT_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn write_brought(vdir: &Path, list: &BTreeMap<String, Brought>) -> Result<(), String> {
+    let path = vdir.join(BROUGHT_FILE);
+    if list.is_empty() {
+        let _ = fs::remove_file(&path);
+        return Ok(());
+    }
+    let bytes = serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?;
+    crate::config::write_atomic(&path, &bytes)
+}
+
+/// Whether the vault's `name` is still the modified build the player brought: the print it came with.
+fn is_players_build(vdir: &Path, name: &str, list: &BTreeMap<String, Brought>) -> bool {
+    let Some(kept) = list.get(name) else {
+        return false;
+    };
+    let path = vdir.join(name);
+    fs::metadata(&path).is_ok_and(|m| m.len() == kept.size)
+        && crate::emulation::engine::sha256_file(&path).is_ok_and(|print| print.eq_ignore_ascii_case(&kept.sha256))
+}
+
+/// The vault's DLLs a game may get: signed by NVIDIA or AMD, or the modified build the player brought.
+fn deployable(vdir: &Path) -> Vec<&'static str> {
+    let list = read_brought(vdir);
+    TRACKED
+        .into_iter()
+        .filter(|name| {
+            let src = vdir.join(name);
+            src.is_file() && is_valid_pe_file(&src) && (is_vendor_signed(&src) || is_players_build(vdir, name, &list))
+        })
+        .collect()
+}
+
 const MAX_RSRC_READ_BYTES: usize = 16 * 1024 * 1024;
 const VS_VERSION_INFO_UTF16LE: [u8; 32] = [
     b'V', 0, b'S', 0, b'_', 0, b'V', 0, b'E', 0, b'R', 0, b'S', 0, b'I', 0, b'O', 0, b'N', 0,
@@ -165,7 +219,7 @@ fn read_pe_rsrc_section(path: &Path) -> Option<Vec<u8>> {
     let mut sec_table = vec![0u8; table_bytes];
     f.read_exact(&mut sec_table).ok()?;
 
-    for chunk in sec_table.chunks_exact(40) {
+    for chunk in sec_table.as_chunks::<40>().0 {
         let name = &chunk[0..8];
         let trimmed_name = name.split(|&b| b == 0).next().unwrap_or(&[]);
         if trimmed_name != b".rsrc" {
@@ -253,6 +307,7 @@ fn inspect_dll(dir: &Path, filename: &str) -> DllInfo {
             path: Some(p.to_string_lossy().to_string()),
             version,
             size_bytes,
+            modified: false,
         }
     } else {
         DllInfo {
@@ -261,6 +316,7 @@ fn inspect_dll(dir: &Path, filename: &str) -> DllInfo {
             path: None,
             version: None,
             size_bytes: 0,
+            modified: false,
         }
     }
 }
@@ -420,14 +476,24 @@ pub fn inspect_game_runtimes(game: &GameEntry) -> GameRuntimeStatus {
 }
 
 pub fn inspect_vault() -> RuntimeVaultStatus {
-    let vdir = runtimes_dir();
+    inspect_vault_in(&runtimes_dir())
+}
+
+/// What the vault at `vdir` holds, a modified build the player brought marked so (by its size: no print here).
+pub(crate) fn inspect_vault_in(vdir: &Path) -> RuntimeVaultStatus {
+    let list = read_brought(vdir);
+    let dll = |name: &str| {
+        let mut info = inspect_dll(vdir, name);
+        info.modified = info.present && list.get(name).is_some_and(|kept| kept.size == info.size_bytes);
+        info
+    };
     RuntimeVaultStatus {
         vault_dir: vdir.to_string_lossy().to_string(),
-        dlss: inspect_dll(&vdir, DLL_DLSS),
-        dlss_fg: inspect_dll(&vdir, DLL_DLSSG),
-        fsr4_loader: inspect_dll(&vdir, DLL_FSR_LOADER),
-        fsr4_upscaler: inspect_dll(&vdir, DLL_FSR_UPSCALER),
-        fsr4_fg: inspect_dll(&vdir, DLL_FSR_FG),
+        dlss: dll(DLL_DLSS),
+        dlss_fg: dll(DLL_DLSSG),
+        fsr4_loader: dll(DLL_FSR_LOADER),
+        fsr4_upscaler: dll(DLL_FSR_UPSCALER),
+        fsr4_fg: dll(DLL_FSR_FG),
     }
 }
 
@@ -446,6 +512,12 @@ pub fn inspect_overview(games: &[GameEntry]) -> RuntimeOverview {
 
 /// Imports a user-selected DLSS or FidelityFX DLL into Mango's shared runtime vault.
 pub fn import_dll_to_vault(source_path: &Path) -> Result<DllInfo, String> {
+    import_dll_to_vault_in(source_path, &runtimes_dir())
+}
+
+/// A DLL the player brings is never refused: signed by NVIDIA or AMD, or a modified build, which is said so and kept
+/// with its print.
+pub(crate) fn import_dll_to_vault_in(source_path: &Path, vdir: &Path) -> Result<DllInfo, String> {
     if !source_path.is_file() {
         return Err("FILE_NOT_FOUND".into());
     }
@@ -469,20 +541,47 @@ pub fn import_dll_to_vault(source_path: &Path) -> Result<DllInfo, String> {
     if !is_valid_pe_file(source_path) {
         return Err(format!("DLL_INVALID|{}", fname));
     }
-    if !is_vendor_signed(source_path) {
-        return Err(format!("DLL_NOT_SIGNED|{}", fname));
-    }
+    let signed = is_vendor_signed(source_path);
 
-    let vdir = runtimes_dir();
     let dest = vdir.join(canonical);
     copy_dll_safe(source_path, &dest).map_err(|e| format!("DLL_COPY_FAILED|{}|{}", canonical, e))?;
-    Ok(inspect_dll(&vdir, canonical))
+    let mut list = read_brought(vdir);
+    if signed {
+        list.remove(canonical);
+    } else {
+        let sha256 = crate::emulation::engine::sha256_file(&dest)
+            .map_err(|e| format!("DLL_COPY_FAILED|{}|{}", canonical, e))?;
+        let size = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+        list.insert(canonical.to_string(), Brought { sha256, size });
+    }
+    write_brought(vdir, &list).map_err(|e| format!("DLL_COPY_FAILED|{}|{}", canonical, e))?;
+    let mut info = inspect_dll(vdir, canonical);
+    info.modified = !signed;
+    Ok(info)
 }
 
 /// Harvests the newest available DLSS / DLSS-FG / FSR 4 DLLs from installed games and
 /// RecompLauncher's shared cache into Mango's central runtime vault.
 pub fn harvest_newest_from_library(games: &[GameEntry]) -> Result<usize, String> {
-    let vdir = runtimes_dir();
+    let mut shared: Vec<PathBuf> = Vec::new();
+    if let Some(local) = dirs::data_local_dir() {
+        for rel in [
+            "RecompLauncher\\shared",
+            "RecompLauncher\\shared\\nvidia.dlss",
+            "RecompLauncher\\shared\\amd.fsr4",
+        ] {
+            let p = local.join(rel);
+            if p.is_dir() {
+                shared.push(p);
+            }
+        }
+    }
+    harvest_newest_in(games, &runtimes_dir(), &shared)
+}
+
+/// The harvest into the vault at `vdir`, from the games and the `shared` folders. Signed DLLs only: one that is not
+/// would spread by itself. A modified build the player brought stays: a harvest never takes their choice back.
+pub(crate) fn harvest_newest_in(games: &[GameEntry], vdir: &Path, shared: &[PathBuf]) -> Result<usize, String> {
     let mut search_dirs: Vec<PathBuf> = Vec::new();
     for g in games.iter().filter(|g| !g.hidden && !g.offline) {
         let dir = runtime_target_dir(g);
@@ -495,30 +594,15 @@ pub fn harvest_newest_from_library(games: &[GameEntry]) -> Result<usize, String>
         }
     }
 
-    if let Some(local) = dirs::data_local_dir() {
-        for rel in [
-            "RecompLauncher\\shared",
-            "RecompLauncher\\shared\\nvidia.dlss",
-            "RecompLauncher\\shared\\amd.fsr4",
-        ] {
-            let p = local.join(rel);
-            if p.is_dir() {
-                search_dirs.push(p);
-            }
-        }
-    }
+    search_dirs.extend(shared.iter().cloned());
 
-    let tracked = [
-        DLL_DLSS,
-        DLL_DLSSG,
-        DLL_FSR_LOADER,
-        DLL_FSR_UPSCALER,
-        DLL_FSR_FG,
-    ];
-
+    let brought = read_brought(vdir);
     let mut copied = 0usize;
-    for dll_name in tracked {
-        let current_vault = inspect_dll(&vdir, dll_name);
+    for dll_name in TRACKED {
+        if is_players_build(vdir, dll_name, &brought) {
+            continue;
+        }
+        let current_vault = inspect_dll(vdir, dll_name);
         // A DLL left in the vault before signatures were checked does not count: a forged
         // version number would otherwise keep every genuine DLL out
         let vault_trusted = current_vault.present && is_vendor_signed(&vdir.join(dll_name));
@@ -574,6 +658,18 @@ pub fn deploy_to_game(
     include_fsr: bool,
 ) -> Result<usize, String> {
     let vdir = runtimes_dir();
+    deploy_to_game_in(game, &vdir, &deployable(&vdir), include_dlss, include_dlssg, include_fsr)
+}
+
+/// Gives `game` the vault's DLLs among `given`, those signed by NVIDIA or AMD and the player's modified builds.
+pub(crate) fn deploy_to_game_in(
+    game: &GameEntry,
+    vdir: &Path,
+    given: &[&str],
+    include_dlss: bool,
+    include_dlssg: bool,
+    include_fsr: bool,
+) -> Result<usize, String> {
     let target = runtime_target_dir(game);
     if !target.is_dir() {
         // For Hookshot/HeyListen, create ngx/ only if parent HeyListen/ already exists
@@ -612,7 +708,7 @@ pub fn deploy_to_game(
 
     for dll in to_copy {
         let src = vdir.join(dll);
-        if !src.is_file() || !is_valid_pe_file(&src) || !is_vendor_signed(&src) {
+        if !given.contains(&dll) {
             continue;
         }
         // If the game already stores this DLL inside `<target>/ngx/` (and not `<target>/`),
@@ -644,9 +740,12 @@ pub fn deploy_to_all(
     let mut deployed_games = 0usize;
     let mut copied_files = 0usize;
     let mut errors = Vec::new();
+    // Which DLLs may go, settled once: a signature, or the print of the player's own build
+    let vdir = runtimes_dir();
+    let given = deployable(&vdir);
 
     for game in games.iter().filter(|g| !g.hidden && !g.offline) {
-        match deploy_to_game(game, include_dlss, include_dlssg, include_fsr) {
+        match deploy_to_game_in(game, &vdir, &given, include_dlss, include_dlssg, include_fsr) {
             Ok(n) if n > 0 => {
                 deployed_games += 1;
                 copied_files += n;
@@ -698,5 +797,95 @@ mod signature_tests {
 
         // Validly signed, but by Microsoft
         assert!(!is_vendor_signed(Path::new(r"C:\Windows\explorer.exe")));
+    }
+}
+
+#[cfg(test)]
+mod brought_tests {
+    use super::*;
+
+    /// A 64-bit DLL nobody signed, told apart by `mark`.
+    fn unsigned_dll(mark: &str) -> Vec<u8> {
+        let mut pe = vec![0u8; 0x200];
+        pe[0..2].copy_from_slice(b"MZ");
+        pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+        pe[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
+        pe.extend_from_slice(mark.as_bytes());
+        pe
+    }
+
+    fn game(exe: &Path) -> GameEntry {
+        serde_json::from_value(serde_json::json!({
+            "id": "longshot", "name": "Longshot", "platform": "N64", "adapter": "longshot",
+            "install_dir": exe.parent().unwrap(), "data_dir": exe.parent().unwrap(), "exe_path": exe,
+            "launch_args": [], "launch_env": {}, "accent_color": "#E4000F", "playtime_seconds": 0,
+            "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+        }))
+        .unwrap()
+    }
+
+    /// A modified build the player brings is taken and said so, given to the games like a signed one, and left by a
+    /// harvest, which takes signed DLLs alone. One slipped into the vault behind the player's back is never given.
+    #[test]
+    fn a_modified_dll_the_player_brings_is_kept_given_and_left_by_a_harvest() {
+        let root = std::env::temp_dir().join(format!("mango-runtimes-{}", uuid::Uuid::new_v4()));
+        let (vdir, brought) = (root.join("runtimes"), root.join("brought"));
+        let (own, bare) = (root.join("with-its-own"), root.join("without"));
+        for dir in [&vdir, &brought, &own, &bare] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let modified = unsigned_dll("for RTX 20, 30 and 40");
+        fs::write(brought.join("NVNGX_DLSS.DLL"), &modified).unwrap();
+        let info = import_dll_to_vault_in(&brought.join("NVNGX_DLSS.DLL"), &vdir).unwrap();
+        assert!(info.present && info.modified, "{info:?}");
+        assert_eq!(fs::read(vdir.join(DLL_DLSS)).unwrap(), modified);
+        assert!(inspect_vault_in(&vdir).dlss.modified);
+
+        // A game with its own copy, which nobody signed either: the harvest takes nothing, the player's build stays
+        fs::write(own.join("game.exe"), b"MZ").unwrap();
+        fs::write(own.join(DLL_DLSS), unsigned_dll("the game's own")).unwrap();
+        assert_eq!(harvest_newest_in(&[game(&own.join("game.exe"))], &vdir, &[]).unwrap(), 0);
+        assert_eq!(fs::read(vdir.join(DLL_DLSS)).unwrap(), modified);
+
+        // Given to a game without one, like a signed DLL
+        fs::write(bare.join("game.exe"), b"MZ").unwrap();
+        let without = game(&bare.join("game.exe"));
+        let given = deployable(&vdir);
+        assert_eq!(given, [DLL_DLSS]);
+        assert_eq!(deploy_to_game_in(&without, &vdir, &given, true, false, false).unwrap(), 1);
+        assert_eq!(fs::read(bare.join(DLL_DLSS)).unwrap(), modified);
+
+        // Slipped in behind the player's back: not the print they came with, never given, nor said theirs
+        fs::write(vdir.join(DLL_DLSS), unsigned_dll("slipped in, a little longer")).unwrap();
+        fs::remove_file(bare.join(DLL_DLSS)).unwrap();
+        assert!(deployable(&vdir).is_empty());
+        assert!(!inspect_vault_in(&vdir).dlss.modified);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The player's own NVIDIA DLL, signed, then a modified build, then the signed one again: the vault says which is
+    /// which, and the list of builds brought empties again. Nothing is run.
+    ///   MANGO_SIGNED_DLL=<an nvngx_dlss.dll NVIDIA signed> cargo test --lib -- --ignored --nocapture live_runtimes
+    #[test]
+    #[ignore]
+    fn live_runtimes_a_signed_dll_and_a_modified_one() {
+        let Some(signed) = std::env::var_os("MANGO_SIGNED_DLL").map(PathBuf::from) else {
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("mango-runtimes-live-{}", uuid::Uuid::new_v4()));
+        let vdir = root.join("runtimes");
+        fs::create_dir_all(&vdir).unwrap();
+        let info = import_dll_to_vault_in(&signed, &vdir).unwrap();
+        println!("NVIDIA's own: {:?}, modified {}", info.version, info.modified);
+        assert!(info.present && !info.modified);
+        fs::write(root.join(DLL_DLSS), unsigned_dll("a modified build")).unwrap();
+        let modified = import_dll_to_vault_in(&root.join(DLL_DLSS), &vdir).unwrap();
+        println!("the modified build: modified {}", modified.modified);
+        assert!(modified.modified && vdir.join(BROUGHT_FILE).is_file());
+        let again = import_dll_to_vault_in(&signed, &vdir).unwrap();
+        assert!(!again.modified && !vdir.join(BROUGHT_FILE).exists());
+        assert_eq!(deployable(&vdir), [DLL_DLSS]);
+        let _ = fs::remove_dir_all(&root);
     }
 }

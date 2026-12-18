@@ -197,7 +197,6 @@ export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]
   STOP_REFUSED: ["err.stopRefused"],
   DLL_UNSUPPORTED: ["err.dllUnsupported", "name"],
   DLL_INVALID: ["err.dllInvalid", "name"],
-  DLL_NOT_SIGNED: ["err.dllNotSigned", "name"],
   DLL_COPY_FAILED: ["err.dllCopyFailed", "name", "detail"],
   DLSS5_UNSUPPORTED_OS: ["err.dlss5UnsupportedOs"],
   DLSS5_INCOMPLETE: ["err.dlss5Incomplete"],

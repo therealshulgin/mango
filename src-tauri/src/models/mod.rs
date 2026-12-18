@@ -659,6 +659,9 @@ pub struct DllInfo {
     pub path: Option<String>,
     pub version: Option<String>,
     pub size_bytes: u64,
+    /// A build the player brought that NVIDIA or AMD did not sign (in the runtimes vault)
+    #[serde(default)]
+    pub modified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
