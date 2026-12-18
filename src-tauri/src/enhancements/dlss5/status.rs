@@ -174,21 +174,26 @@ fn dfc_core_present(vault: &Path) -> usize {
         + usize::from(dfc.join(DFC_NVNGX).is_file() && is_valid_pe64_file(&dfc.join(DFC_NVNGX)))
 }
 
-/// Fast launch-time readiness check: the files a game needs, read from the vault and its index, WITHOUT asking
-/// Windows for a signature nor for the graphics card under `ENGINE_LOCK`. A feeder is needed only beside a Deep
-/// Fried Chicken from before 7.0; shaders never.
+/// Fast launch-time readiness check: what a game needs, read from the vault and its index, WITHOUT asking Windows
+/// for a signature nor for the graphics cards under `ENGINE_LOCK`: `gpus` are those the system already gave this
+/// session, if any. A feeder is needed only beside a Deep Fried Chicken from before 7.0, switched on; shaders never.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn missing_components_in(vault: &Path, rt_dir: &Path) -> Vec<String> {
+pub(crate) fn missing_components_in(vault: &Path, rt_dir: &Path, gpus: Option<&[String]>) -> Vec<String> {
+    let index = read_index(vault);
     let mut missing = Vec::new();
     let reshade_path = vault.join("reshade").join(RESHADE_DLL);
     if !(reshade_path.is_file() && is_valid_pe64_file(&reshade_path)) {
         missing.push("reshade".to_string());
+    } else if read_pe_file_version(&reshade_path).is_some_and(|v| version_key(&v).as_slice() < RESHADE_LEAST) {
+        missing.push("reshade_old".to_string());
     }
     if dfc_core_present(vault) < 3 {
         missing.push("dfc".to_string());
     }
     let feeder_path = feeder_dir(vault).join(FEEDER_ADDON);
-    if !dfc_works_alone(read_index(vault).dfc.as_ref()) && !(feeder_path.is_file() && is_valid_pe64_file(&feeder_path)) {
+    let feeder_on = index.addons.iter().find(|a| a.id == FEEDER_ID).is_none_or(|a| a.enabled);
+    let feeder_ok = feeder_on && feeder_path.is_file() && is_valid_pe64_file(&feeder_path);
+    if !dfc_works_alone(index.dfc.as_ref()) && !feeder_ok {
         missing.push("feeder".to_string());
     }
     if resolve_ngx_path(vault, rt_dir, NGX_DLSS).is_none() {
@@ -196,6 +201,14 @@ pub(crate) fn missing_components_in(vault: &Path, rt_dir: &Path) -> Vec<String> 
     }
     if resolve_ngx_path(vault, rt_dir, NGX_DLSSNR).is_none() {
         missing.push("ngx_dlssnr".to_string());
+    }
+    if let Some(gpus) = gpus {
+        let nvidia_only = index.ngx.iter().any(|n| n.name == NGX_DLSSNR && n.active && n.nvidia_signed == Some(true));
+        match best_rtx(gpus).0 {
+            Rtx::None => missing.push("gpu".to_string()),
+            Rtx::Older if nvidia_only => missing.push("ngx_dlssnr_modified".to_string()),
+            _ => {}
+        }
     }
     missing
 }

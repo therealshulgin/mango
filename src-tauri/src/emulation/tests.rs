@@ -1,3 +1,4 @@
+use super::restore::apply_switch_restore;
 use super::*;
 
 fn graphics(display_mode: &str, resolution: &str, aspect: &str, vsync: &str) -> GlobalGraphicsConfig {

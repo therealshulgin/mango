@@ -11,10 +11,59 @@ pub(super) fn is_safe_manifest_rel(rel: &str) -> bool {
         .all(|c| matches!(c, Component::Normal(_)))
 }
 
+/// A setting kept in the emulator's profile: ReShade's and Deep Fried Chicken's, or an add-on's `.cfg` / `.ini`
+/// beside the exe, never one in a folder.
 pub(super) fn is_allowed_profile_rel(rel: &str) -> bool {
-    ALLOWED_PROFILE_FILES
-        .iter()
-        .any(|allowed| rel.eq_ignore_ascii_case(allowed))
+    let top = !rel.contains('/') && !rel.contains('\\');
+    let setting = Path::new(rel)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("cfg") || e.eq_ignore_ascii_case("ini"));
+    top && (setting || ALLOWED_PROFILE_FILES.iter().any(|allowed| rel.eq_ignore_ascii_case(allowed)))
+}
+
+/// The folders a layout made, taken away when nothing else was put in them, the deepest first.
+pub(super) fn remove_made_dirs(exe_dir: &Path, made: &[String]) {
+    let mut dirs: Vec<&String> = made.iter().filter(|d| is_safe_manifest_rel(d)).collect();
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.matches('/').count()));
+    for dir in dirs {
+        let path = exe_dir.join(dir);
+        if path.is_dir() && stays_in_root_on_disk(&path, exe_dir) {
+            let _ = fs::remove_dir(&path);
+        }
+    }
+}
+
+/// The session's logs, taken to `logs/<emulator>/` in place of the last ones: those it wrote, never a player's
+/// file from before, which is only copied. What cannot be taken away is returned.
+fn keep_logs(vault: &Path, engine_id: &str, exe_dir: &Path, manifest: &StagedManifest) -> Vec<String> {
+    let mut left = Vec::new();
+    if manifest.logs.is_empty() {
+        return left;
+    }
+    let dir = vault.join("logs").join(engine_id);
+    let _ = fs::remove_dir_all(&dir);
+    for name in &manifest.logs {
+        let is_log = !name.contains('/') && !name.contains('\\') && name.to_ascii_lowercase().ends_with(".log");
+        let path = exe_dir.join(name);
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !is_log || !is_safe_manifest_rel(name) || !meta.is_file() || !stays_in_root_on_disk(&path, exe_dir) {
+            continue;
+        }
+        // Not written since the game started: not the session's
+        let written = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+        if written.is_some_and(|w| w.as_secs() + 2 < manifest.staged_at) {
+            continue;
+        }
+        let _ = copy_file_atomic(&path, &dir.join(name));
+        let before = manifest.logs_before.iter().any(|b| b.eq_ignore_ascii_case(name));
+        if !before && retrying(|| fs::remove_file(&path)).is_err() && path.exists() {
+            left.push(name.clone());
+        }
+    }
+    left
 }
 
 pub(super) fn prune_empty_dirs(root: &Path, exe_dir: &Path) {
@@ -87,7 +136,7 @@ pub fn cleanup_exe_dir_in(vault: &Path, engine_id: &str, exe_dir: &Path) -> bool
         }
     }
 
-    let mut remaining = Vec::new();
+    let mut remaining = keep_logs(vault, engine_id, exe_dir, &manifest);
     for rel in targets_to_remove {
         if !is_safe_manifest_rel(&rel) {
             continue;
@@ -107,12 +156,18 @@ pub fn cleanup_exe_dir_in(vault: &Path, engine_id: &str, exe_dir: &Path) -> bool
         }
     }
 
-    prune_empty_dirs(&exe_dir.join("reshade-shaders"), exe_dir);
+    remove_made_dirs(exe_dir, &manifest.created_dirs);
+    // An earlier Mango's session, which did not say what it made
+    if manifest.staged_at == 0 {
+        prune_empty_dirs(&exe_dir.join("reshade-shaders"), exe_dir);
+    }
 
     if remaining.is_empty() {
         let _ = fs::remove_file(&manifest_path);
         true
     } else {
+        manifest.logs.clear();
+        manifest.logs_before.clear();
         manifest.staged_files = remaining;
         manifest.profile_files.retain(|p| {
             manifest

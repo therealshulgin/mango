@@ -28,7 +28,7 @@ mod stage;
 mod cleanup;
 pub use self::status::inspect_status;
 pub use self::import::{import_from_path, clear_vault};
-pub use self::stage::{prepare_for_launch};
+pub use self::stage::prepare_for_launch;
 pub use self::cleanup::{cleanup_exe_dir_in, replay_pending_dlss5_cleanup, restore_dlss5_session};
 pub(crate) use self::status::{missing_components_in};
 #[allow(unused_imports)]
@@ -40,11 +40,11 @@ use self::stage::*;
 #[allow(unused_imports)]
 use self::cleanup::*;
 
-/// Files an import looks at, in all its folders and archives
-/// Held while the vault is written: an import, its emptying, and the status that sets it out again or puts in
-/// place the DLL games get. Never while asking the system for its graphics cards.
+/// Held while the vault is written or laid out: an import, its emptying, the status that sets it out again or puts in
+/// place the DLL games get, and a game's start. Never while asking the system for its graphics cards.
 static VAULT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Files an import looks at, in all its folders and archives
 const MAX_ZIP_ENTRIES: usize = 20_000;
 /// One file: NVIDIA's neural rendering DLL alone is 158 MB
 const MAX_SINGLE_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -118,6 +118,18 @@ struct StagedManifest {
     /// so if ReShade/Feeder creates them during the session Mango saves & cleans them too.
     #[serde(default)]
     session_created_profiles: Vec<String>,
+    /// The folders Mango made beside the emulator (`DeepFriedChicken`...): taken away after the game when empty
+    #[serde(default)]
+    created_dirs: Vec<String>,
+    /// The logs the session may write beside the emulator, taken to `logs/<emulator>/` after it
+    #[serde(default)]
+    logs: Vec<String>,
+    /// Those already there before the game: the player's, copied but never taken
+    #[serde(default)]
+    logs_before: Vec<String>,
+    /// When the files were laid out (Unix seconds): a log older than that is not the session's
+    #[serde(default)]
+    staged_at: u64,
 }
 
 struct TempDirGuard(PathBuf);

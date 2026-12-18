@@ -88,6 +88,7 @@ async fn start_game_with_session(
         how.restore_switch_addons = prepared.restore_switch_addons;
         how.trusted_env = prepared.trusted_env;
         how.restore_dlss5 = prepared.restore_dlss5;
+        how.note = prepared.dlss5_note;
         if matches!(game.platform.as_str(), "GameCube" | "Wii") {
             let dolphin_dir = emulation::engine::engine_dir(&emulation::engine::DOLPHIN);
             let _ = std::fs::create_dir_all(&dolphin_dir);

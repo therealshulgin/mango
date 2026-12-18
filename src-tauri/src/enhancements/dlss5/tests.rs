@@ -195,11 +195,11 @@ fn stages_preserves_presets_handles_concurrent_engines_and_blocks_manifest_trave
     // Pre-existing file inside Eden dir must never be overwritten or deleted
     fs::write(eden_dir.join("nvngx_dlss.dll"), b"own-emulator-dll").unwrap();
 
-    let (env_eden, restore_eden) =
-        stage_for_launch_in(&vault, &rt, "eden", &eden_dir, &journal).unwrap();
-    let (_env_dolphin, restore_dolphin) =
-        stage_for_launch_in(&vault, &rt, "dolphin", &dolphin_dir, &journal).unwrap();
+    let Staged { env: env_eden, restore: restore_eden, .. } =
+        stage_for_launch_in(&vault, &rt, "eden", &eden_dir, &journal, None).unwrap();
+    let restore_dolphin = stage_for_launch_in(&vault, &rt, "dolphin", &dolphin_dir, &journal, None).unwrap().restore;
     assert!(eden_dir.join("dlss5-feed.addon64").is_file(), "a Deep Fried Chicken from before 7.0 gets its feeder");
+    assert!(eden_dir.join("nvngx_dlssnr.dll").is_file() && !eden_dir.join("DeepFriedChicken").exists(), "and its DLL beside the exe");
 
     // Layer JSON uses Mango's isolated layer name & spec 1.1.0
     assert!(env_eden
@@ -248,11 +248,11 @@ fn stages_preserves_presets_handles_concurrent_engines_and_blocks_manifest_trave
     assert!(!eden_dir.join("ReShadePreset.ini").exists());
     assert!(vault.join("profiles/eden/ReShadePreset.ini").is_file());
 
-    // Next Eden launch restores BOTH DFC config and ReShadePreset.ini
-    let _ = stage_for_launch_in(&vault, &rt, "eden", &eden_dir, &journal).unwrap();
+    // Next Eden launch restores BOTH DFC config and ReShadePreset.ini, DFC's frame generation kept off
+    let _ = stage_for_launch_in(&vault, &rt, "eden", &eden_dir, &journal, None).unwrap();
     assert_eq!(
         fs::read_to_string(eden_dir.join("deep-fried-chicken.cfg")).unwrap(),
-        "user_tuned=42\n"
+        "user_tuned=42\nexperimental_fg2x_enabled=0\n"
     );
     assert_eq!(
         fs::read_to_string(eden_dir.join("ReShadePreset.ini")).unwrap(),
@@ -280,13 +280,14 @@ fn rejects_incomplete_vault_and_honors_existing_vk_layer_path() {
     fs::create_dir_all(&exe_dir).unwrap();
 
     assert_eq!(
-        stage_for_launch_in(&vault, &rt, "cemu", &exe_dir, &journal).unwrap_err(),
+        stage_for_launch_in(&vault, &rt, "cemu", &exe_dir, &journal, None).unwrap_err(),
         "DLSS5_INCOMPLETE"
     );
 
     // When VK_LAYER_PATH is already set (e.g. Vulkan SDK), merge into VK_LAYER_PATH (not VK_ADD_LAYER_PATH)
+    let mango_layer = [(r"C:\Mango\dlss5\layer".to_string(), MANGO_LAYER_NAME.to_string())];
     let with_vk_path = build_vulkan_layer_env(
-        r"C:\Mango\dlss5\layer",
+        &mango_layer,
         Some(r"C:\VulkanSDK\Bin".into()),
         None,
         Some("VK_LAYER_OBS_HOOK".into()),
@@ -302,7 +303,7 @@ fn rejects_incomplete_vault_and_honors_existing_vk_layer_path() {
     );
 
     // Otherwise use VK_ADD_LAYER_PATH
-    let default_env = build_vulkan_layer_env(r"C:\Mango\dlss5\layer", None, None, None);
+    let default_env = build_vulkan_layer_env(&mango_layer, None, None, None);
     assert_eq!(
         default_env.get("VK_ADD_LAYER_PATH").map(String::as_str),
         Some(r"C:\Mango\dlss5\layer")
@@ -606,7 +607,59 @@ fn live_dlss5_the_players_own_files() {
     assert!(dfc.manifest && dfc.altered.is_empty() && dfc.missing.is_empty(), "{dfc:?}");
     assert!(index.reshade.is_some());
     assert!(res.notes.is_empty(), "the sealed DFC beside its own copy says nothing: {:?}", res.notes);
+
+    // Laid out beside a copy of each emulator named (MANGO_DLSS5_EMULATORS, folders apart by ';'), each file
+    // checked against DFC's own list, then taken away: the folder as it was. Nothing is run.
+    let emulators = std::env::var("MANGO_DLSS5_EMULATORS").unwrap_or_default();
+    let cards = crate::diagnostics::gpu_names();
+    for source in emulators.split(';').map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from) {
+        let engine = source.file_name().unwrap().to_string_lossy().to_ascii_lowercase();
+        let copy = root.join("emulators").join(&engine);
+        for file in WalkDir::new(&source).into_iter().filter_map(Result::ok).filter(|e| e.file_type().is_file()) {
+            let to = copy.join(file.path().strip_prefix(&source).unwrap());
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(file.path(), &to).unwrap();
+        }
+        let before = prints(&copy);
+        let started = std::time::Instant::now();
+        let staged = stage_for_launch_in(&vault, &rt, &engine, &copy, &root.join("journal.json"), Some(&cards)).unwrap();
+        println!("{engine}: laid out in {:.1} s, note {:?}, layers {}", started.elapsed().as_secs_f64(), staged.note, staged.env["VK_INSTANCE_LAYERS"]);
+        let list = read_dfc_manifest(&vault.join("dfc").join(DFC_MANIFEST)).unwrap();
+        let mut checked = 0;
+        for (rel, print) in &list.files {
+            if let Some(rel) = rel.strip_prefix("64-bit/") {
+                let got = crate::emulation::engine::sha256_file(&copy.join(rel)).unwrap();
+                assert!(got.eq_ignore_ascii_case(print), "{engine}: {rel}");
+                checked += 1;
+            }
+        }
+        assert_eq!(fs::read(copy.join("DeepFriedChicken/nvngx_dlssnr.dll")).unwrap(), fs::read(vault.join("ngx/nvngx_dlssnr.dll")).unwrap());
+        let own_dlss = source.join("nvngx_dlss.dll").exists();
+        assert_eq!(copy.join("nvngx_dlss.dll").exists(), own_dlss || engine != "lichii", "{engine}: NVIDIA's upscaler");
+        for frame_gen in ["nvngx_dlssg.dll", "nvngx_dlssd.dll"] {
+            assert_eq!(copy.join(frame_gen).exists(), source.join(frame_gen).exists(), "{engine}: {frame_gen}");
+        }
+        assert!(cleanup_exe_dir_in(&vault, &engine, &copy));
+        let after = prints(&copy);
+        assert!(after == before, "{engine}: not as it was, {} entries before, {} after", before.len(), after.len());
+        println!("{engine}: {checked} files of DFC's list checked, the folder as it was ({} entries)", after.len());
+    }
     let _ = fs::remove_dir_all(&root);
+}
+
+/// Every file and folder under `dir`, each file by its size and print.
+fn prints(dir: &Path) -> Vec<(String, Option<String>)> {
+    let mut all: Vec<_> = WalkDir::new(dir)
+        .min_depth(1)
+        .into_iter()
+        .filter_map(Result::ok)
+        .map(|e| {
+            let rel = e.path().strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
+            (rel, e.file_type().is_file().then(|| crate::emulation::engine::sha256_file(e.path()).unwrap()))
+        })
+        .collect();
+    all.sort();
+    all
 }
 
 /// ReShade's installer is signed: its signature comes after its zip, which the strict count refuses. Its DLL is
@@ -806,14 +859,14 @@ fn an_old_dfc_needs_its_feeder_and_an_old_reshade_is_said() {
     let status = import_with(&src, &vault, &rt, None, &cards).unwrap().status;
     assert!(status.feeder_needed);
     assert_eq!(status.missing_components, vec!["reshade_old".to_string(), "feeder".to_string()]);
-    assert_eq!(missing_components_in(&vault, &rt), vec!["feeder".to_string()]);
+    assert_eq!(missing_components_in(&vault, &rt, None), vec!["reshade_old".to_string(), "feeder".to_string()]);
 
     fs::create_dir_all(src.join("feeder")).unwrap();
     fs::write(src.join("feeder").join("dlss5-feed.addon64"), &pe).unwrap();
     fs::write(src.join("ReShade64.dll"), pe64_versioned([6, 8, 0, 0])).unwrap();
     let status = import_with(&src, &vault, &rt, None, &cards).unwrap().status;
     assert!(status.feeder.present && status.missing_components.is_empty(), "{:?}", status.missing_components);
-    assert!(missing_components_in(&vault, &rt).is_empty());
+    assert!(missing_components_in(&vault, &rt, None).is_empty());
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -831,8 +884,8 @@ fn the_feeder_goes_to_a_game_only_switched_on() {
         fs::write(src.join(dll), fake_pe64()).unwrap();
     }
     import_with(&src, &vault, &rt, None, &[]).unwrap();
-    assert!(missing_components_in(&vault, &rt).is_empty());
-    let (_, restore) = stage_for_launch_in(&vault, &rt, "eden", &game, &journal).unwrap();
+    assert!(missing_components_in(&vault, &rt, None).is_empty());
+    let restore = stage_for_launch_in(&vault, &rt, "eden", &game, &journal, None).unwrap().restore;
     assert!(game.join("deep-fried-chicken.addon64").is_file());
     assert!(!game.join("dlss5-feed.addon64").exists());
     assert!(cleanup_exe_dir_in(&vault, &restore.engine_id, &restore.exe_dir));
@@ -843,8 +896,251 @@ fn the_feeder_goes_to_a_game_only_switched_on() {
     fs::write(feeder.join("dlss5-feed.cfg"), b"enabled=1\n").unwrap();
     import_with(&feeder, &vault, &rt, None, &[]).unwrap();
     assert!(read_index(&vault).addons.iter().any(|a| a.id == "dlss5-feed" && !a.enabled));
-    let (_, restore) = stage_for_launch_in(&vault, &rt, "eden", &game, &journal).unwrap();
+    let restore = stage_for_launch_in(&vault, &rt, "eden", &game, &journal, None).unwrap().restore;
     assert!(!game.join("dlss5-feed.addon64").exists() && !game.join("dlss5-feed.cfg").exists());
     assert!(cleanup_exe_dir_in(&vault, &restore.engine_id, &restore.exe_dir));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Every file and folder under `dir`, with what each file holds.
+fn listing(dir: &Path) -> Vec<(String, Option<Vec<u8>>)> {
+    let mut all: Vec<_> = WalkDir::new(dir)
+        .min_depth(1)
+        .into_iter()
+        .filter_map(Result::ok)
+        .map(|e| {
+            let rel = e.path().strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
+            (rel, e.file_type().is_file().then(|| fs::read(e.path()).unwrap()))
+        })
+        .collect();
+    all.sort();
+    all
+}
+
+fn written_long_ago(path: &Path) {
+    let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+}
+
+/// Deep Fried Chicken 7 as its own list says: its whole 64-bit payload with its folders, the neural rendering DLL
+/// in `DeepFriedChicken\`, NVIDIA's upscaler only for an emulator without its own, nothing for frame generation,
+/// its frame generation off. After the game: its logs in the vault, its settings in the profile, and the folder as
+/// it was, the player's files and old log untouched.
+#[test]
+fn dfc_is_laid_out_as_its_own_list_says_and_the_folder_is_left_as_it_was() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-layout-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src) = (root.join("vault"), root.join("rt"), root.join("brought"));
+    let (eden, lichii, journal) = (root.join("eden"), root.join("lichii"), root.join("journal.json"));
+    for dir in [&rt, &eden, &lichii] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll", "nvngx_dlssg.dll", "nvngx_dlssd.dll"] {
+        fs::write(src.join(dll), fake_pe64()).unwrap();
+    }
+    fs::create_dir_all(src.join("LumeniteFX-main/Shaders")).unwrap();
+    fs::write(src.join("LumeniteFX-main/Shaders/lumenite.fx"), b"// lumenite").unwrap();
+    import_with(&src, &vault, &rt, None, &[]).unwrap();
+    fs::create_dir_all(vault.join("profiles/eden")).unwrap();
+    fs::write(vault.join("profiles/eden/deep-fried-chicken.cfg"), b"config_schema=13\r\nexperimental_fg2x_enabled=1\r\nhook_mode=3\r\n").unwrap();
+
+    fs::write(eden.join("player.txt"), b"mine").unwrap();
+    fs::write(eden.join("deep-fried-chicken-hooks.log"), b"an old log of the player's").unwrap();
+    written_long_ago(&eden.join("deep-fried-chicken-hooks.log"));
+    let before = listing(&eden);
+
+    let staged = stage_for_launch_in(&vault, &rt, "eden", &eden, &journal, None).unwrap();
+    for rel in [
+        "deep-fried-chicken.addon64",
+        "deep-fried-chicken-nvngx.dll",
+        "deep-fried-chicken-neural/dfc-neural-motion.onnx",
+        "deep-fried-chicken-neural/dfc-neural-helper64.exe",
+        "DeepFriedChicken/LUTs/identity_33.cube",
+        "reshade-shaders/Shaders/DFC_NR.fx",
+        "reshade-shaders/Shaders/DFC_OutputState.addonfx",
+        "reshade-shaders/Shaders/lumenite.fx",
+        "DeepFriedChicken/nvngx_dlssnr.dll",
+        "nvngx_dlss.dll",
+    ] {
+        assert!(eden.join(rel).is_file(), "{rel}");
+    }
+    for rel in ["dfc-payload.json", "deep-fried-chicken-present-support.dll", "nvngx_dlssnr.dll", "nvngx_dlssg.dll", "nvngx_dlssd.dll"] {
+        assert!(!eden.join(rel).exists(), "{rel}");
+    }
+    assert_eq!(
+        fs::read(eden.join("deep-fried-chicken.cfg")).unwrap(),
+        b"config_schema=13\r\nexperimental_fg2x_enabled=0\r\nhook_mode=3\r\n"
+    );
+    assert!(staged.env["VK_INSTANCE_LAYERS"].ends_with(MANGO_LAYER_NAME));
+    assert_eq!(staged.note, None);
+
+    // The game writes its logs, and its settings change
+    fs::write(eden.join("deep-fried-chicken.log"), b"NR running").unwrap();
+    fs::write(eden.join("ReShade.log"), b"ReShade").unwrap();
+    fs::write(eden.join("deep-fried-chicken.cfg"), b"config_schema=13\r\nexperimental_fg2x_enabled=1\r\nlatch=1\r\n").unwrap();
+    assert!(cleanup_exe_dir_in(&vault, "eden", &eden));
+    assert_eq!(listing(&eden), before, "the folder as it was");
+    assert_eq!(fs::read(vault.join("logs/eden/deep-fried-chicken.log")).unwrap(), b"NR running");
+    assert!(vault.join("logs/eden/ReShade.log").is_file());
+    assert!(!vault.join("logs/eden/deep-fried-chicken-hooks.log").exists(), "the player's old log is not the session's");
+    assert!(fs::read_to_string(vault.join("profiles/eden/deep-fried-chicken.cfg")).unwrap().contains("latch=1"));
+
+    // Lichii keeps its own DLSS
+    stage_for_launch_in(&vault, &rt, "lichii", &lichii, &journal, None).unwrap();
+    assert!(!lichii.join("nvngx_dlss.dll").exists());
+    assert!(lichii.join("DeepFriedChicken/nvngx_dlssnr.dll").is_file());
+    assert!(cleanup_exe_dir_in(&vault, "lichii", &lichii));
+    assert!(listing(&lichii).is_empty(), "{:?}", listing(&lichii));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Deep Fried Chicken's frame generation is set off, whatever its settings say, and nothing else moves: other
+/// lines, comments, line endings.
+#[test]
+fn dfc_frame_generation_stays_off_and_nothing_else_moves() {
+    let off = |text: &[u8]| String::from_utf8(frame_generation_off(text)).unwrap();
+    assert_eq!(off(b"a=1\r\nexperimental_fg2x_enabled=1\r\nb=2\r\n"), "a=1\r\nexperimental_fg2x_enabled=0\r\nb=2\r\n");
+    assert_eq!(
+        off(b"  experimental_fg2x_enabled = 1\n# experimental_fg2x_enabled=1\nexperimental_fg2x_enabled_more=1"),
+        "experimental_fg2x_enabled=0\n# experimental_fg2x_enabled=1\nexperimental_fg2x_enabled_more=1"
+    );
+    assert_eq!(off(b"hook_mode=3"), "hook_mode=3\nexperimental_fg2x_enabled=0\n");
+    assert_eq!(off(b"a=1\r\n"), "a=1\r\nexperimental_fg2x_enabled=0\r\n");
+    assert_eq!(off(b""), "experimental_fg2x_enabled=0\n");
+}
+
+/// The Feeder switched on (beside a Deep Fried Chicken from before 7.0) brings its Vulkan layer from the vault,
+/// behind Mango's ReShade, as its own launcher does. Its layers and 32-bit parts stay in the vault.
+#[test]
+fn a_feeder_switched_on_brings_its_vulkan_layer() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-feedlayer-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src, game) = (root.join("vault"), root.join("rt"), root.join("brought"), root.join("eden"));
+    let journal = root.join("journal.json");
+    for dir in [&rt, &game, &src.join("dfc"), &src.join("DLSS5-Feeder/layer-x64"), &src.join("DLSS5-Feeder/layer-x86")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let pe = fake_pe64();
+    fs::write(src.join("dfc/deep-fried-chicken.addon64"), &pe).unwrap();
+    fs::write(src.join("dfc/deep-fried-chicken.cfg"), b"[DFC]\n").unwrap();
+    fs::write(src.join("dfc/deep-fried-chicken-nvngx.dll"), &pe).unwrap();
+    for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
+        fs::write(src.join(dll), &pe).unwrap();
+    }
+    let feeder = src.join("DLSS5-Feeder");
+    fs::write(feeder.join("dlss5-feed.addon64"), &pe).unwrap();
+    fs::write(feeder.join("dlss5-feed.addon32"), fake_pe32()).unwrap();
+    fs::write(feeder.join("layer-x64/VkLayer_feed_vk.dll"), &pe).unwrap();
+    // As the Feeder writes it, a backslash JSON does not allow included
+    let layer = "{\n  \"file_format_version\": \"1.2.0\",\n  \"layer\": {\n    \"name\": \"VK_LAYER_feed_vk\",\n    \"type\": \"GLOBAL\",\n    \"library_path\": \".\\VkLayer_feed_vk.dll\"\n  }\n}\n";
+    fs::write(feeder.join("layer-x64/VkLayer_feed_vk.json"), layer).unwrap();
+    fs::write(feeder.join("layer-x86/VkLayer_feed_vk32.dll"), fake_pe32()).unwrap();
+    fs::create_dir_all(feeder.join("reshade-shaders/Shaders")).unwrap();
+    fs::write(feeder.join("reshade-shaders/Shaders/DLSS5_Feed.fx"), b"// feed").unwrap();
+    import_with(&src, &vault, &rt, None, &[]).unwrap();
+    assert!(read_index(&vault).addons.iter().any(|a| a.id == "dlss5-feed" && a.enabled));
+
+    let staged = stage_for_launch_in(&vault, &rt, "eden", &game, &journal, None).unwrap();
+    let layers = &staged.env["VK_INSTANCE_LAYERS"];
+    assert!(layers.ends_with("VK_LAYER_MANGO_reshade;VK_LAYER_feed_vk"), "{layers}");
+    let paths = staged.env.get("VK_ADD_LAYER_PATH").or(staged.env.get("VK_LAYER_PATH")).unwrap();
+    assert!(paths.to_ascii_lowercase().contains("layer-x64"), "{paths}");
+    assert!(game.join("dlss5-feed.addon64").is_file());
+    assert!(game.join("reshade-shaders/Shaders/DLSS5_Feed.fx").is_file());
+    for rel in ["layer-x64", "layer-x86", "dlss5-feed.addon32"] {
+        assert!(!game.join(rel).exists(), "{rel}");
+    }
+    assert!(cleanup_exe_dir_in(&vault, "eden", &game));
+    assert!(listing(&game).is_empty(), "{:?}", listing(&game));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// What a player put beside the emulator by hand is said and never touched: a neural tool beside Deep Fried
+/// Chicken 7 in a note, and with another Deep Fried Chicken there Mango lays nothing out. A note is said once.
+#[test]
+fn what_a_player_put_by_hand_is_said_and_never_touched() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-byhand-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src, game) = (root.join("vault"), root.join("rt"), root.join("brought"), root.join("cemu"));
+    let journal = root.join("journal.json");
+    fs::create_dir_all(&rt).unwrap();
+    fs::create_dir_all(&game).unwrap();
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
+        fs::write(src.join(dll), fake_pe64()).unwrap();
+    }
+    import_with(&src, &vault, &rt, None, &[]).unwrap();
+
+    fs::write(game.join("renodx-dlss5.addon64"), b"the player's").unwrap();
+    let staged = stage_for_launch_in(&vault, &rt, "cemu", &game, &journal, None).unwrap();
+    assert_eq!(staged.note.as_deref(), Some("DLSS5_OTHER_ADDONS|renodx-dlss5.addon64"));
+    assert!(cleanup_exe_dir_in(&vault, "cemu", &game));
+    assert_eq!(fs::read(game.join("renodx-dlss5.addon64")).unwrap(), b"the player's");
+
+    fs::write(game.join("deep-fried-chicken.addon64"), b"the player's own").unwrap();
+    let before = listing(&game);
+    assert_eq!(stage_for_launch_in(&vault, &rt, "cemu", &game, &journal, None).unwrap_err(), "DLSS5_OTHER_DFC");
+    assert_eq!(listing(&game), before, "nothing laid out");
+
+    assert_eq!(said_once("a note said once".to_string()).as_deref(), Some("a note said once"));
+    assert_eq!(said_once("a note said once".to_string()), None);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// At launch the card is checked as the system already gave it, never asked: NVIDIA's own neural rendering DLL
+/// alone on an RTX 40 leaves the game without DLSS 5, as no NVIDIA RTX does.
+#[test]
+fn the_card_is_checked_at_launch_without_asking_the_system() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-launchcard-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src, game) = (root.join("vault"), root.join("rt"), root.join("brought"), root.join("eden"));
+    fs::create_dir_all(&rt).unwrap();
+    fs::create_dir_all(&game).unwrap();
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
+        fs::write(src.join(dll), fake_pe64()).unwrap();
+    }
+    import_with(&src, &vault, &rt, None, &[]).unwrap();
+    let mut index = read_index(&vault);
+    for n in index.ngx.iter_mut().filter(|n| n.name == "nvngx_dlssnr.dll") {
+        n.nvidia_signed = Some(true);
+    }
+    write_index(&vault, &index).unwrap();
+
+    let card = |name: &str| vec![name.to_string()];
+    assert!(missing_components_in(&vault, &rt, None).is_empty());
+    assert_eq!(missing_components_in(&vault, &rt, Some(&card("NVIDIA GeForce RTX 4090"))), vec!["ngx_dlssnr_modified"]);
+    assert!(missing_components_in(&vault, &rt, Some(&card("NVIDIA GeForce RTX 5090"))).is_empty());
+    assert_eq!(missing_components_in(&vault, &rt, Some(&card("AMD Radeon RX 7900 XTX"))), vec!["gpu"]);
+    let journal = root.join("journal.json");
+    let refused = stage_for_launch_in(&vault, &rt, "eden", &game, &journal, Some(&card("NVIDIA GeForce RTX 4090")));
+    assert_eq!(refused.unwrap_err(), "DLSS5_INCOMPLETE");
+    assert!(listing(&game).is_empty());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A file held open when the game ended stays on Mango's list through the next start, and goes once it can.
+#[cfg(windows)]
+#[test]
+fn what_could_not_be_taken_away_stays_mangos_until_it_goes() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = std::env::temp_dir().join(format!("mango-dlss5-held-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, game, journal) = (root.join("vault"), root.join("rt"), root.join("eden"), root.join("journal.json"));
+    let src = root.join("brought");
+    fs::create_dir_all(&rt).unwrap();
+    fs::create_dir_all(&game).unwrap();
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
+        fs::write(src.join(dll), fake_pe64()).unwrap();
+    }
+    import_with(&src, &vault, &rt, None, &[]).unwrap();
+    stage_for_launch_in(&vault, &rt, "eden", &game, &journal, None).unwrap();
+    let held_path = game.join("DeepFriedChicken").join("nvngx_dlssnr.dll");
+    // Read shared, never deleted while it is open
+    let held = fs::OpenOptions::new().read(true).share_mode(1).open(&held_path).unwrap();
+    assert!(!cleanup_exe_dir_in(&vault, "eden", &game));
+    stage_for_launch_in(&vault, &rt, "eden", &game, &journal, None).unwrap();
+    let listed: StagedManifest = serde_json::from_slice(&fs::read(game.join(MANIFEST_FILE)).unwrap()).unwrap();
+    assert!(listed.staged_files.iter().any(|f| f == "DeepFriedChicken/nvngx_dlssnr.dll"), "{:?}", listed.staged_files);
+    drop(held);
+    assert!(cleanup_exe_dir_in(&vault, "eden", &game));
+    assert!(listing(&game).is_empty(), "{:?}", listing(&game));
     let _ = fs::remove_dir_all(&root);
 }

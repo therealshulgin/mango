@@ -18,6 +18,11 @@ const LIMIT: Duration = Duration::from_secs(15);
 const CARDS_SCRIPT: &str =
     "Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, AdapterRAM | ConvertTo-Json -Compress";
 
+/// The cards, when the system already gave them this session.
+pub(super) fn gpus_if_asked() -> Option<Vec<GpuInfo>> {
+    CARDS.get().cloned()
+}
+
 pub(super) fn gpus() -> Vec<GpuInfo> {
     if let Some(cards) = CARDS.get() {
         return cards.clone();

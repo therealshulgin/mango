@@ -8,6 +8,11 @@ use std::sync::OnceLock;
 
 static GPU_CACHE: OnceLock<Vec<GpuInfo>> = OnceLock::new();
 
+/// The cards, when the system already gave them this session.
+pub(super) fn gpus_if_asked() -> Option<Vec<GpuInfo>> {
+    GPU_CACHE.get().cloned()
+}
+
 /// The graphics cards the system's drivers hold, the one the screen is on first.
 pub(super) fn gpus() -> Vec<GpuInfo> {
     GPU_CACHE.get_or_init(|| cards_in(Path::new("/sys/class/drm"))).clone()

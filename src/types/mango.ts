@@ -349,6 +349,8 @@ export interface ProgressEvent {
 export interface GameStatusEvent {
   /** Why the game ended as soon as it started, as a coded error. */
   error?: string;
+  /** Said as it starts, as a coded message: DLSS 5 not applied, and why. */
+  note?: string;
   game_id: string;
   running: boolean;
   playtime_seconds: number;

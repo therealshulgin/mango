@@ -90,6 +90,8 @@ pub struct Start {
     pub trusted_env: HashMap<String, String>,
     /// Temporary DLSS 5 staging restore snapshot to clean up and preserve user edits on exit.
     pub restore_dlss5: Option<crate::enhancements::Dlss5SessionRestore>,
+    /// Said to the player as the game starts, as a coded message (DLSS 5 not applied, and why)
+    pub note: Option<String>,
 }
 
 fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a Path {
@@ -421,6 +423,7 @@ pub async fn launch_game_process(
             playtime_seconds: current_playtime,
             last_played: Some(now_iso),
             error: None,
+            note: how.note.clone(),
         },
     );
 
@@ -552,6 +555,7 @@ pub async fn launch_game_process(
                 playtime_seconds: total_playtime,
                 last_played,
                 error: error.clone(),
+                note: None,
             },
         );
 

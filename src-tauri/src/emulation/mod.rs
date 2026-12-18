@@ -17,7 +17,6 @@ mod display;
 mod prepare;
 pub use self::restore::{
     SwitchSessionRestore,
-    apply_switch_restore,
     replay_pending_switch_restore,
     restore_switch_session,
 };
@@ -177,6 +176,8 @@ pub struct PreparedEmulation {
     pub restore_switch_addons: Option<SwitchSessionRestore>,
     pub trusted_env: std::collections::HashMap<String, String>,
     pub restore_dlss5: Option<crate::enhancements::Dlss5SessionRestore>,
+    /// Why DLSS 5 was not applied, or what gets in its way, for the player: the game starts all the same
+    pub dlss5_note: Option<String>,
 }
 
 /// Gets an emulated game ready: engine installed, controllers given to the players, settings
@@ -228,6 +229,7 @@ pub async fn prepare_launch(
             restore_switch_addons: None,
             trusted_env: std::collections::HashMap::new(),
             restore_dlss5: None,
+            dlss5_note: None,
         });
     }
     let language = match graphics.game_language.as_str() {
@@ -323,37 +325,24 @@ pub async fn prepare_launch(
             (game, None, ("gopher64", g64_cfg.dlss5, true))
         };
 
+    // DLSS 5 never stops a game: without it, the game starts all the same and the player is told once
     let (engine_id, dlss5_on, is_vulkan) = dlss5_plan;
     let exe_buf = std::path::PathBuf::from(&prepared_game.exe_path);
-    let dlss5_res = tokio::task::spawn_blocking(move || {
+    let dlss5 = tokio::task::spawn_blocking(move || {
         crate::enhancements::dlss5::prepare_for_launch(engine_id, &exe_buf, dlss5_on, is_vulkan)
     })
     .await
-    .map_err(|e| e.to_string())
-    .and_then(|r| r);
-
-    let (trusted_env, restore_dlss5) = match dlss5_res {
-        Ok(pair) => pair,
-        Err(err) => {
-            // Roll back any Switch session restore while ENGINE_LOCK is still held (no deadlock!)
-            if let Some(snap) = restore_switch_addons {
-                let journal = journal_for(&snap.ini_path);
-                let _ = tokio::task::spawn_blocking(move || {
-                    if apply_switch_restore(&snap).is_ok() {
-                        let _ = std::fs::remove_file(&journal);
-                    }
-                })
-                .await;
-            }
-            return Err(err);
-        }
-    };
+    .unwrap_or_else(|e| {
+        eprintln!("[mango] DLSS 5 not prepared: {e}");
+        Default::default()
+    });
 
     Ok(PreparedEmulation {
         game: prepared_game,
         restore_switch_addons,
-        trusted_env,
-        restore_dlss5,
+        trusted_env: dlss5.env,
+        restore_dlss5: dlss5.restore,
+        dlss5_note: dlss5.note,
     })
 }
 

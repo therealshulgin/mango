@@ -43,6 +43,12 @@ pub fn gpu_names() -> Vec<String> {
     here::gpus().into_iter().map(|gpu| gpu.name).collect()
 }
 
+/// The names of the PC's graphics cards when the system already gave them this session: never asked here.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn gpu_names_if_asked() -> Option<Vec<String>> {
+    here::gpus_if_asked().map(|cards| cards.into_iter().map(|gpu| gpu.name).collect())
+}
+
 /// The makers of the PC's graphics cards, as a build option names one: "nvidia", "amd", "intel". Asked of
 /// the system once a session.
 pub fn gpu_vendors() -> Vec<&'static str> {
@@ -102,6 +108,10 @@ fn collect_game_log_files(game: &GameEntry) -> Vec<LogFileInfo> {
     dirs.push(PathBuf::from(&game.install_dir).join("logs"));
     dirs.push(PathBuf::from(&game.data_dir));
     dirs.push(PathBuf::from(&game.install_dir));
+    // An emulated game's last DLSS 5 session: Deep Fried Chicken's and ReShade's logs, kept by emulator
+    if let Some(engine) = crate::emulation::engine_for(&game.platform) {
+        dirs.push(crate::config::dlss5_dir().join("logs").join(engine.id));
+    }
 
     let mut seen = HashSet::new();
     let mut files: Vec<(std::time::SystemTime, LogFileInfo)> = Vec::new();
@@ -173,7 +183,7 @@ fn collect_game_log_files(game: &GameEntry) -> Vec<LogFileInfo> {
     }
 
     // Newest log first
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
     files.into_iter().map(|(_, info)| info).collect()
 }
 

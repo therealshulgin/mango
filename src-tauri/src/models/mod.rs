@@ -557,6 +557,9 @@ pub struct GameStatusEvent {
     /// Why the game ended as soon as it started, as a coded error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Said as it starts, as a coded message: DLSS 5 not applied, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
