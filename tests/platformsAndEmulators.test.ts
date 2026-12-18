@@ -4,7 +4,7 @@ import { dumpsOf, gamesOf } from "../src/lib/dumps";
 import {
   DEFAULT_EMULATOR_SETTINGS,
   EMULATOR_SCHEMA,
-  hasLichiiDlss5Conflict,
+  lichiiFrameGenOn,
   isVulkanBackendForPlatform,
   mergeEmulatorSettings,
   PLATFORM_ACCENT,
@@ -185,44 +185,16 @@ describe("platforms, Wii support, and emulator schemas", () => {
     assert.equal(isVulkanBackendForPlatform("Switch", { backend: "opengl" }), false);
     assert.equal(isVulkanBackendForPlatform("GameCube", { backend: "d3d12" }), false);
 
+    // Lichii's own frame generation, what a game DLSS 5 runs in turns off for its length
+    assert.equal(lichiiFrameGenOn({ frame_gen: "off" }, DEFAULT_GLOBAL_GRAPHICS), false);
+    assert.equal(lichiiFrameGenOn({ frame_gen: "on" }, DEFAULT_GLOBAL_GRAPHICS), true);
+    assert.equal(lichiiFrameGenOn({}, DEFAULT_GLOBAL_GRAPHICS), false);
     assert.equal(
-      hasLichiiDlss5Conflict({ upscaler: "fsr3", frame_gen: "off" }, DEFAULT_GLOBAL_GRAPHICS),
-      false
-    );
-    assert.equal(
-      hasLichiiDlss5Conflict({ upscaler: "nvidia_dlss", frame_gen: "off" }, DEFAULT_GLOBAL_GRAPHICS),
+      lichiiFrameGenOn({ frame_gen: "global" }, { ...DEFAULT_GLOBAL_GRAPHICS, frame_gen: "2x" }, true),
       true
     );
     assert.equal(
-      hasLichiiDlss5Conflict(
-        { upscaler: "global", frame_gen: "off" },
-        { ...DEFAULT_GLOBAL_GRAPHICS, upscaler: "dlss" },
-        true
-      ),
-      true
-    );
-    assert.equal(
-      hasLichiiDlss5Conflict(
-        { upscaler: "global", frame_gen: "off" },
-        { ...DEFAULT_GLOBAL_GRAPHICS, upscaler: "dlss" },
-        false
-      ),
-      false
-    );
-    assert.equal(
-      hasLichiiDlss5Conflict(
-        { upscaler: "fsr3", frame_gen: "global", frame_gen_type: "dlss_g" },
-        { ...DEFAULT_GLOBAL_GRAPHICS, frame_gen: "2x" },
-        true
-      ),
-      true
-    );
-    assert.equal(
-      hasLichiiDlss5Conflict(
-        { upscaler: "fsr3", frame_gen: "on", frame_gen_type: "flyhigh" },
-        DEFAULT_GLOBAL_GRAPHICS,
-        true
-      ),
+      lichiiFrameGenOn({ frame_gen: "global" }, { ...DEFAULT_GLOBAL_GRAPHICS, frame_gen: "2x" }, false),
       false
     );
   });

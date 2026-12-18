@@ -189,39 +189,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     [lang, onToast]
   );
 
+  /** Imports each path into the DLSS 5 vault, then says how many files came and what could not be opened. */
+  const importDlss5 = useCallback(
+    async (paths: string[]) => {
+      let count = 0;
+      const notes: string[] = [];
+      for (const path of paths) {
+        const res = await api.importDlss5Path(path);
+        if (!mountedRef.current) return;
+        dlss5SeqRef.current += 1;
+        setDlss5Status(res.status);
+        count += res.imported_files.length;
+        notes.push(...(res.notes ?? []).map((note) => formatBackendError(lang, note)));
+      }
+      sounds.confirm();
+      onToast([t(lang, "dlss5.importedToast", { count }), ...notes].join(" "));
+    },
+    [lang, onToast]
+  );
+
   const handleImportDlss5File = useCallback(() => {
     void runDlss5Mutation("file", async () => {
       const picked = await api.pickFile(t(lang, "dlss5.pickFile"), [
         "zip",
+        "7z",
+        "rar",
         "exe",
         "dll",
         "addon64",
+        "addon",
         "cfg",
         "fx",
         "fxh",
+        "addonfx",
       ]);
-      if (!picked) return;
-      const res = await api.importDlss5Path(picked);
-      if (!mountedRef.current) return;
-      dlss5SeqRef.current += 1;
-      setDlss5Status(res.status);
-      sounds.confirm();
-      onToast(t(lang, "dlss5.importedToast", { count: res.imported_files.length }));
+      if (picked) await importDlss5([picked]);
     });
-  }, [lang, onToast, runDlss5Mutation]);
+  }, [importDlss5, lang, runDlss5Mutation]);
 
   const handleImportDlss5Folder = useCallback(() => {
     void runDlss5Mutation("folder", async () => {
       const picked = await api.pickFolder(t(lang, "dlss5.pickFolder"));
-      if (!picked) return;
-      const res = await api.importDlss5Path(picked);
-      if (!mountedRef.current) return;
-      dlss5SeqRef.current += 1;
-      setDlss5Status(res.status);
-      sounds.confirm();
-      onToast(t(lang, "dlss5.importedToast", { count: res.imported_files.length }));
+      if (picked) await importDlss5([picked]);
     });
-  }, [lang, onToast, runDlss5Mutation]);
+  }, [importDlss5, lang, runDlss5Mutation]);
+
+  const handleImportDlss5Paths = useCallback(
+    (paths: string[]) => {
+      void runDlss5Mutation("file", () => importDlss5(paths));
+    },
+    [importDlss5, runDlss5Mutation]
+  );
+
+  const handleDlss5Status = useCallback((next: Dlss5Status) => {
+    dlss5SeqRef.current += 1;
+    setDlss5Status(next);
+  }, []);
 
   const handleClearDlss5 = useCallback(() => {
     void runDlss5Mutation("clear", async () => {
@@ -414,6 +437,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onRefreshDlss5={refreshDlss5}
               onImportDlss5File={handleImportDlss5File}
               onImportDlss5Folder={handleImportDlss5Folder}
+              onImportDlss5Paths={handleImportDlss5Paths}
+              onDlss5Status={handleDlss5Status}
+              emulatorSettings={mergeEmulatorSettings(config.emulator_settings)}
+              emulatedConsoles={config.emulated_consoles}
+              onSaveEmulatorSettings={onSaveEmulatorSettings}
               onClearDlss5={handleClearDlss5}
               onToast={onToast}
               libraryVersion={libraryVersion}

@@ -1144,3 +1144,37 @@ fn what_could_not_be_taken_away_stays_mangos_until_it_goes() {
     assert!(listing(&game).is_empty(), "{:?}", listing(&game));
     let _ = fs::remove_dir_all(&root);
 }
+
+/// An add-on the player brought is switched on or off from the card: the next game gets it, or not; an add-on the
+/// vault does not hold is refused.
+#[test]
+fn an_addon_is_switched_on_and_off_for_the_next_games() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-switch-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, src, game) = (root.join("vault"), root.join("rt"), root.join("brought"), root.join("eden"));
+    let journal = root.join("journal.json");
+    fs::create_dir_all(&rt).unwrap();
+    fs::create_dir_all(&game).unwrap();
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
+        fs::write(src.join(dll), fake_pe64()).unwrap();
+    }
+    fs::create_dir_all(src.join("RenoDX")).unwrap();
+    fs::write(src.join("RenoDX").join("renodx-dlss5.addon64"), fake_pe64()).unwrap();
+    import_with(&src, &vault, &rt, None, &[]).unwrap();
+    let enabled = |status: &Dlss5Status| status.addons.iter().find(|a| a.id == "renodx-dlss5").map(|a| a.enabled);
+
+    let status = set_addon_enabled_in(&vault, &rt, "renodx-dlss5", true, &[]).unwrap();
+    assert_eq!(enabled(&status), Some(true));
+    stage_for_launch_in(&vault, &rt, "eden", &game, &journal, None).unwrap();
+    assert!(game.join("renodx-dlss5.addon64").is_file());
+    assert!(cleanup_exe_dir_in(&vault, "eden", &game));
+
+    let status = set_addon_enabled_in(&vault, &rt, "renodx-dlss5", false, &[]).unwrap();
+    assert_eq!(enabled(&status), Some(false));
+    stage_for_launch_in(&vault, &rt, "eden", &game, &journal, None).unwrap();
+    assert!(!game.join("renodx-dlss5.addon64").exists());
+    assert!(cleanup_exe_dir_in(&vault, "eden", &game));
+
+    assert_eq!(set_addon_enabled_in(&vault, &rt, "nothing-here", true, &[]).unwrap_err(), "INVALID_REQUEST");
+    let _ = fs::remove_dir_all(&root);
+}

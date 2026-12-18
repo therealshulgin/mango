@@ -41,4 +41,18 @@ describe("what the window says of failures", () => {
     assert.ok(formatBackendError("fr", "WII_EXTRACT_DAMAGED|SB4E01.wbfs").includes("SB4E01.wbfs"));
     assert.ok(formatBackendError("en", "PREPARE_WRONG_DISC|SB4P01|Super Mario Galaxy 2 (USA)").includes("SB4P01"));
   });
+
+  it("says why a game started without DLSS 5, and what an import could not open, in words", () => {
+    assert.equal(
+      formatBackendError("fr", "DLSS5_OTHER_ADDONS|renodx-dlss5.addon64, OptiScaler.addon64"),
+      "Deep Fried Chicken demande de retirer du dossier de l'émulateur : renodx-dlss5.addon64, OptiScaler.addon64."
+    );
+    assert.equal(formatBackendError("en", "DLSS5_NOT_VULKAN"), "DLSS 5 not applied: the emulator is not on Vulkan.");
+    for (const code of ["DLSS5_INCOMPLETE", "DLSS5_OTHER_DFC", "DLSS5_NOT_APPLIED"]) {
+      const said = formatBackendError("fr", code);
+      assert.ok(said.startsWith("DLSS 5 non appliqué"), `${code}: ${said}`);
+    }
+    assert.ok(formatBackendError("fr", "DLSS5_ARCHIVE_PASSWORD|DFC_7.0.1.7z").includes("DFC_7.0.1.7z"));
+    assert.ok(formatBackendError("en", "DLSS5_RAR_NEEDS_7ZIP|RenoDX.rar").includes("7-Zip"));
+  });
 });

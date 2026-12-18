@@ -1,0 +1,169 @@
+import "./support/dom";
+import assert from "node:assert/strict";
+import { after, describe, it } from "node:test";
+import React from "react";
+import { Dlss5VaultCard } from "../src/components/graphics/Dlss5VaultCard";
+import { dlss5Lines, dlss5StateLine, shortGpu, withDlss5 } from "../src/lib/dlss5";
+import { DEFAULT_EMULATOR_SETTINGS } from "../src/lib/emulators";
+import type { Dlss5Status, EmulatorSettingsConfig } from "../src/types/mango";
+import { cleanup, click, render, settle, useBackend } from "./support/render";
+
+const part = (present: boolean, version?: string, nvidia_signed?: boolean) => ({
+  present,
+  version,
+  nvidia_signed,
+  file_count: present ? 1 : 0,
+});
+
+/** The vault of the player's own files, on their RTX 4090: ready. */
+const ready: Dlss5Status = {
+  supported: true,
+  ready: true,
+  has_vault_files: true,
+  vault_dir: "C:/Mango/dlss5",
+  reshade: part(true, "6.8.0.2155"),
+  dfc: { ...part(true, "7.0.1"), file_count: 41 },
+  feeder: part(false),
+  shaders: part(false),
+  ngx_dlss: part(true, "310.8.0.0", true),
+  ngx_dlssnr: part(true, "310.8.0.0", false),
+  ngx_dlssd: part(false),
+  ngx_dlssg: part(true, "310.8.0.0", true),
+  missing_components: [],
+  gpu: "NVIDIA GeForce RTX 4090",
+  gpu_rtx50: false,
+  dlssnr_fits: true,
+  dlssnr_known: true,
+  feeder_needed: false,
+  dfc_altered: [],
+  dfc_missing: [],
+  addons: [
+    { id: "renodx-dlss5", kind: "neural", bits: 64, enabled: false },
+    { id: "dlss5-feed", kind: "feeder", bits: 64, enabled: false },
+  ],
+};
+
+const nothing = () => {};
+
+const switchNamed = (label: string) => {
+  const found = [...document.querySelectorAll('[role="switch"]')].find((b) => b.textContent?.includes(label));
+  if (!found) throw new Error(`no switch « ${label} »`);
+  return found;
+};
+
+describe("the DLSS 5 card", () => {
+  after(cleanup);
+
+  it("says the pack in one line and four, as the player's own files give it", () => {
+    assert.equal(dlss5StateLine("fr", ready), "Prêt");
+    const lines = dlss5Lines("fr", ready).map((l) => `${l.label}: ${l.value}`);
+    assert.deepEqual(lines, [
+      "ReShade: 6.8.0",
+      "Deep Fried Chicken: 7.0.1 (41/41)",
+      "DLSS 5: 310.8.0, modifié, pour la RTX 4090",
+      "DLSS: 310.8.0",
+    ]);
+    assert.equal(shortGpu("NVIDIA GeForce RTX 3080 Laptop GPU"), "RTX 3080 Laptop GPU");
+
+    const empty: Dlss5Status = {
+      ...ready,
+      ready: false,
+      reshade: part(false),
+      ngx_dlssnr: part(false),
+      missing_components: ["reshade", "ngx_dlssnr"],
+    };
+    assert.equal(dlss5StateLine("fr", empty), "Il manque : ReShade Add-on, DLL DLSS 5");
+    assert.equal(dlss5StateLine("en", { ...empty, missing_components: ["gpu", "reshade"] }), "Needs an NVIDIA RTX graphics card");
+
+    // NVIDIA's own on an RTX 40: said on its line, with what to do
+    const nvidiaOnly: Dlss5Status = {
+      ...ready,
+      ready: false,
+      ngx_dlssnr: part(true, "310.8.0.0", true),
+      dlssnr_fits: false,
+      missing_components: ["ngx_dlssnr_modified"],
+      dfc_altered: ["DeepFriedChicken/LUTs/identity_33.cube"],
+    };
+    const [, dfc, dlss5] = dlss5Lines("fr", nvidiaOnly);
+    assert.equal(dlss5.value, "310.8.0, NVIDIA : RTX 50 seulement");
+    assert.equal(dlss5.ok, false);
+    assert.ok(dlss5.note?.includes("version modifiée"));
+    assert.equal(dfc.note, "1 fichier modifié");
+    assert.equal(dlss5StateLine("fr", nvidiaOnly), "Il manque : DLL DLSS 5 modifiée");
+  });
+
+  it("switches DLSS 5 for an emulator as its own page does, on Vulkan", () => {
+    const opengl: EmulatorSettingsConfig = {
+      ...DEFAULT_EMULATOR_SETTINGS,
+      eden: { ...DEFAULT_EMULATOR_SETTINGS.eden, backend: "opengl" },
+    };
+    const { next, toVulkan } = withDlss5(opengl, "eden", true);
+    assert.equal(toVulkan, true);
+    assert.equal(next.eden.dlss5, true);
+    assert.equal(next.eden.backend, "vulkan");
+    const off = withDlss5(next, "eden", false);
+    assert.equal(off.toVulkan, false);
+    assert.equal(off.next.eden.dlss5, false);
+    assert.equal(off.next.eden.backend, "vulkan", "the renderer stays");
+    assert.equal(withDlss5(DEFAULT_EMULATOR_SETTINGS, "lichii", true).toVulkan, false);
+  });
+
+  it("saves an emulator's switch, says Vulkan once, and switches an add-on in the vault", async () => {
+    const asked: { id: unknown; enabled: unknown }[] = [];
+    useBackend((cmd, args) => {
+      if (cmd === "set_dlss5_addon") {
+        asked.push({ id: args.id, enabled: args.enabled });
+        return { ...ready, addons: ready.addons?.map((a) => (a.id === args.id ? { ...a, enabled: Boolean(args.enabled) } : a)) };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    let settings: EmulatorSettingsConfig = {
+      ...DEFAULT_EMULATOR_SETTINGS,
+      eden: { ...DEFAULT_EMULATOR_SETTINGS.eden, backend: "opengl" },
+      lichii: { ...DEFAULT_EMULATOR_SETTINGS.lichii, dlss5: true },
+    };
+    const said: string[] = [];
+    let status = ready;
+    const card = () =>
+      React.createElement(Dlss5VaultCard, {
+        lang: "fr",
+        status,
+        busyAction: null,
+        emulatorSettings: settings,
+        emulatedConsoles: ["Switch", "Switch 2"],
+        onSaveEmulatorSettings: async (next: EmulatorSettingsConfig) => {
+          settings = next;
+        },
+        onStatus: (next: Dlss5Status) => {
+          status = next;
+        },
+        onImportFile: nothing,
+        onImportFolder: nothing,
+        onClear: nothing,
+        onToast: (msg: string) => said.push(msg),
+      });
+    await render(card());
+
+    // Only the consoles shown: Eden and Lichii, not Dolphin nor Cemu
+    const names = [...document.querySelectorAll('[role="switch"]')].map((b) => b.textContent ?? "");
+    assert.ok(names.some((n) => n.startsWith("Eden")) && names.some((n) => n.startsWith("Lichii")));
+    assert.ok(!names.some((n) => n.startsWith("Dolphin") || n.startsWith("Cemu")));
+    assert.ok(switchNamed("Lichii").textContent?.includes("génération d'images est coupée"));
+
+    await click(switchNamed("Eden"));
+    await settle();
+    assert.equal(settings.eden.dlss5, true);
+    assert.equal(settings.eden.backend, "vulkan");
+    assert.deepEqual(said, ["Eden passe en Vulkan pour le DLSS 5."]);
+
+    // The add-ons, folded with their number, each with DFC 7's note
+    const folded = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Autres add-ons (2)"));
+    assert.ok(folded);
+    await click(folded);
+    assert.ok(switchNamed("renodx-dlss5").textContent?.includes("Deep Fried Chicken 7 travaille seul"));
+    await click(switchNamed("renodx-dlss5"));
+    await settle();
+    assert.deepEqual(asked, [{ id: "renodx-dlss5", enabled: true }]);
+    assert.equal(status.addons?.find((a) => a.id === "renodx-dlss5")?.enabled, true);
+  });
+});

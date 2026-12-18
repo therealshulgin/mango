@@ -23,7 +23,7 @@ import {
   EMULATOR_SCHEMA,
   PLATFORM_ACCENT,
   PLATFORM_TO_EMULATOR_KEY,
-  hasLichiiDlss5Conflict,
+  lichiiFrameGenOn,
   isVulkanBackendForPlatform,
   mergeEmulatorSettings,
   type EmuOptionChoice,
@@ -431,10 +431,8 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
         isVulkanBackendForPlatform(selected, current);
       const dlss5NeedsPack =
         showDlss5Inline && dlss5Status !== null && !dlss5Status.ready;
-      const dlss5LichiiConflict =
-        showDlss5Inline &&
-        selected === "Switch 2" &&
-        hasLichiiDlss5Conflict(current, globalGraphics, true);
+      const dlss5LichiiFrameGen =
+        showDlss5Inline && selected === "Switch 2" && lichiiFrameGenOn(current, globalGraphics, true);
       return (
         <div key={field.key} className="space-y-1.5">
           <button
@@ -502,18 +500,10 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
               )}
             </div>
           )}
-          {dlss5LichiiConflict && (
-            <div
-              className="rounded-xl px-3 py-2 flex items-center gap-1.5 text-[11px] font-semibold"
-              style={{
-                background: "rgba(245, 158, 11, 0.1)",
-                border: "1px solid rgba(245, 158, 11, 0.35)",
-                color: "var(--warning)",
-              }}
-            >
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>{t(lang, "dlss5.lichiiConflict")}</span>
-            </div>
+          {dlss5LichiiFrameGen && (
+            <p className="px-3 text-[11px]" style={{ color: "var(--text-muted)" }}>
+              {t(lang, "dlss5.lichiiFrameGen")}
+            </p>
           )}
         </div>
       );

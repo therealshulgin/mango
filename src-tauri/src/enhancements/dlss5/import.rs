@@ -711,6 +711,30 @@ pub fn import_from_path(source: &Path) -> Result<Dlss5ImportResult, String> {
     import_from_path_into(source, &dlss5_dir(), &runtimes_dir())
 }
 
+/// Switches an add-on the player brought on or off: the games started after get it, or not.
+pub(crate) fn set_addon_enabled_in(
+    vault: &Path,
+    rt_dir: &Path,
+    id: &str,
+    enabled: bool,
+    gpus: &[String],
+) -> Result<Dlss5Status, String> {
+    let _vault = lock_recover(&VAULT_LOCK);
+    let mut index = settled_index(vault);
+    let addon = index.addons.iter_mut().find(|a| a.id == id).ok_or_else(|| "INVALID_REQUEST".to_string())?;
+    addon.enabled = enabled;
+    write_index(vault, &index)?;
+    Ok(inspect_status_held(vault, rt_dir, gpus))
+}
+
+pub fn set_addon_enabled(id: &str, enabled: bool) -> Result<Dlss5Status, String> {
+    if cfg!(not(windows)) {
+        return Err("DLSS5_UNSUPPORTED_OS".into());
+    }
+    let gpus = crate::diagnostics::gpu_names();
+    set_addon_enabled_in(&dlss5_dir(), &runtimes_dir(), id, enabled, &gpus)
+}
+
 /// Removes all imported DLSS 5 binaries and shaders from the vault while keeping saved user profiles.
 pub fn clear_vault_in(vault: &Path, rt_dir: &Path) -> Result<Dlss5Status, String> {
     let gpus = crate::diagnostics::gpu_names();

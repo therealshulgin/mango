@@ -6,6 +6,7 @@ import { sounds } from "../lib/sounds";
 import type {
   CustomGraphicsPreset,
   Dlss5Status,
+  EmulatorSettingsConfig,
   GameGraphicsPreview,
   GlobalGraphicsConfig,
   RuntimeOverview,
@@ -16,6 +17,7 @@ import {
   countActiveGraphicsOverrides,
   type GraphicsPreset,
 } from "../lib/graphics";
+import type { Platform } from "../lib/platforms";
 import { LINUX } from "../lib/system";
 import { Dlss5VaultCard, type Dlss5BusyAction } from "./graphics/Dlss5VaultCard";
 import { GameCompatibilityPanel } from "./graphics/GameCompatibilityPanel";
@@ -36,6 +38,14 @@ interface GraphicsViewProps {
   onImportDlss5File?: () => void;
   onImportDlss5Folder?: () => void;
   onClearDlss5?: () => void;
+  /** Files or folders dropped on the DLSS 5 card */
+  onImportDlss5Paths?: (paths: string[]) => void;
+  /** The vault as it is after one of its add-ons was switched */
+  onDlss5Status?: (next: Dlss5Status) => void;
+  /** The emulators' settings and the consoles whose emulation is on: the DLSS 5 card's switches */
+  emulatorSettings?: EmulatorSettingsConfig;
+  emulatedConsoles?: string[];
+  onSaveEmulatorSettings?: (next: EmulatorSettingsConfig, console?: Platform) => Promise<void>;
   onToast: (msg: string) => void;
   libraryVersion: number;
   embedded?: boolean;
@@ -55,6 +65,11 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
   onImportDlss5File,
   onImportDlss5Folder,
   onClearDlss5,
+  onImportDlss5Paths,
+  onDlss5Status,
+  emulatorSettings,
+  emulatedConsoles,
+  onSaveEmulatorSettings,
   onToast,
   libraryVersion,
   embedded = false,
@@ -503,7 +518,12 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
           busyAction={dlss5BusyAction}
           onImportFile={onImportDlss5File}
           onImportFolder={onImportDlss5Folder}
+          onImportPaths={onImportDlss5Paths}
           onClear={onClearDlss5}
+          onStatus={onDlss5Status}
+          emulatorSettings={emulatorSettings}
+          emulatedConsoles={emulatedConsoles}
+          onSaveEmulatorSettings={onSaveEmulatorSettings}
           onToast={onToast}
         />
       )}

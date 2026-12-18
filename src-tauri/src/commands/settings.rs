@@ -110,6 +110,14 @@ pub async fn inspect_dlss5() -> Result<Dlss5Status, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Switches an add-on of the DLSS 5 vault on or off, for the games started after.
+#[tauri::command]
+pub async fn set_dlss5_addon(id: String, enabled: bool) -> Result<Dlss5Status, String> {
+    tokio::task::spawn_blocking(move || enhancements::dlss5::set_addon_enabled(&id, enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn import_dlss5_path(path: String) -> Result<Dlss5ImportResult, String> {
     if crate::emulation::switch_ini::is_unc_path(Path::new(&path)) {

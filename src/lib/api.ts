@@ -295,6 +295,8 @@ export const api = {
   importDlss5Path: (path: string) =>
     invoke<Dlss5ImportResult>("import_dlss5_path", { path }),
   clearDlss5Vault: () => invoke<Dlss5Status>("clear_dlss5_vault"),
+  setDlss5Addon: (id: string, enabled: boolean) =>
+    invoke<Dlss5Status>("set_dlss5_addon", { id, enabled }),
 
   getSystemDiagnostics: () =>
     invoke<SystemDiagnostics>("get_system_diagnostics"),

@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
-  FolderInput,
   FolderOpen,
   Loader2,
   Sparkles,
@@ -12,9 +12,20 @@ import {
 } from "lucide-react";
 import { api } from "../../lib/api";
 import { isDeliberateConfirm } from "../../lib/confirm";
+import { topDialog } from "../../lib/dialog";
+import {
+  addonKind,
+  addonNote,
+  DLSS5_EMULATORS,
+  dlss5Lines,
+  dlss5On,
+  dlss5StateLine,
+  withDlss5,
+} from "../../lib/dlss5";
 import { formatBackendError, t, type Lang } from "../../lib/i18n";
+import type { Platform } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
-import type { Dlss5Status } from "../../types/mango";
+import type { Dlss5Status, EmulatorSettingsConfig } from "../../types/mango";
 
 export type Dlss5BusyAction = "file" | "folder" | "clear" | null;
 
@@ -22,33 +33,90 @@ interface Dlss5VaultCardProps {
   lang: Lang;
   status: Dlss5Status;
   busyAction: Dlss5BusyAction;
+  /** The emulators' settings, and the consoles whose emulation is on: a switch for each emulator they need */
+  emulatorSettings?: EmulatorSettingsConfig;
+  emulatedConsoles?: string[];
+  onSaveEmulatorSettings?: (next: EmulatorSettingsConfig, console?: Platform) => Promise<void>;
+  /** The vault as it is after an add-on was switched */
+  onStatus?: (next: Dlss5Status) => void;
   onImportFile: () => void;
   onImportFolder: () => void;
+  /** Files or folders dropped on the card */
+  onImportPaths?: (paths: string[]) => void;
   onClear: () => void;
   onToast: (msg: string) => void;
 }
 
-const OFFICIAL_LINKS = [
-  { label: "ReShade Add-on", url: "https://reshade.me/#download" },
-  { label: "DLSS5-Feeder (GitHub)", url: "https://github.com/jlrouzies-fr/DLSS5-Feeder/releases" },
-  { label: "LumeniteFX (GitHub)", url: "https://github.com/umar-afzaal/LumeniteFX" },
-] as const;
+const RESHADE_LINK = "https://reshade.me/#download";
 
-/** Compact DLSS 5 vault card for Windows Vulkan emulators (Settings → Graphics). */
+/** A switch as the emulators' pages draw it. */
+const Switch: React.FC<{
+  label: string;
+  sub?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onToggle: () => void;
+}> = ({ label, sub, checked, disabled, onToggle }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    disabled={disabled}
+    onClick={onToggle}
+    className="w-full flex items-center justify-between gap-3 py-2 px-3 rounded-2xl cursor-pointer transition-colors hover:bg-[var(--hover-bg)] text-left disabled:opacity-50"
+    style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)" }}
+  >
+    <span className="min-w-0">
+      <span className="block text-xs font-semibold">{label}</span>
+      {sub && (
+        <span className="block text-[10px] leading-snug mt-0.5" style={{ color: "var(--text-muted)" }}>
+          {sub}
+        </span>
+      )}
+    </span>
+    <span
+      className="w-9 h-5 rounded-full p-0.5 flex items-center shrink-0 transition-colors"
+      style={{ background: checked ? "var(--accent-solid)" : "var(--border-strong)" }}
+    >
+      <span
+        className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
+          checked ? "translate-x-4" : "translate-x-0"
+        }`}
+      />
+    </span>
+  </button>
+);
+
+/** DLSS 5 in the settings (Graphics): what the vault holds, the emulators it runs in, the add-ons brought. */
 export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
   lang,
   status,
   busyAction,
+  emulatorSettings,
+  emulatedConsoles,
+  onSaveEmulatorSettings,
+  onStatus,
   onImportFile,
   onImportFolder,
+  onImportPaths,
   onClear,
   onToast,
 }) => {
   const [guideOpen, setGuideOpen] = useState(false);
+  const [addonsOpen, setAddonsOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const armedAtRef = useRef(0);
   const timerRef = useRef<number | null>(null);
+  const rootRef = useRef<HTMLElement | null>(null);
   const busy = busyAction !== null;
+  const busyRef = useRef(busy);
+  const importRef = useRef(onImportPaths);
+  useEffect(() => {
+    busyRef.current = busy;
+    importRef.current = onImportPaths;
+  });
 
   useEffect(() => {
     return () => {
@@ -56,105 +124,83 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
     };
   }, []);
 
-  // On an RTX 20, 30 or 40, NVIDIA's own neural rendering DLL does nothing: a community one is needed
-  const dlssnrFits = status.dlssnr_fits ?? true;
-  const ngxReady = status.ngx_dlss.present && status.ngx_dlssnr.present && dlssnrFits;
-  const ngxCount = Number(status.ngx_dlss.present) + Number(status.ngx_dlssnr.present);
-  // What a game needs: a feeder only beside a Deep Fried Chicken from before 7.0, shaders never
-  const feederNeeded = status.feeder_needed ?? true;
-  const totalCount = 3 + Number(feederNeeded);
-  const missing = status.missing_components;
-  const doneCount =
-    Number(status.reshade.present && !missing.includes("reshade_old")) +
-    Number(status.dfc.present) +
-    Number(feederNeeded && status.feeder.present) +
-    Number(ngxReady);
-  const blocker = missing.includes("gpu")
-    ? t(lang, "dlss5.needsRtx")
-    : missing.includes("ngx_dlssnr_modified")
-      ? t(lang, "dlss5.needsModified")
-      : missing.includes("reshade_old")
-        ? t(lang, "dlss5.reshadeOld")
-        : null;
+  // Files dropped on the window while the card is shown are imported, as the mods tab takes its own
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    const canTake = () =>
+      !disposed &&
+      !busyRef.current &&
+      importRef.current !== undefined &&
+      Boolean(rootRef.current && topDialog()?.contains(rootRef.current));
+    try {
+      getCurrentWebview()
+        .onDragDropEvent((event) => {
+          const payload = event.payload;
+          if (payload.type === "enter" || payload.type === "over") {
+            if (canTake()) setDragging(true);
+          } else if (payload.type === "leave") {
+            setDragging(false);
+          } else if (payload.type === "drop") {
+            setDragging(false);
+            const paths = payload.paths ?? [];
+            if (canTake() && paths.length > 0) importRef.current?.(paths);
+          }
+        })
+        .then((fn) => {
+          if (disposed) fn();
+          else unlisten = fn;
+        })
+        .catch(() => {});
+    } catch {
+      // Outside Mango's window: nothing is dropped
+    }
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const lines = dlss5Lines(lang, status);
+  const consoles = emulatedConsoles ?? [];
+  const emulators = emulatorSettings
+    ? DLSS5_EMULATORS.filter((e) => e.consoles.some((c) => consoles.includes(c)))
+    : [];
+  const addons = status.addons ?? [];
   const hasVaultFiles =
     typeof status.has_vault_files === "boolean"
       ? status.has_vault_files
-      : status.reshade.present ||
-        status.dfc.file_count > 0 ||
-        status.feeder.present ||
-        status.shaders.file_count > 0 ||
-        status.ngx_dlssnr.present ||
-        status.ngx_dlssd.present;
+      : status.reshade.present || status.dfc.file_count > 0 || status.ngx_dlssnr.present;
 
-  const ngxAllNvidiaSigned =
-    ngxReady &&
-    status.ngx_dlss.nvidia_signed === true &&
-    status.ngx_dlssnr.nvidia_signed === true;
-  const ngxHasCommunityPatch =
-    ngxReady &&
-    (status.ngx_dlss.nvidia_signed === false || status.ngx_dlssnr.nvidia_signed === false);
+  const handleEmulator = async (key: (typeof DLSS5_EMULATORS)[number]) => {
+    if (!emulatorSettings || !onSaveEmulatorSettings) return;
+    const platform = key.consoles.find((c) => consoles.includes(c)) ?? key.consoles[0];
+    const on = dlss5On(emulatorSettings, key.key, platform);
+    sounds.tick();
+    const { next, toVulkan } = withDlss5(emulatorSettings, key.key, !on);
+    setSwitching(key.key);
+    try {
+      await onSaveEmulatorSettings(next, platform);
+      if (toVulkan) onToast(t(lang, "dlss5.toVulkan", { name: key.name }));
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setSwitching(null);
+    }
+  };
 
-  const ngxDetail = (() => {
-    if (status.ngx_dlssnr.present && !dlssnrFits) return t(lang, "dlss5.rtx50Only");
-    if (!ngxReady) return `${ngxCount}/2`;
-    if (ngxHasCommunityPatch) return t(lang, "dlss5.communityPatch");
-    if (ngxAllNvidiaSigned) return t(lang, "dlss5.nvidiaSigned");
-    return t(lang, "gfx.rtPresent");
-  })();
-
-  const ngxMissingTip = (() => {
-    const missing: string[] = [];
-    if (!status.ngx_dlss.present) missing.push("nvngx_dlss.dll");
-    if (!status.ngx_dlssnr.present) missing.push("nvngx_dlssnr.dll");
-    return missing.length > 0 ? missing.join(", ") : "nvngx_dlss.dll, nvngx_dlssnr.dll";
-  })();
-
-  const pills = [
-    {
-      key: "reshade",
-      label: t(lang, "dlss5.compReshade"),
-      present: status.reshade.present,
-      detail: status.reshade.present
-        ? status.reshade.version || t(lang, "gfx.rtPresent")
-        : t(lang, "gfx.rtMissing"),
-      title: "ReShade64.dll (Add-on)",
-    },
-    {
-      key: "dfc",
-      label: t(lang, "dlss5.compDfc"),
-      present: status.dfc.present,
-      detail: status.dfc.present ? status.dfc.version || t(lang, "gfx.rtPresent") : t(lang, "gfx.rtMissing"),
-      title: "deep-fried-chicken.addon64, deep-fried-chicken.cfg, deep-fried-chicken-nvngx.dll",
-    },
-    {
-      key: "feeder",
-      shown: feederNeeded || status.feeder.present,
-      label: t(lang, "dlss5.compFeeder"),
-      present: status.feeder.present,
-      detail: status.feeder.present
-        ? status.feeder.version || t(lang, "gfx.rtPresent")
-        : t(lang, "gfx.rtMissing"),
-      title: "dlss5-feed.addon64",
-    },
-    {
-      key: "shaders",
-      shown: status.shaders.present,
-      label: t(lang, "dlss5.compShaders"),
-      present: status.shaders.present,
-      detail: status.shaders.present
-        ? `${status.shaders.file_count}`
-        : t(lang, "gfx.rtMissing"),
-      title: "reshade-shaders/Shaders (LumeniteFX)",
-    },
-    {
-      key: "ngx",
-      label: t(lang, "dlss5.compNgx"),
-      present: ngxReady,
-      detail: ngxDetail,
-      communityPatch: ngxHasCommunityPatch,
-      title: ngxMissingTip,
-    },
-  ];
+  const handleAddon = async (id: string, enabled: boolean) => {
+    sounds.tick();
+    setSwitching(`addon:${id}`);
+    try {
+      const next = await api.setDlss5Addon(id, enabled);
+      onStatus?.(next);
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setSwitching(null);
+    }
+  };
 
   const handleClearClick = () => {
     if (!confirmClear) {
@@ -179,97 +225,42 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
 
   return (
     <section
+      ref={rootRef}
       data-dlss5-vault="true"
-      className="rounded-3xl p-5 space-y-3.5"
+      className="rounded-3xl p-5 space-y-4"
       style={{
         background: "var(--bg-surface)",
-        border: status.ready
-          ? "1px solid rgba(34, 197, 94, 0.3)"
-          : "1px solid var(--border-subtle)",
+        border: dragging
+          ? "1px dashed var(--accent-solid)"
+          : status.ready
+            ? "1px solid rgba(34, 197, 94, 0.3)"
+            : "1px solid var(--border-subtle)",
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-2 min-w-[260px] flex-1">
-          <div className="flex items-center gap-2.5">
-            <div
-              className="w-8 h-8 rounded-2xl flex items-center justify-center shrink-0"
-              style={{
-                background: status.ready
-                  ? "rgba(34, 197, 94, 0.16)"
-                  : "rgba(168, 85, 247, 0.16)",
-                color: status.ready ? "var(--success)" : "var(--violet)",
-              }}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className="w-8 h-8 rounded-2xl flex items-center justify-center shrink-0"
+            style={{
+              background: status.ready ? "rgba(34, 197, 94, 0.16)" : "rgba(168, 85, 247, 0.16)",
+              color: status.ready ? "var(--success)" : "var(--violet)",
+            }}
+          >
+            <Sparkles className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-sm font-extrabold">{t(lang, "dlss5.title")}</h2>
+            <p
+              data-dlss5-state="true"
+              className="text-[11px] font-semibold mt-0.5"
+              style={{ color: status.ready ? "var(--success)" : "var(--warning)" }}
             >
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-extrabold">{t(lang, "dlss5.title")}</h2>
-                <span
-                  className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider"
-                  style={
-                    status.ready
-                      ? {
-                          background: "rgba(34, 197, 94, 0.14)",
-                          color: "var(--success)",
-                          border: "1px solid rgba(34, 197, 94, 0.3)",
-                        }
-                      : {
-                          background: "var(--bg-canvas)",
-                          color: "var(--text-secondary)",
-                          border: "1px solid var(--border-subtle)",
-                        }
-                  }
-                >
-                  {status.ready
-                    ? t(lang, "dlss5.ready")
-                    : t(lang, "dlss5.progress", { done: doneCount, total: totalCount })}
-                </span>
-              </div>
-              <p className="text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>
-                {t(lang, "dlss5.desc")}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
-            {pills.filter((item) => item.shown !== false).map((item) => (
-              <span
-                key={item.key}
-                title={item.title}
-                className="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold"
-                style={
-                  item.present
-                    ? item.communityPatch
-                      ? {
-                          background: "rgba(59, 130, 246, 0.14)",
-                          color: "var(--info)",
-                          border: "1px solid rgba(59, 130, 246, 0.3)",
-                        }
-                      : {
-                          background: "rgba(34, 197, 94, 0.14)",
-                          color: "var(--success)",
-                          border: "1px solid rgba(34, 197, 94, 0.3)",
-                        }
-                    : {
-                        background: "var(--bg-canvas)",
-                        color: "var(--text-muted)",
-                        border: "1px solid var(--border-subtle)",
-                      }
-                }
-              >
-                {item.label}: {item.detail}
-              </span>
-            ))}
-          </div>
-          {blocker && (
-            <p className="text-[11px] font-semibold" style={{ color: "var(--warning)" }}>
-              {blocker}
+              {dragging ? t(lang, "dlss5.dropHere") : dlss5StateLine(lang, status)}
             </p>
-          )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onImportFile}
@@ -281,67 +272,151 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
               color: "var(--text-primary)",
             }}
           >
-            {busyAction === "file" ? (
+            {busyAction === "file" || busyAction === "folder" ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--warning)]" />
             ) : (
               <Upload className="w-3.5 h-3.5 text-[var(--warning)]" />
             )}
-            <span>{t(lang, "dlss5.importFile")}</span>
+            <span>{t(lang, "dlss5.import")}</span>
           </button>
-
           <button
             type="button"
             onClick={onImportFolder}
             disabled={busy}
-            className="px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:brightness-110 disabled:opacity-40"
-            style={{
-              background: "var(--bg-canvas)",
-              border: "1px solid var(--border-strong)",
-              color: "var(--text-primary)",
-            }}
+            className="text-[11px] font-bold cursor-pointer hover:underline disabled:opacity-40"
+            style={{ color: "var(--text-secondary)" }}
           >
-            {busyAction === "folder" ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-text)]" />
-            ) : (
-              <FolderInput className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-            )}
-            <span>{t(lang, "dlss5.importFolder")}</span>
+            {t(lang, "dlss5.orFolder")}
           </button>
         </div>
       </div>
 
-      {/* Subtle footer strip: collapsible guide links + vault folder / clear actions */}
+      <p className="text-[11px] -mt-2" style={{ color: "var(--text-muted)" }}>
+        {t(lang, "dlss5.desc")}
+      </p>
+
+      <div className="rounded-2xl overflow-hidden" style={{ border: "1px solid var(--border-subtle)" }}>
+        {lines.map((line, i) => (
+          <div
+            key={line.key}
+            data-dlss5-line={line.key}
+            className="px-3 py-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5"
+            style={{
+              background: "var(--bg-canvas)",
+              borderTop: i > 0 ? "1px solid var(--border-subtle)" : undefined,
+            }}
+          >
+            <span className="text-xs font-semibold flex items-center gap-2">
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ background: line.ok ? "var(--success)" : "var(--warning)" }}
+              />
+              {line.label}
+            </span>
+            <span
+              className="text-[11px] font-mono font-semibold text-right"
+              style={{ color: line.ok ? "var(--text-secondary)" : "var(--warning)" }}
+            >
+              {line.value}
+            </span>
+            {line.note && (
+              <span className="w-full text-[10px] pl-3.5" style={{ color: "var(--text-muted)" }}>
+                {line.note}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {emulators.length > 0 && emulatorSettings && (
+        <div className="space-y-1.5">
+          <h3 className="text-[11px] font-extrabold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+            {t(lang, "dlss5.emulators")}
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {emulators.map((emulator) => {
+              const platform = emulator.consoles.find((c) => consoles.includes(c)) ?? emulator.consoles[0];
+              const on = dlss5On(emulatorSettings, emulator.key, platform);
+              return (
+                <Switch
+                  key={emulator.key}
+                  label={emulator.name}
+                  sub={on && emulator.key === "lichii" ? t(lang, "dlss5.lichiiFrameGen") : undefined}
+                  checked={on}
+                  disabled={switching !== null || !onSaveEmulatorSettings}
+                  onToggle={() => void handleEmulator(emulator)}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {addons.length > 0 && (
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            aria-expanded={addonsOpen}
+            onClick={() => {
+              sounds.tick();
+              setAddonsOpen((prev) => !prev);
+            }}
+            className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider cursor-pointer hover:underline"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {addonsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <span>{t(lang, "dlss5.addons", { count: addons.length })}</span>
+          </button>
+          {addonsOpen && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {addons.map((addon) => {
+                const note = addonNote(lang, status, addon);
+                return (
+                  <Switch
+                    key={addon.id}
+                    label={addon.id}
+                    sub={note ? `${addonKind(lang, addon)} - ${note}` : addonKind(lang, addon)}
+                    checked={addon.enabled}
+                    disabled={switching !== null || busy}
+                    onToggle={() => void handleAddon(addon.id, !addon.enabled)}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       <div
         className="pt-2.5 flex flex-wrap items-center justify-between gap-2"
         style={{ borderTop: "1px solid var(--border-subtle)" }}
       >
-        <button
-          type="button"
-          aria-expanded={guideOpen}
-          aria-controls="dlss5-guide-panel"
-          onClick={() => {
-            sounds.tick();
-            setGuideOpen((prev) => !prev);
-          }}
-          className="inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer hover:underline"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          {guideOpen ? (
-            <ChevronUp className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" />
-          )}
-          <span>{t(lang, "dlss5.guideToggle")}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+            {t(lang, "dlss5.inGame")}
+          </span>
+          <button
+            type="button"
+            aria-expanded={guideOpen}
+            aria-controls="dlss5-guide-panel"
+            onClick={() => {
+              sounds.tick();
+              setGuideOpen((prev) => !prev);
+            }}
+            className="inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer hover:underline"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {guideOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <span>{t(lang, "dlss5.guideToggle")}</span>
+          </button>
+        </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
               sounds.tick();
-              api
-                .openFolder(status.vault_dir)
-                .catch((e) => onToast(formatBackendError(lang, e)));
+              api.openFolder(status.vault_dir).catch((e) => onToast(formatBackendError(lang, e)));
             }}
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold cursor-pointer hover:brightness-110"
             style={{
@@ -374,16 +449,8 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
                     }
               }
             >
-              {busyAction === "clear" ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Trash2 className="w-3 h-3" />
-              )}
-              <span>
-                {confirmClear
-                  ? t(lang, "dlss5.clearConfirm")
-                  : t(lang, "dlss5.clearVault")}
-              </span>
+              {busyAction === "clear" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+              <span>{confirmClear ? t(lang, "dlss5.clearConfirm") : t(lang, "dlss5.clearVault")}</span>
             </button>
           )}
         </div>
@@ -400,29 +467,22 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
           }}
         >
           <p>{t(lang, "dlss5.guideBody")}</p>
-          <div className="flex flex-wrap gap-2 pt-0.5">
-            {OFFICIAL_LINKS.map((link) => (
-              <button
-                key={link.url}
-                type="button"
-                onClick={() => {
-                  sounds.tick();
-                  api
-                    .openExternalUrl(link.url)
-                    .catch((e) => onToast(formatBackendError(lang, e)));
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer hover:brightness-110"
-                style={{
-                  background: "var(--bg-surface)",
-                  border: "1px solid var(--border-subtle)",
-                  color: "var(--info)",
-                }}
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>{link.label}</span>
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              sounds.tick();
+              api.openExternalUrl(RESHADE_LINK).catch((e) => onToast(formatBackendError(lang, e)));
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer hover:brightness-110"
+            style={{
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border-subtle)",
+              color: "var(--info)",
+            }}
+          >
+            <ExternalLink className="w-3 h-3" />
+            <span>ReShade Add-on</span>
+          </button>
         </div>
       )}
     </section>

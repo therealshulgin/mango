@@ -274,29 +274,19 @@ export function isVulkanBackendForPlatform(
 }
 
 /**
- * Mirrors Rust `lichii::resolve_upscaler_flags` + `resolve_frame_gen` to detect whether Lichii's
- * native NVIDIA NGX pipeline (DLSS SR / Game DLSS / DLSS-G) is active alongside community DLSS 5.
+ * Whether Lichii makes up frames with these settings, as Rust `lichii::resolve_frame_gen` reads them: what a game
+ * DLSS 5 runs in turns off for its length.
  */
-export function hasLichiiDlss5Conflict(
+export function lichiiFrameGenOn(
   values: Record<string, unknown>,
   globalGraphics?: GlobalGraphicsConfig | null,
   useGlobalGraphics = true
 ): boolean {
-  const upscaler = String(values.upscaler ?? "global");
-  const globalUpscaler = useGlobalGraphics ? (globalGraphics?.upscaler ?? "game") : "game";
-  const nativeDlssOn =
-    upscaler === "nvidia_dlss" ||
-    upscaler === "game_dlss" ||
-    (upscaler === "global" && globalUpscaler === "dlss");
-
   const frameGen = String(values.frame_gen ?? "global");
-  const frameGenType = String(values.frame_gen_type ?? "flyhigh");
   const globalFg = useGlobalGraphics ? (globalGraphics?.frame_gen ?? "game") : "game";
-  const fgOn =
+  return (
     frameGen === "on" ||
     (frameGen === "global" &&
-      (globalFg === "auto" || globalFg === "2x" || globalFg === "3x" || globalFg === "4x"));
-  const nativeDlssGOn = fgOn && frameGenType === "dlss_g";
-
-  return nativeDlssOn || nativeDlssGOn;
+      (globalFg === "auto" || globalFg === "2x" || globalFg === "3x" || globalFg === "4x"))
+  );
 }
