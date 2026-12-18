@@ -9,7 +9,9 @@
 //! each project reads (`Setup`).
 //!
 //! GameCube recomps read their game from its disc, left where it is: Mango finds it by its code and
-//! tells the project where it is (`disc`). Wii U ones build the game, then Mango starts it (`wiiu`).
+//! tells the project where it is (`disc`). Wii U ones build the game, then Mango starts it (`wiiu`), as
+//! FaceShip, the Wii's Super Mario Galaxy 2 (`faceship`). Mango gives a manifest to the projects whose
+//! releases have none (`manifests`).
 
 use crate::ini_editor::{read_ini_map, write_ini_updates};
 use crate::models::{CatalogItem, DiscWanted, GameEntry, MangoConfig, RomWanted};
@@ -23,7 +25,9 @@ use tauri::AppHandle;
 
 mod disc;
 mod dkr;
+mod faceship;
 mod first;
+mod manifests;
 mod pads;
 mod rom;
 mod saves;
@@ -37,7 +41,7 @@ use self::rom::{name_rom_in_cfg, place_rom};
 #[cfg(test)]
 pub(crate) use self::rom::crc32;
 pub use self::saves::{is_place as is_saves_place, known as known_saves};
-pub use self::wiiu::lay_manifest;
+pub use self::manifests::lay_manifest;
 
 /// What Mango knows of how a project is set up beyond its ROM, named by its catalog entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +68,9 @@ pub enum Setup {
     Nsmbu,
     /// DKR-R: past its screen with `--rom` and the ROM it played last, which it notes in `last-rom.txt`.
     DkrR,
+    /// FaceShip, the Wii's Super Mario Galaxy 2: its release is its setup program alone, which builds the
+    /// game; Mango gives it a manifest and starts the game it built.
+    FaceShip,
 }
 
 impl Setup {
@@ -80,6 +87,7 @@ impl Setup {
             "wind-waker-hd" => Self::WindWakerHd,
             "nsmbu" => Self::Nsmbu,
             "dkr-r" => Self::DkrR,
+            "faceship" => Self::FaceShip,
             _ => return None,
         })
     }
@@ -266,7 +274,7 @@ mod tests {
 
     #[test]
     fn setups_and_programs_are_mangos_own() {
-        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r"] {
+        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r", "faceship"] {
             assert!(Setup::named(name).is_some(), "{name}");
         }
         assert!(Setup::named("SNESRECOMP").is_none());

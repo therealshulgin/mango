@@ -642,16 +642,18 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                 .get("note")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
-            let args: Vec<String> = opt
-                .get("args")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|v| v.as_str())
-                        .map(|s| expand_template(s, dir, &data_dir))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let listed = |key: &str| -> Vec<String> {
+                opt.get(key)
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str())
+                            .map(|s| expand_template(s, dir, &data_dir))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let (args, off_args) = (listed("args"), listed("off"));
             let default_checked = opt
                 .get("default")
                 .and_then(|v| v.as_bool())
@@ -665,6 +667,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                 label,
                 note,
                 args,
+                off_args,
                 default_checked,
                 gpu,
             });

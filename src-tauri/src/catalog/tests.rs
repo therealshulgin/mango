@@ -304,6 +304,12 @@ fn builtin_catalog_is_valid() {
     let first = |item: &CatalogItem| ["Switch", "Switch 2", "N64", "SNES"].contains(&item.platform.as_str());
     assert!(raw.items.iter().all(first), "a later console in items");
     assert!(!raw.more_items.iter().any(first), "a first console in more_items");
+    // Mango 0.8.1 reads `items` and `more_items`: what it could not set up is kept from it
+    let set_up_by_081 = ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r"];
+    let later_setup = |item: &CatalogItem| item.setup.as_deref().is_some_and(|setup| !set_up_by_081.contains(&setup));
+    assert!(!raw.items.iter().chain(&raw.more_items).any(later_setup), "a later setup where Mango 0.8.1 reads");
+    assert!(raw.newer_items.iter().all(later_setup), "a project Mango 0.8.1 could set up in newer_items");
+    assert!(raw.newer_items.iter().any(|item| item.id == "faceship"));
     // To the second, and not ahead of time: the most recent list wins over the others
     let updated_at = raw.updated_at.clone().expect("updated_at in catalog.json");
     let items = builtin_catalog();
@@ -586,7 +592,8 @@ fn one_unreadable_remote_item_is_skipped_not_the_whole_catalog() {
     // NET-06: an adapter added by a later Mango, or a missing field, emptied the catalog
     let mut served: serde_json::Value = serde_json::from_str(BUILTIN_CATALOG_JSON).unwrap();
     let count = builtin().0.len();
-    let more = served["more_items"].as_array().map_or(0, Vec::len);
+    let apart = |list: &str| served[list].as_array().map_or(0, Vec::len);
+    let more = apart("more_items") + apart("newer_items");
     let list = served["items"].as_array_mut().unwrap();
     list.push(serde_json::json!({ "id": "future-project", "name": "Future",
         "project_name": "Future", "platform": "N64", "repo": "someone/future",
@@ -645,6 +652,7 @@ fn a_cached_catalog_is_only_served_for_its_own_address() {
             source_url: source_url.map(String::from),
             items: vec![item.clone()],
             more_items: Vec::new(),
+            newer_items: Vec::new(),
         };
         fs::write(&cache, serde_json::to_string(&cached).unwrap()).unwrap();
     };

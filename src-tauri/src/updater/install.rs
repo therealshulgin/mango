@@ -304,9 +304,11 @@ pub(super) async fn unpack_release(
     let _ = fs::write(target_dir.join(INSTALL_MARKER), repo);
 
     if is_lone_program(&release.asset_name) {
-        // A lone program, the only file of the staging folder
+        // A lone program, the only file of the staging folder: a setup program, FaceShip's, gets Mango's
+        // manifest too
         fs::copy(&release.archive_path, target_dir.join(&release.asset_name))
             .map_err(|e| e.to_string())?;
+        crate::recomp_setup::lay_manifest(repo, target_dir);
         return Ok(release.staging_root.clone());
     }
     emit_progress(app, op_id, title, "extract", 0.78, ProgressText::key("progress.extractInstall"), None, false);

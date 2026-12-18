@@ -840,6 +840,9 @@ fn a_prepare_program_s_machine_lines_are_read_not_shown() {
     assert_eq!(parse_prepare_line("@@stage"), PrepareLine::Machine);
     // Wind Waker HD's setup, written for a terminal
     assert_eq!(parse_prepare_line("[3/7] Getting the compiler"), PrepareLine::Step(3, 7, "Getting the compiler".into()));
+    // FaceShip's setup
+    assert_eq!(parse_prepare_line("==> [3/5] The programs' icons"), PrepareLine::Step(3, 5, "The programs' icons".into()));
+    assert_eq!(parse_prepare_line("== Building"), PrepareLine::Text("== Building".into()));
     assert_eq!(parse_prepare_line("download 40% 76.3 MB of 190.7 MB"), PrepareLine::Percent(0.4));
     for text in ["[8/7] Too far", "[info] Compiling", "[120/3400] Building game.c", "[2/7]", "100%% sure", "done at 140%"] {
         assert_eq!(parse_prepare_line(text), PrepareLine::Text(text.into()), "{text}");
@@ -857,16 +860,18 @@ fn a_prepare_program_s_machine_lines_are_read_not_shown() {
 #[test]
 fn a_build_tells_the_time_it_has_left() {
     // The builder's own word first, while it holds
-    assert_eq!(seconds_left(Some(300), Some(1800), 600, 0.5), Some(300));
-    assert_eq!(seconds_left(Some(0), Some(1800), 600, 0.5), Some(1200));
+    assert_eq!(seconds_left(Some(300), Some(1800), 600, 0.5, false), Some(300));
+    assert_eq!(seconds_left(Some(0), Some(1800), 600, 0.5, false), Some(1200));
     // Else what is left of the time it took last time
-    assert_eq!(seconds_left(None, Some(1800), 600, 0.1), Some(1200));
+    assert_eq!(seconds_left(None, Some(1800), 600, 0.1, false), Some(1200));
     // Longer than last time, or never built: its pace, once there is enough of it to go by
-    assert_eq!(seconds_left(None, Some(500), 600, 0.5), Some(600));
-    assert_eq!(seconds_left(None, None, 120, 0.25), Some(360));
-    assert_eq!(seconds_left(None, None, 30, 0.5), None);
-    assert_eq!(seconds_left(None, None, 600, 0.01), None);
-    assert_eq!(seconds_left(None, None, 600, 1.0), None);
+    assert_eq!(seconds_left(None, Some(500), 600, 0.5, true), Some(600));
+    assert_eq!(seconds_left(None, None, 120, 0.25, true), Some(360));
+    assert_eq!(seconds_left(None, None, 30, 0.5, true), None);
+    assert_eq!(seconds_left(None, None, 600, 0.01, true), None);
+    assert_eq!(seconds_left(None, None, 600, 1.0, true), None);
+    // A builder that only counts its steps, or has said nothing of its way for a while: no pace
+    assert_eq!(seconds_left(None, None, 120, 0.25, false), None);
 }
 
 #[test]

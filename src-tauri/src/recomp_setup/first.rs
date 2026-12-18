@@ -27,6 +27,10 @@ fn first_settings(setup: Setup, install: &Path, data: &Path, full_screen: bool) 
             data.join("ttyd").join("bindings").join("printed_letters.ini"),
             "057e_2009=1\n057e_2069=1\n057e_2008=1\n057e_2017=1\n",
         ),
+        // FaceShip covers its screen by itself (borderless): told only of a window
+        Setup::FaceShip if !full_screen => {
+            (data.join("sb4-recomp").join("settings.toml"), "[display]\nwindow_mode = \"windowed\"\n")
+        }
         _ => return None,
     })
 }
@@ -59,6 +63,9 @@ mod tests {
         assert_eq!(first(Setup::MeleePc, false).unwrap().1, "check_updates 0\n");
         assert!(first(Setup::PaperCut, true).unwrap().0.ends_with(Path::new("ttyd/bindings/printed_letters.ini")));
         assert!(first(Setup::Sdl2, true).is_none());
+        assert!(first(Setup::FaceShip, true).is_none(), "full screen is what it opens by itself");
+        let (file, text) = first(Setup::FaceShip, false).unwrap();
+        assert!(file.ends_with(Path::new("sb4-recomp/settings.toml")) && text.contains("window_mode = \"windowed\""));
     }
 
     #[test]

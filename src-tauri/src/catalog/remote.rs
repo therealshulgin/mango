@@ -73,6 +73,7 @@ pub(super) fn keep_copy(path: &Path, url: &str, catalog: &Published) {
         source_url: Some(url.to_string()),
         items: catalog.items.clone(),
         more_items: Vec::new(),
+        newer_items: Vec::new(),
     };
     let written = serde_json::to_string_pretty(&copy)
         .map_err(|e| e.to_string())

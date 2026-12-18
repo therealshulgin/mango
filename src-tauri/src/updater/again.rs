@@ -138,7 +138,7 @@ mod tests {
     }
 
     fn option(id: &str, default_checked: bool) -> PrepareOptionSpec {
-        PrepareOptionSpec { id: id.into(), label: id.into(), note: None, args: Vec::new(), default_checked, gpu: None }
+        PrepareOptionSpec { id: id.into(), label: id.into(), note: None, args: Vec::new(), off_args: Vec::new(), default_checked, gpu: None }
     }
 
     /// A game to prepare, with these inputs and options, in a folder of its own.

@@ -75,11 +75,15 @@ struct RemoteCatalogEnvelope<T = CatalogItem> {
     /// a project it could not handle.
     #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
     more_items: Vec<T>,
+    /// The projects Mango 0.8.1 could not set up (FaceShip, whose release is its setup program alone):
+    /// it reads `items` and `more_items` alone, and never shows them.
+    #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
+    newer_items: Vec<T>,
 }
 
 impl<T> RemoteCatalogEnvelope<T> {
     fn all(self) -> Vec<T> {
-        self.items.into_iter().chain(self.more_items).collect()
+        self.items.into_iter().chain(self.more_items).chain(self.newer_items).collect()
     }
 }
 

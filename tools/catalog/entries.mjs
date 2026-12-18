@@ -7,17 +7,22 @@ const FILE = new URL("../../catalog.json", import.meta.url);
 // Mango 0.7.0 and older read `items` alone, and would show these consoles without knowing them: their
 // projects are kept apart in the file, and one list with the others here.
 const LATER = ["Wii U", "GameCube"];
+// Mango 0.8.1 reads `items` and `more_items`, and could not set up a project whose setup came after it
+// (FaceShip's): those are in a third list, `newer_items`.
+const SET_UP_BY_081 = ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r"];
+const isNewer = (item) => Boolean(item.setup) && !SET_UP_BY_081.includes(item.setup);
 
 export function load() {
-  const { more_items: later = [], ...catalog } = JSON.parse(fs.readFileSync(FILE, "utf8"));
-  return { ...catalog, items: [...catalog.items, ...later] };
+  const { more_items: later = [], newer_items: newer = [], ...catalog } = JSON.parse(fs.readFileSync(FILE, "utf8"));
+  return { ...catalog, items: [...catalog.items, ...later, ...newer] };
 }
 
 /** Mango takes the most recent list between this file once published and the one it was built with. */
 export function save({ items, ...catalog }) {
   const isLater = (item) => LATER.includes(item.platform);
   const updated_at = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  const lists = { items: items.filter((i) => !isLater(i)), more_items: items.filter(isLater) };
+  const older = items.filter((i) => !isNewer(i));
+  const lists = { items: older.filter((i) => !isLater(i)), more_items: older.filter(isLater), newer_items: items.filter(isNewer) };
   fs.writeFileSync(FILE, JSON.stringify({ ...catalog, updated_at, ...lists }, null, 2) + "\n");
 }
 
@@ -31,7 +36,7 @@ export const normalized = (text) =>
     .replace(/[^\p{L}\p{N}]+/gu, "");
 
 const PLATFORMS = {
-  switch: "Switch", switch2: "Switch 2", n64: "N64", snes: "SNES", wiiu: "Wii U", gamecube: "GameCube", gc: "GameCube",
+  switch: "Switch", switch2: "Switch 2", n64: "N64", snes: "SNES", wiiu: "Wii U", gamecube: "GameCube", gc: "GameCube", wii: "Wii",
 };
 /** The console of a project in a list, "Switch 2" or "switch2"; undefined for any other. */
 export const platformOf = (project) =>
@@ -45,10 +50,10 @@ export const versionsOf = (item, items) =>
   items.filter((i) => i.platform === item.platform && normalized(i.name) === normalized(item.name));
 
 // The order of the file is the one players see, and the first stable version of a game is the one
-// Mango recommends: the most downloaded first, the Switches, then the N64, the SNES, the Wii U and the
-// GameCube.
+// Mango recommends: the most downloaded first, the Switches, then the N64, the SNES, the Wii U, the
+// GameCube and the Wii.
 
-const RANK = { N64: 1, SNES: 2, "Wii U": 3, GameCube: 4 };
+const RANK = { N64: 1, SNES: 2, "Wii U": 3, GameCube: 4, Wii: 5 };
 const rank = (item) => RANK[item.platform] ?? 0;
 
 /** How many times each project was downloaded, from a list that knows. */

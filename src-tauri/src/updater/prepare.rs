@@ -69,9 +69,11 @@ pub(super) fn parse_prepare_line(line: &str) -> PrepareLine {
     }
 }
 
-/// `[3/7] Compiling the game`, or `code 40% 120 of 300 files`.
+/// `[3/7] Compiling the game`, `==> [3/5] The programs' icons` (FaceShip's setup), or
+/// `code 40% 120 of 300 files`.
 fn counted_line(line: &str) -> Option<PrepareLine> {
-    if let Some((count, title)) = line.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+    let step = line.strip_prefix("==>").map_or(line, str::trim_start);
+    if let Some((count, title)) = step.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
         let (n, total) = count.split_once('/')?;
         let (n, total): (u32, u32) = (n.trim().parse().ok()?, total.trim().parse().ok()?);
         let title = title.trim();
@@ -110,16 +112,22 @@ fn keep_last(lines: &mut Vec<String>, line: String) {
 
 /// Seconds a build has left after `elapsed` seconds, `done` (0..1) of the way: its builder's own word
 /// while it holds, else what is left of the time it took last time, else its pace so far once there
-/// is enough of it to go by. Nothing when nothing tells.
-pub(super) fn seconds_left(said: Option<u64>, took_before: Option<u64>, elapsed: u64, done: f64) -> Option<u64> {
+/// is enough of it to go by. `steady`: the way it has gone moves by small amounts, and lately. A
+/// builder that only counts its steps, of very different lengths (FaceShip's compiles for three minutes
+/// in its second of five), has no pace to go by. Nothing when nothing tells.
+pub(super) fn seconds_left(said: Option<u64>, took_before: Option<u64>, elapsed: u64, done: f64, steady: bool) -> Option<u64> {
     if let Some(said) = said.filter(|seconds| *seconds > 0) {
         return Some(said);
     }
     if let Some(before) = took_before.filter(|before| *before > elapsed) {
         return Some(before - elapsed);
     }
-    (elapsed >= 60 && (0.05..1.0).contains(&done)).then(|| (elapsed as f64 * (1.0 - done) / done).round() as u64)
+    (steady && elapsed >= 60 && (0.05..1.0).contains(&done)).then(|| (elapsed as f64 * (1.0 - done) / done).round() as u64)
 }
+
+/// How long ago the way a build has gone last moved by a small amount, a share of a step or of the
+/// whole, for its pace to be worth going by.
+const STEADY_FOR: Duration = Duration::from_secs(30);
 
 /// What the banner shows of a build: how far, in what words, and the seconds it had left when last
 /// told, with when.
@@ -212,6 +220,8 @@ pub(super) async fn run_prepare_stream(
         let mut counted: Option<(u32, u32)> = None;
         // The seconds it said it had left, and when
         let mut said: Option<(u64, std::time::Instant)> = None;
+        // When the way it has gone last moved by a small amount
+        let mut moved: Option<std::time::Instant> = None;
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out);
             let mut raw = Vec::new();
@@ -230,6 +240,7 @@ pub(super) async fn run_prepare_stream(
                             match parse_prepare_line(&line) {
                                 PrepareLine::Progress(frac, text) => {
                                     shown.0 = start_p + (end_p - start_p) * frac.clamp(0.0, 1.0);
+                                    moved = Some(std::time::Instant::now());
                                     if let Some(text) = text.or_else(|| step.clone()) {
                                         shown.1 = ProgressText::Raw(text);
                                     }
@@ -249,6 +260,7 @@ pub(super) async fn run_prepare_stream(
                                 PrepareLine::Percent(done) if counted.is_some() => {
                                     let (n, total) = counted.unwrap_or((1, 1));
                                     shown.0 = start_p + (end_p - start_p) * (f64::from(n - 1) + done) / f64::from(total);
+                                    moved = Some(std::time::Instant::now());
                                 }
                                 // Of no step: a line like another
                                 PrepareLine::Percent(_) => {
@@ -265,7 +277,8 @@ pub(super) async fn run_prepare_stream(
                             }
                             if timed {
                                 let done = (shown.0 - start_p) / (end_p - start_p).max(f64::EPSILON);
-                                let left = seconds_left(left_now(said), took_before, began.elapsed().as_secs(), done);
+                                let steady = moved.is_some_and(|at| at.elapsed() < STEADY_FOR);
+                                let left = seconds_left(left_now(said), took_before, began.elapsed().as_secs(), done, steady);
                                 shown.2 = left.map(|seconds| (seconds, std::time::Instant::now()));
                             }
                             shown.clone()
@@ -548,12 +561,12 @@ pub(super) async fn run_prepare_wizard_inner(
 
     let mut final_args = substitute_prepare_args(&game.prepare_args, &inputs, &install_dir, &data_dir);
 
-    // Append checked build options (DLSS, FSR 4, etc.) with template expansion
+    // Build options (DLSS, FSR 4, etc.) with template expansion: what a checked one adds, and what an
+    // unchecked one says when the program would take it otherwise
     for opt in &game.prepare_options {
-        if option_ids.iter().any(|id| id == &opt.id) {
-            let expanded_opt = substitute_prepare_args(&opt.args, &inputs, &install_dir, &data_dir);
-            final_args.extend(expanded_opt);
-        }
+        let chosen = option_ids.iter().any(|id| id == &opt.id);
+        let told = if chosen { &opt.args } else { &opt.off_args };
+        final_args.extend(substitute_prepare_args(told, &inputs, &install_dir, &data_dir));
     }
 
     // The manifest's own label when it has one, in its author's words

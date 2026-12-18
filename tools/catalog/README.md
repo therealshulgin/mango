@@ -10,7 +10,9 @@ already knows to another address, nor install it in another folder: those come w
 A list with fewer than half of the projects is refused, as it can only be damaged.
 
 The projects of the Wii U and the GameCube are in a list of their own, `more_items`: Mango 0.7.0 and older
-read `items` alone, and do not know these consoles. The tool puts each project in its list.
+read `items` alone, and do not know these consoles. Those Mango 0.8.1 could not set up, whose `setup` came
+after it (FaceShip), are in a third one, `newer_items`: 0.8.1 reads the first two alone. The tool puts each
+project in its list.
 
 ## The tool
 
@@ -28,7 +30,7 @@ only, and never downloads a release: the list of the files in its archive is eno
 | `node tools/catalog.mjs boxes` | List the boxes libretro has for the consoles Mango emulates, in `src-tauri/src/artwork/n64-boxes.txt`, `snes-boxes.txt`, `gamecube-boxes.txt` and `wiiu-boxes.txt`: Mango finds an emulated game's box there, by its title. The GameCube's also gives each game's name by the code of its discs, as Redump lists them. Ships with the next version. |
 
 `new` takes `--only id,id` and `--skip id,id`, and puts each project at its rank. The list is an array of projects, or an object that
-holds one, each with `id`, `game`, `name`, `repo` and `platform` (Switch, Switch 2, N64, SNES, Wii U or GameCube). `genre`,
+holds one, each with `id`, `game`, `name`, `repo` and `platform` (Switch, Switch 2, N64, SNES, Wii U, GameCube or Wii). `genre`,
 `tags`, `systems`, `downloads` and `first` are used when present.
 
 ## Before adding a project
@@ -57,7 +59,7 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `id` | Unique, and never changed: letters, digits, `-` and `_`. |
 | `name` | The game. Two projects of the same game on the same console share one tile. |
 | `project_name` | The project, as its author writes it. |
-| `platform` | `Switch`, `Switch 2`, `N64`, `SNES`, `Wii U` or `GameCube`. |
+| `platform` | `Switch`, `Switch 2`, `N64`, `SNES`, `Wii U`, `GameCube` or `Wii`. |
 | `repo` | `owner/name` on GitHub, or `forgejo:host/owner/name`. |
 | `website` | The page of the project, https only. |
 | `adapter` | `recomp_manifest`, except for the few projects Mango handles on their own. |
@@ -73,7 +75,7 @@ Only Mango's own catalog recommends: the field is ignored in a catalog added by 
 | `rom` | The one dump of its game a SNES recomp is built from: `name` as No-Intro gives it, `file` the name the project looks for beside its exe, `crc32` without a copier header, and `sha256` when the project checks it. Mango finds it in the player's dump folders and puts it there before the game starts. Without it, the game starts on the project's own screen. |
 | `disc` | The player's disc a GameCube project starts on. Mango finds it in the dump folders, leaves it there, and tells the project where it is: see below. Without it, the game starts on the project's own screen. |
 | `saves` | Where the project keeps its saves, when its folder says nothing of it or is wrong: the first of these folders that is there. `{install}/save`, `{config}/ttyd/EUR/Card A` or `{local}/...`, as in a manifest. It must hold saves only: a backup takes it whole. |
-| `setup` | How Mango sets the project up beyond its ROM, a profile of `src-tauri/src/recomp_setup`: `snesrecomp` (the launcher RetroPortingToolKit's SNES recomps share), `dkc` (Donkey Kong Country 2 and 3), `fzerorecomp`, `sdl2` (a project on SDL 2, which reads a Nintendo controller by its letters), `phasedistorter` (EarthBound). Each gives player 1 the controller plugged in, names the ROM where the project reads it, and skips its launcher, as that project does it. `nookery`, `melee-pc` and `paper-cut` write the first settings of these three, which have no command for them: full screen, or the buttons by their place. `wind-waker-hd` and `nsmbu` start the game these two Wii U projects built, rather than their launcher, which leaves at once; the first one also gives the project a manifest, as its releases have none. `dkr-r` starts DKR-R past its screen with `--rom` and the ROM it played last, whose path it keeps in `last-rom.txt`; without one, its screen asks for it. |
+| `setup` | How Mango sets the project up beyond its ROM, a profile of `src-tauri/src/recomp_setup`: `snesrecomp` (the launcher RetroPortingToolKit's SNES recomps share), `dkc` (Donkey Kong Country 2 and 3), `fzerorecomp`, `sdl2` (a project on SDL 2, which reads a Nintendo controller by its letters), `phasedistorter` (EarthBound). Each gives player 1 the controller plugged in, names the ROM where the project reads it, and skips its launcher, as that project does it. `nookery`, `melee-pc` and `paper-cut` write the first settings of these three, which have no command for them: full screen, or the buttons by their place. `wind-waker-hd` and `nsmbu` start the game these two Wii U projects built, rather than their launcher, which leaves at once; the first one also gives the project a manifest, as its releases have none. `dkr-r` starts DKR-R past its screen with `--rom` and the ROM it played last, whose path it keeps in `last-rom.txt`; without one, its screen asks for it. `faceship` gives FaceShip (Super Mario Galaxy 2) a manifest, as its release is its setup program alone: Mango runs it on the player's game without a window, then starts the game it built. |
 | `exe` | The program that plays the game, when the one Mango would pick is not it: `DKC2RecompSDL.exe` rather than its XInput build, `topgear.exe` rather than its launcher. |
 
 ### The disc

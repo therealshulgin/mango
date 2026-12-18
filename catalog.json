@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-14T15:00:32Z",
+  "updated_at": "2026-12-18T11:37:21Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -7946,6 +7946,35 @@
         ]
       },
       "linux": false
+    }
+  ],
+  "newer_items": [
+    {
+      "id": "faceship",
+      "name": "Super Mario Galaxy 2",
+      "project_name": "FaceShip",
+      "platform": "Wii",
+      "description": "Recompilation statique PC de Super Mario Galaxy 2 (Wii, version USA), construite sur le PC à partir du jeu : Vulkan, DLSS, FSR 3, HDR, path tracing, tous les formats d'écran.",
+      "repo": "tangerineturtle1/FaceShip",
+      "website": "https://github.com/tangerineturtle1/FaceShip",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Galaxy 2",
+      "accent_color": "#F5B800",
+      "tags": [
+        "Plateforme",
+        "Ray Tracing",
+        "HDR",
+        "DLSS"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Ray Tracing",
+        "HDR",
+        "DLSS"
+      ],
+      "description_en": "Static PC recompilation of Super Mario Galaxy 2 (Wii, USA release), built on the PC from the player's own game: Vulkan, DLSS, FSR 3, HDR, path tracing, any screen.",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Wii/master/Named_Boxarts/Super%20Mario%20Galaxy%202%20(USA).png",
+      "setup": "faceship"
     }
   ]
 }

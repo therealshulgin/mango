@@ -98,29 +98,13 @@ const WIND_WAKER_HD: &str = include_str!("wwhd.json");
 
 /// The same, as it is on this system. Only its Windows setup runs without a window: on Linux, its program
 /// asks for the dump and builds the game in a window of its own the first time, then plays.
-fn wind_waker_hd() -> String {
+pub(super) fn wind_waker_hd() -> String {
     if cfg!(windows) {
         return WIND_WAKER_HD.to_string();
     }
     let mut manifest: serde_json::Map<String, serde_json::Value> = serde_json::from_str(WIND_WAKER_HD).unwrap_or_default();
     manifest.retain(|key, _| !["inputs", "prepare"].contains(&key.as_str()));
     serde_json::to_string_pretty(&manifest).unwrap_or_default()
-}
-
-/// Writes the manifest Mango has for the project of `repo`, whose release was just laid in `dir`, when
-/// the release brings none. One that Mango wrote is written again: it may know better.
-pub fn lay_manifest(repo: &str, dir: &Path) {
-    let setup = crate::catalog::find_by_repo(repo).and_then(|item| item.setup).and_then(|name| Setup::named(&name));
-    if setup != Some(Setup::WindWakerHd) {
-        return;
-    }
-    let path = dir.join("recomplauncher.json");
-    let its_own = read_text_capped(&path, MAX_MANIFEST_BYTES).is_some_and(|text| !text.contains("\"written_by\": \"Mango\""));
-    if !its_own {
-        if let Err(e) = crate::config::write_atomic(&path, wind_waker_hd().as_bytes()) {
-            eprintln!("[mango] manifest not written: {e}");
-        }
-    }
 }
 
 #[cfg(test)]

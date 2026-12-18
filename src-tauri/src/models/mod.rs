@@ -394,6 +394,10 @@ pub struct PrepareOptionSpec {
     pub label: String,
     pub note: Option<String>,
     pub args: Vec<String>,
+    /// What the program is told when the option is left unchecked (a manifest's `off`): `--no-dlss`,
+    /// for one that would take the option by itself, and refuses `--dlss` and `--no-dlss` together.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off_args: Vec<String>,
     pub default_checked: bool,
     pub gpu: Option<String>,
 }
