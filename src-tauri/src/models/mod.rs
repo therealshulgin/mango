@@ -108,6 +108,18 @@ impl Default for GlobalGraphicsConfig {
     }
 }
 
+impl GlobalGraphicsConfig {
+    /// What a new player starts with: every game on the whole screen, without the exclusive mode that keeps
+    /// Mango's overlay and the desktop away. The rest is left to each game, as `default()` leaves all of it.
+    pub fn starting() -> Self {
+        Self { display_mode: "borderless".into(), ..Self::default() }
+    }
+}
+
+fn starting_graphics() -> GlobalGraphicsConfig {
+    GlobalGraphicsConfig::starting()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameGraphicsPreview {
     pub game_id: String,
@@ -145,7 +157,8 @@ pub struct MangoConfig {
     pub library_sort: String,
     #[serde(default = "default_language")]
     pub language: String,
-    #[serde(default)]
+    /// Settings saved before Mango had graphics settings start as a new player's do
+    #[serde(default = "starting_graphics")]
     pub global_graphics: GlobalGraphicsConfig,
     /// Per-emulator settings driven directly by Mango for all supported consoles.
     #[serde(default)]

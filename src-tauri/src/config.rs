@@ -181,7 +181,7 @@ pub fn default_config() -> MangoConfig {
         view_mode: "carousel".to_string(),
         library_sort: "default".to_string(),
         language: system_language().to_string(),
-        global_graphics: GlobalGraphicsConfig::default(),
+        global_graphics: GlobalGraphicsConfig::starting(),
         emulator_settings: EmulatorSettingsConfig::default(),
         dump_dirs: Vec::new(),
         recomp_consoles: None,
@@ -439,6 +439,19 @@ mod tests {
         // Closed halfway: the screens come back
         let halfway = serde_json::to_string(&default_config()).unwrap();
         assert!(!serde_json::from_str::<MangoConfig>(&halfway).unwrap().setup_done);
+    }
+
+    #[test]
+    fn games_fill_the_screen_from_the_start() {
+        // A first launch, and settings saved before Mango had graphics settings: borderless full screen
+        assert_eq!(default_config().global_graphics.display_mode, "borderless");
+        let old: MangoConfig = serde_json::from_str(r#"{ "scan_dirs": [] }"#).unwrap();
+        assert_eq!(old.global_graphics.display_mode, "borderless");
+        // A choice saved stays, "game" included; the rest is left to each game
+        let chosen: MangoConfig = serde_json::from_str(r#"{ "global_graphics": { "display_mode": "game" } }"#).unwrap();
+        assert_eq!(chosen.global_graphics.display_mode, "game");
+        assert_eq!(GlobalGraphicsConfig::starting().resolution, "game");
+        assert_eq!(GlobalGraphicsConfig::default().display_mode, "game", "the neutral one the emulators' tests use");
     }
 
     fn folder() -> PathBuf {

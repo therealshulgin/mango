@@ -20,6 +20,13 @@ export const DEFAULT_GLOBAL_GRAPHICS: GlobalGraphicsConfig = {
   audio_channels: "game",
 };
 
+// What a new player starts with: every game on the whole screen, without exclusive mode; the rest left to each
+// game. Leaving everything to the games (gfx.resetAll) still goes back to DEFAULT_GLOBAL_GRAPHICS.
+export const STARTING_GLOBAL_GRAPHICS: GlobalGraphicsConfig = {
+  ...DEFAULT_GLOBAL_GRAPHICS,
+  display_mode: "borderless",
+};
+
 export interface GraphicsPreset {
   id: string;
   labelKey: TranslationKey;

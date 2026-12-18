@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { api } from "../lib/api";
 import { DEFAULT_CONFIG } from "../lib/config";
-import { DEFAULT_GLOBAL_GRAPHICS } from "../lib/graphics";
+import { STARTING_GLOBAL_GRAPHICS } from "../lib/graphics";
 import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
 import type {
   CatalogResponse,
@@ -94,7 +94,7 @@ export function useAppBootstrap({
           ...DEFAULT_CONFIG,
           ...cfg,
           global_graphics: {
-            ...DEFAULT_GLOBAL_GRAPHICS,
+            ...STARTING_GLOBAL_GRAPHICS,
             ...(cfg.global_graphics || {}),
           },
           catalog_url: cfg.catalog_url || "",
