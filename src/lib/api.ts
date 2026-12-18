@@ -22,6 +22,7 @@ import type {
   Dlss5Status,
   DumpCandidate,
   DumpFolder,
+  PrepareRoom,
   DumpVerifyResult,
   DllInfo,
   EmulatorSettingsConfig,
@@ -351,8 +352,13 @@ export const api = {
   runPrepareWizard: (
     gameId: string,
     inputs: Record<string, string>,
-    optionIds: string[]
-  ) => invoke<GameEntry>("run_prepare_wizard", { gameId, inputs, optionIds }),
+    optionIds: string[],
+    /** The wizard told the player how much room the disk has: a short disk does not stop it. */
+    roomSeen = true
+  ) => invoke<GameEntry>("run_prepare_wizard", { gameId, inputs, optionIds, roomSeen }),
+  /** The room on the game's disk, and what preparing it with these files may take. */
+  prepareRoom: (gameId: string, inputs: Record<string, string>) =>
+    invoke<PrepareRoom | null>("prepare_room", { gameId, inputs }),
   /** Prepares a game just updated as it was the last time; null when the wizard has to ask. */
   prepareAgain: (gameId: string) => invoke<GameEntry | null>("prepare_again", { gameId }),
   stopPrepare: (gameId: string) => invoke<void>("stop_prepare", { gameId }),

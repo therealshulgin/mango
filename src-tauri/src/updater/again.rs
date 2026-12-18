@@ -62,7 +62,8 @@ pub(super) fn same_choice(game: &GameEntry) -> Option<(HashMap<String, String>, 
 /// Prepares `game` again as it was the last time. `None` when the wizard has to ask.
 pub async fn prepare_again(app: AppHandle, game: GameEntry) -> Result<Option<GameEntry>, String> {
     match same_choice(&game).filter(|_| game.needs_prepare) {
-        Some((inputs, options)) => run_prepare_wizard(app, game, inputs, options).await.map(Some),
+        // Nobody is there to be told the disk is short: it stops before it starts
+        Some((inputs, options)) => run_prepare_wizard(app, game, inputs, options, false).await.map(Some),
         None => Ok(None),
     }
 }

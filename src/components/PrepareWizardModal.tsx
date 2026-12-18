@@ -17,7 +17,10 @@ import { own } from "../lib/own";
 import { closeOnBackdrop, useDialog } from "../lib/dialog";
 import { t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
-import type { DumpCandidate, GameEntry, PrepareInputSpec } from "../types/mango";
+import type { DumpCandidate, GameEntry, PrepareInputSpec, PrepareRoom } from "../types/mango";
+
+/** Gigabytes as Windows counts them: what is needed rounded up, what is left rounded down. */
+const gigabytes = (bytes: number, up: boolean) => String(up ? Math.ceil(bytes / 2 ** 30) : Math.floor(bytes / 2 ** 30));
 
 interface PrepareWizardModalProps {
   game: GameEntry;
@@ -75,6 +78,10 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   const dumpKey = dumpDirs.join("\n");
   const [candidates, setCandidates] = useState<Record<string, DumpCandidate[]>>({});
   const [searching, setSearching] = useState(toSearch);
+  // A disk short of room, said once: pressed again, the preparation starts all the same
+  const [room, setRoom] = useState<PrepareRoom | null>(null);
+  const [measuring, setMeasuring] = useState(false);
+  useEffect(() => setRoom(null), [inputs]);
 
   // Look for the player's files in their dump folders, and fill in the rows found for sure
   useEffect(() => {
@@ -170,8 +177,18 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
     });
   };
 
-  const handleLaunchPrepare = () => {
-    if (!allRequiredFilled || busy) return;
+  const handleLaunchPrepare = async () => {
+    if (!allRequiredFilled || busy || measuring) return;
+    if (!room) {
+      setMeasuring(true);
+      const found = await api.prepareRoom(game.id, inputs).catch(() => null);
+      setMeasuring(false);
+      if (found && found.free < found.needed) {
+        sounds.tick();
+        setRoom(found);
+        return;
+      }
+    }
     sounds.confirm();
     onStartPrepare(game, inputs, Array.from(checkedOptions));
   };
@@ -536,8 +553,16 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
           className="px-6 py-4 flex flex-wrap items-center justify-between gap-2.5 shrink-0"
           style={{ borderTop: "1px solid var(--border-subtle)" }}
         >
-          <div className="text-xs font-semibold text-[var(--warning)]">
-            {busy ? t(lang, "prep.busy") : null}
+          <div className="text-xs font-semibold text-[var(--warning)]" role={room ? "alert" : undefined}>
+            {busy
+              ? t(lang, "prep.busy")
+              : room
+                ? t(lang, "prep.lowSpace", {
+                    disk: room.disk,
+                    needed: gigabytes(room.needed, true),
+                    free: gigabytes(room.free, false),
+                  })
+                : null}
           </div>
 
           <div className="flex items-center gap-2.5 ml-auto">
@@ -555,15 +580,15 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
 
             <button
               type="button"
-              onClick={handleLaunchPrepare}
-              disabled={!allRequiredFilled || busy}
+              onClick={() => void handleLaunchPrepare()}
+              disabled={!allRequiredFilled || busy || measuring}
               className="px-5 py-2 rounded-2xl text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer hover:brightness-110 shadow-md disabled:opacity-40"
               style={{
                 background: "var(--accent-gradient)",
               }}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{t(lang, "prep.start")}</span>
+              {measuring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              <span>{room ? t(lang, "prep.startAnyway") : t(lang, "prep.start")}</span>
             </button>
           </div>
         </div>

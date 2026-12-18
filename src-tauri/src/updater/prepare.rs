@@ -398,16 +398,18 @@ pub(super) fn is_needed(spec: &PrepareInputSpec, inputs: &HashMap<String, String
 }
 
 /// Runs a game's `prepare` pipeline interactively with user-selected dump paths and build options.
+/// `room_seen`: the player was told how much room the disk has, and goes on.
 pub async fn run_prepare_wizard(
     app: AppHandle,
     game: GameEntry,
     inputs: HashMap<String, String>,
     option_ids: Vec<String>,
+    room_seen: bool,
 ) -> Result<GameEntry, String> {
     ensure_game_not_running(&app, &game.id)?;
     let gid = game.id.clone();
     let gname = game.name.clone();
-    let res = run_prepare_wizard_inner(&app, game, inputs, option_ids).await;
+    let res = run_prepare_wizard_inner(&app, game, inputs, option_ids, room_seen).await;
     if let Some(e) = res.as_ref().err().filter(|e| *e != STOPPED) {
         emit_failure(&app, &gid, &gname, e);
     }
@@ -419,6 +421,7 @@ pub(super) async fn run_prepare_wizard_inner(
     game: GameEntry,
     inputs: HashMap<String, String>,
     option_ids: Vec<String>,
+    room_seen: bool,
 ) -> Result<GameEntry, String> {
     let prog_rel = game.prepare_program.as_deref().ok_or("PREPARE_NONE")?;
     let install_dir = PathBuf::from(&game.install_dir);
@@ -451,6 +454,18 @@ pub(super) async fn run_prepare_wizard_inner(
         }
         if let Some(code) = refusal(spec, Path::new(val)) {
             return Err(format!("{}|{}|{}", code, val, spec.label));
+        }
+    }
+
+    // Too little room on the game's disk: nothing is written, unless the player was told and goes on
+    if !room_seen {
+        let (room_game, room_inputs) = (game.clone(), inputs.clone());
+        let room = tokio::task::spawn_blocking(move || super::room::room_for(&room_game, &room_inputs))
+            .await
+            .ok()
+            .flatten();
+        if let Some(refused) = room.as_ref().and_then(super::room::refusal) {
+            return Err(refused);
         }
     }
 

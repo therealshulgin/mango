@@ -24,6 +24,7 @@ mod files;
 #[cfg(not(windows))]
 mod linux_release;
 mod prepare;
+mod room;
 mod again;
 mod builder;
 mod install;
@@ -67,6 +68,7 @@ use self::nup_folder::*;
 pub use self::install::install_catalog_project;
 pub(crate) use self::install::INSTALL_MARKER;
 pub use self::prepare::{run_prepare_wizard, start_args};
+pub use self::room::{room_for, Room};
 pub(crate) use self::prepare::waits_for_files;
 pub use self::again::{prepare_again, with_last_files};
 pub use self::builder::{holds_mango_open, is_preparing, keep_preparing, stop_all, stop_preparing};

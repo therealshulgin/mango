@@ -220,6 +220,28 @@ pub async fn find_dump_candidates(
     .map_err(|e| e.to_string())
 }
 
+/// The room on the disk a game is prepared on, and what preparing it with these files may take:
+/// the wizard tells the player before it starts. Nothing when the disk cannot tell.
+#[tauri::command]
+pub async fn prepare_room(
+    state: State<'_, AppState>,
+    game_id: String,
+    inputs: HashMap<String, String>,
+) -> Result<Option<updater::Room>, String> {
+    let game = {
+        let lib = lock_recover(&state.library);
+        lib.iter()
+            .find(|g| g.id == game_id)
+            .cloned()
+            .ok_or("GAME_NOT_FOUND")?
+    };
+    tokio::task::spawn_blocking(move || updater::room_for(&game, &inputs))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// `room_seen`: the wizard told the player how much room the disk has. Without it, a disk short
+/// of room stops the preparation before it starts.
 #[tauri::command]
 pub async fn run_prepare_wizard(
     app: AppHandle,
@@ -227,6 +249,7 @@ pub async fn run_prepare_wizard(
     game_id: String,
     inputs: HashMap<String, String>,
     option_ids: Vec<String>,
+    room_seen: Option<bool>,
 ) -> Result<GameEntry, String> {
     let _op_guard = ensure_not_running_and_lock_op(&state, &game_id)?;
     let game = {
@@ -236,7 +259,8 @@ pub async fn run_prepare_wizard(
             .cloned()
             .ok_or("GAME_NOT_FOUND")?
     };
-    let updated = updater::run_prepare_wizard(app.clone(), game, inputs, option_ids).await?;
+    let updated =
+        updater::run_prepare_wizard(app.clone(), game, inputs, option_ids, room_seen.unwrap_or(false)).await?;
     sync_asset_scope(&app, std::slice::from_ref(&updated));
     Ok(updated)
 }

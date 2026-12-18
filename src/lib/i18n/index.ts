@@ -100,6 +100,7 @@ export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]
   PREPARE_PROGRAM_MISSING: ["err.prepareProgramMissing", "path"],
   PROGRAM_START_FAILED: ["err.programStartFailed", "path", "detail"],
   PREPARE_INPUT_MISSING: ["err.prepareInputMissing", "label"],
+  LOW_SPACE: ["err.lowSpace", "disk", "needed", "free"],
   PREPARE_INPUT_INVALID: ["err.prepareInputInvalid", "label"],
   PREPARE_PATH_NOT_FOUND: ["err.preparePathNotFound", "path", "label"],
   PREPARE_FOLDER_NOT_FOUND: ["err.prepareFolderNotFound", "path", "label"],

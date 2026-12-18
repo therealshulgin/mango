@@ -2,7 +2,7 @@
 
 use super::{first_choice, on_drive};
 use crate::models::InstallDrive;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What `GetDriveTypeW` answers for an internal or external disk, and for an optical drive.
 const FIXED: u32 = 3;
@@ -58,6 +58,17 @@ mod system {
         let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
         String::from_utf16_lossy(&name[..end]).trim().to_string()
     }
+}
+
+/// Bytes the player can still write on the disk of `folder`, and bytes in all: the folder, or the
+/// first of those it is in that is there.
+pub fn room_of(folder: &Path) -> Option<(u64, u64)> {
+    let there = folder.ancestors().find(|f| f.is_dir())?;
+    let mut path = there.to_string_lossy().to_string();
+    if !path.ends_with('\\') {
+        path.push('\\');
+    }
+    system::room(&path)
 }
 
 /// The drives a search for games goes through. Not the optical ones: spinning a disc up only

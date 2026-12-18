@@ -240,6 +240,7 @@ pub fn run() {
             commands::saves::pull_save_sync,
             commands::saves::open_backups_folder,
             commands::updates::run_prepare_wizard,
+            commands::updates::prepare_room,
             commands::updates::prepare_again,
             commands::updates::stop_prepare,
             commands::closing::stay_open,

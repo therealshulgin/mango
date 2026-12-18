@@ -91,6 +91,12 @@ fn room(folder: &Path) -> Option<(u64, u64)> {
     Some((disk.f_bavail as u64 * block, disk.f_blocks as u64 * block))
 }
 
+/// Bytes the player can still write on the disk of `folder`, and bytes in all: the folder, or the
+/// first of those it is in that is there.
+pub fn room_of(folder: &Path) -> Option<(u64, u64)> {
+    room(folder.ancestors().find(|f| f.is_dir())?)
+}
+
 fn mounts() -> String {
     std::fs::read_to_string("/proc/self/mounts").unwrap_or_default()
 }

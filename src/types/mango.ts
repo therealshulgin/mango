@@ -211,6 +211,14 @@ export interface UpdateInfo {
   prerelease?: boolean;
 }
 
+/** The room left on the disk a game is prepared on, and what its preparation may take, in bytes. */
+export interface PrepareRoom {
+  needed: number;
+  free: number;
+  /** The disk as the player knows it: `I:`, or the folder of a Linux one. */
+  disk: string;
+}
+
 /** A file or folder of the player's that fits one input of the prepare wizard. */
 export interface DumpCandidate {
   path: string;
