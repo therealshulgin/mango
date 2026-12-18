@@ -60,7 +60,7 @@ pub mod rom;
 pub mod sdl;
 pub mod snes;
 pub mod switch_ini;
-mod unpacked;
+pub(crate) mod unpacked;
 #[cfg(windows)]
 pub mod vcredist;
 #[cfg(windows)]
@@ -178,6 +178,8 @@ pub struct PreparedEmulation {
     pub restore_dlss5: Option<crate::enhancements::Dlss5SessionRestore>,
     /// Why DLSS 5 was not applied, or what gets in its way, for the player: the game starts all the same
     pub dlss5_note: Option<String>,
+    /// Where the game was taken out of its archive, when it was: cleared sooner once it is over
+    pub unpacked: Option<std::path::PathBuf>,
 }
 
 /// Gets an emulated game ready: engine installed, controllers given to the players, settings
@@ -212,6 +214,7 @@ pub async fn prepare_launch(
     let pin = engine_for(&game.platform).ok_or_else(|| format!("EMU_ENGINE_FAILED|{}", game.platform))?;
     let _engine = ENGINE_LOCK.lock().await;
     let rom = unpacked::ready(app, &game, rom, other_emulated_running).await?;
+    let unpacked = unpacked::place_in_use(&rom.path);
     let defaults = GlobalGraphicsConfig::default();
     let graphics = if game.use_global_graphics {
         &config.global_graphics
@@ -230,6 +233,7 @@ pub async fn prepare_launch(
             trusted_env: std::collections::HashMap::new(),
             restore_dlss5: None,
             dlss5_note: None,
+            unpacked,
         });
     }
     let language = match graphics.game_language.as_str() {
@@ -347,6 +351,7 @@ pub async fn prepare_launch(
         trusted_env: dlss5.env,
         restore_dlss5: dlss5.restore,
         dlss5_note: dlss5.note,
+        unpacked,
     })
 }
 

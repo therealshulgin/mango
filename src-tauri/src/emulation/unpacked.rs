@@ -1,6 +1,6 @@
 //! A game kept in an archive, taken out of it for its engine: ares alone opens a `.zip` by itself, an SNES
 //! or an NES one. The last one taken out stays, and starts at once the next time; the one before goes, so
-//! that the disk never holds more than one.
+//! that the disk never holds more than one, but while another one is starting or being played.
 
 use super::library;
 use crate::dumps::archives::{is_archive, GameFile};
@@ -17,7 +17,7 @@ const SHOWN_FROM: u64 = 200 * 1024 * 1024;
 /// How often the banner moves.
 const EVERY: Duration = Duration::from_millis(200);
 /// A game taken out this recently may be on its way to its engine, from another start than this one: it
-/// stays.
+/// stays, until its game ends (`ended`).
 const STARTING: Duration = Duration::from_secs(5 * 60);
 /// Touched each time its game is made ready.
 const READIED: &str = "readied";
@@ -64,6 +64,21 @@ fn claim(folder: &Path, place: &Path, keep_existing: bool) {
             let _ = fs::remove_dir_all(other.path());
         }
     }
+}
+
+/// Where the game at `rom` was taken out, when it was: its folder, for `ended` once it is over.
+pub fn place_in_use(rom: &str) -> Option<PathBuf> {
+    place_under(&folder(), Path::new(rom))
+}
+
+fn place_under(folder: &Path, rom: &Path) -> Option<PathBuf> {
+    let first = rom.strip_prefix(folder).ok()?.components().next()?;
+    matches!(first, std::path::Component::Normal(_)).then(|| folder.join(first))
+}
+
+/// The game played from `place` is over: the next start may clear it at once, however recently it was made ready.
+pub fn ended(place: &Path) {
+    let _ = fs::remove_file(place.join(READIED));
 }
 
 /// Whether the folder `place` was made ready for a game a moment ago.
@@ -263,6 +278,26 @@ mod tests {
         out(&b);
         assert!(!zelda.exists());
         assert_eq!(held(&folder), 2, "the game and its mark");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A game that is over no longer keeps its folder: the next start clears it at once, however recently it was made
+    /// ready. Where a game was taken out is known from its ROM; a game played from where it is has no such place.
+    #[test]
+    fn a_game_that_is_over_lets_its_folder_go_at_the_next_start() {
+        let dir = temp_dir();
+        let folder = dir.join("unpacked");
+        let (first, second) = (folder.join("first"), folder.join("second"));
+        claim(&folder, &first, false);
+        fs::create_dir_all(first.join("0")).unwrap();
+        let rom = first.join("0").join("First.n64");
+        fs::write(&rom, b"one").unwrap();
+        assert_eq!(place_under(&folder, &rom), Some(first.clone()));
+        assert_eq!(place_under(&folder, &dir.join("ROMs").join("Game.n64")), None);
+        ended(&first);
+        claim(&folder, &second, false);
+        assert!(!first.exists(), "over: cleared at once");
+        assert!(just_readied(&second));
         let _ = fs::remove_dir_all(&dir);
     }
 

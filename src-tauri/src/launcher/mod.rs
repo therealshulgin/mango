@@ -92,6 +92,8 @@ pub struct Start {
     pub restore_dlss5: Option<crate::enhancements::Dlss5SessionRestore>,
     /// Said to the player as the game starts, as a coded message (DLSS 5 not applied, and why)
     pub note: Option<String>,
+    /// Where an emulated game was taken out of its archive: the next start may clear it once this one is over
+    pub unpacked: Option<PathBuf>,
 }
 
 fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a Path {
@@ -324,6 +326,7 @@ pub async fn launch_game_process(
     // ALREADY_RUNNING, or spawn error) replays cleanups instead of leaving mutated files behind.
     let restore_addons = how.restore_switch_addons.clone();
     let restore_dlss5 = how.restore_dlss5.clone();
+    let unpacked_place = how.unpacked.clone();
     let exe_path = Path::new(&game.exe_path);
     if !exe_path.is_file() {
         if let Some(snap) = restore_addons {
@@ -494,6 +497,10 @@ pub async fn launch_game_process(
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        // Over before Mango says so: the next start finds it free to clear
+        if let Some(place) = &unpacked_place {
+            crate::emulation::unpacked::ended(place);
         }
         let ended = lock_recover(&state.running).remove(&gid);
         let played = ended.as_ref().map(|r| r.started_at.elapsed()).unwrap_or_default();
