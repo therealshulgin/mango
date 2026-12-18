@@ -16,7 +16,7 @@ pub(super) const RELEASE_KEY: [u8; 32] = [
     0xC3, 0xEF, 0x0F, 0xE8, 0xF5, 0xE4, 0xF1, 0x59,
 ];
 
-/// The largest file a manifest may describe. `Mango.exe` weighs about 8 MB; the AppImage, which
+/// The largest file a manifest may describe. `Mango.exe` weighs about 10 MB; the AppImage, which
 /// brings the libraries of its window, about 100.
 pub(super) const MAX_FILE: u64 = if cfg!(windows) { 64 } else { 256 } * 1024 * 1024;
 

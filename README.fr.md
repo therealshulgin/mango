@@ -25,7 +25,7 @@ Tout au même endroit : une bibliothèque rapide et légère, avec réglages, mo
 
 ## Qu'est-ce que Mango ?
 
-**Mango** rassemble toutes vos recompilations PC natives (*Tears of the Kingdom*, *Donkey Kong Bananza*, *Mario Kart World*, *Super Mario Odyssey*, *Ocarina of Time*, etc.) dans une application native ultra-légère d'environ **8 Mo**.
+**Mango** rassemble toutes vos recompilations PC natives (*Tears of the Kingdom*, *Donkey Kong Bananza*, *Mario Kart World*, *Super Mario Odyssey*, *Ocarina of Time*, etc.) dans une application native ultra-légère d'environ **10 Mo**.
 
 Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour Recomp' »**, Mango vous permet de **lancer, régler, modder, sauvegarder, préparer et mettre à jour** vos jeux sans jamais avoir à fouiller dans des dossiers, des fichiers `.ini` ou des terminaux.
 
