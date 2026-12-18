@@ -197,7 +197,7 @@ fn same_game_title(title: &str, name: &str) -> bool {
 /// port, it answers with a Switch remake's box (Paper Mario, Ocarina of Time...), never the
 /// game's own.
 fn eshop_sells(game: &GameEntry) -> bool {
-    !["N64", "SNES", "GameCube", "Wii", "Wii U"]
+    !["N64", "SNES", "NES", "GameCube", "Wii", "Wii U"]
         .iter()
         .any(|console| game.platform.eq_ignore_ascii_case(console))
 }
@@ -386,7 +386,7 @@ pub async fn auto_fetch_artwork_for_game(
         }
     }
 
-    // 0b. A retro emulated game (N64, SNES, GameCube, Wii U): its original box from libretro, by
+    // 0b. A retro emulated game (N64, SNES, NES, GameCube, Wii U): its original box from libretro, by
     // the name No-Intro or Redump gives it. Switch / Switch 2 emulated games skip this and use the
     // Nintendo eShop below.
     let rom = game
@@ -407,11 +407,13 @@ pub async fn auto_fetch_artwork_for_game(
                     Err(e) => last_err = e,
                 }
             }
-            // None by its name: a hack shows the box of the game it changes
-            if game.platform == "SNES" {
+            // None by its name: a hack shows the box of the game it changes. An NES ROM has no
+            // title of its own: its file's name alone tells which
+            if game.platform == "SNES" || game.platform == "NES" {
                 let path = rom.path.clone();
+                let snes = game.platform == "SNES";
                 let header = tokio::task::spawn_blocking(move || {
-                    crate::emulation::snes::read_header(std::path::Path::new(&path)).map(|h| h.title)
+                    snes.then(|| crate::emulation::snes::read_header(std::path::Path::new(&path)).map(|h| h.title)).flatten()
                 })
                 .await
                 .ok()

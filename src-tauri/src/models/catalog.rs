@@ -35,7 +35,7 @@ pub struct CatalogItem {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub play_args: Vec<String>,
     /// The player's own ROM the project looks for beside its exe: Mango finds it in the dump
-    /// folders and puts it there. SNES recomps take one dump of their game and no other.
+    /// folders and puts it there. SNES and NES recomps take one dump of their game and no other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rom: Option<RomWanted>,
     /// The player's own disc the project starts on: Mango finds it in the dump folders, where it
@@ -47,7 +47,8 @@ pub struct CatalogItem {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub saves: Vec<String>,
     /// What Mango knows of how the project is set up beyond its ROM, a profile of `recomp_setup`:
-    /// "snesrecomp" for the launcher RetroPortingToolKit's SNES recomps share, "dkc", "sdl2"...
+    /// "snesrecomp" for the launcher RetroPortingToolKit's SNES recomps share, "nesrecomp" for the NES
+    /// ones, "dkc", "sdl2"...
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<String>,
     /// The program that plays the game, when the one Mango would pick is not it: a launcher, or a

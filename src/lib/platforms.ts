@@ -3,7 +3,7 @@ import type { TranslationKey } from "./i18n";
 import { LINUX } from "./system";
 
 /** Consoles Mango knows, newest first: catalog sections and filters follow this order. */
-export const PLATFORMS = ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64", "SNES"] as const;
+export const PLATFORMS = ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64", "SNES", "NES"] as const;
 
 export type Platform = (typeof PLATFORMS)[number];
 export type PlatformFilterValue = "all" | Platform;
@@ -17,13 +17,14 @@ export const PLATFORM_TITLES: Record<Platform, string> = {
   GameCube: "Nintendo GameCube",
   N64: "Nintendo 64",
   SNES: "Super Nintendo",
+  NES: "Nintendo Entertainment System",
 };
 
 /** The consoles a first launch shows; the others are turned on in the settings. */
 export const FIRST_CONSOLES: Platform[] = ["Switch", "Switch 2"];
 
 /** Consoles Mango is still learning: only the player turns them on, never the first launch. */
-const EXPERIMENTAL: string[] = ["Wii U", "Wii", "GameCube"];
+const EXPERIMENTAL: string[] = ["Wii U", "Wii", "GameCube", "NES"];
 export const isExperimental = (platform: string) => EXPERIMENTAL.includes(platform);
 /** Consoles whose recomps are not, but their emulation is. */
 const EXPERIMENTAL_EMULATION: string[] = ["Switch 2", "Switch"];
@@ -33,11 +34,11 @@ export const isExperimentalEmulation = (platform: string) =>
 export const isExperimentalGame = (game: Pick<GameEntry, "platform" | "adapter">) =>
   game.adapter === "emulated" ? isExperimentalEmulation(game.platform) : isExperimental(game.platform);
 
-/** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, SNES (ares)
- * stays Windows-only until upstream publishes official Linux builds. */
+/** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, the SNES and
+ * the NES (ares) stay Windows-only until upstream publishes official Linux builds. */
 export const EMULATED_PLATFORMS: Platform[] = LINUX
   ? ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64"]
-  : ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64", "SNES"];
+  : ["Switch 2", "Switch", "Wii U", "Wii", "GameCube", "N64", "SNES", "NES"];
 
 /** The engine Mango installs for each console it emulates, credited in the settings. */
 export const EMULATION_ENGINES: Partial<Record<Platform, string>> = {
@@ -48,6 +49,7 @@ export const EMULATION_ENGINES: Partial<Record<Platform, string>> = {
   GameCube: "Dolphin",
   N64: "gopher64",
   SNES: "ares",
+  NES: "ares",
 };
 
 /** What a controller does in a game beyond the game's own buttons: the texts to show. */
@@ -119,6 +121,7 @@ export function countByPlatform(
     GameCube: 0,
     N64: 0,
     SNES: 0,
+    NES: 0,
   };
   for (const item of items) {
     if ((PLATFORMS as readonly string[]).includes(item.platform)) {

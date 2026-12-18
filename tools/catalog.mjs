@@ -8,7 +8,7 @@
 //                                         [--off]    ... or no longer
 //   node tools/catalog.mjs linux [id...] [--write]   projects that have a Linux build, or no longer
 //   node tools/catalog.mjs codes <folder> [--write]  N64 cartridge IDs, read in ROM headers
-//   node tools/catalog.mjs boxes [--write]           libretro's boxes, for emulated games
+//   node tools/catalog.mjs boxes [nes...] [--write]  libretro's boxes, for emulated games
 //
 // Node 18 or later, nothing to install. Without --write, nothing is changed.
 
@@ -196,7 +196,7 @@ else if (command === "order" && args[0]) await order(args[0]);
 else if (command === "recommend" && args[0]) recommend(args[0]);
 else if (command === "linux") await linux(args);
 else if (command === "codes" && args[0]) codes(args[0]);
-else if (command === "boxes") await boxes(write);
+else if (command === "boxes") await boxes(write, args);
 else {
   // The comment at the top of this file, whatever its line endings
   console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split(/\r?\n\r?\n/)[0].replace(/^\/\/ ?/gm, ""));

@@ -9,6 +9,7 @@ import fs from "node:fs";
 const LISTS = [
   ["n64-boxes.txt", [["N64", "Nintendo_-_Nintendo_64"], ["64DD", "Nintendo_-_Nintendo_64DD"]]],
   ["snes-boxes.txt", [["SNES", "Nintendo_-_Super_Nintendo_Entertainment_System"]]],
+  ["nes-boxes.txt", [["NES", "Nintendo_-_Nintendo_Entertainment_System"]]],
   ["gamecube-boxes.txt", [["GC", "Nintendo_-_GameCube"]]],
   ["wii-boxes.txt", [["Wii", "Nintendo_-_Wii"]]],
   ["wiiu-boxes.txt", [["WiiU", "Nintendo_-_Wii_U"]]],
@@ -16,8 +17,10 @@ const LISTS = [
 const GAMECUBE_NAMES = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/redump/Nintendo%20-%20GameCube.dat";
 const WII_NAMES = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/redump/Nintendo%20-%20Wii.dat";
 
-export async function boxes(write) {
+/** Every list, or those named (`nes`, `snes`...): one console's added without the others' moving. */
+export async function boxes(write, only = []) {
   for (const [name, collections] of LISTS) {
+    if (only.length && !only.includes(name.replace(/-boxes\.txt$/, ""))) continue;
     await boxList(new URL(`../../src-tauri/src/artwork/${name}`, import.meta.url), collections, write);
   }
 }
@@ -29,11 +32,14 @@ async function boxList(file, collections, write) {
     if (!answer.ok) throw new Error(`${repo}: ${answer.status} ${answer.statusText}`);
     const tree = await answer.json();
     if (tree.truncated) throw new Error(`${repo}: the list was cut short`);
-    const names = tree.tree
+    const all = tree.tree
       .map((entry) => /^Named_Boxarts\/(.+)\.png$/.exec(entry.path)?.[1])
       .filter(Boolean)
       .sort();
-    console.log(`${kind}: ${names.length} boxes`);
+    // The NES collection also names its boxes as TOSEC does, hacks and bad dumps included ("(1988-12-10)(Maker)(JP)",
+    // "[h]"): Mango finds a game's box by its No-Intro name, and a hack's by the game it changes
+    const names = kind === "NES" ? all.filter((name) => !name.includes("[") && !/\(\d{4}(-\d\d){0,2}\)\(/.test(name)) : all;
+    console.log(`${kind}: ${names.length} boxes${names.length < all.length ? ` of ${all.length}` : ""}`);
     lines.push(
       ...(kind === "GC"
         ? await withCodes(names, "GC", GAMECUBE_NAMES, /serial "DL-DOL-([A-Z0-9]{4})(?:-(\d))?/)

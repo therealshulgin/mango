@@ -74,6 +74,8 @@ export const en: Record<keyof typeof fr, string> = {
   "setup.n64RomsOne": "{count} N64 ROM",
   "setup.snesRoms": "{count} SNES ROMs",
   "setup.snesRomsOne": "{count} SNES ROM",
+  "setup.nesRoms": "{count} NES ROMs",
+  "setup.nesRomsOne": "{count} NES ROM",
   "setup.gamecube": "{count} GameCube games",
   "setup.gamecubeOne": "{count} GameCube game",
   "setup.wiiu": "{count} Wii U games",

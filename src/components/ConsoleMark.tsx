@@ -8,6 +8,8 @@ const MARKS: Partial<Record<Platform, { shape: string; colors: string[] }>> = {
   N64: { shape: "rounded-[3px]", colors: ["#E4000F", "#00953A", "#0050B5", "#FFC20E"] },
   // The four buttons of the Super Famicom controller: A, B, X, Y
   SNES: { shape: "rounded-full", colors: ["#D7202F", "#F5C200", "#1C5FB0", "#16944A"] },
+  // The NES controller: its grey, and its two red buttons
+  NES: { shape: "rounded-[2px]", colors: ["#A6A6A6", "#D7202F", "#B71C1C"] },
   // The GameCube controller's: A, B, the C stick and Z
   GameCube: { shape: "rounded-full", colors: ["#00A57C", "#D7202F", "#F5C200", "#5B52B5"] },
   // The Wii's light bar & crisp cyan

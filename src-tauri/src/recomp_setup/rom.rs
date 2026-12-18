@@ -1,10 +1,39 @@
-//! The one dump of its game an SNES recomp was built from: found in the dump folders by its CRC-32,
-//! checked as the project will, and put beside its exe.
+//! The one dump of its game an SNES or NES recomp was built from: found in the dump folders by its
+//! CRC-32, checked as the project will, and put beside its exe.
 
 use super::*;
 use crate::dumps::archives::GameFile;
 
-const ROM_EXTENSIONS: [&str; 2] = ["sfc", "smc"];
+const ROM_EXTENSIONS: [&str; 3] = ["sfc", "smc", "nes"];
+
+/// What a project's ROM is, by the name it wants: an SNES ROM goes beside its exe without the header old
+/// copiers added; an NES one keeps its iNES header, which its program reads, and is known by what follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Snes,
+    Nes,
+}
+
+fn kind_of(wanted: &RomWanted) -> Kind {
+    if wanted.file.to_ascii_lowercase().ends_with(".nes") { Kind::Nes } else { Kind::Snes }
+}
+
+/// An NES ROM without its iNES header, nor the trainer some carry after it: what No-Intro's CRC-32 is of.
+pub fn nes_payload(data: &[u8]) -> &[u8] {
+    if data.len() < 16 || data[..4] != *b"NES\x1A" {
+        return data;
+    }
+    let trainer = if data[6] & 0x04 != 0 { 512 } else { 0 };
+    data.get(16 + trainer..).unwrap_or_default()
+}
+
+/// The part of a ROM that tells which dump it is, as No-Intro gives its CRC-32.
+fn identity(kind: Kind, rom: &[u8]) -> &[u8] {
+    match kind {
+        Kind::Snes => headerless(rom),
+        Kind::Nes => nes_payload(rom),
+    }
+}
 
 /// A catalog's ROM Mango can act on: a name for the player, a plain file name for the project's
 /// folder, a CRC-32, and a SHA-256 if any.
@@ -67,27 +96,47 @@ fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// `rom`, without a copier header, is the dump `wanted` names.
+/// `rom` is the dump `wanted` names: an SNES ROM with or without a copier header, an NES one with its
+/// iNES header, as the file beside the exe holds them.
 pub fn is_wanted(rom: &[u8], wanted: &RomWanted) -> bool {
+    let rom = identity(kind_of(wanted), rom);
     format!("{:08x}", crc32(rom)).eq_ignore_ascii_case(&wanted.crc32)
         && wanted.sha256.as_deref().is_none_or(|s| sha256_hex(rom).eq_ignore_ascii_case(s))
 }
 
-/// Bigger than any SNES ROM with its copier header: never read.
-const MAX_ROM: u64 = crate::emulation::snes::MAX_ROM_SIZE + 512;
-
-/// The ROM a dump file holds, without a copier header: a `.sfc`, a `.smc`, or an archive of one.
-fn rom_in(path: &Path) -> Option<Vec<u8>> {
-    let rom = GameFile::at(path).filter(|rom| rom.size <= MAX_ROM)?;
-    Some(headerless(&rom.start(rom.size)?).to_vec())
+/// A file of this extension is a ROM of this console's: never another console's of the same content.
+fn is_of(kind: Kind, ext: &str) -> bool {
+    match kind {
+        Kind::Snes => crate::emulation::snes::ROM_EXTENSIONS.contains(&ext),
+        Kind::Nes => crate::emulation::nes::ROM_EXTENSIONS.contains(&ext),
+    }
 }
 
-/// The CRC-32 of the ROM a dump file holds. An archive tells it without being unpacked, unless its ROM
-/// carries a copier header.
-fn crc_in(path: &Path) -> Option<u32> {
-    let rom = GameFile::at(path)?;
-    let told = rom.crc32.filter(|_| rom.size % 1024 != 512);
-    told.or_else(|| rom_in(path).map(|rom| crc32(&rom)))
+/// Bigger than any ROM of its console, with its header: never read.
+fn max_rom(kind: Kind) -> u64 {
+    match kind {
+        Kind::Snes => crate::emulation::snes::MAX_ROM_SIZE + 512,
+        Kind::Nes => crate::emulation::nes::MAX_ROM_SIZE,
+    }
+}
+
+/// The ROM a dump file holds, as it goes beside the exe: a `.sfc` or a `.smc` without a copier header, a
+/// `.nes` whole, or the one such file of an archive.
+fn rom_in(path: &Path, kind: Kind) -> Option<Vec<u8>> {
+    let rom = GameFile::at(path).filter(|rom| rom.size <= max_rom(kind) && is_of(kind, &rom.ext))?;
+    let data = rom.start(rom.size)?;
+    Some(match kind {
+        Kind::Snes => headerless(&data).to_vec(),
+        Kind::Nes => data,
+    })
+}
+
+/// The CRC-32 of the ROM a dump file holds, as No-Intro gives it. An archive tells it without being
+/// unpacked, unless its ROM carries a header: a copier's (SNES), always (NES).
+fn crc_in(path: &Path, kind: Kind) -> Option<u32> {
+    let rom = GameFile::at(path).filter(|rom| is_of(kind, &rom.ext))?;
+    let told = rom.crc32.filter(|_| kind == Kind::Snes && rom.size % 1024 != 512);
+    told.or_else(|| rom_in(path, kind).map(|rom| crc32(identity(kind, &rom))))
 }
 
 /// What each file of the dump folders was found to hold, kept between sessions: the 1,847 zips of
@@ -108,8 +157,12 @@ struct Known {
 /// One search at a time: two at once would each write the index.
 static SEARCH: Mutex<()> = Mutex::new(());
 
-fn index_path() -> PathBuf {
-    crate::config::app_data_dir().join("rom-index.json")
+/// One index a console: a search forgets the files it no longer sees, which would be the other's.
+fn index_path(kind: Kind) -> PathBuf {
+    crate::config::app_data_dir().join(match kind {
+        Kind::Snes => "rom-index.json",
+        Kind::Nes => "nes-rom-index.json",
+    })
 }
 
 fn load_index(path: &Path) -> Index {
@@ -147,6 +200,7 @@ fn search(wanted: &RomWanted, files: Vec<PathBuf>, index: &mut Index) -> (Option
     let Ok(want) = u32::from_str_radix(&wanted.crc32, 16) else {
         return (None, false);
     };
+    let kind = kind_of(wanted);
     let mut changed = false;
     let mut seen = HashSet::new();
     for path in files {
@@ -155,7 +209,7 @@ fn search(wanted: &RomWanted, files: Vec<PathBuf>, index: &mut Index) -> (Option
         let crc = match index.files.get(&key) {
             Some(known) if (known.size, known.modified) == (size, modified) => known.crc32,
             _ => {
-                let crc32 = crc_in(&path);
+                let crc32 = crc_in(&path, kind);
                 index.files.insert(key.clone(), Known { size, modified, crc32 });
                 changed = true;
                 crc32
@@ -163,7 +217,7 @@ fn search(wanted: &RomWanted, files: Vec<PathBuf>, index: &mut Index) -> (Option
         };
         seen.insert(key);
         if crc == Some(want) {
-            if let Some(rom) = rom_in(&path).filter(|rom| is_wanted(rom, wanted)) {
+            if let Some(rom) = rom_in(&path, kind).filter(|rom| is_wanted(rom, wanted)) {
                 return (Some(rom), changed);
             }
         }
@@ -174,12 +228,17 @@ fn search(wanted: &RomWanted, files: Vec<PathBuf>, index: &mut Index) -> (Option
     (None, changed || index.files.len() != before)
 }
 
-/// The dump `wanted` names, from the SNES ROMs of the dump folders.
+/// The dump `wanted` names, from the SNES or NES ROMs of the dump folders.
 pub fn find(wanted: &RomWanted, dump_dirs: &[String]) -> Option<Vec<u8>> {
     let _one = SEARCH.lock().unwrap_or_else(|e| e.into_inner());
-    let path = index_path();
+    let kind = kind_of(wanted);
+    let path = index_path(kind);
     let mut index = load_index(&path);
-    let (found, changed) = search(wanted, crate::dumps::snes_roms(dump_dirs), &mut index);
+    let candidates = match kind {
+        Kind::Snes => crate::dumps::snes_roms(dump_dirs),
+        Kind::Nes => crate::dumps::nes_roms(dump_dirs),
+    };
+    let (found, changed) = search(wanted, candidates, &mut index);
     if changed {
         save_index(&path, &index);
     }
@@ -188,7 +247,7 @@ pub fn find(wanted: &RomWanted, dump_dirs: &[String]) -> Option<Vec<u8>> {
 
 /// Whether the dump `wanted` names is beside the exe already.
 pub fn rom_in_place(dir: &Path, wanted: &RomWanted) -> bool {
-    std::fs::read(dir.join(&wanted.file)).is_ok_and(|data| is_wanted(headerless(&data), wanted))
+    std::fs::read(dir.join(&wanted.file)).is_ok_and(|data| is_wanted(&data, wanted))
 }
 
 /// Puts `rom` beside the exe under the name the project looks for. False when it could not.
@@ -356,6 +415,41 @@ mod tests {
             let (found, _) = search(&want, vec![loose.join(name)], &mut Index::default());
             assert_eq!(found.as_deref(), Some(&rom[..]), "{name}");
         }
+    }
+
+    #[test]
+    fn an_nes_rom_is_known_without_its_header_and_put_beside_the_exe_with_it() {
+        let dir = TempDir::new();
+        let (dumps, game) = (dir.path().join("dumps"), dir.path().join("game"));
+        std::fs::create_dir_all(&dumps).unwrap();
+        std::fs::create_dir_all(&game).unwrap();
+        // As No-Intro lists it: the CRC-32 of what follows the iNES header
+        let payload = rom_bytes(4);
+        let mut nes = b"NES\x1A\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00".to_vec();
+        nes.extend_from_slice(&payload);
+        let want = RomWanted {
+            name: "Test Game (USA)".into(),
+            file: "Test Game (USA).nes".into(),
+            crc32: format!("{:08x}", crc32(&payload)),
+            sha256: Some(sha256_hex(&payload)),
+        };
+        assert!(is_sound(&want));
+        zip_of(&dumps.join("Test Game (USA).zip"), "Test Game (USA).nes", &nes);
+        // Another header on the same game (NES 2.0) changes nothing of it
+        let mut nes2 = nes.clone();
+        nes2[7] = 0x08;
+        std::fs::write(dumps.join("Test Game (USA) (NES 2.0).nes"), &nes2).unwrap();
+        for (name, whole) in [("Test Game (USA).zip", &nes), ("Test Game (USA) (NES 2.0).nes", &nes2)] {
+            let (found, _) = search(&want, vec![dumps.join(name)], &mut Index::default());
+            assert_eq!(found.as_ref(), Some(whole), "{name}: the whole file, header and all");
+        }
+        assert!(put_rom(&game, &want, &nes));
+        assert!(rom_in_place(&game, &want));
+        assert_eq!(std::fs::read(game.join("Test Game (USA).nes")).unwrap(), nes);
+        // An SNES ROM of the same content is not it
+        zip_of(&dumps.join("Other.zip"), "Test Game (USA).sfc", &payload);
+        let (found, _) = search(&want, vec![dumps.join("Other.zip")], &mut Index::default());
+        assert!(found.is_none());
     }
 
     #[test]

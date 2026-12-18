@@ -752,6 +752,7 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
             (n64_magic || is_zip || is_7z, "N64")
         }
         "SNES" => (emulation::snes::read_header(path).is_some(), "SNES"),
+        "NES" => (emulation::nes::read_header(path).is_some(), "NES"),
         _ => (size_bytes > 0, "ROM"),
     };
 

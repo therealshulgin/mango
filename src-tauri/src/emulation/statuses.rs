@@ -85,7 +85,7 @@ pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
                     dolphin::user_dir(&dir).join("Config").join("Dolphin.ini"),
                 ),
                 "N64" => (None, None, None, None, None, engine::config_path(pin)),
-                "SNES" => (None, None, None, None, None, ares::settings_path(&dir)),
+                "SNES" | "NES" => (None, None, None, None, None, ares::settings_path(&dir)),
                 _ => (None, None, None, None, None, dir),
             };
         out.push(EmulatorStatus {

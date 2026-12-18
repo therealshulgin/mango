@@ -304,12 +304,17 @@ fn builtin_catalog_is_valid() {
     let first = |item: &CatalogItem| ["Switch", "Switch 2", "N64", "SNES"].contains(&item.platform.as_str());
     assert!(raw.items.iter().all(first), "a later console in items");
     assert!(!raw.more_items.iter().any(first), "a first console in more_items");
-    // Mango 0.8.1 reads `items` and `more_items`: what it could not set up is kept from it
+    // Mango 0.8.1 reads `items` and `more_items`: what it could not set up, and the consoles it does not
+    // know (the NES), are kept from it
     let set_up_by_081 = ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r"];
-    let later_setup = |item: &CatalogItem| item.setup.as_deref().is_some_and(|setup| !set_up_by_081.contains(&setup));
-    assert!(!raw.items.iter().chain(&raw.more_items).any(later_setup), "a later setup where Mango 0.8.1 reads");
-    assert!(raw.newer_items.iter().all(later_setup), "a project Mango 0.8.1 could set up in newer_items");
+    let known_by_081 = ["Switch", "Switch 2", "Wii U", "Wii", "GameCube", "N64", "SNES"];
+    let later = |item: &CatalogItem| {
+        item.setup.as_deref().is_some_and(|setup| !set_up_by_081.contains(&setup)) || !known_by_081.contains(&item.platform.as_str())
+    };
+    assert!(!raw.items.iter().chain(&raw.more_items).any(later), "a later setup or console where Mango 0.8.1 reads");
+    assert!(raw.newer_items.iter().all(later), "a project Mango 0.8.1 could set up in newer_items");
     assert!(raw.newer_items.iter().any(|item| item.id == "faceship"));
+    assert!(raw.newer_items.iter().any(|item| item.platform == "NES" && item.setup.as_deref() == Some("nesrecomp")));
     // To the second, and not ahead of time: the most recent list wins over the others
     let updated_at = raw.updated_at.clone().expect("updated_at in catalog.json");
     let items = builtin_catalog();

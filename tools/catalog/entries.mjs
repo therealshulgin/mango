@@ -8,9 +8,10 @@ const FILE = new URL("../../catalog.json", import.meta.url);
 // projects are kept apart in the file, and one list with the others here.
 const LATER = ["Wii U", "GameCube"];
 // Mango 0.8.1 reads `items` and `more_items`, and could not set up a project whose setup came after it
-// (FaceShip's): those are in a third list, `newer_items`.
+// (FaceShip's), nor knows a console that came after it (the NES): those are in a third list, `newer_items`.
 const SET_UP_BY_081 = ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r"];
-const isNewer = (item) => Boolean(item.setup) && !SET_UP_BY_081.includes(item.setup);
+const KNOWN_BY_081 = ["Switch", "Switch 2", "Wii U", "Wii", "GameCube", "N64", "SNES"];
+const isNewer = (item) => (Boolean(item.setup) && !SET_UP_BY_081.includes(item.setup)) || !KNOWN_BY_081.includes(item.platform);
 
 export function load() {
   const { more_items: later = [], newer_items: newer = [], ...catalog } = JSON.parse(fs.readFileSync(FILE, "utf8"));
@@ -36,7 +37,7 @@ export const normalized = (text) =>
     .replace(/[^\p{L}\p{N}]+/gu, "");
 
 const PLATFORMS = {
-  switch: "Switch", switch2: "Switch 2", n64: "N64", snes: "SNES", wiiu: "Wii U", gamecube: "GameCube", gc: "GameCube", wii: "Wii",
+  switch: "Switch", switch2: "Switch 2", n64: "N64", snes: "SNES", nes: "NES", wiiu: "Wii U", gamecube: "GameCube", gc: "GameCube", wii: "Wii",
 };
 /** The console of a project in a list, "Switch 2" or "switch2"; undefined for any other. */
 export const platformOf = (project) =>
@@ -51,9 +52,9 @@ export const versionsOf = (item, items) =>
 
 // The order of the file is the one players see, and the first stable version of a game is the one
 // Mango recommends: the most downloaded first, the Switches, then the N64, the SNES, the Wii U, the
-// GameCube and the Wii.
+// GameCube, the Wii and the NES.
 
-const RANK = { N64: 1, SNES: 2, "Wii U": 3, GameCube: 4, Wii: 5 };
+const RANK = { N64: 1, SNES: 2, "Wii U": 3, GameCube: 4, Wii: 5, NES: 6 };
 const rank = (item) => RANK[item.platform] ?? 0;
 
 /** How many times each project was downloaded, from a list that knows. */

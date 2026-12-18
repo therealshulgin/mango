@@ -1,6 +1,6 @@
-//! ares, the SNES engine (ISC): its settings, written by Mango before each game, and its command
-//! line. ares reads the controllers by their place, as Mango does: on any controller the bottom
-//! button is the SNES B, the right one its A.
+//! ares, the SNES and NES engine (ISC): its settings, written by Mango before each game, and its
+//! command line. ares reads the controllers by their place, as Mango does: on any controller the
+//! bottom button is the SNES or NES B, the right one its A.
 
 use super::sdl::Pad;
 use super::Display;
@@ -40,15 +40,20 @@ pub fn settings_path(engine_dir: &Path) -> PathBuf {
     engine_dir.join("settings.bml")
 }
 
-/// One game's own saves folder: ares puts a "Super Famicom" folder in it.
+/// One game's own saves folder: ares puts a "Super Famicom" or "Famicom" folder in it.
 pub fn saves_dir(engine_dir: &Path, game_id: &str) -> PathBuf {
     engine_dir
         .join("saves")
         .join(crate::backups::sanitize_game_id(game_id))
 }
 
-/// ares's name for the console.
-pub const SYSTEM: &str = "Super Famicom";
+/// ares's name for the console that plays a game of `platform`: its Japanese one.
+pub fn system_of(platform: &str) -> &'static str {
+    match platform {
+        "NES" => "Famicom",
+        _ => "Super Famicom",
+    }
+}
 
 /// The keyboard, as ares names it, and the numbers it gives the keys Mango binds.
 const KEYBOARD: &str = "0x1/0";
@@ -268,8 +273,8 @@ fn pad_field(pad: &Pad, name: &str) -> Option<String> {
 /// Full screen is a borderless window: in exclusive full screen, ares ignores the request to close
 /// that Mango's Stop sends, and the game was killed after 15 s, with what it had not saved.
 /// The settings file is every game's: started by a shortcut, a game saved in the folder of the
-/// last one Mango had started. It brings its own saves folder.
-pub fn launch_args(rom: &str, settings: &Path, saves: &Path, fullscreen: bool) -> Vec<String> {
+/// last one Mango had started. It brings its own saves folder, and its console (`system_of`).
+pub fn launch_args(system: &str, rom: &str, settings: &Path, saves: &Path, fullscreen: bool) -> Vec<String> {
     let mut args = if fullscreen {
         vec!["--kiosk".to_string(), "--pseudofullscreen".to_string()]
     } else {
@@ -277,7 +282,7 @@ pub fn launch_args(rom: &str, settings: &Path, saves: &Path, fullscreen: bool) -
     };
     args.extend([
         "--system".to_string(),
-        SYSTEM.to_string(),
+        system.to_string(),
         "--settings-file".to_string(),
         settings.to_string_lossy().into_owned(),
         "--setting".to_string(),
@@ -351,7 +356,7 @@ mod tests {
     #[test]
     fn a_game_starts_in_full_screen_without_ares_menus() {
         let (settings, saves) = (Path::new(r"C:\ares\settings.bml"), Path::new(r"C:\ares\saves\snes-1"));
-        let args = launch_args(r"F:\SNES\Super Metroid.zip", settings, saves, true);
+        let args = launch_args(system_of("SNES"), r"F:\SNES\Super Metroid.zip", settings, saves, true);
         assert_eq!(
             args,
             [
@@ -359,7 +364,15 @@ mod tests {
                 "--setting", "Paths/Saves=C:/ares/saves/snes-1/", r"F:\SNES\Super Metroid.zip"
             ]
         );
-        assert_eq!(launch_args("rom.sfc", settings, saves, false)[0], "--no-file-prompt");
+        assert_eq!(launch_args(system_of("SNES"), "rom.sfc", settings, saves, false)[0], "--no-file-prompt");
+    }
+
+    #[test]
+    fn an_nes_game_is_played_by_ares_famicom() {
+        let (settings, saves) = (Path::new(r"C:\ares\settings.bml"), Path::new(r"C:\ares\saves\nes-1"));
+        let args = launch_args(system_of("NES"), r"F:\NES\Duck Hunt (World).nes", settings, saves, true);
+        assert_eq!(&args[2..4], ["--system", "Famicom"]);
+        assert_eq!(args.last().unwrap(), r"F:\NES\Duck Hunt (World).nes");
     }
 
     #[test]

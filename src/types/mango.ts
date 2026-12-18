@@ -452,6 +452,8 @@ export interface DumpFolder {
   n64_roms: number;
   /** SNES ROMs, zipped or not. */
   snes_roms?: number;
+  /** NES ROMs, zipped or not. */
+  nes_roms?: number;
   /** GameCube discs, in any format. */
   gamecube?: number;
   /** Wii discs, in any format (ISO, WBFS, RVZ, WIA, GCZ, CISO). */

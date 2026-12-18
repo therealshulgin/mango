@@ -13,7 +13,7 @@ const DISCOVERY: Reach = Reach { depth: 4, entries: 250_000, time: Duration::fro
 /// Words that tell a folder is kept for dumps, or for a console: what it holds goes together.
 const FOLDER_WORDS: &[&str] = &[
     "rom", "roms", "dump", "dumps", "nup", "nups", "nsp", "nsps", "xci", "xcis", "iso", "isos",
-    "wbfs", "n64", "snes", "sfc", "switch", "switch2", "nintendo", "gamecube", "wiiu",
+    "wbfs", "n64", "snes", "sfc", "nes", "switch", "switch2", "nintendo", "gamecube", "wiiu",
 ];
 
 /// How long archives never seen are opened to be counted: two thousand take a hard disk 15 s, and a whole
@@ -38,7 +38,7 @@ pub(super) fn is_installed_game(dir: &Path) -> bool {
 /// The dumps below `roots`, known by their extensions (nothing is opened), installed games aside.
 fn dumps_below(roots: &[PathBuf], reach: &Reach) -> Vec<Found> {
     let text = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
-    let mut extensions = text(&["nup", "xci", "xcz", "nsp", "nsz", "z64", "n64", "v64", "sfc", "smc", "wua"]);
+    let mut extensions = text(&["nup", "xci", "xcz", "nsp", "nsz", "z64", "n64", "v64", "sfc", "smc", "nes", "wua"]);
     extensions.extend(text(&archives::ARCHIVE_EXTENSIONS));
     extensions.extend(text(&DISC_EXTENSIONS));
     extensions.extend(text(&LOCKED_EXTENSIONS));
@@ -68,11 +68,13 @@ impl DumpFolder {
                 },
             },
             "sfc" | "smc" => self.snes_roms += 1,
+            "nes" => self.nes_roms += 1,
             ext if archives::ARCHIVE_EXTENSIONS.contains(&ext) => {
                 let stamp = (found.size, found.modified);
                 match archives::console_of(&found.path, stamp, Instant::now() < until).as_deref() {
                     Some("N64") => self.n64_roms += 1,
                     Some("SNES") => self.snes_roms += 1,
+                    Some("NES") => self.nes_roms += 1,
                     Some("GameCube") => self.gamecube += 1,
                     Some("Wii") => self.wii += 1,
                     _ => {}
@@ -86,6 +88,7 @@ impl DumpFolder {
     fn join(&mut self, other: DumpFolder) {
         self.n64_roms += other.n64_roms;
         self.snes_roms += other.snes_roms;
+        self.nes_roms += other.nes_roms;
         self.gamecube += other.gamecube;
         self.wii += other.wii;
         self.wiiu += other.wiiu;
@@ -99,7 +102,7 @@ impl DumpFolder {
 
     fn dumps(&self) -> usize {
         let games =
-            self.n64_roms + self.snes_roms + self.gamecube + self.wii + self.wiiu + self.wiiu_locked;
+            self.n64_roms + self.snes_roms + self.nes_roms + self.gamecube + self.wii + self.wiiu + self.wiiu_locked;
         games + self.nup + self.packages + self.iso + self.extracted
     }
 

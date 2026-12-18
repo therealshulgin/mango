@@ -8,6 +8,7 @@ const HEADERS = { "User-Agent": "mango-catalog" };
 const BOXES = {
   N64: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts",
   SNES: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts",
+  NES: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts",
   GameCube: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_GameCube/master/Named_Boxarts",
   "Wii U": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Wii_U/master/Named_Boxarts",
   Wii: "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Wii/master/Named_Boxarts",
@@ -56,7 +57,7 @@ function listedBox(name, platform) {
 async function originalBox(name, platform) {
   const listed = listedBox(name, platform);
   if (listed) return listed;
-  for (const region of ["USA", "USA, Europe", "Europe", "Japan"]) {
+  for (const region of ["USA", "USA, Europe", "World", "Europe", "Japan"]) {
     const url = `${BOXES[platform]}/${encodeURIComponent(`${noIntro(name)} (${region}).png`)}`;
     const answer = await fetch(url, { method: "HEAD", headers: HEADERS, signal: AbortSignal.timeout(20_000) });
     if (answer.ok) return url;

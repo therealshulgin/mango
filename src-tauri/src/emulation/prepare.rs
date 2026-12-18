@@ -2,9 +2,9 @@
 
 use super::*;
 
-/// An SNES game: ares installed, the controllers plugged in now bound by their place, the game's
-/// own saves folder given.
-pub(super) async fn prepare_snes(
+/// An SNES or NES game: ares installed, the controllers plugged in now bound by their place, the
+/// game's own saves folder given, and ares told which of its consoles plays it.
+pub(super) async fn prepare_ares(
     app: &AppHandle,
     mut game: GameEntry,
     rom: &str,
@@ -23,7 +23,7 @@ pub(super) async fn prepare_snes(
     write_atomic(&settings, text.as_bytes())?;
     let fullscreen = ares::is_fullscreen(cfg, display);
     game.exe_path = exe.to_string_lossy().into_owned();
-    game.launch_args = ares::launch_args(rom, &settings, &saves, fullscreen);
+    game.launch_args = ares::launch_args(ares::system_of(&game.platform), rom, &settings, &saves, fullscreen);
     game.launch_env.clear();
     game.saves_dir = Some(saves.to_string_lossy().into_owned());
     Ok(game)

@@ -72,6 +72,8 @@ export const fr = {
   "setup.n64RomsOne": "{count} ROM N64",
   "setup.snesRoms": "{count} ROM SNES",
   "setup.snesRomsOne": "{count} ROM SNES",
+  "setup.nesRoms": "{count} ROM NES",
+  "setup.nesRomsOne": "{count} ROM NES",
   "setup.gamecube": "{count} jeux GameCube",
   "setup.gamecubeOne": "{count} jeu GameCube",
   "setup.wiiu": "{count} jeux Wii U",

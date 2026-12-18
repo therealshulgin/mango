@@ -71,6 +71,10 @@ pub enum Setup {
     /// FaceShip, the Wii's Super Mario Galaxy 2: its release is its setup program alone, which builds the
     /// game; Mango gives it a manifest and starts the game it built.
     FaceShip,
+    /// The NES recomps of nesrecomp (mstan), on SDL 2 and recomp-ui: the ROM named in `rom.cfg` and given
+    /// as the first argument, its launcher skipped by `NESRECOMP_NO_LAUNCHER` (any other argument ends it
+    /// at once), full screen in `config.ini [Display]` the first time.
+    NesRecomp,
 }
 
 impl Setup {
@@ -88,24 +92,34 @@ impl Setup {
             "nsmbu" => Self::Nsmbu,
             "dkr-r" => Self::DkrR,
             "faceship" => Self::FaceShip,
+            "nesrecomp" => Self::NesRecomp,
             _ => return None,
         })
     }
 
-    /// Its launcher is skipped by `SNESRECOMP_NO_LAUNCHER`, where an argument would not do.
-    fn skipped_by_variable(self) -> bool {
-        matches!(self, Self::Dkc | Self::FZeroRecomp)
+    /// The variable that skips its launcher, where an argument would not do.
+    fn launcher_variable(self) -> Option<&'static str> {
+        match self {
+            Self::Dkc | Self::FZeroRecomp => Some("SNESRECOMP_NO_LAUNCHER"),
+            Self::NesRecomp => Some("NESRECOMP_NO_LAUNCHER"),
+            _ => None,
+        }
     }
 
     /// SDL 2 reads a Nintendo controller by the letters on its buttons, the SNES B on the right,
     /// unless told to read them by their place.
     fn needs_places(self) -> bool {
-        matches!(self, Self::Dkc | Self::Sdl2)
+        matches!(self, Self::Dkc | Self::Sdl2 | Self::NesRecomp)
     }
 
     /// It finds its ROM by the path `rom.cfg` holds, beside its exe.
     fn reads_rom_cfg(self) -> bool {
-        matches!(self, Self::Dkc | Self::FZeroRecomp)
+        matches!(self, Self::Dkc | Self::FZeroRecomp | Self::NesRecomp)
+    }
+
+    /// Past its launcher, it is told of its ROM as its first argument too.
+    fn takes_rom_argument(self) -> bool {
+        self == Self::NesRecomp
     }
 }
 
@@ -213,8 +227,8 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         if setup.needs_places() {
             prepared.env.push(("SDL_GAMECONTROLLER_USE_BUTTON_LABELS".into(), "0".into()));
         }
-        if setup.skipped_by_variable() {
-            prepared.direct_env.push(("SNESRECOMP_NO_LAUNCHER".into(), "1".into()));
+        if let Some(variable) = setup.launcher_variable() {
+            prepared.direct_env.push((variable.into(), "1".into()));
         }
         prepared.direct_env.extend(wiiu::environment(setup));
         if matches!(setup, Setup::WindWakerHd | Setup::Nsmbu) {
@@ -255,7 +269,7 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         let rom = dir.join(&wanted.file);
         // Their Linux builds are not all as recent: an early one knows its ROM as its first argument
         // alone, and takes `--no-launcher` for one
-        if cfg!(not(windows)) && setup == Some(Setup::SnesRecomp) {
+        if (cfg!(not(windows)) && setup == Some(Setup::SnesRecomp)) || setup.is_some_and(Setup::takes_rom_argument) {
             prepared.rom_arg = Some(rom.to_string_lossy().into_owned());
         }
         if setup.is_some_and(Setup::reads_rom_cfg) {
@@ -274,15 +288,18 @@ mod tests {
 
     #[test]
     fn setups_and_programs_are_mangos_own() {
-        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r", "faceship"] {
+        for name in ["snesrecomp", "dkc", "fzerorecomp", "sdl2", "phasedistorter", "nookery", "melee-pc", "paper-cut", "wind-waker-hd", "nsmbu", "dkr-r", "faceship", "nesrecomp"] {
             assert!(Setup::named(name).is_some(), "{name}");
         }
         assert!(Setup::named("SNESRECOMP").is_none());
         assert!(Setup::named("anything").is_none());
-        assert!(Setup::Dkc.skipped_by_variable() && Setup::Dkc.needs_places() && Setup::Dkc.reads_rom_cfg());
-        assert!(Setup::FZeroRecomp.skipped_by_variable() && !Setup::FZeroRecomp.needs_places());
-        assert!(!Setup::SnesRecomp.skipped_by_variable() && !Setup::SnesRecomp.reads_rom_cfg());
-        assert!(Setup::Sdl2.needs_places() && !Setup::Sdl2.skipped_by_variable());
+        assert!(Setup::Dkc.launcher_variable() == Some("SNESRECOMP_NO_LAUNCHER") && Setup::Dkc.needs_places() && Setup::Dkc.reads_rom_cfg());
+        assert!(Setup::FZeroRecomp.launcher_variable().is_some() && !Setup::FZeroRecomp.needs_places());
+        assert!(Setup::SnesRecomp.launcher_variable().is_none() && !Setup::SnesRecomp.reads_rom_cfg());
+        assert!(Setup::Sdl2.needs_places() && Setup::Sdl2.launcher_variable().is_none());
+        // An NES recomp ends at once on an argument it does not know: its launcher is skipped by its variable
+        let nes = Setup::NesRecomp;
+        assert!(nes.launcher_variable() == Some("NESRECOMP_NO_LAUNCHER") && nes.needs_places() && nes.reads_rom_cfg() && nes.takes_rom_argument());
         for good in ["DKC2RecompSDL.exe", "Phase Distorter.exe", "zamn.exe", "TOPGEAR.EXE"] {
             assert!(is_plain_exe_name(good), "{good}");
         }

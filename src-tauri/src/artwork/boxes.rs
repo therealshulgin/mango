@@ -1,4 +1,4 @@
-//! The original boxes of N64, SNES, GameCube and Wii U games, from libretro's thumbnails: the names
+//! The original boxes of N64, SNES, NES, GameCube and Wii U games, from libretro's thumbnails: the names
 //! it has, listed in `n64-boxes.txt` and the others by `node tools/catalog.mjs boxes`, and the one
 //! an emulated game gets.
 //! Dumps are not always named as No-Intro names them: "Quake 64 (Europe)" is "Quake (Europe)"
@@ -8,10 +8,11 @@ use std::path::Path;
 
 /// libretro's collections: the word that marks their boxes in the lists, the console they are for and
 /// their repository.
-const COLLECTIONS: [(&str, &str, &str); 6] = [
+const COLLECTIONS: [(&str, &str, &str); 7] = [
     ("N64", "N64", "Nintendo_-_Nintendo_64"),
     ("64DD", "N64", "Nintendo_-_Nintendo_64DD"),
     ("SNES", "SNES", "Nintendo_-_Super_Nintendo_Entertainment_System"),
+    ("NES", "NES", "Nintendo_-_Nintendo_Entertainment_System"),
     ("GC", "GameCube", "Nintendo_-_GameCube"),
     ("Wii", "Wii", "Nintendo_-_Wii"),
     ("WiiU", "Wii U", "Nintendo_-_Wii_U"),
@@ -21,9 +22,10 @@ const COLLECTIONS: [(&str, &str, &str); 6] = [
 const GAMECUBE: &str = include_str!("gamecube-boxes.txt");
 const WII: &str = include_str!("wii-boxes.txt");
 /// One box a line: its collection, a tab, its name.
-const LISTED: [&str; 5] = [
+const LISTED: [&str; 6] = [
     include_str!("n64-boxes.txt"),
     include_str!("snes-boxes.txt"),
+    include_str!("nes-boxes.txt"),
     GAMECUBE,
     WII,
     include_str!("wiiu-boxes.txt"),

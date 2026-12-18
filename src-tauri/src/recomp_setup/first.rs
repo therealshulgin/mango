@@ -31,6 +31,9 @@ fn first_settings(setup: Setup, install: &Path, data: &Path, full_screen: bool) 
         Setup::FaceShip if !full_screen => {
             (data.join("sb4-recomp").join("settings.toml"), "[display]\nwindow_mode = \"windowed\"\n")
         }
+        // An NES recomp opens a window, and keeps its settings beside its exe on Windows: 1 is a
+        // borderless full screen, which Mango's Stop closes as a window
+        Setup::NesRecomp if full_screen && cfg!(windows) => (install.join("config.ini"), "[Display]\nFullscreen = 1\n"),
         _ => return None,
     })
 }
@@ -66,6 +69,12 @@ mod tests {
         assert!(first(Setup::FaceShip, true).is_none(), "full screen is what it opens by itself");
         let (file, text) = first(Setup::FaceShip, false).unwrap();
         assert!(file.ends_with(Path::new("sb4-recomp/settings.toml")) && text.contains("window_mode = \"windowed\""));
+        #[cfg(windows)]
+        {
+            let (file, text) = first(Setup::NesRecomp, true).unwrap();
+            assert!(file == install.join("config.ini") && text == "[Display]\nFullscreen = 1\n");
+        }
+        assert!(first(Setup::NesRecomp, false).is_none(), "a window is what it opens by itself");
     }
 
     #[test]

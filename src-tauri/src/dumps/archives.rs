@@ -13,6 +13,7 @@ pub(crate) const ARCHIVE_EXTENSIONS: [&str; 2] = ["zip", "7z"];
 /// What a ROM is called in an archive, `.rom` and `.bin` left out: too many files are.
 const N64_IN_ARCHIVES: [&str; 3] = ["z64", "n64", "v64"];
 const SNES_IN_ARCHIVES: [&str; 2] = ["sfc", "smc"];
+const NES_IN_ARCHIVES: [&str; 1] = ["nes"];
 /// More than a game comes with, pictures and notes included. One that says it holds millions of files would
 /// take the memory before it is read.
 const MAX_FILES: u64 = 10_000;
@@ -32,7 +33,8 @@ fn names_a_game(name: &str) -> bool {
     let file = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let ext = extension_of(file);
     let ext = ext.as_str();
-    !file.starts_with("._") && (N64_IN_ARCHIVES.contains(&ext) || SNES_IN_ARCHIVES.contains(&ext) || DISC_EXTENSIONS.contains(&ext))
+    !file.starts_with("._")
+        && (N64_IN_ARCHIVES.contains(&ext) || SNES_IN_ARCHIVES.contains(&ext) || NES_IN_ARCHIVES.contains(&ext) || DISC_EXTENSIONS.contains(&ext))
 }
 
 /// A game's file, alone or in its archive.
@@ -162,6 +164,7 @@ fn look_into(path: &Path) -> Option<&'static str> {
     match game.ext.as_str() {
         ext if N64_IN_ARCHIVES.contains(&ext) => Some("N64"),
         ext if SNES_IN_ARCHIVES.contains(&ext) => Some("SNES"),
+        ext if NES_IN_ARCHIVES.contains(&ext) => Some("NES"),
         _ => read_any_disc(path).map(|d| d.console.platform()),
     }
 }
@@ -172,9 +175,16 @@ fn look_into(path: &Path) -> Option<&'static str> {
 struct Known {
     /// Size, date, and console: nothing for an archive without a game, or with several.
     files: HashMap<String, (u64, u64, String)>,
+    /// The `KNOWS` of the Mango that wrote it: missing for those before the NES.
+    #[serde(default)]
+    knows: u32,
     #[serde(skip)]
     changed: bool,
 }
+
+/// What `look_into` can tell: once it knows more, an archive it found nothing in is opened again
+/// (2: the NES, whose zips Mango 0.8.1 had seen as holding nothing).
+const KNOWS: u32 = 2;
 
 /// Past this many, what was known is forgotten: the folders have changed more than once.
 const MAX_KNOWN: usize = 50_000;
@@ -204,9 +214,22 @@ fn known() -> MutexGuard<'static, Option<Known>> {
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
     known.get_or_insert_with(|| {
         let read = std::fs::read(known_path()).ok();
-        read.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+        let mut known: Known = read.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        known.catch_up();
+        known
     });
     known
+}
+
+impl Known {
+    /// What was written by a Mango that knew less: the archives it found nothing in are opened again.
+    fn catch_up(&mut self) {
+        if self.knows < KNOWS {
+            self.files.retain(|_, (_, _, console)| !console.is_empty());
+            self.knows = KNOWS;
+            self.changed = true;
+        }
+    }
 }
 
 /// The console the archive `path`, of this size and date, holds a game of. Opened only when it is new, or
@@ -385,5 +408,28 @@ pub(crate) mod tests {
         learn([(other.to_string_lossy().as_ref(), (5, 5), "SNES")].into_iter());
         assert_eq!(console_of(&other, (5, 5), true).as_deref(), Some("SNES"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_nes_zip_is_an_nes_game() {
+        let dir = temp_dir();
+        let path = dir.join("Duck Hunt (World).zip");
+        zipped(&path, &[("Duck Hunt (World).nes", b"NES\x1Arom")]);
+        assert_eq!(look_into(&path), Some("NES"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_mango_before_the_nes_found_nothing_in_is_opened_again() {
+        // As Mango 0.8.1 wrote it: an NES zip held nothing, an SNES one its game
+        let mut known: Known = serde_json::from_str(r#"{"files":{"a.zip":[10,1,""],"b.zip":[20,2,"SNES"]}}"#).unwrap();
+        known.catch_up();
+        assert_eq!(known.get("a.zip", (10, 1)), None, "to be opened again");
+        assert_eq!(known.get("b.zip", (20, 2)), Some("SNES"));
+        assert!(known.changed && known.knows == KNOWS);
+        // Once caught up, nothing is forgotten any more
+        known.add("a.zip".into(), (10, 1), "");
+        known.catch_up();
+        assert_eq!(known.get("a.zip", (10, 1)), Some(""));
     }
 }

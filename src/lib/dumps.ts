@@ -9,6 +9,8 @@ export function gamesOf(folder: DumpFolder, platform: Platform): number {
       return folder.n64_roms;
     case "SNES":
       return folder.snes_roms ?? 0;
+    case "NES":
+      return folder.nes_roms ?? 0;
     case "GameCube":
       return folder.gamecube ?? 0;
     case "Wii":
@@ -29,6 +31,7 @@ export function dumpsOf(lang: Lang, f: DumpFolder): string {
   const parts = [
     f.n64_roms > 0 ? tCount(lang, "setup.n64Roms", f.n64_roms) : "",
     (f.snes_roms ?? 0) > 0 ? tCount(lang, "setup.snesRoms", f.snes_roms ?? 0) : "",
+    (f.nes_roms ?? 0) > 0 ? tCount(lang, "setup.nesRoms", f.nes_roms ?? 0) : "",
     (f.gamecube ?? 0) > 0 ? tCount(lang, "setup.gamecube", f.gamecube ?? 0) : "",
     (f.wii ?? 0) > 0 ? tCount(lang, "setup.wii", f.wii ?? 0) : "",
     (f.wiiu ?? 0) > 0 ? tCount(lang, "setup.wiiu", f.wiiu ?? 0) : "",

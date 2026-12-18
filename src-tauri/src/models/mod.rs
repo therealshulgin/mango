@@ -600,6 +600,9 @@ pub struct DumpFolder {
     /// SNES ROMs, zipped or not.
     #[serde(default)]
     pub snes_roms: usize,
+    /// NES ROMs, zipped or not.
+    #[serde(default)]
+    pub nes_roms: usize,
     /// GameCube discs, in any format.
     #[serde(default)]
     pub gamecube: usize,

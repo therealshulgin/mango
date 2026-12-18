@@ -3,7 +3,7 @@
 
 use super::engine::{self, ARES, CEMU, DOLPHIN, EDEN, GOPHER64, LICHII};
 use super::rom::{self, RomHeader};
-use super::{ares, cemu, dolphin, eden, gopher64, lichii, snes, switch_ini};
+use super::{ares, cemu, dolphin, eden, gopher64, lichii, nes, snes, switch_ini};
 use crate::dumps::{archives, wiiu};
 use crate::models::{AdapterKind, GameEntry, MangoConfig, RomRef};
 use std::collections::{HashMap, HashSet};
@@ -40,8 +40,17 @@ pub const SNES: Console = Console {
     accent: "#7C3AED",
     candidates: crate::dumps::snes_roms,
     read: read_snes,
-    engine_exe: snes_exe,
+    engine_exe: ares_exe,
     files: snes_files,
+};
+
+pub const NES: Console = Console {
+    platform: "NES",
+    accent: "#D7202F",
+    candidates: crate::dumps::nes_roms,
+    read: read_nes,
+    engine_exe: ares_exe,
+    files: nes_files,
 };
 
 pub const GAMECUBE: Console = Console {
@@ -89,10 +98,10 @@ pub const SWITCH2: Console = Console {
     files: switch2_files,
 };
 
-/// The consoles this system has an engine for (SNES/ares remains Windows-only until upstream
-/// publishes official Linux builds).
+/// The consoles this system has an engine for (SNES and NES, played by ares, remain Windows-only
+/// until upstream publishes official Linux builds).
 pub const CONSOLES: &[&Console] = if cfg!(windows) {
-    &[&SWITCH2, &SWITCH, &WIIU, &WII, &GAMECUBE, &N64, &SNES]
+    &[&SWITCH2, &SWITCH, &WIIU, &WII, &GAMECUBE, &N64, &SNES, &NES]
 } else {
     &[&SWITCH2, &SWITCH, &WIIU, &WII, &GAMECUBE, &N64]
 };
@@ -129,6 +138,11 @@ fn read_n64(path: &Path) -> Option<RomId> {
 
 fn read_snes(path: &Path) -> Option<RomId> {
     snes::read_header(path).map(|header| RomId { id: header.game_id(), title: header.title.clone(), ..RomId::default() })
+}
+
+/// An NES ROM has no title of its own: the game takes its file's name.
+fn read_nes(path: &Path) -> Option<RomId> {
+    nes::read_header(path).map(|header| RomId { id: header.game_id(), ..RomId::default() })
 }
 
 /// A GameCube disc, whatever its format: both discs of a game in two are the same game.
@@ -176,7 +190,7 @@ fn n64_exe() -> PathBuf {
     engine::exe_path(&GOPHER64)
 }
 
-fn snes_exe() -> PathBuf {
+fn ares_exe() -> PathBuf {
     engine::exe_path(&ARES)
 }
 
@@ -261,16 +275,24 @@ fn n64_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
 }
 
 /// ares gets each game's own saves folder: its backups take it whole.
-fn snes_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+fn ares_files(platform: &str, dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     let settings = dir.map(ares::settings_path).unwrap_or_default();
     let saves = dir.map(|d| ares::saves_dir(d, &found.rom.id));
     let rom = found.path.to_string_lossy();
     EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
-        launch_args: ares::launch_args(&rom, &settings, &saves.clone().unwrap_or_default(), true),
+        launch_args: ares::launch_args(ares::system_of(platform), &rom, &settings, &saves.clone().unwrap_or_default(), true),
         saves_dir: saves,
         mods_dir: None,
     }
+}
+
+fn snes_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    ares_files(SNES.platform, dir, found)
+}
+
+fn nes_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
+    ares_files(NES.platform, dir, found)
 }
 
 /// Dolphin gets each GameCube game's own memory card, HD texture pack folder, and its discs in order.

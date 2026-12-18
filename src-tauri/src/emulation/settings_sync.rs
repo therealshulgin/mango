@@ -130,16 +130,20 @@ pub async fn apply_settings_to_installed(
         }
     }
 
-    // SNES (ares)
+    // SNES and NES (ares, one settings file for both)
     #[cfg(windows)]
-    if wants(library::SNES.platform) && engine::is_installed(&engine::ARES) {
+    if (wants(library::SNES.platform) || wants(library::NES.platform)) && engine::is_installed(&engine::ARES) {
         let dir = engine::engine_dir(&engine::ARES);
         let pads = sdl::pads(&dir).await.unwrap_or_default();
         let saves = dir.join("saves");
         let settings = ares::settings_path(&dir);
         let text = ares::settings_with_options(&pads, &saves, &config.emulator_settings.ares, &display);
         write_atomic(&settings, text.as_bytes())?;
-        updated.push(library::SNES.platform.to_string());
+        for console in [library::SNES.platform, library::NES.platform] {
+            if wants(console) {
+                updated.push(console.to_string());
+            }
+        }
     }
 
     Ok(updated)

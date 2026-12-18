@@ -93,7 +93,7 @@ pub(crate) fn engine_op_key(game: &GameEntry) -> Option<String> {
         "Wii U" => "cemu",
         "Wii" | "GameCube" => "dolphin",
         "N64" => "gopher64",
-        "SNES" => "ares",
+        "SNES" | "NES" => "ares",
         _ => return None,
     };
     Some(format!("__engine__:{engine}"))

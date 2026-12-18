@@ -29,6 +29,7 @@ export const PLATFORM_TO_EMULATOR_KEY: Record<Platform, EmulatorKey> = {
   GameCube: "dolphin",
   N64: "gopher64",
   SNES: "ares",
+  NES: "ares",
 };
 
 export const PLATFORM_ACCENT: Record<Platform, string> = {
@@ -39,6 +40,7 @@ export const PLATFORM_ACCENT: Record<Platform, string> = {
   GameCube: "#5650A8",
   N64: "#E4000F",
   SNES: "#7C3AED",
+  NES: "#D7202F",
 };
 
 export const DEFAULT_LICHII_SETTINGS: LichiiSettings = {
@@ -257,6 +259,7 @@ export const EMULATOR_SCHEMA: Record<Platform, EmuSettingGroup[]> = {
   GameCube: DOLPHIN_GROUPS,
   N64: GOPHER64_GROUPS,
   SNES: ARES_GROUPS,
+  NES: ARES_GROUPS,
 };
 
 /** True when `platform` is currently configured to render with Vulkan (required by DLSS 5). */
@@ -265,7 +268,7 @@ export function isVulkanBackendForPlatform(
   values: Record<string, unknown>
 ): boolean {
   if (platform === "Switch 2" || platform === "N64") return true;
-  if (platform === "SNES") return false;
+  if (platform === "SNES" || platform === "NES") return false;
   if (platform === "Wii U") return (values.graphics_api ?? "vulkan") === "vulkan";
   return (values.backend ?? "vulkan") === "vulkan";
 }

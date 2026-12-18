@@ -46,6 +46,7 @@ const KNOWN_CONSOLES: &[&str] = &[
     "GameCube",
     "N64",
     "SNES",
+    "NES",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

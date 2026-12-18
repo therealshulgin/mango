@@ -44,6 +44,9 @@ fn a_port_known_by_its_names_alone_gets_its_console() {
     assert_eq!(console(&["Super Metroid"]), "SNES");
     assert_eq!(console(&["Port", "MegaManX3SNESRecomp"]), "SNES");
     assert_eq!(infer_accent_and_platform(Some("mstan/SuperMarioWorldRecomp"), "SMW").1, "SNES");
+    // An NES port by its name
+    assert_eq!(console(&["Port", "MetroidNESRecomp"]), "NES");
+    assert_eq!(infer_accent_and_platform(Some("someone/zelda-fork"), "Zelda NES").1, "NES");
     // Ocarina of Time has an N64 port and a Switch 2 one: its name alone tells nothing
     assert!(crate::catalog::find_by_name("The Legend of Zelda: Ocarina of Time").is_none());
 }

@@ -5,7 +5,7 @@
 //! without setup, Switch ones included; quitting the game hands back to Mango. Engines are
 //! downloaded on demand from their official releases and never bundled with Mango:
 //! Lichii (GPL-3.0-or-later, Switch 2), Eden (GPL-3.0-or-later, Switch), Cemu (MPL-2.0, Wii U),
-//! Dolphin (GPL-2.0-or-later, Wii & GameCube), gopher64 (GPL-3.0, N64), and ares (ISC, SNES).
+//! Dolphin (GPL-2.0-or-later, Wii & GameCube), gopher64 (GPL-3.0, N64), and ares (ISC, SNES & NES).
 //! On Linux / Steam Deck, Mango supports Switch 2, Switch, Wii U, Wii, GameCube, and N64
 //! (ares currently publishes Windows builds only).
 
@@ -52,6 +52,7 @@ mod hid;
 pub mod library;
 pub mod lichii;
 pub mod linux_engines;
+pub mod nes;
 #[cfg(all(test, windows))]
 mod live_verify_tests;
 #[cfg(windows)]
@@ -112,7 +113,7 @@ pub fn sanitize_emulator_overrides(raw: Option<Value>) -> Option<Value> {
 pub fn engine_for(console: &str) -> Option<&'static engine::EnginePin> {
     match console {
         library::PLATFORM => Some(&engine::GOPHER64),
-        "SNES" if cfg!(windows) => Some(&engine::ARES),
+        "SNES" | "NES" if cfg!(windows) => Some(&engine::ARES),
         "GameCube" | "Wii" => Some(&engine::DOLPHIN),
         "Wii U" => Some(&engine::CEMU),
         "Switch" => Some(&engine::EDEN),
@@ -219,9 +220,9 @@ pub async fn prepare_launch(
     let screen = screen_of(app);
     let display = display_for(graphics, screen.height);
     let overrides = game.emulator_overrides.clone();
-    if game.platform == library::SNES.platform {
+    if game.platform == library::SNES.platform || game.platform == library::NES.platform {
         let ares_cfg = ares::effective_settings(&config.emulator_settings.ares, overrides.as_ref());
-        let prepared = prepare_snes(app, game, &rom.path, &ares_cfg, &display).await?;
+        let prepared = prepare_ares(app, game, &rom.path, &ares_cfg, &display).await?;
         return Ok(PreparedEmulation {
             game: prepared,
             restore_switch_addons: None,

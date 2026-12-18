@@ -124,10 +124,10 @@ pub fn direct_args(game: &GameEntry) -> Vec<String> {
 }
 
 /// The arguments that start a game past its project's own screen: its ROM, which an early Linux
-/// build only knows as the first one, what the player typed, then `direct`. What the player typed
-/// already is not said twice.
+/// build and the NES recomps know as the first one, what the player typed, then `direct`. What the
+/// player typed already is not said twice.
 pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<String>) -> Vec<String> {
-    let is_rom = |arg: &String| [".sfc", ".smc"].iter().any(|ext| arg.to_lowercase().ends_with(ext));
+    let is_rom = |arg: &String| [".sfc", ".smc", ".nes"].iter().any(|ext| arg.to_lowercase().ends_with(ext));
     let rom = rom.filter(|_| !typed.iter().any(is_rom));
     let said = direct.first().is_some_and(|first| typed.contains(first));
     let direct = if said { Vec::new() } else { direct };

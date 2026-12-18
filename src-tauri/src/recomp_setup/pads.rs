@@ -93,6 +93,8 @@ pub(super) async fn give_player_one(setup: Setup, dir: &Path) {
         }
         Setup::Sdl2 | Setup::PhaseDistorter | Setup::Nookery | Setup::MeleePc | Setup::PaperCut => {}
         Setup::WindWakerHd | Setup::Nsmbu | Setup::DkrR | Setup::FaceShip => {}
+        // It opens every controller, the first one for player 1
+        Setup::NesRecomp => {}
     }
 }
 

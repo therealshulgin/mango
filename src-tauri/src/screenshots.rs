@@ -141,10 +141,11 @@ pub(crate) fn screenshot_roots(config: &MangoConfig, library: &[GameEntry]) -> V
         game_name: None,
     });
 
+    // ares plays the SNES and the NES: a picture is matched with either's games, as Dolphin's
     push(ScreenshotRoot {
         dir: engine_dir_of(&ARES).join("screenshots"),
         source: "ares".into(),
-        platform: Some("SNES".into()),
+        platform: None,
         game_id: None,
         game_name: None,
     });

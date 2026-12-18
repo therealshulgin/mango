@@ -78,6 +78,10 @@ pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Optio
     let n64_key = format!("{} {}", project, name).to_lowercase();
     let found: (String, String) = if n64_key.contains("snes") || key.contains("super famicom") {
         ("#7C3AED".into(), "SNES".into())
+    } else if ["nesrecomp", "fdsrecomp", "famicom"].iter().any(|word| n64_key.contains(word))
+        || n64_key.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| word == "nes")
+    {
+        ("#D7202F".into(), "NES".into())
     } else if n64_key.contains("gamecube") {
         ("#5650A8".into(), "GameCube".into())
     } else if ["wii u", "wiiu", "wii-u"].iter().any(|word| n64_key.contains(word)) {

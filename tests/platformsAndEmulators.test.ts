@@ -30,6 +30,10 @@ describe("platforms, Wii support, and emulator schemas", () => {
     assert.ok(PLATFORMS.includes("Wii"));
     assert.equal(isExperimental("Wii"), true);
     assert.equal(isExperimental("Switch 2"), false);
+    // The NES, played by ares as the SNES is, is new: only the player turns it on
+    assert.ok(PLATFORMS.includes("NES"));
+    assert.equal(isExperimental("NES"), true);
+    assert.equal(PLATFORM_TO_EMULATOR_KEY.NES, PLATFORM_TO_EMULATOR_KEY.SNES);
 
     for (const platform of PLATFORMS) {
       assert.ok(PLATFORM_TITLES[platform], `Missing title for ${platform}`);
@@ -113,12 +117,13 @@ describe("platforms, Wii support, and emulator schemas", () => {
     });
     assert.equal(summary, "1 GameCube game · 3 Wii games · prod.keys");
 
-    // BLUE-CI-05 & RED-FE-08: gamesOf counts playable dumps for all 7 platforms, including
+    // BLUE-CI-05 & RED-FE-08: gamesOf counts playable dumps for all 8 platforms, including
     // .nsp/.xci packages for Switch 2 (Lichii).
     const fullFolder = {
       path: "/dumps",
       n64_roms: 12,
       snes_roms: 8,
+      nes_roms: 6,
       gamecube: 4,
       wii: 3,
       wiiu: 2,
@@ -132,6 +137,7 @@ describe("platforms, Wii support, and emulator schemas", () => {
     const expected: Record<string, number> = {
       N64: 12,
       SNES: 8,
+      NES: 6,
       GameCube: 4,
       Wii: 3,
       "Wii U": 2,
@@ -141,6 +147,7 @@ describe("platforms, Wii support, and emulator schemas", () => {
     for (const platform of PLATFORMS) {
       assert.equal(gamesOf(fullFolder, platform), expected[platform], `gamesOf mismatch for ${platform}`);
     }
+    assert.equal(dumpsOf("en", { ...fullFolder, n64_roms: 0, snes_roms: 0, gamecube: 0, wii: 0, wiiu: 0, wiiu_locked: 0, nup: 0, packages: 0, extracted: 0, keys: false }), "6 NES ROMs");
   });
 
   it("exposes the single DLSS 5 toggle strictly on Vulkan emulators and hides it on non-Vulkan backends", () => {

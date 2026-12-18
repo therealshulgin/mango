@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-18T11:37:21Z",
+  "updated_at": "2026-12-18T13:27:02Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -7975,6 +7975,479 @@
       "description_en": "Static PC recompilation of Super Mario Galaxy 2 (Wii, USA release), built on the PC from the player's own game: Vulkan, DLSS, FSR 3, HDR, path tracing, any screen.",
       "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Wii/master/Named_Boxarts/Super%20Mario%20Galaxy%202%20(USA).png",
       "setup": "faceship"
+    },
+    {
+      "id": "supermariobrosnesrecomp",
+      "name": "Super Mario Bros.",
+      "project_name": "Super Mario Bros. NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/SuperMarioBrosNESRecomp",
+      "website": "https://github.com/mstan/SuperMarioBrosNESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Super Mario Bros",
+      "accent_color": "#06B6D4",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Super%20Mario%20Bros.%20(World).png",
+      "tags": [
+        "Plateforme",
+        "Ultrawide",
+        "En ligne",
+        "Coop locale"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Ultrawide",
+        "Online",
+        "Local co-op"
+      ],
+      "rom": {
+        "name": "Super Mario Bros. (World)",
+        "file": "Super Mario Bros. (World).nes",
+        "crc32": "d445f698"
+      },
+      "setup": "nesrecomp",
+      "linux": true
+    },
+    {
+      "id": "legendofzeldanesrecomp",
+      "name": "The Legend of Zelda",
+      "project_name": "The Legend of Zelda NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/LegendOfZeldaNESRecomp",
+      "website": "https://github.com/mstan/LegendOfZeldaNESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "The Legend of Zelda",
+      "accent_color": "#84CC16",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Legend%20of%20Zelda%2C%20The%20(USA).png",
+      "tags": [
+        "Aventure",
+        "Mods"
+      ],
+      "tags_en": [
+        "Adventure",
+        "Mods"
+      ],
+      "rom": {
+        "name": "Legend of Zelda, The (USA)",
+        "file": "Legend of Zelda, The (USA).nes",
+        "crc32": "3fe272fb",
+        "sha256": "085e5397a3487357c263dfa159fb0fe20a5f3ea8ef82d7af6a7e848d3b9364e8"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "metroidnesrecomp",
+      "name": "Metroid",
+      "project_name": "Metroid NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/MetroidNESRecomp",
+      "website": "https://github.com/mstan/MetroidNESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Metroid",
+      "accent_color": "#E11D48",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Metroid%20(USA).png",
+      "tags": [
+        "Action",
+        "Ultrawide"
+      ],
+      "tags_en": [
+        "Action",
+        "Ultrawide"
+      ],
+      "rom": {
+        "name": "Metroid (USA)",
+        "file": "Metroid (USA).nes",
+        "crc32": "70080810"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "megaman1nesrecomp",
+      "name": "Mega Man",
+      "project_name": "Mega Man NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/MegaMan1NESRecomp",
+      "website": "https://github.com/mstan/MegaMan1NESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mega Man",
+      "accent_color": "#EF4444",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Mega%20Man%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "En ligne",
+        "Coop locale"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Online",
+        "Local co-op"
+      ],
+      "rom": {
+        "name": "Mega Man (USA)",
+        "file": "Mega Man (USA).nes",
+        "crc32": "6ee4bb0a"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "megaman2nesrecomp",
+      "name": "Mega Man 2",
+      "project_name": "Mega Man 2 NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/MegaMan2NESRecomp",
+      "website": "https://github.com/mstan/MegaMan2NESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mega Man 2",
+      "accent_color": "#E11D48",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Mega%20Man%202%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Ultrawide",
+        "En ligne",
+        "Coop locale"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Ultrawide",
+        "Online",
+        "Local co-op"
+      ],
+      "rom": {
+        "name": "Mega Man 2 (USA)",
+        "file": "Mega Man 2 (USA).nes",
+        "crc32": "0fcfc04d"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "megaman3nesrecomp",
+      "name": "Mega Man 3",
+      "project_name": "Mega Man 3 NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/Megaman3NESRecomp",
+      "website": "https://github.com/mstan/Megaman3NESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mega Man 3",
+      "accent_color": "#FB7185",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Mega%20Man%203%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Coop locale"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Local co-op"
+      ],
+      "rom": {
+        "name": "Mega Man 3 (USA)",
+        "file": "Mega Man 3 (USA).nes",
+        "crc32": "603aaa57"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "megaman4nesrecomp",
+      "name": "Mega Man 4",
+      "project_name": "Mega Man 4 NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/MegaMan4NESRecomp",
+      "website": "https://github.com/mstan/MegaMan4NESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mega Man 4",
+      "accent_color": "#84CC16",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Mega%20Man%204%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "En ligne",
+        "Coop locale",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Online",
+        "Local co-op",
+        "Widescreen"
+      ],
+      "rom": {
+        "name": "Mega Man 4 (USA)",
+        "file": "Mega Man 4 (USA).nes",
+        "crc32": "2bc67aa8"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "megaman5nesrecomp",
+      "name": "Mega Man 5",
+      "project_name": "Mega Man 5 NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/MegaMan5NESRecomp",
+      "website": "https://github.com/mstan/MegaMan5NESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mega Man 5",
+      "accent_color": "#60A5FA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Mega%20Man%205%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Coop locale"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Local co-op"
+      ],
+      "rom": {
+        "name": "Mega Man 5 (USA)",
+        "file": "Mega Man 5 (USA).nes",
+        "crc32": "3edcf7e8"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "megaman6nesrecomp",
+      "name": "Mega Man 6",
+      "project_name": "Mega Man 6 NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/MegaMan6NESRecomp",
+      "website": "https://github.com/mstan/MegaMan6NESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Mega Man 6",
+      "accent_color": "#34D399",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Mega%20Man%206%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Coop locale",
+        "Écran large"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Local co-op",
+        "Widescreen"
+      ],
+      "rom": {
+        "name": "Mega Man 6 (USA)",
+        "file": "Mega Man 6 (USA).nes",
+        "crc32": "988798a8"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "duckhuntnesrecomp",
+      "name": "Duck Hunt",
+      "project_name": "Duck Hunt NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/DuckHuntNESRecomp",
+      "website": "https://github.com/mstan/DuckHuntNESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Duck Hunt",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Duck%20Hunt%20(World).png",
+      "tags": [
+        "Tir",
+        "Souris"
+      ],
+      "tags_en": [
+        "Shooter",
+        "Mouse"
+      ],
+      "rom": {
+        "name": "Duck Hunt (World)",
+        "file": "Duck Hunt (World).nes",
+        "crc32": "24598791"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "drmarionesrecomp",
+      "name": "Dr. Mario",
+      "project_name": "Dr. Mario NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/DrMarioNesRecomp",
+      "website": "https://github.com/mstan/DrMarioNesRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Dr. Mario",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Dr.%20Mario%20(Japan%2C%20USA).png",
+      "tags": [
+        "Réflexion"
+      ],
+      "tags_en": [
+        "Puzzle"
+      ],
+      "rom": {
+        "name": "Dr. Mario (Japan, USA) (En) (Rev 1)",
+        "file": "Dr. Mario (Japan, USA) (En) (Rev 1).nes",
+        "crc32": "de581355"
+      },
+      "setup": "nesrecomp",
+      "linux": false
+    },
+    {
+      "id": "faxanadurecomp",
+      "name": "Faxanadu",
+      "project_name": "Faxanadu Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/FaxanaduRecomp",
+      "website": "https://github.com/mstan/FaxanaduRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Faxanadu",
+      "accent_color": "#14B8A6",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Faxanadu%20(USA).png",
+      "tags": [
+        "RPG",
+        "Mods"
+      ],
+      "tags_en": [
+        "RPG",
+        "Mods"
+      ],
+      "rom": {
+        "name": "Faxanadu (USA)",
+        "file": "Faxanadu (USA).nes",
+        "crc32": "57dd23d1"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "yoshinesrecomp",
+      "name": "Yoshi",
+      "project_name": "Yoshi NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/YoshiNESRecomp",
+      "website": "https://github.com/mstan/YoshiNESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Yoshi",
+      "accent_color": "#E11D48",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Yoshi%20(USA).png",
+      "tags": [
+        "Réflexion"
+      ],
+      "tags_en": [
+        "Puzzle"
+      ],
+      "rom": {
+        "name": "Yoshi (USA)",
+        "file": "Yoshi (USA).nes",
+        "crc32": "e7ead93b"
+      },
+      "setup": "nesrecomp",
+      "linux": false
+    },
+    {
+      "id": "yoshiscookierecomp",
+      "name": "Yoshi's Cookie",
+      "project_name": "Yoshi's Cookie Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/YoshisCookieRecomp",
+      "website": "https://github.com/mstan/YoshisCookieRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Yoshi's Cookie",
+      "accent_color": "#38BDF8",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Yoshi's%20Cookie%20(USA).png",
+      "tags": [
+        "Réflexion"
+      ],
+      "tags_en": [
+        "Puzzle"
+      ],
+      "rom": {
+        "name": "Yoshi's Cookie (USA)",
+        "file": "Yoshi's Cookie (USA).nes",
+        "crc32": "52b58732"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "gumshoenesrecomp",
+      "name": "Gumshoe",
+      "project_name": "Gumshoe NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/GumshoeNESRecomp",
+      "website": "https://github.com/mstan/GumshoeNESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Gumshoe",
+      "accent_color": "#E11D48",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Gumshoe%20(USA%2C%20Europe).png",
+      "tags": [
+        "Tir",
+        "Écran large",
+        "Souris"
+      ],
+      "tags_en": [
+        "Shooter",
+        "Widescreen",
+        "Mouse"
+      ],
+      "rom": {
+        "name": "Gumshoe (USA, Europe)",
+        "file": "Gumshoe (USA, Europe).nes",
+        "crc32": "beb8ab01"
+      },
+      "setup": "nesrecomp"
+    },
+    {
+      "id": "monsterpartynesrecomp",
+      "name": "Monster Party",
+      "project_name": "Monster Party NES Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "mstan/MonsterPartyNESRecomp",
+      "website": "https://github.com/mstan/MonsterPartyNESRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Monster Party",
+      "accent_color": "#A78BFA",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Monster%20Party%20(USA).png",
+      "tags": [
+        "Plateforme",
+        "Mods"
+      ],
+      "tags_en": [
+        "Platformer",
+        "Mods"
+      ],
+      "rom": {
+        "name": "Monster Party (USA)",
+        "file": "Monster Party (USA).nes",
+        "crc32": "02b9e7c2"
+      },
+      "setup": "nesrecomp",
+      "linux": true
+    },
+    {
+      "id": "pacmanrecomp",
+      "name": "Pac-Man",
+      "project_name": "Pac-Man Recomp",
+      "platform": "NES",
+      "description": "",
+      "repo": "Mr-Shizzy/PacManRecomp",
+      "website": "https://github.com/Mr-Shizzy/PacManRecomp",
+      "adapter": "recomp_manifest",
+      "default_folder_name": "Pac-Man",
+      "accent_color": "#F59E0B",
+      "cover_url": "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Pac-Man%20(Europe).png",
+      "tags": [
+        "Action"
+      ],
+      "tags_en": [
+        "Action"
+      ],
+      "rom": {
+        "name": "Pac-Man (USA) (Namco)",
+        "file": "Pac-Man (USA) (Namco).nes",
+        "crc32": "9e4e9cc2"
+      }
     }
   ]
 }
