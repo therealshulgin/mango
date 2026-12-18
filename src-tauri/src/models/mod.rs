@@ -386,6 +386,10 @@ pub struct PrepareInputSpec {
     /// given for: the keys of an encrypted image, which an archive does without.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub needed_for: BTreeMap<String, Vec<String>>,
+    /// The engine of Mango's that reads what it is needed for without it, when installed: `dolphin`, for
+    /// the Wii's common key, which Mango never gives (Dolphin lays out an encrypted image with its own).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spared_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

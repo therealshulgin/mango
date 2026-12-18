@@ -590,6 +590,8 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                 accepts_folder,
                 extensions,
                 needed_for: BTreeMap::new(),
+                // Only an engine Mango knows, one that lays out what this input is needed for
+                spared_by: item.get("spared_by").and_then(|v| v.as_str()).filter(|e| *e == "dolphin").map(String::from),
             });
         }
     } else if let Some(game_obj) = manifest.get("game").and_then(|v| v.as_object()) {
@@ -611,6 +613,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             accepts_folder: kind == "folder" || kind == "any",
             extensions: Vec::new(),
             needed_for: BTreeMap::new(),
+            spared_by: None,
         });
     }
 

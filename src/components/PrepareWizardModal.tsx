@@ -139,12 +139,29 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
     setInputs((prev) => ({ ...prev, [spec.id]: c.path }));
   };
 
+  // What an engine of Mango's does without now: the Wii's key, which Dolphin has
+  const [spared, setSpared] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!(game.prepare_inputs || []).some((spec) => spec.spared_by)) return;
+    let cancelled = false;
+    api
+      .sparedInputs(game.id)
+      .then((ids) => {
+        if (!cancelled) setSpared(new Set(ids));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [game.id, game.prepare_inputs]);
+
   /** Asked for by its project, or by a file chosen on another row: the keys of an encrypted image. */
   const isNeeded = (spec: PrepareInputSpec) =>
     !spec.optional ||
-    Object.entries(spec.needed_for ?? {}).some(([id, kinds]) =>
-      kinds.some((kind) => (own(inputs, id) ?? "").trim().toLowerCase().endsWith(`.${kind}`))
-    );
+    (!spared.has(spec.id) &&
+      Object.entries(spec.needed_for ?? {}).some(([id, kinds]) =>
+        kinds.some((kind) => (own(inputs, id) ?? "").trim().toLowerCase().endsWith(`.${kind}`))
+      ));
 
   const allRequiredFilled = (game.prepare_inputs || []).every(
     (spec) => !isNeeded(spec) || (own(inputs, spec.id) ?? "").trim()
@@ -335,9 +352,16 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
                     }}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-xs font-semibold leading-relaxed">
-                        {spec.label}
-                      </p>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold leading-relaxed">
+                          {spec.label}
+                        </p>
+                        {spared.has(spec.id) && !value && (
+                          <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                            {t(lang, "prep.sparedBy")}
+                          </p>
+                        )}
+                      </div>
                       <span
                         className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0"
                         style={

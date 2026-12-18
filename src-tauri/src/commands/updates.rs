@@ -220,6 +220,16 @@ pub async fn find_dump_candidates(
     .map_err(|e| e.to_string())
 }
 
+/// The inputs of a game's preparation that Mango's engines spare the player now: the Wii's common key,
+/// with Dolphin installed. The wizard asks for them as optional.
+#[tauri::command]
+pub async fn spared_inputs(state: State<'_, AppState>, game_id: String) -> Result<Vec<String>, String> {
+    let game = lock_recover(&state.library).iter().find(|g| g.id == game_id).cloned().ok_or("GAME_NOT_FOUND")?;
+    tokio::task::spawn_blocking(move || updater::spared_inputs(&game.prepare_inputs))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// The room on the disk a game is prepared on, and what preparing it with these files may take:
 /// the wizard tells the player before it starts. Nothing when the disk cannot tell.
 #[tauri::command]

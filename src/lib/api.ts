@@ -359,6 +359,8 @@ export const api = {
     roomSeen = true
   ) => invoke<GameEntry>("run_prepare_wizard", { gameId, inputs, optionIds, roomSeen }),
   /** The room on the game's disk, and what preparing it with these files may take. */
+  /** The inputs of a preparation that Mango's engines spare the player now: the Wii's key, with Dolphin. */
+  sparedInputs: (gameId: string) => invoke<string[]>("spared_inputs", { gameId }),
   prepareRoom: (gameId: string, inputs: Record<string, string>) =>
     invoke<PrepareRoom | null>("prepare_room", { gameId, inputs }),
   /** Prepares a game just updated as it was the last time; null when the wizard has to ask. */

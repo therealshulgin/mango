@@ -243,6 +243,8 @@ export interface PrepareInputSpec {
   extensions: string[];
   /** The kinds of file that make it needed although it is optional, by the id of the input they are for. */
   needed_for?: Record<string, string[]>;
+  /** The engine of Mango's that does without it when installed: `dolphin`, for the Wii's common key. */
+  spared_by?: string | null;
 }
 
 export interface PrepareOptionSpec {

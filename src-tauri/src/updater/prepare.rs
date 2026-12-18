@@ -446,10 +446,11 @@ pub(crate) fn waits_for_files(game: &GameEntry) -> bool {
 }
 
 /// True for an input that cannot be left empty: its manifest says so, or a file given for another one
-/// needs it.
+/// needs it, unless an engine Mango has does without it (Dolphin, for the Wii's key).
 pub(super) fn is_needed(spec: &PrepareInputSpec, inputs: &HashMap<String, String>) -> bool {
     let kind_of = |id: &String| Path::new(inputs.get(id)?.trim()).extension().map(|kind| kind.to_string_lossy().to_lowercase());
-    !spec.optional || spec.needed_for.iter().any(|(id, kinds)| kind_of(id).is_some_and(|kind| kinds.contains(&kind)))
+    let spared = spec.spared_by.as_deref().is_some_and(super::wii_disc::spares);
+    !spec.optional || (!spared && spec.needed_for.iter().any(|(id, kinds)| kind_of(id).is_some_and(|kind| kinds.contains(&kind))))
 }
 
 /// Runs a game's `prepare` pipeline interactively with user-selected dump paths and build options.
@@ -559,6 +560,16 @@ pub(super) async fn run_prepare_wizard_inner(
         }
     }
 
+    // An encrypted Wii image given without its key: Mango's Dolphin reads it with its own and lays out its
+    // files, which the builder takes and copies; they go once the preparation ends
+    let mut laid_out = None;
+    if let Some((id, image)) = super::wii_disc::to_lay_out(&game.prepare_inputs, &inputs) {
+        let folder = install_dir.join(".mango-disc");
+        laid_out = Some(StagingGuard(folder.clone()));
+        let files = super::wii_disc::laid_out(app, &preparing, &game, &image, &folder).await?;
+        inputs.insert(id, files.to_string_lossy().to_string());
+    }
+
     let mut final_args = substitute_prepare_args(&game.prepare_args, &inputs, &install_dir, &data_dir);
 
     // Build options (DLSS, FSR 4, etc.) with template expansion: what a checked one adds, and what an
@@ -602,6 +613,8 @@ pub(super) async fn run_prepare_wizard_inner(
     )
     .await?;
     super::history::went_through(&game.id, began.elapsed().as_secs());
+    // Gone before the game shows ready: the builder has its own copy of the files
+    drop(laid_out);
 
     let fresh = release_scan(&install_dir).unwrap_or_else(|| game.clone());
     let mut updated = persist_merged_game(app, fresh, &game, game.installed_version.as_deref(), None, false)?;

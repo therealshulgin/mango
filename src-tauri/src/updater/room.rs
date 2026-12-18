@@ -63,18 +63,21 @@ fn disk_of(folder: &Path) -> String {
 
 /// The room for preparing `game` with the files the player gave. `None` when its disk cannot tell.
 pub fn room_for(game: &GameEntry, inputs: &HashMap<String, String>) -> Option<Room> {
-    room_in(Path::new(&game.install_dir), &game.prepare_inputs, inputs)
+    // An image Mango's Dolphin lays out is written once more, for the time of the preparation
+    let laid_out = super::wii_disc::to_lay_out(&game.prepare_inputs, inputs).map_or(0, |(_, image)| bytes_of(&image));
+    room_in(Path::new(&game.install_dir), &game.prepare_inputs, inputs, laid_out)
 }
 
-/// The room in `folder` for a preparation given these inputs.
-fn room_in(folder: &Path, specs: &[PrepareInputSpec], inputs: &HashMap<String, String>) -> Option<Room> {
+/// The room in `folder` for a preparation given these inputs, and `more` bytes written on the way.
+fn room_in(folder: &Path, specs: &[PrepareInputSpec], inputs: &HashMap<String, String>, more: u64) -> Option<Room> {
     let files = specs
         .iter()
         .filter_map(|spec| inputs.get(&spec.id))
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
         .map(|value| bytes_of(Path::new(value)))
-        .sum();
+        .sum::<u64>()
+        .saturating_add(more);
     let (free, _) = crate::drives::room_of(folder)?;
     Some(Room { needed: needed_for(files), free, disk: disk_of(folder) })
 }
@@ -139,6 +142,7 @@ mod tests {
             accepts_folder: true,
             extensions: vec![],
             needed_for: Default::default(),
+            spared_by: None,
         }
     }
 
@@ -202,8 +206,11 @@ mod tests {
             ("not an input".to_string(), root.to_string_lossy().to_string()),
         ]);
         // The game's folder is not there yet: the room is the one of the folder it goes in
-        let room = room_in(&root.join("game"), &specs, &inputs).expect("the disk of the temporary folder");
+        let room = room_in(&root.join("game"), &specs, &inputs, 0).expect("the disk of the temporary folder");
         assert_eq!(room.needed, needed_for(10_024));
+        // What Dolphin lays out of an image counts once more
+        let laid = room_in(&root.join("game"), &specs, &inputs, 10_000).unwrap();
+        assert_eq!(laid.needed, needed_for(20_024));
         assert!(room.free > 0);
         assert!(!room.disk.is_empty());
         std::fs::remove_dir_all(&root).unwrap();

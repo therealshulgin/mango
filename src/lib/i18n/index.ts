@@ -102,6 +102,7 @@ export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]
   PREPARE_INPUT_MISSING: ["err.prepareInputMissing", "label"],
   LOW_SPACE: ["err.lowSpace", "disk", "needed", "free"],
   DISK_FULL: ["err.diskFull", "disk", "free"],
+  WII_EXTRACT_FAILED: ["err.wiiExtractFailed", "detail"],
   NO_FAILURE: ["err.noFailure"],
   PREPARE_INPUT_INVALID: ["err.prepareInputInvalid", "label"],
   PREPARE_PATH_NOT_FOUND: ["err.preparePathNotFound", "path", "label"],

@@ -134,6 +134,7 @@ mod tests {
             accepts_folder: false,
             extensions: Vec::new(),
             needed_for: Default::default(),
+            spared_by: None,
         }
     }
 

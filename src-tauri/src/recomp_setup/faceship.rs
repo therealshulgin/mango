@@ -86,6 +86,8 @@ mod tests {
         assert!(disc.accepts_file && disc.accepts_folder && !disc.optional);
         let key = &game.prepare_inputs[1];
         assert!(key.optional && key.role == "key");
+        // Mango's Dolphin, when installed, reads an encrypted image without it
+        assert_eq!(key.spared_by.as_deref(), Some("dolphin"));
         assert_eq!(key.needed_for.get("game").unwrap(), &["wbfs", "iso", "ciso"]);
         let dlss = game.prepare_options.iter().find(|o| o.id == "dlss").unwrap();
         assert!(dlss.default_checked && dlss.gpu.as_deref() == Some("nvidia"));

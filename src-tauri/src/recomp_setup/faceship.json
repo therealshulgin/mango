@@ -19,6 +19,7 @@
       "label": "Wii common key",
       "role": "key",
       "optional": true,
+      "spared_by": "dolphin",
       "formats": [{ "type": "file", "extensions": ["bin", "key", "txt"] }]
     }
   ],
