@@ -37,8 +37,8 @@ interface PrepareWizardModalProps {
     inputs: Record<string, string>,
     optionIds: string[]
   ) => void;
-  /** Starts the game as it is: one prepared for its release before, whose last preparation did not go
-   * through, or that the player built without Mango. */
+  /** Starts the game as it is: one whose build is there, though its last preparation did not go through, or that
+   * the player built without Mango. */
   onPlayAsItIs?: (game: GameEntry) => void;
 }
 
@@ -54,9 +54,9 @@ export const PrepareWizardModal: React.FC<PrepareWizardModalProps> = ({
   onPlayAsItIs,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  // Prepared for this release before, or built by something else: the build there may still play (P-3)
-  const preparedForThis = Boolean(game.prepared_version) && game.prepared_version === game.installed_version;
-  const playable = Boolean(onPlayAsItIs) && (preparedForThis || Boolean(game.looks_built));
+  // Its build is there, by Mango before or by something else: it may still play (P-3). Never on a game not built yet,
+  // whose own program comes with its release
+  const playable = Boolean(onPlayAsItIs) && Boolean(game.looks_built);
   useDialog(dialogRef);
   const [inputs, setInputs] = useState<Record<string, string>>(
     () => lastTries.get(game.id)?.inputs ?? {}

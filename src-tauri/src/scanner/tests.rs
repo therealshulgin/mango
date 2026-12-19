@@ -621,6 +621,29 @@ fn a_game_updated_outside_mango_goes_by_its_manifest() {
     assert_eq!(state(&scan_and_merge(&dirs, &[installed])[0]), (true, "v2".into()));
 }
 
+/// P-3: the wizard offers to play a game as it is when its build is there, never one just installed, whose own program
+/// comes with its release.
+#[cfg(windows)]
+#[test]
+fn a_game_never_built_does_not_look_built() {
+    let tmp = TempDir::new();
+    let game = tmp.manifest_game("someone/mkw-recomp", serde_json::json!({
+        "prepare": { "program": ["game.exe"], "args": ["--setup", "{game}"] },
+        "game": { "kind": "iso_or_folder", "label": "Your copy" },
+    }));
+    let dirs = vec![tmp.0.to_string_lossy().to_string()];
+    let new = scan_and_merge(&dirs, &[]);
+    assert!(new[0].needs_prepare && !new[0].looks_built);
+    // Built for the release before: to prepare again, and it may play as it is
+    fs::write(game.join("mkwgame.dll"), b"built").unwrap();
+    let before = GameEntry { installed_version: Some("2".into()), prepared_version: Some("1".into()), ..scan_single_folder(&game).unwrap() };
+    let after = merge_one(GameEntry { installed_version: Some("2".into()), ..scan_single_folder(&game).unwrap() }, Some(before));
+    assert!(after.needs_prepare && after.looks_built);
+    // Its build gone since, it is not offered any more
+    fs::remove_file(game.join("mkwgame.dll")).unwrap();
+    assert!(!scan_and_merge(&dirs, &[after])[0].looks_built);
+}
+
 #[test]
 fn a_game_its_builder_starts_is_built_once_what_it_plays_is_there() {
     // Hookshot starts as `HookshotBuilder --play {install}/Hookshot`, and its manifest names no file its
@@ -633,7 +656,8 @@ fn a_game_its_builder_starts_is_built_once_what_it_plays_is_there() {
         "game": { "kind": "iso_or_folder", "label": "Your copy" },
     }));
     let dirs = vec![tmp.0.to_string_lossy().to_string()];
-    assert!(completed(scan_single_folder(&game).unwrap()).needs_prepare);
+    let new = completed(scan_single_folder(&game).unwrap());
+    assert!(new.needs_prepare && !new.looks_built, "nor offered to play as it is: its builder alone is there");
     // Taken for built before, it is to build all the same
     let taken = GameEntry { needs_prepare: false, prepared_version: Some("2".into()), ..scan_single_folder(&game).unwrap() };
     let lib = scan_and_merge(&dirs, &[taken]);
@@ -641,7 +665,8 @@ fn a_game_its_builder_starts_is_built_once_what_it_plays_is_there() {
     // Built, it plays: the folder its first start makes is not asked for
     fs::create_dir_all(game.join("Hookshot")).unwrap();
     assert!(!scan_and_merge(&dirs, &lib)[0].needs_prepare);
-    assert!(!completed(scan_single_folder(&game).unwrap()).needs_prepare);
+    let built = completed(scan_single_folder(&game).unwrap());
+    assert!(!built.needs_prepare && built.looks_built);
 
     // Started by another program than its builder, a game is as it was: its program tells
     let tmp = TempDir::new();
