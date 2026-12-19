@@ -203,6 +203,7 @@ export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]
   DLSS5_NOT_VULKAN: ["err.dlss5NotVulkan"],
   DLSS5_OTHER_DFC: ["err.dlss5OtherDfc"],
   DLSS5_OTHER_ADDONS: ["err.dlss5OtherAddons", "names"],
+  DLSS5_HELD_OFF: ["err.dlss5HeldOff", "name"],
   DLSS5_NOT_APPLIED: ["err.dlss5NotApplied"],
   DLSS5_NO_FILES_FOUND: ["err.dlss5NoFilesFound"],
   DLSS5_RESHADE_NOT_ADDON: ["err.dlss5ReshadeNotAddon"],

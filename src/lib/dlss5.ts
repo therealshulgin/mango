@@ -1,7 +1,7 @@
 import type { Platform } from "./platforms";
 import { isVulkanBackendForPlatform } from "./emulators";
 import { t, tCount, type Lang, type TranslationKey } from "./i18n";
-import type { Dlss5AddonStatus, Dlss5Status, EmulatorSettingsConfig } from "../types/mango";
+import type { Dlss5AddonStatus, Dlss5Level, Dlss5Status, EmulatorSettingsConfig } from "../types/mango";
 
 export type Dlss5EmulatorKey = "eden" | "lichii" | "dolphin" | "cemu" | "gopher64";
 
@@ -139,6 +139,19 @@ export function withDlss5(
   const toVulkan = on && renderer !== null && (values[renderer] ?? "vulkan") !== "vulkan";
   const patched = { ...values, dlss5: on, ...(toVulkan && renderer ? { [renderer]: "vulkan" } : {}) };
   return { next: { ...settings, [key]: patched } as EmulatorSettingsConfig, toVulkan };
+}
+
+/** How strongly DLSS 5 changes the picture, from the mildest. */
+export const DLSS5_LEVELS: { level: Dlss5Level; label: TranslationKey }[] = [
+  { level: "light", label: "dlss5.light" },
+  { level: "normal", label: "dlss5.normal" },
+  { level: "strong", label: "dlss5.strong" },
+];
+
+/** What to know of the level chosen: the strong one costs a second pass, another one was set in game. */
+export function dlss5LevelNote(lang: Lang, level: Dlss5Status["level"]): string | null {
+  if (level === "strong") return t(lang, "dlss5.strongNote");
+  return level === "custom" ? t(lang, "dlss5.customNote") : null;
 }
 
 /** What an add-on is, as the card says it. */

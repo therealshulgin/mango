@@ -8,9 +8,6 @@ use std::collections::HashSet;
 /// The emulators with a DLSS of their own (Lichii): Mango's `nvngx_dlss.dll` beside them would take its place.
 const OWN_DLSS: &[&str] = &["lichii"];
 
-/// Deep Fried Chicken's frame generation: kept off, one frame generation at a time, the emulator's own.
-const DFC_FG_KEY: &str = "experimental_fg2x_enabled";
-
 /// What a session writes beside the emulator, taken to `logs/<emulator>/` after it (each add-on's `<id>.log` too).
 const SESSION_LOGS: &[&str] = &["deep-fried-chicken.log", "deep-fried-chicken-hooks.log", "ReShade.log"];
 
@@ -157,39 +154,6 @@ pub(super) fn json_text(text: &str, key: &str) -> Option<String> {
     let at = layer.find(&format!("\"{key}\""))?;
     let rest = layer[at + key.len() + 2..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
     Some(rest[..rest.find('"')?].to_string())
-}
-
-/// Deep Fried Chicken's settings with its frame generation off, every other line as it was, line endings
-/// included. Without the line, one is added.
-pub(super) fn frame_generation_off(text: &[u8]) -> Vec<u8> {
-    let is_key = |line: &[u8]| {
-        let line = String::from_utf8_lossy(line);
-        line.trim_start()
-            .strip_prefix(DFC_FG_KEY)
-            .is_some_and(|rest| rest.trim_start().starts_with('='))
-    };
-    let mut out = Vec::with_capacity(text.len() + 32);
-    let mut found = false;
-    for line in text.split_inclusive(|&b| b == b'\n') {
-        if is_key(line) {
-            found = true;
-            out.extend_from_slice(format!("{DFC_FG_KEY}=0").as_bytes());
-            let ending_at = line.iter().rposition(|&b| b != b'\r' && b != b'\n').map_or(0, |at| at + 1);
-            out.extend_from_slice(&line[ending_at..]);
-        } else {
-            out.extend_from_slice(line);
-        }
-    }
-    if !found {
-        let crlf = text.windows(2).any(|w| w == b"\r\n");
-        let ending: &[u8] = if crlf { b"\r\n" } else { b"\n" };
-        if !out.is_empty() && !out.ends_with(b"\n") {
-            out.extend_from_slice(ending);
-        }
-        out.extend_from_slice(format!("{DFC_FG_KEY}=0").as_bytes());
-        out.extend_from_slice(ending);
-    }
-    out
 }
 
 /// A file from the vault and where it goes beside the emulator's exe.
@@ -398,7 +362,7 @@ pub(crate) fn stage_for_launch_in(
     if found.dfc {
         return Err("DLSS5_OTHER_DFC".into());
     }
-    let note = (!found.addons.is_empty() && dfc_works_alone(index.dfc.as_ref()))
+    let mut note = (!found.addons.is_empty() && dfc_works_alone(index.dfc.as_ref()))
         .then(|| format!("DLSS5_OTHER_ADDONS|{}", found.addons.join(", ")));
 
     let layer_dir = write_layer_manifest(vault)?;
@@ -418,6 +382,7 @@ pub(crate) fn stage_for_launch_in(
     };
     let already_listed = |manifest: &StagedManifest, rel: &str| manifest.staged_files.iter().any(|s| s.eq_ignore_ascii_case(rel));
 
+    let mut safety = Safety::NotSet;
     let stage_result: Result<(), String> = (|| {
         for placed in &plan.files {
             let dst = exe_dir.join(&placed.rel);
@@ -434,7 +399,9 @@ pub(crate) fn stage_for_launch_in(
                     if let Some(parent) = dst.parent() {
                         fs::create_dir_all(parent).map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", parent.display()))?;
                     }
-                    write_atomic(&dst, &frame_generation_off(&text))?;
+                    let (text, found) = ready_to_start(&text, &profile_dir);
+                    safety = found;
+                    write_atomic(&dst, &text)?;
                 } else {
                     copy_file_atomic(&from, &dst)?;
                 }
@@ -491,6 +458,11 @@ pub(crate) fn stage_for_launch_in(
             }
             manifest.logs.push(name);
         }
+        for name in dfc_records(exe_dir) {
+            if !manifest.logs_before.iter().any(|b| b.eq_ignore_ascii_case(&name)) {
+                manifest.logs_before.push(name);
+            }
+        }
 
         let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
         write_atomic(&exe_dir.join(MANIFEST_FILE), &manifest_bytes)?;
@@ -500,7 +472,13 @@ pub(crate) fn stage_for_launch_in(
     let laid_now = |manifest: &StagedManifest| -> Vec<String> {
         manifest.staged_files.iter().filter(|s| !left.staged_files.contains(s)).cloned().collect()
     };
+    if safety == Safety::Kept {
+        note = Some(held_off(engine_id));
+    }
     if let Err(err) = stage_result {
+        if safety == Safety::Lifted {
+            try_again_in(vault, engine_id);
+        }
         rollback_staged_files(exe_dir, &laid_now(&manifest), &manifest.created_dirs);
         if left.staged_files.is_empty() {
             let _ = fs::remove_file(exe_dir.join(MANIFEST_FILE));

@@ -22,15 +22,19 @@ use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
 mod index;
+mod settings;
 mod status;
 mod import;
 mod stage;
 mod cleanup;
+pub use self::settings::{set_level, try_again};
 pub use self::status::inspect_status;
 pub use self::import::{import_from_path, clear_vault, set_addon_enabled};
 pub use self::stage::{prepare_for_launch, ready_for_a_game};
 pub use self::cleanup::{cleanup_exe_dir_in, replay_pending_dlss5_cleanup, restore_dlss5_session};
 pub(crate) use self::status::{missing_components_in};
+#[allow(unused_imports)]
+use self::settings::*;
 #[allow(unused_imports)]
 use self::status::*;
 #[allow(unused_imports)]

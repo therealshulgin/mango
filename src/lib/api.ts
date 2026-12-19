@@ -19,6 +19,7 @@ import type {
   CompletionStatus,
   DiscoveredFolder,
   Dlss5ImportResult,
+  Dlss5Level,
   Dlss5Status,
   DumpCandidate,
   DumpFolder,
@@ -297,6 +298,7 @@ export const api = {
   clearDlss5Vault: () => invoke<Dlss5Status>("clear_dlss5_vault"),
   setDlss5Addon: (id: string, enabled: boolean) =>
     invoke<Dlss5Status>("set_dlss5_addon", { id, enabled }),
+  setDlss5Level: (level: Dlss5Level) => invoke<Dlss5Status>("set_dlss5_level", { level }),
 
   getSystemDiagnostics: () =>
     invoke<SystemDiagnostics>("get_system_diagnostics"),

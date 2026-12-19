@@ -939,6 +939,10 @@ pub struct Dlss5Status {
     /// The other add-ons the player brought
     #[serde(default)]
     pub addons: Vec<Dlss5AddonStatus>,
+    /// How strongly it changes the picture: `light`, `normal`, `strong`, or `custom` when set in game or not the same
+    /// in every emulator
+    #[serde(default)]
+    pub level: Option<String>,
 }
 
 /// An add-on the player brought besides Deep Fried Chicken, and whether it is switched on.

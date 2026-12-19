@@ -17,6 +17,8 @@ import {
   addonKind,
   addonNote,
   DLSS5_EMULATORS,
+  DLSS5_LEVELS,
+  dlss5LevelNote,
   dlss5Lines,
   dlss5On,
   dlss5StateLine,
@@ -25,7 +27,7 @@ import {
 import { formatBackendError, t, type Lang } from "../../lib/i18n";
 import type { Platform } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
-import type { Dlss5Status, EmulatorSettingsConfig } from "../../types/mango";
+import type { Dlss5Level, Dlss5Status, EmulatorSettingsConfig } from "../../types/mango";
 
 export type Dlss5BusyAction = "file" | "folder" | "clear" | null;
 
@@ -37,7 +39,7 @@ interface Dlss5VaultCardProps {
   emulatorSettings?: EmulatorSettingsConfig;
   emulatedConsoles?: string[];
   onSaveEmulatorSettings?: (next: EmulatorSettingsConfig, console?: Platform) => Promise<void>;
-  /** The vault as it is after an add-on was switched */
+  /** The vault as it is after an add-on was switched, or the intensity set */
   onStatus?: (next: Dlss5Status) => void;
   onImportFile: () => void;
   onImportFolder: () => void;
@@ -167,6 +169,7 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
     ? DLSS5_EMULATORS.filter((e) => e.consoles.some((c) => consoles.includes(c)))
     : [];
   const addons = status.addons ?? [];
+  const levelNote = dlss5LevelNote(lang, status.level);
   const hasVaultFiles =
     typeof status.has_vault_files === "boolean"
       ? status.has_vault_files
@@ -195,6 +198,18 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
     try {
       const next = await api.setDlss5Addon(id, enabled);
       onStatus?.(next);
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setSwitching(null);
+    }
+  };
+
+  const handleLevel = async (level: Dlss5Level) => {
+    sounds.tick();
+    setSwitching("level");
+    try {
+      onStatus?.(await api.setDlss5Level(level));
     } catch (e) {
       onToast(formatBackendError(lang, e));
     } finally {
@@ -346,6 +361,52 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
                   disabled={switching !== null || !onSaveEmulatorSettings}
                   onToggle={() => void handleEmulator(emulator)}
                 />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {status.level && (
+        <div data-dlss5-level={status.level} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+          <div className="min-w-0">
+            <h3 className="text-[11px] font-extrabold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+              {t(lang, "dlss5.intensity")}
+            </h3>
+            {levelNote && (
+              <p className="text-[10px] leading-snug mt-0.5" style={{ color: "var(--text-muted)" }}>
+                {levelNote}
+              </p>
+            )}
+          </div>
+          <div
+            role="group"
+            aria-label={t(lang, "dlss5.intensity")}
+            className="flex p-0.5 rounded-full gap-0.5"
+            style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)" }}
+          >
+            {DLSS5_LEVELS.map(({ level, label }) => {
+              const active = status.level === level;
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={switching !== null || busy}
+                  onClick={() => void handleLevel(level)}
+                  className="px-3.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-all disabled:opacity-50"
+                  style={
+                    active
+                      ? {
+                          background: "var(--bg-surface-hover)",
+                          color: "var(--text-primary)",
+                          boxShadow: "inset 0 0 0 1px var(--border-strong)",
+                        }
+                      : { color: "var(--text-secondary)" }
+                  }
+                >
+                  {t(lang, label)}
+                </button>
               );
             })}
           </div>

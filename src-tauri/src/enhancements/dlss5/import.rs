@@ -618,6 +618,10 @@ pub(super) fn import_with(
             let _ = fs::remove_dir_all(entry.path());
         }
     }
+    // New files may start where the last ones did not
+    for (engine, _) in ENGINES {
+        try_again_in(vault, engine);
+    }
     let mut index = settled_index(vault);
     let work = vault.join(format!(".tmp-import-{}", uuid::Uuid::new_v4().simple()));
     fs::create_dir_all(&work).map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", work.display()))?;

@@ -86,14 +86,18 @@ pub async fn save_emulator_settings(
     settings: EmulatorSettingsConfig,
     console: Option<String>,
 ) -> Result<Vec<String>, String> {
-    let updated_cfg = {
+    let (updated_cfg, dlss5_again) = {
         let mut cfg = lock_recover(&state.config);
         let mut next = cfg.clone();
         next.emulator_settings = settings;
         config::save_config(&next)?;
+        let switched_on = dlss5_switched_on(&cfg.emulator_settings, &next.emulator_settings);
         *cfg = next.clone();
-        next
+        (next, switched_on)
     };
+    for engine in dlss5_again {
+        crate::enhancements::dlss5::try_again(engine);
+    }
     {
         let mut lib = lock_recover(&state.library);
         if emulation::refresh_switch_library_paths(&mut lib, &updated_cfg) {
@@ -101,6 +105,21 @@ pub async fn save_emulator_settings(
         }
     }
     emulation::apply_settings_to_installed(&updated_cfg, console.as_deref()).await
+}
+
+/// The emulators DLSS 5 was off for, and now is on.
+fn dlss5_switched_on(before: &EmulatorSettingsConfig, after: &EmulatorSettingsConfig) -> Vec<&'static str> {
+    let switches = |s: &EmulatorSettingsConfig| {
+        [
+            ("eden", s.eden.dlss5),
+            ("lichii", s.lichii.dlss5),
+            ("dolphin", s.dolphin.dlss5),
+            ("cemu", s.cemu.dlss5),
+            ("gopher64", s.gopher64.dlss5),
+        ]
+    };
+    let pairs = switches(before).into_iter().zip(switches(after));
+    pairs.filter(|((_, was_on), (_, is_on))| !was_on && *is_on).map(|((engine, _), _)| engine).collect()
 }
 
 /// Saves per-game emulator setting overrides on a library entry (pass `None` to reset to global).

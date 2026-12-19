@@ -358,6 +358,7 @@ pub(super) fn inspect_status_held(vault: &Path, rt_dir: &Path, gpus: &[String]) 
             .iter()
             .map(|a| Dlss5AddonStatus { id: a.id.clone(), kind: a.kind.clone(), bits: a.bits, enabled: a.enabled })
             .collect(),
+        level: level_in(vault),
     }
 }
 

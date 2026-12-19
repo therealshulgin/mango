@@ -118,6 +118,25 @@ pub async fn set_dlss5_addon(id: String, enabled: bool) -> Result<Dlss5Status, S
         .map_err(|e| e.to_string())?
 }
 
+/// Sets how strongly DLSS 5 changes the picture, in every emulator, for the games started after. Not while one runs:
+/// its settings, kept at its end, would take the place of these.
+#[tauri::command]
+pub async fn set_dlss5_level(state: State<'_, AppState>, level: String) -> Result<Dlss5Status, String> {
+    if an_emulator_runs(&state) {
+        return Err("GAME_RUNNING".into());
+    }
+    let _engine = crate::emulation::ENGINE_LOCK.lock().await;
+    tokio::task::spawn_blocking(move || enhancements::dlss5::set_level(&level))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn an_emulator_runs(state: &AppState) -> bool {
+    let running = lock_recover(&state.running);
+    let lib = lock_recover(&state.library);
+    lib.iter().any(|g| crate::emulation::library::is_emulated(g) && running.contains_key(&g.id))
+}
+
 #[tauri::command]
 pub async fn import_dlss5_path(path: String) -> Result<Dlss5ImportResult, String> {
     if crate::emulation::switch_ini::is_unc_path(Path::new(&path)) {
@@ -131,13 +150,7 @@ pub async fn import_dlss5_path(path: String) -> Result<Dlss5ImportResult, String
 
 #[tauri::command]
 pub async fn clear_dlss5_vault(state: State<'_, AppState>) -> Result<Dlss5Status, String> {
-    let emu_running = {
-        let running = lock_recover(&state.running);
-        let lib = lock_recover(&state.library);
-        lib.iter()
-            .any(|g| crate::emulation::library::is_emulated(g) && running.contains_key(&g.id))
-    };
-    if emu_running {
+    if an_emulator_runs(&state) {
         return Err("GAME_RUNNING".into());
     }
     let _engine = crate::emulation::ENGINE_LOCK.lock().await;

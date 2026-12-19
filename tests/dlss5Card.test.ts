@@ -166,4 +166,54 @@ describe("the DLSS 5 card", () => {
     assert.deepEqual(asked, [{ id: "renodx-dlss5", enabled: true }]);
     assert.equal(status.addons?.find((a) => a.id === "renodx-dlss5")?.enabled, true);
   });
+
+  it("sets how strongly DLSS 5 changes the picture, and says what the strong one costs", async () => {
+    const asked: unknown[] = [];
+    useBackend((cmd, args) => {
+      if (cmd !== "set_dlss5_level") throw new Error(`unexpected command ${cmd}`);
+      asked.push(args.level);
+      if (args.level === "light") throw "GAME_RUNNING";
+      return { ...ready, level: args.level };
+    });
+    const said: string[] = [];
+    let status: Dlss5Status = { ...ready, level: "custom" };
+    const card = () =>
+      React.createElement(Dlss5VaultCard, {
+        lang: "fr",
+        status,
+        busyAction: null,
+        onStatus: (next: Dlss5Status) => {
+          status = next;
+        },
+        onImportFile: nothing,
+        onImportFolder: nothing,
+        onClear: nothing,
+        onToast: (msg: string) => said.push(msg),
+      });
+    const group = () => document.querySelector('[role="group"][aria-label="Intensité"]');
+    const choices = () => [...(group()?.querySelectorAll("button") ?? [])];
+    const chosen = () => choices().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+    await render(card());
+    assert.deepEqual(choices().map((b) => b.textContent), ["Légère", "Normale", "Forte"]);
+    assert.deepEqual(chosen(), [], "set in game: none of the three");
+    assert.ok(document.body.textContent?.includes("Réglée en jeu."));
+
+    await click(choices()[2]);
+    await settle();
+    await render(card());
+    assert.deepEqual([asked, chosen()], [["strong"], ["Forte"]]);
+    assert.ok(document.body.textContent?.includes("Deux passes"));
+
+    // A game runs: said, and nothing changes
+    await click(choices()[0]);
+    await settle();
+    await render(card());
+    assert.equal(said.length, 1);
+    assert.deepEqual(chosen(), ["Forte"]);
+
+    // Nothing to set before Deep Fried Chicken is there
+    status = { ...ready, level: null };
+    await render(card());
+    assert.equal(group(), null);
+  });
 });

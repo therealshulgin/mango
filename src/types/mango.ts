@@ -567,7 +567,11 @@ export interface Dlss5Status {
   dfc_altered?: string[];
   dfc_missing?: string[];
   addons?: Dlss5AddonStatus[];
+  /** How strongly it changes the picture; "custom" when set in game, or not the same in every emulator. */
+  level?: Dlss5Level | "custom" | null;
 }
+
+export type Dlss5Level = "light" | "normal" | "strong";
 
 export interface Dlss5AddonStatus {
   id: string;

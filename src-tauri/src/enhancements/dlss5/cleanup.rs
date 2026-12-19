@@ -34,6 +34,19 @@ pub(super) fn remove_made_dirs(exe_dir: &Path, made: &[String]) {
     }
 }
 
+/// A session's log, or what was kept of its crash.
+fn is_a_record(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    !name.contains(['/', '\\']) && (name.ends_with(".log") || name.ends_with(".dmp"))
+}
+
+/// What Deep Fried Chicken wrote of a session beside an emulator, whatever a version of it names it: 7.0 brought a third
+/// log, and keeps a file of a crash.
+pub(super) fn dfc_records(exe_dir: &Path) -> Vec<String> {
+    let names = fs::read_dir(exe_dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+    names.filter(|name| name.to_ascii_lowercase().starts_with("deep-fried-chicken") && is_a_record(name)).collect()
+}
+
 /// The session's logs, taken to `logs/<emulator>/` in place of the last ones: those it wrote, never a player's
 /// file from before, which is only copied. What cannot be taken away is returned.
 fn keep_logs(vault: &Path, engine_id: &str, exe_dir: &Path, manifest: &StagedManifest) -> Vec<String> {
@@ -43,13 +56,14 @@ fn keep_logs(vault: &Path, engine_id: &str, exe_dir: &Path, manifest: &StagedMan
     }
     let dir = vault.join("logs").join(engine_id);
     let _ = fs::remove_dir_all(&dir);
-    for name in &manifest.logs {
-        let is_log = !name.contains('/') && !name.contains('\\') && name.to_ascii_lowercase().ends_with(".log");
+    let others = dfc_records(exe_dir).into_iter().filter(|name| !manifest.logs.iter().any(|l| l.eq_ignore_ascii_case(name)));
+    for name in manifest.logs.iter().cloned().chain(others) {
+        let name = &name;
         let path = exe_dir.join(name);
         let Ok(meta) = fs::symlink_metadata(&path) else {
             continue;
         };
-        if !is_log || !is_safe_manifest_rel(name) || !meta.is_file() || !stays_in_root_on_disk(&path, exe_dir) {
+        if !is_a_record(name) || !is_safe_manifest_rel(name) || !meta.is_file() || !stays_in_root_on_disk(&path, exe_dir) {
             continue;
         }
         // Not written since the game started: not the session's
@@ -137,6 +151,9 @@ pub fn cleanup_exe_dir_in(vault: &Path, engine_id: &str, exe_dir: &Path) -> bool
     }
 
     let mut remaining = keep_logs(vault, engine_id, exe_dir, &manifest);
+    if !manifest.logs.is_empty() {
+        note_a_good_run(vault, engine_id);
+    }
     for rel in targets_to_remove {
         if !is_safe_manifest_rel(&rel) {
             continue;

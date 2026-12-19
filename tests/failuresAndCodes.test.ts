@@ -47,6 +47,7 @@ describe("what the window says of failures", () => {
       formatBackendError("fr", "DLSS5_OTHER_ADDONS|renodx-dlss5.addon64, OptiScaler.addon64"),
       "Deep Fried Chicken demande de retirer du dossier de l'émulateur : renodx-dlss5.addon64, OptiScaler.addon64."
     );
+    assert.ok(formatBackendError("fr", "DLSS5_HELD_OFF|Lichii").startsWith("DLSS 5 en pause dans Lichii"));
     assert.equal(formatBackendError("en", "DLSS5_NOT_VULKAN"), "DLSS 5 not applied: the emulator is not on Vulkan.");
     for (const code of ["DLSS5_INCOMPLETE", "DLSS5_OTHER_DFC", "DLSS5_NOT_APPLIED"]) {
       const said = formatBackendError("fr", code);

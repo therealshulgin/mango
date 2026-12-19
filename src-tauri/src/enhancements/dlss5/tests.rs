@@ -1013,11 +1013,15 @@ fn dfc_is_laid_out_as_its_own_list_says_and_the_folder_is_left_as_it_was() {
     // The game writes its logs, and its settings change
     fs::write(eden.join("deep-fried-chicken.log"), b"NR running").unwrap();
     fs::write(eden.join("ReShade.log"), b"ReShade").unwrap();
+    fs::write(eden.join("deep-fried-chicken-present-support.log"), b"[feed] ready").unwrap();
+    fs::write(eden.join("deep-fried-chicken-crash.dmp"), b"MDMP").unwrap();
     fs::write(eden.join("deep-fried-chicken.cfg"), b"config_schema=13\r\nexperimental_fg2x_enabled=1\r\nlatch=1\r\n").unwrap();
     assert!(cleanup_exe_dir_in(&vault, "eden", &eden));
     assert_eq!(listing(&eden), before, "the folder as it was");
     assert_eq!(fs::read(vault.join("logs/eden/deep-fried-chicken.log")).unwrap(), b"NR running");
     assert!(vault.join("logs/eden/ReShade.log").is_file());
+    assert!(vault.join("logs/eden/deep-fried-chicken-present-support.log").is_file(), "a log by a name Mango does not know");
+    assert!(vault.join("logs/eden/deep-fried-chicken-crash.dmp").is_file(), "what was kept of a crash");
     assert!(!vault.join("logs/eden/deep-fried-chicken-hooks.log").exists(), "the player's old log is not the session's");
     assert!(fs::read_to_string(vault.join("profiles/eden/deep-fried-chicken.cfg")).unwrap().contains("latch=1"));
 
@@ -1043,6 +1047,52 @@ fn dfc_frame_generation_stays_off_and_nothing_else_moves() {
     assert_eq!(off(b"hook_mode=3"), "hook_mode=3\nexperimental_fg2x_enabled=0\n");
     assert_eq!(off(b"a=1\r\n"), "a=1\r\nexperimental_fg2x_enabled=0\r\n");
     assert_eq!(off(b""), "experimental_fg2x_enabled=0\n");
+}
+
+/// A start cut short makes Deep Fried Chicken hold neural rendering off for every start after it. Mango lifts that
+/// once; held again with no good start in between, it is left so, and said. A good start, new files or the switch set
+/// off and on give it another chance.
+#[test]
+fn neural_rendering_held_off_is_given_another_chance_once() {
+    let root = std::env::temp_dir().join(format!("mango-dlss5-heldoff-{}", uuid::Uuid::new_v4()));
+    let (vault, rt, eden, journal) = (root.join("vault"), root.join("rt"), root.join("eden"), root.join("journal.json"));
+    fs::create_dir_all(&rt).unwrap();
+    fs::create_dir_all(&eden).unwrap();
+    seed_complete_vault(&vault);
+    let profile = vault.join("profiles/eden/deep-fried-chicken.cfg");
+    let hold = || {
+        fs::create_dir_all(profile.parent().unwrap()).unwrap();
+        fs::write(&profile, b"passes=2.0\nvulkan_native_nr=0\nvulkan_adjust_devices_for_ngx=0\n").unwrap();
+    };
+    // A game: what it starts with, and the note for the player
+    let play = |log: &[u8]| {
+        let staged = stage_for_launch_in(&vault, &rt, "eden", &eden, &journal, None).unwrap();
+        let cfg = fs::read_to_string(eden.join("deep-fried-chicken.cfg")).unwrap();
+        fs::write(eden.join("deep-fried-chicken.log"), log).unwrap();
+        assert!(cleanup_exe_dir_in(&vault, "eden", &eden));
+        (cfg.contains("vulkan_native_nr=1") && cfg.contains("vulkan_adjust_devices_for_ngx=1") && cfg.contains("passes=2.0"), staged.note)
+    };
+    let crashed: &[u8] = b"Vulkan: NR at Present ran natively on the game's device #3";
+    let ran: &[u8] = b"Vulkan: native NR at Present ran 180 frames; its start marker is cleared";
+
+    hold();
+    assert_eq!(play(crashed), (true, None), "lifted once");
+    hold();
+    assert_eq!(play(crashed), (false, Some("DLSS5_HELD_OFF|Eden".into())), "held again: left so, and said");
+
+    try_again_in(&vault, "eden");
+    hold();
+    assert_eq!(play(ran), (true, None), "switched on again: another chance, and it ran");
+    hold();
+    assert_eq!(play(crashed), (true, None), "a good start in between gives the next chance");
+    hold();
+    import_with(&root.join("none"), &vault, &rt, None, &[]).unwrap_err();
+    let brought = root.join("brought");
+    fs::create_dir_all(&brought).unwrap();
+    fs::write(brought.join("nvngx_dlss.dll"), fake_pe64()).unwrap();
+    import_with(&brought, &vault, &rt, None, &[]).unwrap();
+    assert_eq!(play(crashed), (true, None), "new files: another chance");
+    let _ = fs::remove_dir_all(&root);
 }
 
 /// The Feeder switched on (beside a Deep Fried Chicken from before 7.0) brings its Vulkan layer from the vault,

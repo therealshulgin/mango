@@ -212,6 +212,7 @@ pub fn run() {
             commands::settings::import_dlss5_path,
             commands::settings::clear_dlss5_vault,
             commands::settings::set_dlss5_addon,
+            commands::settings::set_dlss5_level,
             commands::diagnostics::get_system_diagnostics,
             commands::diagnostics::gpu_vendors,
             commands::diagnostics::read_game_logs,
