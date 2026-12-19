@@ -13,8 +13,8 @@ pub(crate) async fn force_to_close(pid: u32) -> Result<(), String> {
     let mut tk = tokio::process::Command::new(crate::system::tool("taskkill.exe"));
     tk.kill_on_drop(true).args(["/PID", &pid.to_string(), "/T", "/F"]).creation_flags(0x08000000);
     let out = tk.output().await.map_err(|_| "STOP_REFUSED".to_string())?;
-    // 128: there is no such program any more
-    match out.status.success() || out.status.code() == Some(128) {
+    // 128: there is no such program any more. One that hangs as it leaves is refused: it is ended without it
+    match out.status.success() || out.status.code() == Some(128) || crate::close::end_now(pid) {
         true => Ok(()),
         false => Err(stop_failure(&out.stderr)),
     }
@@ -40,6 +40,53 @@ const CEMU_GRACE: Duration = Duration::from_secs(5);
 fn grace_of(state: &AppState, game_id: &str) -> Duration {
     let on_cemu = |game: &GameEntry| game.id == game_id && is_emulated(game) && game.platform == WIIU.platform;
     if lock_recover(&state.library).iter().any(on_cemu) { CEMU_GRACE } else { CLOSE_GRACE }
+}
+
+/// An emulator DLSS 5 ran in does not leave once its window is closed: NVIDIA's runtime holds it some fifteen seconds,
+/// then it crashes. Its saves and settings are written as its window goes: without one for this long, it is over.
+#[cfg(windows)]
+const WINDOWLESS: Duration = Duration::from_secs(3);
+
+/// Since when a program that had shown a window has none.
+#[cfg(windows)]
+#[derive(Default)]
+struct Windowless {
+    shown: bool,
+    since: Option<Instant>,
+}
+
+#[cfg(windows)]
+impl Windowless {
+    /// Looked at now and then: whether it has had no window for `WINDOWLESS`, after it had shown one.
+    fn is_over(&mut self, has_window: bool, now: Instant) -> bool {
+        if has_window {
+            *self = Self { shown: true, since: None };
+            return false;
+        }
+        self.shown && now.duration_since(*self.since.get_or_insert(now)) >= WINDOWLESS
+    }
+}
+
+/// Waits for the end of an emulator DLSS 5 runs in, however it is left: ended once its window has been gone for a
+/// while. `ending` is told before: what ends it is Mango, not a fault.
+#[cfg(windows)]
+pub(super) async fn until_over(
+    child: &mut tokio::process::Child,
+    pid: u32,
+    ending: impl FnOnce(),
+) -> std::io::Result<std::process::ExitStatus> {
+    let mut windowless = Windowless::default();
+    loop {
+        tokio::select! {
+            status = child.wait() => return status,
+            () = tokio::time::sleep(Duration::from_millis(500)) => {}
+        }
+        if windowless.is_over(crate::close::has_window(pid), Instant::now()) {
+            ending();
+            let _ = force_to_close(pid).await;
+            return child.wait().await;
+        }
+    }
 }
 
 /// Asked to close again after this long (the interface has said by then that the game is closing),
@@ -116,5 +163,25 @@ pub(super) fn stop_failure(stderr: &[u8]) -> String {
         "STOP_REFUSED".into()
     } else {
         format!("STOP_FAILED|{}", said)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// The window of an emulator comes a while after it starts, goes and comes back as the game takes the screen, then
+    /// goes for good: only then is it over.
+    #[test]
+    fn an_emulator_is_over_once_its_window_has_been_gone_for_a_while() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut windowless = Windowless::default();
+        assert!(!windowless.is_over(false, at(0)) && !windowless.is_over(false, at(60_000)), "not shown yet: it loads");
+        assert!(!windowless.is_over(true, at(61_000)));
+        assert!(!windowless.is_over(false, at(62_000)) && !windowless.is_over(false, at(64_500)));
+        assert!(!windowless.is_over(true, at(64_900)), "back, full screen");
+        assert!(!windowless.is_over(false, at(90_000)) && !windowless.is_over(false, at(92_900)));
+        assert!(windowless.is_over(false, at(93_000)));
     }
 }

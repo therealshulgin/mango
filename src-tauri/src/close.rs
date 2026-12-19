@@ -11,7 +11,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
@@ -41,6 +41,49 @@ pub fn ask_to_close(pid: u32) -> bool {
     // SAFETY: `ask` gets back the pointer given here, and nothing keeps it
     unsafe { EnumWindows(Some(ask), &mut search as *mut Search as LPARAM) };
     search.asked
+}
+
+/// Ends one program on the spot. `taskkill` gives up on one that is leaving already and hangs there: it says that no
+/// such program runs.
+pub(crate) fn end_now(pid: u32) -> bool {
+    // SAFETY: a handle closed below
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+        let ended = TerminateProcess(process, 1) != 0;
+        CloseHandle(process);
+        ended
+    }
+}
+
+/// Whether a program, or one it started, shows a window, its console aside. A minimized one counts.
+pub(crate) fn has_window(pid: u32) -> bool {
+    // Its own first: the programs it started are only looked for when it has none
+    shows_one(&HashSet::from([pid])) || shows_one(&with_children(pid))
+}
+
+fn shows_one(programs: &HashSet<u32>) -> bool {
+    struct Search<'a> {
+        programs: &'a HashSet<u32>,
+        found: bool,
+    }
+    unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
+        // SAFETY: the `Search` below, alive while `EnumWindows` runs
+        let search = unsafe { &mut *(search as *mut Search) };
+        let mut owner = 0;
+        // SAFETY: a window Windows just named; one closed meanwhile only makes the calls fail
+        unsafe {
+            GetWindowThreadProcessId(window, &mut owner);
+            search.found |= search.programs.contains(&owner) && IsWindowVisible(window) != 0 && !is_console(window);
+        }
+        1
+    }
+    let mut search = Search { programs, found: false };
+    // SAFETY: `look` gets back the pointer given here, and nothing keeps it
+    unsafe { EnumWindows(Some(look), &mut search as *mut Search as LPARAM) };
+    search.found
 }
 
 /// A recomp may log in a console beside its window.
@@ -129,12 +172,10 @@ mod tests {
         assert!(!tree.contains(&std::process::id()), "never the one that started it");
         // None of them has a window: nobody to ask
         assert!(!ask_to_close(launcher.id()));
+        assert!(!has_window(launcher.id()));
         for pid in tree {
-            let _ = std::process::Command::new("taskkill.exe")
-                .args(["/PID", &pid.to_string(), "/F"])
-                .creation_flags(0x08000000)
-                .output();
+            assert!(end_now(pid), "ended on the spot");
         }
-        let _ = launcher.wait();
+        assert!(!launcher.wait().unwrap().success());
     }
 }

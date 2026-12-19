@@ -446,6 +446,19 @@ pub async fn launch_game_process(
         // Before it ends: its number would go to another program
         #[cfg(windows)]
         let held = heir::Held::new(pid);
+        #[cfg(windows)]
+        let status = if restore_dlss5.is_some() {
+            let running = Arc::clone(&app_clone.state::<AppState>().running);
+            let ended_by_mango = || {
+                if let Some(r) = lock_recover(&running).get_mut(&gid) {
+                    r.asked_to_close.get_or_insert_with(Instant::now);
+                }
+            };
+            stop::until_over(&mut child, pid, ended_by_mango).await
+        } else {
+            child.wait().await
+        };
+        #[cfg(not(windows))]
         let status = child.wait().await;
         let state = app_clone.state::<AppState>();
         // A launcher may be over while its game starts
