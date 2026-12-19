@@ -8,7 +8,7 @@
 
 Tout au même endroit : une bibliothèque rapide et légère, avec réglages, mods et mises à jour, pour vos recompilations PC statiques de jeux Nintendo Switch, Switch 2, Nintendo 64, Super Nintendo et NES, et pour l'émulation.
 
-[![Version](https://img.shields.io/badge/version-0.8.2-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Version](https://img.shields.io/badge/version-0.8.3-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Plateforme](https://img.shields.io/badge/plateforme-Windows%20%7C%20Linux%20b%C3%AAta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
 [![Licence](https://img.shields.io/badge/licence-MIT-22C58B?style=for-the-badge)](LICENSE)
@@ -36,7 +36,7 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 ### Bibliothèque Console & Détection Multi-Disques
 - **Seulement les consoles que vous jouez** - La Switch et la Switch 2 par défaut. La Nintendo 64 et la Super Nintendo, leurs recomp' et leur émulation, s'activent dans **Consoles**, dans les paramètres, tout comme la NES, la GameCube, la Wii et la Wii U. Chaque console peut se désactiver.
 - **Carrousel Switch 2, Grille, Favoris, Groupes, Album & Journal d'activité** - Thèmes sombre et clair, sons d'interface Switch désactivables, icônes de manette **Switch / Xbox / PlayStation** au choix, étoiles de favoris (`Y` / `F`), suivi de progression local (*À faire / En cours / Terminé / 100 %*), tirage **Au hasard**, **Groupes** personnalisés façon Switch, **Album** réunissant les captures d'écran de vos émulateurs et recomp', tri manette (**Par défaut / Récents / Temps de jeu / A–Z**), **Journal d'activité** local et interface bilingue **Français / Anglais**.
-- **Premier lancement guidé** - Trois écrans préparent Mango : le dossier d'installation, avec la place libre sur chaque disque, vos dossiers de dumps et les recomp' déjà installés. Mango trouve ces deux derniers sur vos disques, et une manette suffit pour tout parcourir.
+- **Premier lancement guidé** - Quelques écrans préparent Mango : le dossier d'installation, avec la place libre sur chaque disque, vos dossiers de dumps, les recomp' déjà installés, puis les consoles à émuler, parmi celles dont des jeux ont été trouvés. Mango trouve tout sur vos disques, et une manette suffit pour tout parcourir.
 - **Scanner récursif universel** - Ajoutez un ou plusieurs dossiers sur n'importe quel disque (ou cliquez sur **Détecter sur les disques**) : Mango repère automatiquement vos recomp', leurs versions, exécutables, sauvegardes, mods et fichiers `.ini`.
 - **Disques externes & jeux cassés** - Les jeux sur SSD débranché restent affichés avec un badge **Disque débranché** jusqu'au prochain branchement. Un jeu dont les fichiers ont disparu alors que son disque est branché (supprimés, ou mis en quarantaine par l'antivirus) affiche **Fichiers manquants**, et un bouton **Réinstaller** remet la même recomp' dans son dossier, avec son temps de jeu, sa jaquette et ses sauvegardes.
 - **Lancement Windows fluide** - Prise en charge transparente de l'élévation UAC pour les exécutables administrateur, suivi du temps de jeu, et un bouton Arrêter qui laisse au jeu le temps d'écrire sa sauvegarde. Maintenir - et + sur la manette (Select et Start) fait la même chose.
@@ -92,10 +92,11 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 ## Démarrage rapide
 
 1. **Téléchargez** la dernière version de `Mango.exe` (ou `Mango-x86_64.AppImage` sous Linux) dans [Releases](https://github.com/therealshulgin/mango/releases/latest) (ou [compilez depuis les sources](#compiler-depuis-les-sources)).
-2. **Lancez `Mango.exe`**. La première fois, trois écrans préparent tout :
+2. **Lancez `Mango.exe`**. La première fois, quelques écrans préparent tout :
    - le **dossier d'installation** des recomp' du catalogue, avec la place libre sur chaque disque ;
-   - vos **dossiers de dumps**, trouvés sur vos disques, et les interrupteurs **Jeux N64 émulés** et **Jeux SNES émulés** pour jouer à leurs ROM ;
-   - les **recomp' déjà installés**, trouvés eux aussi sur vos disques.
+   - vos **dossiers de dumps**, trouvés sur vos disques ;
+   - les **recomp' déjà installés**, trouvés eux aussi sur vos disques ;
+   - les **consoles à émuler**, de la NES à la Switch 2, parmi celles dont des jeux ont été trouvés : toutes éteintes jusqu'à votre choix.
 
    Tout se modifie ensuite dans **Paramètres** (roue crantée en haut à droite), avec les réglages globaux de l'onglet **Graphismes & DLSS**.
 3. **Jouez !** Les jaquettes se téléchargent automatiquement, les mises à jour sont vérifiées en arrière-plan, et tous les outils (`.ini`, Mods, Saves, Logs) sont accessibles depuis la fiche de chaque jeu (`X` / `Espace` / clic droit).

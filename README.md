@@ -8,7 +8,7 @@
 
 Everything in one place: a fast, lightweight library, settings manager & updater for static Nintendo Switch, Switch 2, Nintendo 64, Super Nintendo and NES PC recompilations, and emulation.
 
-[![Version](https://img.shields.io/badge/version-0.8.2-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
+[![Version](https://img.shields.io/badge/version-0.8.3-FF6B4A?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20beta-0EA5E9?style=for-the-badge)](https://github.com/therealshulgin/mango)
 [![Stack](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-F59E0B?style=for-the-badge)](https://tauri.app/)
 [![License](https://img.shields.io/badge/license-MIT-22C58B?style=for-the-badge)](LICENSE)
@@ -36,7 +36,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ### Console-Inspired Library & Multi-Drive Discovery
 - **Only the Consoles You Play** - The Switch and the Switch 2 by default. The Nintendo 64 and the Super Nintendo, their recomps and their emulation, are turned on in **Consoles**, in the settings, as are the NES, GameCube, Wii and Wii U. Any console can be turned off.
 - **Switch 2 Carousel, Grid, Favorites, Groups, Album & Activity Log** - Dark & Light themes, optional Switch UI sound effects, selectable **Nintendo / Xbox / PlayStation** controller glyphs, per-game favorite stars (`Y` / `F`), local progress status (*Backlog / Playing / Completed / 100%*), a **Random game** picker, Switch-style custom **Groups**, a built-in **Screenshot Album** across emulators & recomps, gamepad-friendly sorting (**Default / Recent / Playtime / A–Z**), a local **Activity Log**, and instant **English / French** switching.
-- **Guided First Launch** - Three screens get Mango ready: the install folder, with the room left on each drive, your dump folders, and the recomps already installed. Mango finds the last two on your drives, and a controller is enough to go through.
+- **Guided First Launch** - A few screens get Mango ready: the install folder, with the room left on each drive, your dump folders, the recomps already installed, then the consoles to emulate, of those whose games were found. Mango finds it all on your drives, and a controller is enough to go through.
 - **Universal Recursive Scanner** - Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
 - **Unplugged Drives & Broken Games** - Games stored on external SSDs stay in your library with a **Drive unplugged** badge until the drive is reconnected. A game whose files went missing while its drive is plugged in (deleted, or quarantined by an antivirus) shows **Files missing** instead, and a **Reinstall** button puts the same recomp back into its folder, keeping its play time, cover and saves.
 - **Seamless Windows Launching** - Automatic UAC elevation handling for executables requiring admin rights, real playtime tracking, and a stop button that lets the game write its save first. Holding - and + on the controller (Select and Start) does the same.
@@ -92,10 +92,11 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ## Quick Start
 
 1. **Download** the latest `Mango.exe` (or `Mango-x86_64.AppImage` on Linux) from [Releases](https://github.com/therealshulgin/mango/releases/latest) (or [build from source](#building-from-source)).
-2. **Launch `Mango.exe`**. The first time, three screens get everything ready:
+2. **Launch `Mango.exe`**. The first time, a few screens get everything ready:
    - the **install folder** for the recomps of the catalog, with the room left on each drive;
-   - your **dump folders**, found on your drives, and the **Emulated N64 games** and **Emulated SNES games** switches to play their ROMs;
-   - the **recomps already installed**, found on your drives too.
+   - your **dump folders**, found on your drives;
+   - the **recomps already installed**, found on your drives too;
+   - the **consoles to emulate**, from the NES to the Switch 2, of those whose games were found: all off until you choose.
 
    All of it can be changed later in **Settings** (gear icon in the top-right), along with the **Graphics & DLSS** global overrides.
 3. **Enjoy!** Covers fetch automatically, updates are checked in the background, and every game's `.ini`, mods, save backups, and logs are available from its detail drawer (`X` / `Space` / right-click).
