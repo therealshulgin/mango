@@ -75,6 +75,7 @@ const ALLOWED_PROFILE_FILES: &[&str] = &[
     FEEDER_CFG,
 ];
 
+/// ReShade's settings for a new player. Its tutorial counts as done: undone, its banner stays over the game.
 #[cfg_attr(not(windows), allow(dead_code))]
 const DEFAULT_RESHADE_INI: &str = "\
 [ADDON]\r\n\
@@ -84,7 +85,10 @@ DisabledAddons=\r\n\
 [GENERAL]\r\n\
 EffectSearchPaths=.\\reshade-shaders\\Shaders\\**\r\n\
 TextureSearchPaths=.\\reshade-shaders\\Textures\\**\r\n\
-PresetPath=.\\ReShadePreset.ini\r\n";
+PresetPath=.\\ReShadePreset.ini\r\n\
+\r\n\
+[OVERLAY]\r\n\
+TutorialProgress=4\r\n";
 
 const SHADER_ALLOWED_EXTS: &[&str] = &[
     "fx", "fxh", "addonfx", "png", "jpg", "jpeg", "dds", "bmp", "tga", "lut", "cube",

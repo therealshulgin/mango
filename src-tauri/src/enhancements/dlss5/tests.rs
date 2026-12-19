@@ -212,9 +212,9 @@ fn stages_preserves_presets_handles_concurrent_engines_and_blocks_manifest_trave
     let layer_json = fs::read_to_string(vault.join("layer/ReShade64.json")).unwrap();
     assert!(layer_json.contains("\"1.1.0\""));
     assert!(layer_json.contains(MANGO_LAYER_NAME));
-    assert!(fs::read_to_string(eden_dir.join("ReShade.ini"))
-        .unwrap()
-        .contains("PresetPath=.\\ReShadePreset.ini"));
+    let reshade_ini = fs::read_to_string(eden_dir.join("ReShade.ini")).unwrap();
+    assert!(reshade_ini.contains("PresetPath=.\\ReShadePreset.ini"));
+    assert!(reshade_ini.contains("[OVERLAY]\r\nTutorialProgress=4"), "no tutorial banner over the game");
     assert_eq!(fs::read(eden_dir.join("nvngx_dlss.dll")).unwrap(), b"own-emulator-dll");
 
     // Both concurrent engines are tracked in the journal map
