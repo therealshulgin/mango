@@ -30,6 +30,7 @@ mod needs;
 mod score;
 mod discover;
 pub(crate) mod archives;
+mod shelves;
 #[cfg(test)]
 mod tests;
 

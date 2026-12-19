@@ -4,12 +4,14 @@ import { Check } from "lucide-react";
 interface ChoiceRowProps {
   title: string;
   detail: string;
+  /** Said at the end of the line: an emulation still young. */
+  badge?: React.ReactNode;
   on: boolean;
   onToggle: () => void;
 }
 
 /** One line of a setup screen, kept or not: a folder, the emulated games. */
-export const ChoiceRow: React.FC<ChoiceRowProps> = ({ title, detail, on, onToggle }) => (
+export const ChoiceRow: React.FC<ChoiceRowProps> = ({ title, detail, badge, on, onToggle }) => (
   <button
     type="button"
     role="checkbox"
@@ -43,5 +45,6 @@ export const ChoiceRow: React.FC<ChoiceRowProps> = ({ title, detail, on, onToggl
         {detail}
       </span>
     </span>
+    {badge}
   </button>
 );

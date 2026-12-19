@@ -19,6 +19,11 @@ if (build.status !== 0) {
 
 fs.writeFileSync(path.join(outDir, "package.json"), JSON.stringify({ type: "commonjs" }));
 
+// A picture a component imports is its address, as Vite gives it
+fs.cpSync(path.join(root, "src", "assets"), path.join(outDir, "src", "assets"), { recursive: true });
+const pictures = path.join(outDir, "pictures.js");
+fs.writeFileSync(pictures, 'require.extensions[".png"] = (module, file) => { module.exports = file; };\n');
+
 function collectTests(dir) {
   const results = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -38,7 +43,7 @@ if (testFiles.length === 0) {
   process.exit(1);
 }
 
-const run = spawnSync(process.execPath, ["--test", ...testFiles], {
+const run = spawnSync(process.execPath, ["--require", pictures, "--test", ...testFiles], {
   cwd: root,
   stdio: "inherit",
 });

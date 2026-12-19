@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, isWithin } from "../../lib/api";
 import { useDialog } from "../../lib/dialog";
-import { dumpsOf } from "../../lib/dumps";
+import { dumpsOf, gamesOf } from "../../lib/dumps";
 import { startOn } from "../../lib/gridNav";
 import {
   formatBackendError,
@@ -12,8 +12,10 @@ import {
 } from "../../lib/i18n";
 import {
   EMULATED_PLATFORMS,
+  EMULATION_ENGINES,
   FIRST_CONSOLES,
   PLATFORMS,
+  PLATFORM_TITLES,
   withConsole,
 } from "../../lib/platforms";
 import { sounds } from "../../lib/sounds";
@@ -24,6 +26,7 @@ import type {
   MangoConfig,
 } from "../../types/mango";
 import { Brand } from "../Brand";
+import { ExperimentalPill } from "../ConsoleMark";
 import { ChoiceRow } from "./ChoiceRow";
 import { FolderStep } from "./FolderStep";
 import { InstallStep } from "./InstallStep";
@@ -50,15 +53,17 @@ interface SetupGuideProps {
 const INSTALL = 0;
 const DUMPS = 1;
 const RECOMPS = 2;
-/** Title and description of each screen. */
+const EMULATION = 3;
+/** Title and description of each screen. The last one only comes when there is something to play. */
 const SCREENS: [TranslationKey, TranslationKey][] = [
   ["setup.installTitle", "setup.installDesc"],
   ["setup.dumpsTitle", "setup.dumpsDesc"],
   ["setup.recompsTitle", "setup.recompsDesc"],
+  ["setup.emulationTitle", "setup.emulationDesc"],
 ];
 
 /** The recomps of a folder: "9 jeux · Mario Kart World, Super Mario Odyssey..." */
-function gamesOf(lang: Lang, f: DiscoveredFolder): string {
+function recompsOf(lang: Lang, f: DiscoveredFolder): string {
   if (f.game_count === 0) return t(lang, "setup.noGame");
   const names = [...new Set(f.sample_games)].join(", ");
   const more = f.game_count > f.sample_games.length ? "..." : "";
@@ -67,8 +72,9 @@ function gamesOf(lang: Lang, f: DiscoveredFolder): string {
 
 /**
  * The first launch, on the whole window: where games go, where the dumps are, which recomps are
- * already there. Every screen comes settled, so that A three times is enough, and works without
- * the folder picker, which a controller cannot drive.
+ * already there, then which consoles to emulate, of those whose games were found. Every screen
+ * comes settled, so that A is enough, and works without the folder picker, which a controller
+ * cannot drive.
  */
 export const SetupGuide: React.FC<SetupGuideProps> = ({
   lang,
@@ -181,17 +187,16 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
     }
   };
 
-  const n64Roms = dumps.kept.reduce((sum, r) => sum + (r.found?.n64_roms ?? 0), 0);
-  const snesRoms = dumps.kept.reduce((sum, r) => sum + (r.found?.snes_roms ?? 0), 0);
-  // On Linux, Mango plays the N64's alone
-  const romsFound: Record<string, number> = Object.fromEntries(
-    Object.entries({ N64: n64Roms, SNES: snesRoms }).filter(([p]) => (EMULATED_PLATFORMS as string[]).includes(p))
+  // The consoles Mango plays whose games are in the folders kept
+  const playable = EMULATED_PLATFORMS.filter((p) =>
+    dumps.kept.some((r) => r.found && gamesOf(r.found, p) > 0)
   );
   const toggleEmulation = (console: string) => {
     sounds.tick();
     setEmulated((list) => withConsole(list, console, !list.includes(console)));
   };
-  const last = step === SCREENS.length - 1;
+  const screens = playable.length > 0 ? SCREENS : SCREENS.slice(0, EMULATION);
+  const last = step === screens.length - 1;
 
   const handleNext = () => {
     if (!last) {
@@ -215,8 +220,8 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
           (config.recomp_consoles ?? FIRST_CONSOLES).includes(p) ||
           recomps.kept.some((r) => r.found?.platforms?.includes(p))
       ),
-      // Emulation of a console whose ROMs were found
-      emulated_consoles: emulated.filter((c) => (romsFound[c] ?? 0) > 0),
+      // Emulation of a console whose games were found
+      emulated_consoles: emulated.filter((c) => (playable as string[]).includes(c)),
     });
   };
 
@@ -224,7 +229,7 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
   // while the disks are still searched for the recomps
   const skips =
     (step === DUMPS && dumps.kept.length === 0) ||
-    (last && !recompsSearched && recomps.kept.length === 0);
+    (step === RECOMPS && !recompsSearched && recomps.kept.length === 0);
   const nextLabel: TranslationKey = skips
     ? "setup.skip"
     : last
@@ -313,24 +318,7 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
                   dumps.addPicked(dir, api.inspectDumpFolder)
                 )
               }
-            >
-              {romsFound.N64 > 0 && (
-                <ChoiceRow
-                  title={t(lang, "set.n64Emulation")}
-                  detail={t(lang, "set.n64EmulationDesc", { engine: "gopher64" })}
-                  on={emulated.includes("N64")}
-                  onToggle={() => toggleEmulation("N64")}
-                />
-              )}
-              {romsFound.SNES > 0 && (
-                <ChoiceRow
-                  title={t(lang, "set.snesEmulation")}
-                  detail={t(lang, "set.snesEmulationDesc", { engine: "ares" })}
-                  on={emulated.includes("SNES")}
-                  onToggle={() => toggleEmulation("SNES")}
-                />
-              )}
-            </FolderStep>
+            />
           )}
 
           {step === RECOMPS && (
@@ -339,7 +327,7 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
               folders={recomps.rows.map(({ path, on, found }) => ({
                 path,
                 on,
-                detail: found ? gamesOf(lang, found) : t(lang, "setup.looking"),
+                detail: found ? recompsOf(lang, found) : t(lang, "setup.looking"),
               }))}
               searching={!recompsSearched}
               onToggle={(path) => {
@@ -353,6 +341,21 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
               }
             />
           )}
+
+          {step === EMULATION && (
+            <div className={`grid gap-2.5 ${playable.length > 1 ? "sm:grid-cols-2" : ""}`}>
+              {playable.map((console) => (
+                <ChoiceRow
+                  key={console}
+                  title={PLATFORM_TITLES[console]}
+                  detail={t(lang, "setup.emulatedWith", { engine: EMULATION_ENGINES[console] ?? "" })}
+                  badge={<ExperimentalPill lang={lang} platform={console} />}
+                  on={emulated.includes(console)}
+                  onToggle={() => toggleEmulation(console)}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </main>
 
@@ -365,10 +368,10 @@ export const SetupGuide: React.FC<SetupGuideProps> = ({
       >
         <div
           role="img"
-          aria-label={t(lang, "setup.step", { n: step + 1, total: SCREENS.length })}
+          aria-label={t(lang, "setup.step", { n: step + 1, total: screens.length })}
           className="flex items-center gap-2"
         >
-          {SCREENS.map(([key], i) => (
+          {screens.map(([key], i) => (
             <span
               key={key}
               className="h-2 rounded-full transition-all duration-200"

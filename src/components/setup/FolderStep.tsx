@@ -10,7 +10,6 @@ interface FolderStepProps {
   searching: boolean;
   onToggle: (path: string) => void;
   onPickFolder: () => void;
-  children?: React.ReactNode;
 }
 
 /** Folders to keep: those Mango finds on the drives, and any other the player adds. */
@@ -20,7 +19,6 @@ export const FolderStep: React.FC<FolderStepProps> = ({
   searching,
   onToggle,
   onPickFolder,
-  children,
 }) => (
   <>
     <div className="space-y-2.5">
@@ -47,8 +45,6 @@ export const FolderStep: React.FC<FolderStepProps> = ({
         </div>
       )}
     </div>
-
-    {children}
 
     <button
       type="button"

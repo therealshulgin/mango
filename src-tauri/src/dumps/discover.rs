@@ -13,12 +13,8 @@ const DISCOVERY: Reach = Reach { depth: 4, entries: 250_000, time: Duration::fro
 /// Words that tell a folder is kept for dumps, or for a console: what it holds goes together.
 const FOLDER_WORDS: &[&str] = &[
     "rom", "roms", "dump", "dumps", "nup", "nups", "nsp", "nsps", "xci", "xcis", "iso", "isos",
-    "wbfs", "n64", "snes", "sfc", "nes", "switch", "switch2", "nintendo", "gamecube", "wiiu",
+    "wbfs", "n64", "snes", "sfc", "nes", "famicom", "switch", "switch2", "nintendo", "gamecube", "wii", "wiiu",
 ];
-
-/// How long archives never seen are opened to be counted: two thousand take a hard disk 15 s, and a whole
-/// arcade set holds many more. The library opens the others.
-const OPENING: Duration = Duration::from_secs(30);
 
 /// More folders than this side by side, their names telling nothing (one per game), are offered
 /// as the folder that holds them.
@@ -46,9 +42,9 @@ fn dumps_below(roots: &[PathBuf], reach: &Reach) -> Vec<Found> {
 }
 
 impl DumpFolder {
-    /// Counts `found` in. The discs among `known`, the library's, are not opened again, nor an archive seen
-    /// before; past `until`, no new one is.
-    fn add(&mut self, found: &Found, known: &HashMap<PathBuf, String>, until: Instant) {
+    /// Counts `found` in. The discs among `known`, the library's, are not opened again; `consoles` says what the
+    /// archives hold.
+    fn add(&mut self, found: &Found, known: &HashMap<PathBuf, String>, consoles: &HashMap<&Path, String>) {
         match found.ext.as_str() {
             _ if found.wiiu => self.wiiu += 1,
             _ if found.folder => self.extracted += 1,
@@ -69,17 +65,14 @@ impl DumpFolder {
             },
             "sfc" | "smc" => self.snes_roms += 1,
             "nes" => self.nes_roms += 1,
-            ext if archives::ARCHIVE_EXTENSIONS.contains(&ext) => {
-                let stamp = (found.size, found.modified);
-                match archives::console_of(&found.path, stamp, Instant::now() < until).as_deref() {
-                    Some("N64") => self.n64_roms += 1,
-                    Some("SNES") => self.snes_roms += 1,
-                    Some("NES") => self.nes_roms += 1,
-                    Some("GameCube") => self.gamecube += 1,
-                    Some("Wii") => self.wii += 1,
-                    _ => {}
-                }
-            }
+            ext if archives::ARCHIVE_EXTENSIONS.contains(&ext) => match consoles.get(found.path.as_path()).map(String::as_str) {
+                Some("N64") => self.n64_roms += 1,
+                Some("SNES") => self.snes_roms += 1,
+                Some("NES") => self.nes_roms += 1,
+                Some("GameCube") => self.gamecube += 1,
+                Some("Wii") => self.wii += 1,
+                _ => {}
+            },
             _ if (0x1000..=N64_ROM_MAX_SIZE).contains(&found.size) => self.n64_roms += 1,
             _ => {}
         }
@@ -127,9 +120,9 @@ pub fn discover_folders() -> Vec<DumpFolder> {
 pub fn dumps_in(folder: &Path, known: &HashMap<PathBuf, String>) -> DumpFolder {
     let mut all = DumpFolder { path: folder.to_string_lossy().to_string(), ..Default::default() };
     let found = dumps_below(&[folder.to_path_buf()], &WIZARD);
-    let until = Instant::now() + OPENING;
+    let consoles = shelves::consoles_of(&found);
     for found in &found {
-        all.add(found, known, until);
+        all.add(found, known, &consoles);
     }
     archives::keep();
     all
@@ -142,7 +135,7 @@ fn group(found: &[Found], roots: &[PathBuf]) -> Vec<DumpFolder> {
     let mut unnamed: BTreeMap<PathBuf, DumpFolder> = BTreeMap::new();
     // The first launch: no library yet
     let known = HashMap::new();
-    let until = Instant::now() + OPENING;
+    let consoles = shelves::consoles_of(found);
     for f in found {
         let Some(root) = roots.iter().find(|r| f.path.starts_with(r)) else {
             continue;
@@ -158,8 +151,8 @@ fn group(found: &[Found], roots: &[PathBuf]) -> Vec<DumpFolder> {
             p.file_name().is_some_and(|name| named_for_dumps(&name.to_string_lossy()))
         });
         match (named, above.first()) {
-            (Some(dir), _) => groups.entry(dir.to_path_buf()).or_default().add(f, &known, until),
-            (None, Some(dir)) => unnamed.entry(dir.to_path_buf()).or_default().add(f, &known, until),
+            (Some(dir), _) => groups.entry(dir.to_path_buf()).or_default().add(f, &known, &consoles),
+            (None, Some(dir)) => unnamed.entry(dir.to_path_buf()).or_default().add(f, &known, &consoles),
             (None, None) => {}
         }
     }
@@ -311,7 +304,7 @@ mod tests {
             offered,
             [
                 (r"Gamecube".to_string(), DumpFolder { gamecube: 2, iso: 1, ..Default::default() }),
-                (r"Wii\ISOs".to_string(), DumpFolder { wiiu: 1, wiiu_locked: 1, ..Default::default() }),
+                (r"Wii".to_string(), DumpFolder { wiiu: 1, wiiu_locked: 1, ..Default::default() }),
             ]
         );
         // A disc the library has is not read again
@@ -378,7 +371,7 @@ mod tests {
 
     #[test]
     fn a_folder_is_named_for_dumps_by_whole_words() {
-        for name in ["ROMs", "roms n64", "SNES", "sfc", "Switch 1 et 2", "Nintendo Switch", "NSP", "my-dumps"] {
+        for name in ["ROMs", "roms n64", "SNES", "sfc", "Switch 1 et 2", "Nintendo Switch", "NSP", "my-dumps", "Wii", "Wii U", "Famicom"] {
             assert!(named_for_dumps(name), "{name}");
         }
         for name in ["Chrome", "Romans", "Emulation", "Games", "Isolation", "snes9x", "switchboard"] {
