@@ -334,6 +334,31 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// P-13, on a real disc and a Dolphin of its own (with a `portable.txt`): whole, it lacks nothing by its own list,
+    /// and one file less is seen. `MANGO_DOLPHIN_TOOL=<DolphinTool.exe> MANGO_WII_IMAGE=<.wbfs, .iso, .rvz>`, with
+    /// `--ignored --nocapture`. The image is only read, what it laid out is deleted.
+    #[test]
+    #[ignore]
+    fn live_a_real_disc_is_whole_by_its_own_list() {
+        let (Some(tool), Some(image)) = (std::env::var_os("MANGO_DOLPHIN_TOOL"), std::env::var_os("MANGO_WII_IMAGE")) else {
+            return;
+        };
+        let out = std::env::temp_dir().join(format!("mango-wii-disc-{}", uuid::Uuid::new_v4()));
+        let mut command = std::process::Command::new(&tool);
+        command.args(["extract", "-q", "-g", "-i"]).arg(&image).arg("-o").arg(&out);
+        let status = command.current_dir(Path::new(&tool).parent().unwrap()).status().unwrap();
+        let files = out.join("DATA");
+        let listed = fs::read(files.join("sys").join("fst.bin")).ok().and_then(|list| listed_in(&list));
+        let lacks = lacking(&files);
+        println!("{status}, listed {listed:?}, lacks {lacks:?}");
+        let one = walkdir::WalkDir::new(files.join("files")).into_iter().flatten().find(|e| e.metadata().is_ok_and(|m| m.is_file() && m.len() > 0));
+        fs::remove_file(one.unwrap().path()).unwrap();
+        let short = lacking(&files);
+        println!("one file less: {short:?}");
+        let _ = fs::remove_dir_all(&out);
+        assert!(status.success() && listed.is_some_and(|(count, _)| count > 0) && lacks.is_none() && short.is_some());
+    }
+
     #[test]
     fn an_image_without_its_key_is_laid_out_only_by_an_engine_mango_has() {
         let dir = std::env::temp_dir().join(format!("mango-wii-{}", uuid::Uuid::new_v4()));
