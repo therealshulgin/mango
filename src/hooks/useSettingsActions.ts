@@ -99,8 +99,14 @@ export function useSettingsActions({
   );
 
   const scanAgain = useCallback(
-    async (config: MangoConfig, activeLang: Lang) => {
+    async (config: MangoConfig, activeLang: Lang, firstLaunch: boolean) => {
       try {
+        // Nothing to show yet: the recomps at once, then the ROMs, which a large collection takes a
+        // minute to read on a hard disk
+        if (firstLaunch && config.emulated_consoles.length > 0) {
+          const recomps = await api.scanLibrary(true).catch(() => []);
+          if (recomps.length > 0) updateLib(recomps);
+        }
         const refreshed = await api.scanLibrary();
         updateLib(refreshed);
         const shown = refreshed.filter((g) => !g.hidden && isConsoleShown(config, g));
@@ -203,7 +209,7 @@ export function useSettingsActions({
           .catch((e) => askForRuntime(e) || showToast(formatBackendError(nextLang, e)));
       }
 
-      if (scans) scanAgain(next, nextLang);
+      if (scans) scanAgain(next, nextLang, next.setup_done && !prev.setup_done);
       else if (fetchArtwork) runAutoFetchArtwork(false, nextLang, false, "auto");
       return true;
     },

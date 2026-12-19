@@ -41,12 +41,17 @@ pub fn get_library(state: State<AppState>) -> Result<Vec<GameEntry>, String> {
 pub async fn scan_library(
     app: AppHandle,
     state: State<'_, AppState>,
+    recomps_only: Option<bool>,
 ) -> Result<Vec<GameEntry>, String> {
+    let recomps_only = recomps_only.unwrap_or_default();
     let config = lock_recover(&state.config).clone();
     let snapshot = scanner::before_scan(&mut lock_recover(&state.library));
 
     let (scanned, snapshot) = tokio::task::spawn_blocking(move || {
-        let scanned = crate::emulation::library::scan_with_roms(&config, &snapshot);
+        let scanned = match recomps_only {
+            true => scanner::scan_and_merge(&config.scan_dirs, &snapshot),
+            false => crate::emulation::library::scan_with_roms(&config, &snapshot),
+        };
         (scanned, snapshot)
     })
     .await
@@ -62,7 +67,7 @@ pub async fn scan_library(
         merged
     };
     // Older settings that waited for this scan to know their consoles
-    {
+    if !recomps_only {
         let mut config = lock_recover(&state.config);
         if config::settle_consoles(&mut config, &final_lib) {
             let _ = config::save_config(&config);

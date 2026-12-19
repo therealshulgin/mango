@@ -109,7 +109,8 @@ export const api = {
     invoke<ProfileImportResult>("import_profile", { srcPath }),
 
   getLibrary: () => invoke<GameEntry[]>("get_library"),
-  scanLibrary: () => invoke<GameEntry[]>("scan_library"),
+  /** `recompsOnly`: the ROMs are left as the library has them, to be read next. */
+  scanLibrary: (recompsOnly = false) => invoke<GameEntry[]>("scan_library", { recompsOnly }),
   discoverRecompFolders: () =>
     invoke<DiscoveredFolder[]>("discover_recomp_folders"),
 
