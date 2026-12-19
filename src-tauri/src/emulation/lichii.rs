@@ -1,4 +1,4 @@
-//! Lichii (`build-650`), the Switch 2 engine (GPL-3.0-or-later): portable `user/` layout,
+//! Lichii (`build-715`), the Switch 2 engine (GPL-3.0-or-later): portable `user/` layout,
 //! `qt-config.ini` + per-game `custom/<TITLEID>.ini` generation, NX2 environment switches, and
 //! direct launch command line.
 
@@ -271,6 +271,8 @@ pub fn apply_to_ini(
     ini.set_global("UI", "singleWindowMode", "true");
     ini.set_global("UI", "hideInactiveMouse", "true");
     ini.set_global("UI", "enable_discord_presence", "false");
+    // Its own shortcuts over each game in full screen, which build-715 lets one turn off: Mango's are on the game's page
+    ini.set_global("UI", "show_fullscreen_hint", "false");
     ini.set_global("UI", "fullscreen", bool_str(wants_fullscreen(&s.fullscreen, &global.display_mode)));
     let show_perf = match s.perf_overlay.as_str() {
         "on" => true,
@@ -359,7 +361,7 @@ pub fn apply_to_ini(
     ini.set_global("Renderer", "amd_fsr4", bool_str(amd_fsr4));
     ini.set_global("Renderer", "game_dlss_network", bool_str(game_dlss_network));
 
-    // Frame Generation + build-650 FlyHigh tuning
+    // Frame Generation + FlyHigh tuning
     let (fg_on, fg_mult) =
         resolve_frame_gen(&s.frame_gen, s.frame_gen_multiplier, &global.frame_gen);
     ini.set_global("Renderer", "frame_gen", bool_str(fg_on));
@@ -446,7 +448,7 @@ pub fn apply_to_ini(
         "use_reactive_flushing",
         bool_str(s.use_reactive_flushing),
     );
-    // Mark build-650 migration done so `render_thread=false` is never overwritten on first boot
+    // Mark its migration (build-650) done so `render_thread=false` is never overwritten on first boot
     ini.set_raw("Renderer", "render_thread_default_migrated", "true");
     ini.set_global("Renderer", "render_thread", bool_str(s.render_thread));
     ini.set_global(

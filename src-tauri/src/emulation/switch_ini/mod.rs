@@ -1,7 +1,7 @@
 //! Shared INI, keys/firmware sync, title lookup, and SDL controller configuration for Switch 1
 //! (Eden) and Switch 2 (Lichii).
 //!
-//! Both Eden v0.2.1 and Lichii build-650 share the yuzu/CSimpleIniA `qt-config.ini` format:
+//! Both Eden v0.2.1 and Lichii build-715 share the yuzu/CSimpleIniA `qt-config.ini` format:
 //! - No spaces around `=` (`key=value`).
 //! - Spaces in section/key names are `%20`-encoded (`[Data%20Storage]`).
 //! - EVERY setting MUST carry `<key>\default=false` alongside `<key>=<value>`, otherwise the

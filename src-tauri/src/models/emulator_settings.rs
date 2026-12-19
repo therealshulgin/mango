@@ -441,7 +441,7 @@ impl Default for DolphinSettings {
     }
 }
 
-/// Complete settings for gopher64 1.2.4 (N64 emulator), mapped 1:1 to `portable_data/config/config.json`.
+/// Complete settings for gopher64 1.2.6 (N64 emulator), mapped 1:1 to `portable_data/config/config.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Gopher64Settings {

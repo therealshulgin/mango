@@ -1,6 +1,6 @@
 //! Live integration verification tests that run Mango's config writers against ALL 6 REAL
-//! emulator binaries on disk (Lichii build-650, Eden v0.2.1, Cemu 2.6, Dolphin 2609b, gopher64
-//! 1.2.4, ares v148) plus real Switch 2 dump scanning.
+//! emulator binaries on disk (Lichii build-715, Eden v0.2.1, Cemu 2.6, Dolphin 2609b, gopher64
+//! 1.2.6, ares v148) plus real Switch 2 dump scanning.
 //!
 //! Each test writes non-default settings via Mango's real backend code, launches the real
 //! emulator binary in an isolated portable directory, closes it cleanly (`WM_CLOSE`) so the
@@ -81,7 +81,7 @@ fn launch_and_close_cleanly(exe: &Path, args: &[&str], cwd: &Path, env: &[(&str,
 
 #[test]
 #[ignore]
-fn live_verify_1_lichii_build_650_honors_all_mango_settings() {
+fn live_verify_1_lichii_build_715_honors_all_mango_settings() {
     let Some(dir) = env_dir(ENV_LICHII_DIR) else {
         eprintln!("{ENV_LICHII_DIR} not set: skipped");
         return;
@@ -161,7 +161,7 @@ fn live_verify_1_lichii_build_650_honors_all_mango_settings() {
     lichii::apply_to_ini(&mut ini, &s, &GlobalGraphicsConfig::default(), "en", &[], &[]);
     fs::write(&cfg_path, ini.render()).unwrap();
 
-    // Launch real Lichii build-650 and close cleanly so it serializes live in-memory settings back!
+    // Launch real Lichii build-715 and close cleanly so it serializes live in-memory settings back!
     let env_map = lichii::launch_env(&s);
     let env_pairs: Vec<(&str, &str)> = env_map.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     launch_and_close_cleanly(&exe, &[], &dir, &env_pairs, Duration::from_secs(3));
@@ -174,6 +174,7 @@ fn live_verify_1_lichii_build_650_honors_all_mango_settings() {
     let checks: &[(&str, &str, &str)] = &[
         ("UI", "confirmStop", "2"),
         ("UI", "check_for_updates", "false"),
+        ("UI", "show_fullscreen_hint", "false"),
         ("UI", "UIGameList\\show_perf_overlay", "true"),
         ("Renderer", "backend", "1"),
         ("Renderer", "fullscreen_mode", "1"),
@@ -242,10 +243,10 @@ fn live_verify_1_lichii_build_650_honors_all_mango_settings() {
     let _ = fs::remove_dir_all(&user);
     assert!(
         mismatches.is_empty(),
-        "Lichii build-650 rejected or reset settings:\n{}",
+        "Lichii build-715 rejected or reset settings:\n{}",
         mismatches.join("\n")
     );
-    println!("[PASS] Lichii build-650 verified {} / {} settings end-to-end!", checks.len(), checks.len());
+    println!("[PASS] Lichii build-715 verified {} / {} settings end-to-end!", checks.len(), checks.len());
 }
 
 #[test]
@@ -581,7 +582,7 @@ fn live_verify_4_cemu_26_honors_all_mango_settings() {
 
 #[test]
 #[ignore]
-fn live_verify_5_gopher64_124_honors_all_mango_settings() {
+fn live_verify_5_gopher64_126_honors_all_mango_settings() {
     let Some(engines) = env_dir(ENV_ENGINES_DIR) else {
         eprintln!("{ENV_ENGINES_DIR} not set: skipped");
         return;
@@ -649,7 +650,7 @@ fn live_verify_5_gopher64_124_honors_all_mango_settings() {
     assert_eq!(saved["emulation"]["disable_expansion_pak"], true);
     assert_eq!(saved["emulation"]["rewind"], true);
     assert_eq!(saved["input"]["input_profiles"]["default"]["deadzone"], 12);
-    println!("[PASS] gopher64 1.2.4 verified all 11 settings end-to-end!");
+    println!("[PASS] gopher64 1.2.6 verified all 11 settings end-to-end!");
 }
 
 #[test]

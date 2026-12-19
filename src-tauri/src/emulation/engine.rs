@@ -44,16 +44,16 @@ pub struct Archive {
     pub skip: &'static [&'static str],
 }
 
-/// gopher64 1.2.4 for Windows x64, tested with Mango on 2026-12-10.
+/// gopher64 1.2.6 for Windows x64, tested with Mango on 2026-12-19.
 #[cfg(windows)]
 pub const GOPHER64: EnginePin = EnginePin {
     id: "gopher64",
     name: "gopher64",
-    version: "1.2.4",
+    version: "1.2.6",
     file_name: "gopher64.exe",
-    url: "https://github.com/gopher64/gopher64/releases/download/v1.2.4/gopher64-windows-x86_64.exe",
-    size: 58_081_088,
-    sha256: "FB73DB8E3F532B68C6FCE0A0171F3683CB1899659664C683E50E59729D9ECB8F",
+    url: "https://github.com/gopher64/gopher64/releases/download/v1.2.6/gopher64-windows-x86_64.exe",
+    size: 63_418_176,
+    sha256: "CE3CD47C52AAB8DA86188B31928E185780665482300092B3BF09F61E19700709",
     signer: Some("SignPath Foundation"),
     archive: None,
     // gopher64.exe needs MSVCP140.dll and VCRUNTIME140.dll, which only Microsoft's runtime brings: any
@@ -67,11 +67,11 @@ pub const GOPHER64: EnginePin = EnginePin {
 pub const GOPHER64: EnginePin = EnginePin {
     id: "gopher64",
     name: "gopher64",
-    version: "1.2.4",
+    version: "1.2.6",
     file_name: "gopher64",
-    url: "https://github.com/gopher64/gopher64/releases/download/v1.2.4/gopher64-linux-x86_64",
-    size: 60_960_792,
-    sha256: "D8D342936D5178EC9ECCF7E9D793AE11B8FAE57C9B98481D65CC3542901D9AB3",
+    url: "https://github.com/gopher64/gopher64/releases/download/v1.2.6/gopher64-linux-x86_64",
+    size: 67_619_992,
+    sha256: "E2664B91EFAAC4EA344A658426B7C84A4AF35353B029B2D769679B6CD3318C85",
     signer: None,
     archive: None,
     vc_runtime: None,
@@ -143,20 +143,20 @@ pub const EDEN: EnginePin = EnginePin {
     vc_runtime: None,
 };
 
-/// Lichii build-650 (PGO) for Windows x64, tested with Mango on 2026-12-15: the Switch 2 engine.
+/// Lichii build-715 (2026.12.1, PGO) for Windows x64, tested with Mango on 2026-12-19: the Switch 2 engine.
 /// Rootless zip; updater, VC++ redist installer and CLI stay out because Mango manages updates and
 /// drives `lichii.exe` in portable `user/` mode. The runtime that installer brings, Mango offers.
 pub const LICHII: EnginePin = EnginePin {
     id: "lichii",
     name: "Lichii",
-    version: "build-650",
+    version: "build-715",
     #[cfg(windows)]
     file_name: "lichii.exe",
     #[cfg(not(windows))]
     file_name: "lichii",
-    url: "https://github.com/zortos293/Lichii/releases/download/build-650/lichii-windows-x86_64-pgo.zip",
-    size: 101_184_202,
-    sha256: "6F6AF1CD1DC1464008D1144BB4270863EA9E7649DE605E7CEB0981EE2D6E2419",
+    url: "https://github.com/zortos293/Lichii/releases/download/build-715/lichii-windows-x86_64-pgo.zip",
+    size: 102_972_369,
+    sha256: "2ACB82422A8415BD3463AC0C29CA263CC70D567A0F29FBFF01AE4ED17107AC7A",
     signer: None,
     archive: Some(Archive {
         file: "lichii-windows-x86_64-pgo.zip",

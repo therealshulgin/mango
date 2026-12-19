@@ -1,6 +1,6 @@
 //! Driving gopher64 without ever showing it: controllers, settings and the launch command.
 //!
-//! Checked on gopher64 1.2.4 (2026-12-10):
+//! Checked on gopher64 1.2.4 (2026-12-10), then on 1.2.6 (2026-12-19), whose settings are the same:
 //! - `--list-controllers` prints `Controller N: <name>`, line 0 being `None`;
 //! - `--assign-controller N --port P` stores the controller as a HID path in `config.json`,
 //!   which changes with the USB port or Bluetooth, so it is redone at every launch; a stale
