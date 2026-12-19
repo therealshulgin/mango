@@ -1,7 +1,6 @@
 import React, { useEffect } from "react";
 import { api } from "../lib/api";
-import { DEFAULT_CONFIG } from "../lib/config";
-import { STARTING_GLOBAL_GRAPHICS } from "../lib/graphics";
+import { completeConfig } from "../lib/config";
 import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
 import type {
   CatalogResponse,
@@ -90,16 +89,7 @@ export function useAppBootstrap({
             if (res) showCatalog(res);
           })
           .catch(() => {});
-        const normalizedCfg: MangoConfig = {
-          ...DEFAULT_CONFIG,
-          ...cfg,
-          global_graphics: {
-            ...STARTING_GLOBAL_GRAPHICS,
-            ...(cfg.global_graphics || {}),
-          },
-          catalog_url: cfg.catalog_url || "",
-          show_unprepared: cfg.show_unprepared ?? true,
-        };
+        const normalizedCfg = completeConfig(cfg);
         const initialLang = resolveLang(normalizedCfg.language);
         configRef.current = normalizedCfg;
         configLoadedRef.current = true;

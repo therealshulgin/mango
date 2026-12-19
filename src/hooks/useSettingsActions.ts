@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from "react";
 import type { MainTab } from "../components/TopBar";
 import { api } from "../lib/api";
+import { completeConfig } from "../lib/config";
 import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
 import { isConsoleShown } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
@@ -137,14 +138,20 @@ export function useSettingsActions({
           await run();
           return true;
         } catch (e) {
-          // The settings may be kept and an emulator's file alone refused: what Mango has is shown (I-11)
-          const kept = await api.getConfig().catch(() => prev);
-          if (seq === saveSeqRef.current) {
-            configRef.current = kept;
-            setConfig(kept);
-            onRollback?.();
-          }
+          const show = (cfg: MangoConfig) => {
+            if (seq !== saveSeqRef.current) return;
+            configRef.current = cfg;
+            setConfig(cfg);
+          };
+          show(prev);
+          if (seq === saveSeqRef.current) onRollback?.();
           showToast(formatBackendError(errLang, e));
+          // The settings may be kept and an emulator's file alone refused: what Mango has is shown as soon as it
+          // answers, and nothing waits for it (I-11)
+          void api
+            .getConfig()
+            .then((kept) => show(completeConfig(kept)))
+            .catch(() => {});
           return false;
         }
       });

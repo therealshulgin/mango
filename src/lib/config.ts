@@ -32,3 +32,17 @@ export const DEFAULT_CONFIG: MangoConfig = {
   // Only config.json can tell a first launch
   setup_done: true,
 };
+
+/** The settings as Mango answers them, completed with the fields an older config.json lacks. */
+export function completeConfig(cfg: MangoConfig): MangoConfig {
+  return {
+    ...DEFAULT_CONFIG,
+    ...cfg,
+    global_graphics: {
+      ...STARTING_GLOBAL_GRAPHICS,
+      ...(cfg.global_graphics || {}),
+    },
+    catalog_url: cfg.catalog_url || "",
+    show_unprepared: cfg.show_unprepared ?? true,
+  };
+}
