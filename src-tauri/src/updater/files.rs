@@ -341,10 +341,13 @@ pub(super) fn should_preserve_existing_user_file(target: &Path) -> bool {
 /// What an overlay changed in a game's folder, so that an update that fails midway leaves the
 /// folder as it was (NET-03). A file in use (a game started outside Mango, an antivirus), a full
 /// disk or a failed rebuild used to leave half the old release and half the new one. A file
-/// replaced is first moved aside, next to it: Windows lets a running program be renamed, never
-/// written over.
+/// replaced is first moved aside: Windows lets a running program be renamed, never written over.
 #[derive(Default)]
 pub(super) struct OverlayJournal {
+    /// The game's folder, when known: what is replaced waits at its top, out of the folders the new
+    /// release builds the game with. A setup may take the print of all these hold, and refuses to
+    /// build with one file more (DKB 0.7.1).
+    game: Option<PathBuf>,
     /// Files written, each with its previous version moved aside (`None`: it was not there)
     files: Vec<(PathBuf, Option<PathBuf>)>,
     /// The same, as the disk knows them: two names of a release may be one file there, by their
@@ -354,6 +357,8 @@ pub(super) struct OverlayJournal {
     dirs: Vec<PathBuf>,
 }
 
+/// The folder of the files replaced, at the top of the game's, and what ends the name of one that had
+/// to wait next to its place.
 const ASIDE: &str = ".mango-old";
 
 /// What tells a file from another on its disk, whatever the case of its name.
@@ -373,8 +378,8 @@ fn id_of(file: &Path) -> Option<FileId> {
     file.symlink_metadata().ok().filter(|meta| !meta.is_dir()).map(|meta| (meta.dev(), meta.ino()))
 }
 
-/// Where a replaced file waits until the overlay is kept or undone.
-fn aside_path(target: &Path) -> PathBuf {
+/// Next to the file `target`: where it waits when it cannot at the top of the game's folder.
+fn beside(target: &Path) -> PathBuf {
     let mut name = target.file_name().unwrap_or_default().to_os_string();
     name.push(ASIDE);
     target.with_file_name(name)
@@ -383,6 +388,7 @@ fn aside_path(target: &Path) -> PathBuf {
 /// Removes the files still waiting in a game's folder: Mango was closed in the middle of an
 /// update, or a program was running during the last one. The player's own folders never hold any.
 fn remove_leftovers(dir: &Path) {
+    let _ = fs::remove_dir_all(dir.join(ASIDE));
     let left = walkdir::WalkDir::new(dir)
         .follow_links(false)
         .into_iter()
@@ -414,6 +420,11 @@ fn is_player_folder(lowercase_name: &str) -> bool {
 }
 
 impl OverlayJournal {
+    /// What changes in the folder `game`.
+    pub(super) fn of(game: &Path) -> Self {
+        OverlayJournal { game: Some(game.to_path_buf()), ..Default::default() }
+    }
+
     /// Creates `dir` and the folders missing above it.
     pub(super) fn create_dir(&mut self, dir: &Path) -> Result<(), String> {
         let missing: Vec<PathBuf> = dir
@@ -490,16 +501,25 @@ impl OverlayJournal {
                     let _ = fs::set_permissions(target, perms);
                 }
             }
-            let aside = aside_path(target);
-            // Left by an update cut short, or by a program still running at the last one
-            let _ = fs::remove_file(&aside);
-            fs::rename(target, &aside).map_err(failed)?;
-            Some(aside)
+            Some(self.move_aside(target).map_err(failed)?)
         } else {
             None
         };
         self.files.push((target.to_path_buf(), previous));
         Ok(())
+    }
+
+    /// Moves `target` to the top of the game's folder, by its number, or next to its place when that is on
+    /// another disk, where a link of the player's leads. Says where.
+    fn move_aside(&self, target: &Path) -> std::io::Result<PathBuf> {
+        let to = |aside: PathBuf| {
+            // Left by an update cut short, or by a program still running at the last one
+            let _ = fs::remove_file(&aside);
+            fs::rename(target, &aside).map(|()| aside)
+        };
+        let top = self.game.as_ref().map(|game| game.join(ASIDE));
+        let moved = top.filter(|top| fs::create_dir_all(top).is_ok()).map(|top| to(top.join(self.files.len().to_string())));
+        moved.and_then(Result::ok).map_or_else(|| to(beside(target)), Ok)
     }
 
     /// Puts the folder back as it was: the files written removed, then the folders created, when
@@ -516,6 +536,7 @@ impl OverlayJournal {
                 let _ = fs::rename(&aside, &target);
             }
         }
+        leave_empty(self.game);
     }
 
     /// Keeps the new files: the previous ones go. A program still running cannot be deleted: its
@@ -526,6 +547,14 @@ impl OverlayJournal {
                 let _ = fs::remove_file(aside);
             }
         }
+        leave_empty(self.game);
+    }
+}
+
+/// Removes the folder of the files replaced, unless one could not leave it.
+fn leave_empty(game: Option<PathBuf>) {
+    if let Some(game) = game {
+        let _ = fs::remove_dir(game.join(ASIDE));
     }
 }
 

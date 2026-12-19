@@ -123,7 +123,7 @@ fn a_release_brings_its_rights_and_its_links_into_the_game_folder() {
     std::os::unix::fs::symlink("libSDL3.so.0", release.join("lib/libSDL3.so")).unwrap();
     // The player's folder stays; a program called as one of them is laid
     let game = dir.with("Game", &["saves/slot1.txt", "lib/libSDL3.so"]);
-    let mut journal = OverlayJournal::default();
+    let mut journal = OverlayJournal::of(&game);
     overlay_release(&release, &game, &mut journal).unwrap();
     assert!(may_run(&game.join("Game")) && may_run(&game.join("game")) && !may_run(&game.join("README.md")));
     assert_eq!(fs::read_link(game.join("lib/libSDL3.so")).unwrap(), Path::new("libSDL3.so.0"));
@@ -150,7 +150,7 @@ fn the_links_of_a_release_never_lead_out_of_the_game() {
         std::os::unix::fs::symlink(to, release.join(at)).unwrap();
     }
     let game = dir.with("Game", &[]);
-    let mut journal = OverlayJournal::default();
+    let mut journal = OverlayJournal::of(&game);
     overlay_release(&release, &game, &mut journal).unwrap();
     journal.commit();
     assert_eq!(fs::read_link(game.join("usr/lib/libz.so")).unwrap(), Path::new("libz.so.1"));
@@ -161,7 +161,7 @@ fn the_links_of_a_release_never_lead_out_of_the_game() {
     }
     // Where a link cannot be made, a folder in its place for one, what it leads to comes instead
     let other = dir.with("Other", &["data/mine.txt", "usr/lib64/old.so"]);
-    let mut journal = OverlayJournal::default();
+    let mut journal = OverlayJournal::of(&other);
     overlay_release(&release, &other, &mut journal).unwrap();
     assert!(other.join("data/data.bin").is_file() && other.join("data/mine.txt").is_file());
     assert!(other.join("usr/lib64/libz.so").is_file() && !other.join("usr/lib64/libz.so").is_symlink());
@@ -179,7 +179,7 @@ fn a_link_never_leads_to_the_game_next_to_this_one_nor_to_the_saves() {
         fs::write(folder.join("saves/slot1.sav"), "the player's").unwrap();
     }
     let lay = |release: &Path| {
-        let mut journal = OverlayJournal::default();
+        let mut journal = OverlayJournal::of(&game);
         overlay_release(release, &game, &mut journal).unwrap();
         journal.commit();
     };

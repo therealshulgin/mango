@@ -326,7 +326,7 @@ pub(super) async fn unpack_release(
     let td = target_dir.to_path_buf();
     // Laid whole or not at all: an install cut short leaves the folder as it was
     tokio::task::spawn_blocking(move || {
-        let mut journal = OverlayJournal::default();
+        let mut journal = OverlayJournal::of(&td);
         let laid = overlay_release(&ur, &td, &mut journal);
         match laid {
             Ok(()) => journal.commit(),

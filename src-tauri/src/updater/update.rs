@@ -81,7 +81,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
 
     // Every file written into the game folder from here, so that a failure puts the previous
     // release back (NET-03)
-    let mut journal = OverlayJournal::default();
+    let mut journal = OverlayJournal::of(&install_dir);
     if !is_lone_program(&asset_name) {
         emit_progress(
             app,
@@ -104,7 +104,7 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         let ur = unpacked_root.clone();
         let idir = install_dir.clone();
         let (laid, written) = tokio::task::spawn_blocking(move || {
-            let mut written = OverlayJournal::default();
+            let mut written = OverlayJournal::of(&idir);
             let laid = overlay_release(&ur, &idir, &mut written);
             (laid, written)
         })

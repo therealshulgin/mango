@@ -1144,7 +1144,7 @@ fn an_update_cut_short_leaves_the_game_as_it_was() {
         .share_mode(0x1) // FILE_SHARE_READ
         .open(game.join("z_data.pak"))
         .unwrap();
-    let mut journal = OverlayJournal::default();
+    let mut journal = OverlayJournal::of(&game);
     let laid = overlay_release(&release, &game, &mut journal);
     assert!(laid.is_err());
     journal.rollback();
@@ -1166,7 +1166,7 @@ fn an_update_cut_short_leaves_the_game_as_it_was() {
     // middle of go, those of files no longer shipped too
     fs::write(game.join("game.exe.mango-old"), "v0").unwrap();
     fs::write(game.join("gone.dll.mango-old"), "v0").unwrap();
-    let mut journal = OverlayJournal::default();
+    let mut journal = OverlayJournal::of(&game);
     overlay_release(&release, &game, &mut journal).unwrap();
     journal.commit();
     for rel in ["a_engine.dll", "game.exe", "new.dll", "shaders/new.bin", "z_data.pak"] {
@@ -1194,7 +1194,7 @@ fn a_release_s_own_folders_come_whole_into_the_game_folder() {
             ("version.txt", "v1"),
         ],
     );
-    let mut journal = OverlayJournal::default();
+    let mut journal = OverlayJournal::of(&game);
     overlay_release(&release, &game, &mut journal).unwrap();
     journal.commit();
     let read = |rel: &str| fs::read_to_string(game.join(rel)).unwrap_or_default();
@@ -1225,14 +1225,14 @@ fn a_game_whose_update_was_cut_short_is_offered_it_again() {
         // Stopped before its last file, with nothing kept nor undone
         fs::remove_file(dir.join("zlib.dll")).unwrap();
         fs::create_dir(dir.join("zlib.dll")).unwrap();
-        assert!(overlay_release(&release, &dir, &mut OverlayJournal::default()).is_err());
+        assert!(overlay_release(&release, &dir, &mut OverlayJournal::of(&dir)).is_err());
         assert_eq!(fs::read_to_string(dir.join(exe("game"))).unwrap(), "1.1");
         let cut = scan_single_folder(&dir).unwrap().installed_version;
         assert!(is_newer(cut.as_deref(), "v1.1"), "{tells} says {cut:?}");
 
         // Laid again, it is whole
         fs::remove_dir(dir.join("zlib.dll")).unwrap();
-        overlay_release(&release, &dir, &mut OverlayJournal::default()).unwrap();
+        overlay_release(&release, &dir, &mut OverlayJournal::of(&dir)).unwrap();
         assert_eq!(scan_single_folder(&dir).unwrap().installed_version.as_deref(), Some("1.1"));
         let _ = fs::remove_dir_all(&root);
     }
@@ -1255,7 +1255,7 @@ fn an_update_replaces_a_program_still_running() {
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .spawn()
         .unwrap();
-    let mut journal = OverlayJournal::default();
+    let mut journal = OverlayJournal::of(&game);
     let laid = overlay_release(&release, &game, &mut journal);
     journal.commit();
     let replaced = fs::read_to_string(game.join("game.exe")).ok();
@@ -1268,10 +1268,35 @@ fn an_update_replaces_a_program_still_running() {
 }
 
 #[test]
+fn what_an_update_replaces_waits_out_of_the_folders_the_game_is_built_with() {
+    // A setup that takes the print of its tools refused to build with the files of the release before beside them
+    let files = [("tools/vendor/a.cs", "v1"), ("tools/build.py", "v1"), ("Setup.exe", "v1")];
+    let names = |dir: PathBuf| {
+        let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    for keep in [true, false] {
+        let (root, game, release) = game_and_release(&files, &files.map(|(file, _)| (file, "v2")));
+        let mut journal = OverlayJournal::of(&game);
+        overlay_release(&release, &game, &mut journal).unwrap();
+        assert_eq!(names(game.join("tools")), ["build.py", "vendor"]);
+        assert_eq!(names(game.join("tools").join("vendor")), ["a.cs"]);
+        assert_eq!(names(game.join(".mango-old")).len(), files.len());
+        if keep { journal.commit() } else { journal.rollback() }
+        assert_eq!(names(game.clone()), ["Setup.exe", "tools"], "nothing else is left");
+        for (file, _) in files {
+            assert_eq!(fs::read_to_string(game.join(file)).unwrap(), if keep { "v2" } else { "v1" }, "{file}");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
 fn an_update_undone_gives_every_file_back() {
     let (root, game, release) = game_and_release(&[("data", "the player's"), ("a.dat", "old")], &[("new.txt", "v2")]);
     let new = release.join("new.txt");
-    let mut journal = OverlayJournal::default();
+    let mut journal = OverlayJournal::of(&game);
     // A folder comes where a file was
     journal.set_aside(&game.join("data")).unwrap();
     journal.create_dir(&game.join("data")).unwrap();
