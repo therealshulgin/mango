@@ -11,6 +11,8 @@ pub async fn install_catalog_project(
 ) -> Result<GameEntry, String> {
     let cid = item.id.clone();
     let cname = item.name.clone();
+    // What an operation before printed is no part of this one's report (P-17)
+    super::trail::ended(&cid);
     let res = install_catalog_project_inner(&app, item, install_parent_dir).await;
     if let Err(ref e) = res {
         emit_failure(&app, &cid, &cname, e);
@@ -173,6 +175,8 @@ pub(super) async fn install_catalog_project_inner(
                 prepare_args: Vec::new(),
                 prepare_label: None,
                 prepare_done: Vec::new(),
+
+                looks_built: false,
                 prepare_inputs: Vec::new(),
                 prepare_options: Vec::new(),
                 prepare_env: HashMap::new(),
@@ -308,7 +312,7 @@ pub(super) async fn unpack_release(
         // manifest too
         fs::copy(&release.archive_path, target_dir.join(&release.asset_name))
             .map_err(|e| e.to_string())?;
-        crate::recomp_setup::lay_manifest(repo, target_dir, Some(&release.asset_name));
+        crate::recomp_setup::lay_manifest(repo, target_dir, Some(&release.asset_name))?;
         return Ok(release.staging_root.clone());
     }
     emit_progress(app, op_id, title, "extract", 0.78, ProgressText::key("progress.extractInstall"), None, false);
@@ -332,6 +336,6 @@ pub(super) async fn unpack_release(
     })
     .await
     .map_err(|e| e.to_string())??;
-    crate::recomp_setup::lay_manifest(repo, target_dir, None);
+    crate::recomp_setup::lay_manifest(repo, target_dir, None)?;
     Ok(unpacked_root)
 }

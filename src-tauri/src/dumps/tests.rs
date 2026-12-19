@@ -41,6 +41,7 @@ fn spec(id: &str, role: &str, file: bool, folder: bool, exts: &[&str]) -> Prepar
         accepts_folder: folder,
         extensions: exts.iter().map(|e| e.to_string()).collect(),
         needed_for: Default::default(),
+        copy_kept: false,
         spared_by: None,
         disc_ids: Vec::new(),
     }

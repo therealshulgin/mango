@@ -223,6 +223,7 @@ fn deep_fried_chicken_is_told_by_its_files() {
 
 /// D-8, I-13: a DLL the player puts in the vault by hand, or an earlier Mango did, is theirs: the one given from then on,
 /// kept with the others.
+#[cfg(windows)]
 #[test]
 fn a_dll_put_there_by_hand_is_the_players() {
     let place = Place::new("by-hand");

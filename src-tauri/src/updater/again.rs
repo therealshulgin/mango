@@ -12,8 +12,10 @@ pub(super) fn choice_made(
     option_ids: &[String],
 ) -> PrepareChoice {
     let given = |spec: &PrepareInputSpec| {
-        let path = inputs.get(&spec.id)?.trim();
-        (!path.is_empty()).then(|| (spec.id.clone(), path.to_string()))
+        let path = inputs.get(&spec.id).map(|path| path.trim()).filter(|path| !path.is_empty());
+        // Built from the copy it keeps, the dump not given again: where it was stays known, should that copy go (P-10)
+        let before = || game.prepare_choice.as_ref()?.inputs.get(&spec.id).map(String::as_str).filter(|_| spec.copy_kept);
+        path.or_else(before).map(|path| (spec.id.clone(), path.to_string()))
     };
     PrepareChoice {
         inputs: game.prepare_inputs.iter().filter_map(given).collect(),
@@ -43,8 +45,9 @@ pub(super) fn same_choice(game: &GameEntry) -> Option<(HashMap<String, String>, 
     for spec in &game.prepare_inputs {
         match choice.inputs.get(&spec.id) {
             // A builder that keeps what it needs of the dump does without it (`keeps_copy`): given again, an
-            // image would be read whole once more, laid out by Dolphin for minutes (RW-08)
-            Some(_) if spec.optional && spec.role == "game" => {}
+            // image would be read whole once more, laid out by Dolphin for minutes (RW-08). That one alone: an update
+            // whose manifest does not say what it is has the role of a game too (P-10)
+            Some(_) if spec.copy_kept => {}
             Some(path) if refusal(spec, Path::new(path)).is_none() => {
                 inputs.insert(spec.id.clone(), path.clone());
             }
@@ -63,8 +66,9 @@ pub(super) fn same_choice(game: &GameEntry) -> Option<(HashMap<String, String>, 
 /// Prepares `game` again as it was the last time. `None` when the wizard has to ask.
 pub async fn prepare_again(app: AppHandle, game: GameEntry) -> Result<Option<GameEntry>, String> {
     match same_choice(&game).filter(|_| game.needs_prepare) {
-        // Nobody is there to be told the disk is short: it stops before it starts
-        Some((inputs, options)) => run_prepare_wizard(app, game, inputs, options, false, false).await.map(Some),
+        // Nobody is there to be told the disk is short: it stops before it starts. Its saves are backed up: an update
+        // did so a moment ago, a release put back from the catalog did not (P-1)
+        Some((inputs, options)) => run_prepare_wizard(app, game, inputs, options, false, true).await.map(Some),
         None => Ok(None),
     }
 }
@@ -135,6 +139,7 @@ mod tests {
             accepts_folder: false,
             extensions: Vec::new(),
             needed_for: Default::default(),
+            copy_kept: false,
             spared_by: None,
             disc_ids: Vec::new(),
         }
@@ -209,9 +214,18 @@ mod tests {
         fs::remove_file(&dump).unwrap();
         assert_eq!(same_choice(&prepared), None);
         let mut kept = prepared.clone();
-        kept.prepare_inputs[0].optional = true;
+        (kept.prepare_inputs[0].optional, kept.prepare_inputs[0].copy_kept) = (true, true);
         let (inputs, _) = same_choice(&kept).expect("the copy is enough");
         assert_eq!(inputs.keys().collect::<Vec<_>>(), ["update"]);
+        // P-10: where the dump was stays known, should the copy go; and an update whose manifest gives it no role of
+        // its own is never left out without a word
+        let again = made_with(&kept, &[("update", &update)], &[]);
+        assert_eq!(again.prepare_choice.unwrap().inputs.get("game"), Some(&dump));
+        let mut no_role = prepared.clone();
+        dir.file("game.nsp");
+        no_role.prepare_inputs[1] = input("update", "game", true);
+        assert_eq!(same_choice(&no_role).unwrap().0.len(), 2);
+        fs::remove_file(&dump).unwrap();
 
         // The next release wants a folder where a file did
         let mut folder = prepared.clone();

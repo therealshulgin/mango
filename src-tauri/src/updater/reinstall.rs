@@ -8,6 +8,8 @@ pub async fn reinstall_game(app: AppHandle, game: GameEntry) -> Result<GameEntry
     ensure_game_not_running(&app, &game.id)?;
     let gid = game.id.clone();
     let gname = game.name.clone();
+    // What an operation before printed is no part of this one's report (P-17)
+    super::trail::ended(&gid);
     let res = reinstall_game_inner(&app, game).await;
     if let Err(ref e) = res {
         emit_failure(&app, &gid, &gname, e);

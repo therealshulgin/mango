@@ -233,3 +233,27 @@ pub fn set_game_use_global_graphics(
     config::save_library(&lib)?;
     Ok(lib.clone())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// G-5, I-8: the DLSS 5 vault is not changed while a game is made ready, plays or is put away: refused at once.
+    #[tokio::test]
+    async fn the_vault_changes_at_rest_only() {
+        let state = AppState {
+            config: Mutex::new(crate::config::default_config()),
+            library: Mutex::new(Vec::new()),
+            running: Arc::new(Mutex::new(HashMap::new())),
+        };
+        let starting = acquire_game_op("__engine__:eden").unwrap();
+        assert_eq!(vault_at_rest(&state).await.err().as_deref(), Some("DLSS5_VAULT_IN_USE"));
+        drop(starting);
+        let held = vault_at_rest(&state).await.unwrap();
+        // And no game starts meanwhile
+        assert_eq!(acquire_game_op("__engine__:lichii").err().as_deref(), Some("GAME_BUSY"));
+        drop(held);
+        assert!(acquire_game_op("__engine__:lichii").is_ok());
+    }
+}

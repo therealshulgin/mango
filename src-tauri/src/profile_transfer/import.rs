@@ -223,6 +223,9 @@ impl StagedProfile {
         );
 
         next_cfg.emulator_settings = p.emulator_settings.clone();
+        if crate::updater::is_newer(Some(&self.profile.mango_version), "0.8.2") {
+            crate::config::precache_from_081(&mut next_cfg.emulator_settings);
+        }
         keep_machine_settings(&mut next_cfg.emulator_settings, &current_config.emulator_settings);
         next_cfg
     }

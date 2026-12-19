@@ -95,6 +95,10 @@ enum N64Order {
     Little,
 }
 
+/// Left in a folder of a game's files Mango unpacks beside its `.nup`: what it was made from, or `partial` while it is
+/// being made.
+pub(crate) const UNPACKED_STAMP: &str = ".mango-nup";
+
 /// Largest file taken for an N64 ROM: cartridges hold 64 MB at most, homebrew a little more.
 const N64_ROM_MAX_SIZE: u64 = 128 * 1024 * 1024;
 

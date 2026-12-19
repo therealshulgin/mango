@@ -119,6 +119,36 @@ fn disable_switch_mods_uppercases_tid_and_persists_crash_recovery_journal() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// G-8: Lichii's frame generation, cut for a game DLSS 5 does not run in after all, is back before it starts; what else
+/// the session changed is still put back after it.
+#[test]
+fn frame_generation_comes_back_when_dlss_5_does_not_run() {
+    let root = std::env::temp_dir().join(format!("mango-sw-framegen-{}", uuid::Uuid::new_v4()));
+    let ini_path = root.join("user").join("config").join("qt-config.ini");
+    let mut ini = switch_ini::QtIni::default();
+    ini.set_global("Renderer", "frame_gen", "false");
+    ini.set_global("System", "use_docked_mode", "1");
+    write_atomic(&ini_path, ini.render().as_bytes()).unwrap();
+    let snap = SwitchSessionRestore {
+        ini_path: ini_path.clone(),
+        title_id: None,
+        previous_disabled: None,
+        previous_docked: None,
+        exe: None,
+        previous_frame_gen: Some("true".into()),
+    };
+    let now = || switch_ini::QtIni::load_for_write(&ini_path).unwrap();
+    assert_eq!(super::restore::give_back_frame_gen(Some(snap.clone())), None, "nothing left for after the game");
+    assert_eq!(now().get("Renderer", "frame_gen").as_deref(), Some("true"));
+    assert_eq!(now().get("System", "use_docked_mode").as_deref(), Some("1"));
+    let docked = SwitchSessionRestore { previous_docked: Some("0".into()), ..snap };
+    let left = super::restore::give_back_frame_gen(Some(docked)).unwrap();
+    assert_eq!((left.previous_frame_gen, left.previous_docked.as_deref()), (None, Some("0")));
+    assert_eq!(super::restore::give_back_frame_gen(None), None);
+    let _ = std::fs::remove_file(journal_for(&ini_path));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A player who plays handheld starts a game once docked: what is put back after it is handheld,
 /// as Eden v0.2.1 reads it (`SwitchableSetting<ConsoleMode>`, `std::stoll`: "false" fails and
 /// gives Docked, its default).

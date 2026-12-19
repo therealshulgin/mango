@@ -154,7 +154,10 @@ async fn checked(app: &AppHandle, preparing: &Preparing, game: &GameEntry, tool:
         Ended::Status(Err(e)) => Some(format!("WII_EXTRACT_FAILED|{e}")),
         // A window of its own, or an image it cannot read through: one cut short, for the most part
         Ended::Asked => Some(damaged()),
-        Ended::Status(Ok(status)) if !status.success() => Some(damaged()),
+        // Its own word for an image it cannot take is 1: ended any other way, it crashed or was killed, and the
+        // player's disc is no worse for it (P-12)
+        Ended::Status(Ok(status)) if status.code() == Some(1) => Some(damaged()),
+        Ended::Status(Ok(status)) if !status.success() => Some(format!("WII_EXTRACT_FAILED|exit {:#x}", status.code().unwrap_or(-1))),
         Ended::Status(Ok(_)) => None,
     };
     if let Some(e) = failed {
@@ -174,6 +177,8 @@ async fn checked(app: &AppHandle, preparing: &Preparing, game: &GameEntry, tool:
 /// `sys`, `files`): in the banner as the builder is, and stopped as it is.
 pub(super) async fn laid_out(app: &AppHandle, preparing: &Preparing, game: &GameEntry, image: &Path, into: &Path) -> Result<PathBuf, String> {
     let tool = dolphin_tool().ok_or("WII_EXTRACT_NO_DOLPHIN")?;
+    // Without Microsoft's runtime it crashes as it starts: said, rather than a disc taken for damaged (P-12)
+    crate::emulation::check_runtime(&crate::emulation::engine::DOLPHIN)?;
     if preparing.stopped() {
         return Err(STOPPED.into());
     }
@@ -233,7 +238,9 @@ pub(super) async fn laid_out(app: &AppHandle, preparing: &Preparing, game: &Game
     };
     // The game partition, as Dolphin names it
     let files = into.join("DATA");
-    let failed = failed.or_else(|| (!files.join("sys").join("main.dol").is_file()).then(|| "WII_EXTRACT_FAILED|sys/main.dol".to_string()));
+    let (laid, whole) = (files.clone(), failed.is_none());
+    let lacks = tokio::task::spawn_blocking(move || whole.then(|| lacking(&laid)).flatten()).await.ok().flatten();
+    let failed = failed.or_else(|| lacks.map(|what| format!("WII_EXTRACT_FAILED|{what}")));
     match failed {
         Some(e) => {
             remove_laid_out(into).await;
@@ -241,6 +248,30 @@ pub(super) async fn laid_out(app: &AppHandle, preparing: &Preparing, game: &Game
         }
         None => Ok(files),
     }
+}
+
+/// What is wrong with the files Dolphin laid out in `files`, by the disc's own list of them: it ends well with some
+/// left out, on a disk that fills up or a NAS that looks away (P-13). Nothing when all is there.
+fn lacking(files: &Path) -> Option<String> {
+    let size = |path: PathBuf| fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+    if size(files.join("sys").join("main.dol")) == 0 {
+        return Some("sys/main.dol".into());
+    }
+    let Some((count, bytes)) = fs::read(files.join("sys").join("fst.bin")).ok().and_then(|list| listed_in(&list)) else {
+        return Some("sys/fst.bin".into());
+    };
+    let there = walkdir::WalkDir::new(files.join("files")).into_iter().flatten().filter(|entry| entry.file_type().is_file());
+    let (found, held) = there.fold((0usize, 0u64), |(n, sum), entry| (n + 1, sum + entry.metadata().map(|meta| meta.len()).unwrap_or(0)));
+    (found < count || held < bytes).then(|| format!("files: {found}/{count}, {held}/{bytes}"))
+}
+
+/// How many files a disc's list (`fst.bin`) has, and their bytes in all: entries of 12 bytes, the first one giving
+/// how many there are, a file's beginning with a zero and ending with its size.
+fn listed_in(list: &[u8]) -> Option<(usize, u64)> {
+    let number = |at: usize| list.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let entries = usize::try_from(number(8)?).ok().filter(|n| n.checked_mul(12).is_some_and(|end| end <= list.len()))?;
+    let files = (1..entries).filter(|n| list[n * 12] == 0);
+    Some(files.fold((0, 0), |(n, sum), entry| (n + 1, sum + u64::from(number(entry * 12 + 8).unwrap_or(0)))))
 }
 
 /// Whether the program `pid` shows a window: Dolphin's tool shows none but to ask what to do.
@@ -274,6 +305,35 @@ pub fn sweep_laid_out(library: &[GameEntry]) {
 mod tests {
     use super::*;
 
+    /// P-13: a disc laid out short of a file, or of the end of one, is not whole, by the disc's own list.
+    #[test]
+    fn a_disc_laid_out_short_is_told_by_its_own_list() {
+        let dir = std::env::temp_dir().join(format!("mango-fst-{}", uuid::Uuid::new_v4()));
+        let put = |rel: &str, bytes: &[u8]| {
+            let path = dir.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        };
+        // The root and its four entries, a folder and three files of 10, 0 and 7 bytes; then their names
+        let entry = |folder: u8, size: u32| [&[folder, 0, 0, 0, 0, 0, 0, 0][..], &size.to_be_bytes()].concat();
+        let list = [entry(1, 5), entry(0, 10), entry(1, 4), entry(0, 0), entry(0, 7), b"names".to_vec()].concat();
+        assert_eq!(listed_in(&list), Some((3, 17)));
+        assert_eq!(listed_in(&list[..30]), None);
+        put("sys/main.dol", b"dol");
+        assert_eq!(lacking(&dir).as_deref(), Some("sys/fst.bin"));
+        put("sys/fst.bin", &list);
+        put("files/a.bin", &[1; 10]);
+        put("files/Data/empty", b"");
+        assert_eq!(lacking(&dir).as_deref(), Some("files: 2/3, 10/17"));
+        put("files/Data/b.bin", &[1; 3]);
+        assert_eq!(lacking(&dir).as_deref(), Some("files: 3/3, 13/17"));
+        put("files/Data/b.bin", &[1; 7]);
+        assert_eq!(lacking(&dir), None);
+        put("sys/main.dol", b"");
+        assert_eq!(lacking(&dir).as_deref(), Some("sys/main.dol"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn an_image_without_its_key_is_laid_out_only_by_an_engine_mango_has() {
         let dir = std::env::temp_dir().join(format!("mango-wii-{}", uuid::Uuid::new_v4()));
@@ -289,6 +349,7 @@ mod tests {
             accepts_folder: false,
             extensions: vec!["bin".into()],
             needed_for: [("game".to_string(), vec!["wbfs".to_string(), "iso".to_string()])].into(),
+            copy_kept: false,
             spared_by: Some("dolphin".into()),
             disc_ids: Vec::new(),
         };

@@ -57,6 +57,51 @@ fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> 
     out
 }
 
+/// The same for a name with letters a program may have written its own way: an accent as `\u00e9` in JSON, as the mark
+/// of what could not be read (`�`), or as one or two characters of another code page (P-9).
+fn replace_however_written(haystack: &str, needle: &str, replacement: &str) -> String {
+    if needle.is_ascii() {
+        return replace_case_insensitive(haystack, needle, replacement);
+    }
+    /// The end of `letter` at the start of `text`, in bytes.
+    fn written(text: &str, letter: char) -> Option<usize> {
+        let first = text.chars().next()?;
+        if first.to_lowercase().eq(letter.to_lowercase()) {
+            return Some(first.len_utf8());
+        }
+        if letter.is_ascii() {
+            return None;
+        }
+        // `\u00e9`, its backslash doubled or not
+        let escaped = text.strip_prefix('\\').map(|rest| rest.strip_prefix('\\').unwrap_or(rest)).and_then(|rest| rest.strip_prefix('u'));
+        if let Some(rest) = escaped.filter(|rest| rest.len() >= 4 && rest.as_bytes()[..4].iter().all(u8::is_ascii_hexdigit)) {
+            return Some(text.len() - rest.len() + 4);
+        }
+        if first.is_ascii() {
+            return None;
+        }
+        // UTF-8 read as another code page: two characters for one
+        let second = text[first.len_utf8()..].chars().next().filter(|c| !c.is_ascii()).map_or(0, char::len_utf8);
+        Some(first.len_utf8() + second)
+    }
+    let found = |text: &str| needle.chars().try_fold(0, |at, letter| written(&text[at..], letter).map(|len| at + len));
+    let mut out = String::with_capacity(haystack.len());
+    let (mut copied, mut at) = (0, 0);
+    while at < haystack.len() {
+        match found(&haystack[at..]) {
+            Some(len) => {
+                out.push_str(&haystack[copied..at]);
+                out.push_str(replacement);
+                at += len;
+                copied = at;
+            }
+            None => at += haystack[at..].chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    out.push_str(&haystack[copied..]);
+    out
+}
+
 /// What names the player in a report: their profile folders, their account and their computer.
 struct Identity {
     profiles: Vec<String>,
@@ -99,7 +144,6 @@ fn anonymize_as(input: &str, me: &Identity) -> String {
     let mut out = redact_ip_addresses(&redact_emails(input));
     // B-8, RP-08
     out = redact_secrets(&out);
-    out = redact_network_names(&out);
 
     // 1. Full profile folders, as paths and as file:/// URLs (a space written %20, an é %C3%A9)
     for prof in &me.profiles {
@@ -112,8 +156,10 @@ fn anonymize_as(input: &str, me: &Identity) -> String {
                 b => format!("%{b:02X}"),
             })
             .collect();
-        for form in [&win_form, &slash_form, &url_form] {
-            out = replace_case_insensitive(&out, form, "<USER_HOME>");
+        // As JSON and Rust write a path, its backslashes doubled
+        let doubled = win_form.replace('\\', "\\\\");
+        for form in [&win_form, &doubled, &slash_form, &url_form] {
+            out = replace_however_written(&out, form, "<USER_HOME>");
         }
     }
 
@@ -126,12 +172,15 @@ fn anonymize_as(input: &str, me: &Identity) -> String {
             (format!("\\{}/", u), "\\<USER>/"),
             (format!("/{}\\", u), "/<USER>\\"),
         ] {
-            out = replace_case_insensitive(&out, &pat, rep);
+            out = replace_however_written(&out, &pat, rep);
         }
         if u.len() >= 4 {
-            out = replace_case_insensitive(&out, u, "<USER>");
+            out = replace_however_written(&out, u, "<USER>");
         }
     }
+
+    // Once the player's own folders are known: `Users\\J\u00e9r…` is no computer
+    out = redact_network_names(&out);
 
     // 3. What still names someone (DATA-05): a profile folder's 8.3 short form, which spells most
     //    of the account's name (C:\Users\JEAN-B~1), the folder of a renamed account or of another
@@ -141,6 +190,11 @@ fn anonymize_as(input: &str, me: &Identity) -> String {
         out = replace_case_insensitive(&out, host, "<HOST>");
     }
     out
+}
+
+/// Whether `b` starts with a letter as JSON writes it: `\u00e9`.
+fn escaped_letter(b: &[u8]) -> bool {
+    b.starts_with(b"\\u") && b.len() >= 6 && b[2..6].iter().all(u8::is_ascii_hexdigit)
 }
 
 /// `C:\Users\JEAN-B~1\...` or `/home/jean/...` -> `<USER_HOME>\...`, whoever's folder it is.
@@ -160,8 +214,16 @@ fn redact_profile_folders(input: &str) -> String {
         // A name may hold spaces and apostrophes, up to what no file name can hold. Nothing of the
         // sort on its line, and the words that follow may be the rest of it
         let line = lower[segment..].split(['\r', '\n']).next().unwrap_or_default();
-        let name = line.split(['\\', '/', '"', '<', '>', '|', ':', '(']).next().unwrap_or_default();
-        let end = segment + name.trim_end().len();
+        let mut len = 0;
+        loop {
+            len += line[len..].find(['\\', '/', '"', '<', '>', '|', ':', '(']).unwrap_or(line.len() - len);
+            // A letter as JSON writes it, `\u00e9`, is a letter of the name
+            match escaped_letter(&line.as_bytes()[len..]) {
+                true => len += 6,
+                false => break,
+            }
+        }
+        let end = segment + line[..len].trim_end().len();
         if end > segment && !matches!(&lower[segment..end], "public" | "default" | "all users") {
             // With its drive letter
             let drive = at >= 2 && bytes[at - 1] == b':' && bytes[at - 2].is_ascii_alphabetic();
@@ -214,9 +276,9 @@ fn redact_emails(input: &str) -> String {
 /// follows (`Bearer `), nothing of one that is a token itself (`ghp_`).
 fn token_at(lower: &[u8], at: usize) -> Option<usize> {
     const PREFIXES: [&str; 6] = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
-    const BEFORE_A_SECRET: [&str; 12] = [
-        "bearer ", "access_token=", "token=", "x-amz-signature=", "x-amz-credential=", "x-amz-security-token=",
-        "signature=", "sig=", "api_key=", "apikey=", "password=", "client_secret=",
+    const NAMES_A_SECRET: [&str; 14] = [
+        "access_token", "refresh_token", "id_token", "token", "x-amz-signature", "x-amz-credential", "x-amz-security-token",
+        "signature", "sig", "api_key", "apikey", "api-key", "password", "client_secret",
     ];
     let rest = &lower[at..];
     if at > 0 && (lower[at - 1].is_ascii_alphanumeric() || lower[at - 1] == b'_') {
@@ -225,7 +287,29 @@ fn token_at(lower: &[u8], at: usize) -> Option<usize> {
     if PREFIXES.iter().any(|prefix| rest.starts_with(prefix.as_bytes())) {
         return Some(0);
     }
-    BEFORE_A_SECRET.iter().find(|said| rest.starts_with(said.as_bytes())).map(|said| said.len())
+    if rest.starts_with(b"bearer ") {
+        return Some(7);
+    }
+    // `token=…`, as an address has it, and `"token": "…"`, as JSON does (P-9)
+    let name = NAMES_A_SECRET.iter().find(|name| rest.starts_with(name.as_bytes()))?.len();
+    match rest.get(name)? {
+        b'=' => Some(name + 1),
+        b'"' => {
+            let after = name + 1;
+            let gap = rest[after..].iter().take_while(|c| b" :".contains(c)).count();
+            (rest[after..after + gap].contains(&b':') && rest.get(after + gap) == Some(&b'"')).then_some(after + gap + 1)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `said`, what comes before digits on their line, names a key: `header_key`, `titlekek_00`, a `Key:`; not a
+/// "Donkey Kong" (P-15).
+fn names_a_key(said: &[u8]) -> bool {
+    const NO_KEYS: [&[u8]; 8] = [b"don", b"mon", b"tur", b"hoc", b"joc", b"whis", b"mic", b"lac"];
+    let ends_a_word = |at: usize| NO_KEYS.iter().any(|start| said[..at].ends_with(start));
+    let key = said.windows(3).enumerate().any(|(at, word)| word == b"key" && !ends_a_word(at));
+    key || [&b"kek"[..], b"_seed", b"_source", b"_secret"].iter().any(|word| holds(said, word))
 }
 
 /// Whether `hay` holds `needle`.
@@ -261,20 +345,21 @@ fn redact_secrets(input: &str) -> String {
         if !joined && b[i].is_ascii_hexdigit() {
             let end = i + b[i..].iter().take_while(|c| c.is_ascii_hexdigit()).count();
             let alone = b.get(end).is_none_or(|c| !c.is_ascii_alphanumeric());
-            let line_start = lower[..i].iter().rposition(|c| matches!(c, b'\n' | b'\r')).map_or(0, |at| at + 1);
-            let said = &lower[line_start.max(i.saturating_sub(48))..i];
-            if end - i >= 32 && alone && holds(said, b"key") {
+            // Never further back than this: a line of megabytes would be gone over for each of its numbers (P-23)
+            let near = &lower[i.saturating_sub(48)..i];
+            let said = near.rsplit(|c| matches!(c, b'\n' | b'\r')).next().unwrap_or(near);
+            if end - i >= 32 && alone && names_a_key(said) {
                 out.push_str(&input[copied..i]);
                 out.push_str("<KEY>");
                 copied = end;
                 i = end;
                 continue;
             }
-            // `Volume Serial Number is 1A2B-3C4D`
+            // `Volume Serial Number is 1A2B-3C4D`, « Le numéro de série du volume est 1A2B-3C4D »
             let serial = end - i == 4 && b.get(end) == Some(&b'-') && b.len() >= end + 5
                 && b[end + 1..end + 5].iter().all(u8::is_ascii_hexdigit)
                 && b.get(end + 5).is_none_or(|c| !c.is_ascii_alphanumeric())
-                && holds(said, b"serial");
+                && ["serial", "série", "serie", "s\u{82}rie", "s\u{e9}rie"].iter().any(|word| holds(said, word.as_bytes()));
             if serial {
                 out.push_str(&input[copied..i]);
                 out.push_str("<SERIAL>");
@@ -330,12 +415,38 @@ fn redact_network_names(input: &str) -> String {
         }
         // Two backslashes, or four as JSON writes them, then a host: never a drive's (`C:\\Users`), nor
         // Windows' own (`\\?\C:`, `\\.\pipe`)
-        if b[i] == b'\\' && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b":\\".contains(&b[i - 1]))) {
+        if b[i] == b'\\' && (i == 0 || !b":\\>".contains(&b[i - 1])) {
             let slashes = b[i..].iter().take_while(|c| **c == b'\\').count();
-            let host_at = i + slashes;
+            // As Windows gives a path whole: `\\?\UNC\NAS-DUPONT\jeux` (P-9)
+            const WHOLE: [&[u8]; 2] = [b"?\\unc\\", b"?\\\\unc\\\\"];
+            let whole = WHOLE.iter().find(|start| {
+                b.get(i + slashes..i + slashes + start.len()).is_some_and(|here| here.eq_ignore_ascii_case(start))
+            });
+            let host_at = i + slashes + whole.map_or(0, |start| start.len());
             let host = b[host_at..].iter().take_while(|c| c.is_ascii_alphanumeric() || b"-_.".contains(c)).count();
-            let unc = matches!(slashes, 2 | 4) && host > 0 && b.get(host_at + host) == Some(&b'\\') && &input[host_at..host_at + host] != ".";
+            let after = b[host_at + host..].iter().take_while(|c| **c == b'\\').count();
+            // Joined to what is before it (`-I\\NAS\x`), a host is followed by one backslash: by two, they are a
+            // folder's as JSON writes them (`game\\data\\x`)
+            let joined = i > 0 && b[i - 1].is_ascii_alphanumeric();
+            let unc = matches!(slashes, 2 | 4)
+                && host > 0
+                && after > 0
+                && (!joined || after == 1)
+                && !escaped_letter(&b[host_at + host..])
+                && &input[host_at..host_at + host] != ".";
             if unc {
+                out.push_str(&input[copied..host_at]);
+                out.push_str("<HOST>");
+                copied = host_at + host;
+            }
+            i = host_at + host.max(1);
+            continue;
+        }
+        // `//NAS-DUPONT/jeux`, never an address' (`https://`) nor a folder's written with one too many (`a//b`)
+        if b[i..].starts_with(b"//") && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b":/.<>_-".contains(&b[i - 1]))) {
+            let host_at = i + 2;
+            let host = b[host_at..].iter().take_while(|c| c.is_ascii_alphanumeric() || b"-_.".contains(c)).count();
+            if host > 0 && b.get(host_at + host) == Some(&b'/') {
                 out.push_str(&input[copied..host_at]);
                 out.push_str("<HOST>");
                 copied = host_at + host;
@@ -347,6 +458,16 @@ fn redact_network_names(input: &str) -> String {
     }
     out.push_str(&input[copied..]);
     out
+}
+
+/// Whether the number at `at` is a version's, by what comes before it on its line: a program's file, or the word itself
+/// (`nvngx_dlss.dll 3.8.10.0`, P-15).
+fn is_a_version(b: &[u8], at: usize) -> bool {
+    let near = &b[at.saturating_sub(24)..at];
+    let said = near.rsplit(|c| matches!(c, b'\n' | b'\r')).next().unwrap_or(near).to_ascii_lowercase();
+    let said = String::from_utf8_lossy(&said).into_owned();
+    let before = said.trim_end_matches([' ', '(', '[', ':', '=', '"', '\'', ',', 'v']);
+    [".dll", ".exe", ".sys", ".addon64", ".so", ".dylib", "version", "build", "driver", "release"].iter().any(|word| before.ends_with(word))
 }
 
 /// `192.168.1.23` -> `<IP>`: a computer on the network, the player's own included. Not a version with
@@ -361,7 +482,7 @@ fn redact_ip_addresses(input: &str) -> String {
         if b[i].is_ascii_digit() && !joined {
             if let Some(end) = ipv4_at(b, i) {
                 let address = &input[i..end];
-                if !address.starts_with("127.") && address != "0.0.0.0" {
+                if !address.starts_with("127.") && address != "0.0.0.0" && !is_a_version(b, i) {
                     out.push_str(&input[copied..i]);
                     out.push_str("<IP>");
                     copied = end;
@@ -432,6 +553,17 @@ mod tests {
         // A path in the Windows code page, on a line of its own
         let log = decode_log(b"C:\\Users\\J\xe9r\xf4me\\x.sav\nUTF-8: \xc3\xa9");
         assert_eq!(anonymize_as(&log, &me), "<USER_HOME>\\x.sav\nUTF-8: \u{e9}");
+        // P-9: its accents as JSON, a console and other code pages write them
+        for (line, clean) in [
+            (r#"{"path": "C:\\Users\\J\u00e9r\u00f4me\\x"}"#, r#"{"path": "<USER_HOME>\\x"}"#),
+            ("D:\\J\u{fffd}r\u{fffd}me\\roms", "D:\\<USER>\\roms"),
+            ("D:\\J\u{82}r\u{93}me\\roms", "D:\\<USER>\\roms"),
+            ("D:\\J\u{c3}\u{a9}r\u{c3}\u{b4}me\\roms", "D:\\<USER>\\roms"),
+            ("Jerome and J\u{e9}r\u{f4}m", "Jerome and J\u{e9}r\u{f4}m"),
+            (r#""C:\\Users\\Zo\u00e9\\x", "<USER_HOME>\\a\\b""#, r#""<USER_HOME>\\x", "<USER_HOME>\\a\\b""#),
+        ] {
+            assert_eq!(anonymize_as(line, &me), clean, "{line}");
+        }
     }
 
     #[test]
@@ -507,6 +639,14 @@ mod tests {
             ("card 00:1A:2B:3C:4D:5E up, and 00-1a-2b-3c-4d-5e", "card <MAC> up, and <MAC>"),
             (r"open \\NAS-DUPONT\jeux\x.nup", r"open \\<HOST>\jeux\x.nup"),
             (r#"open "\\\\NAS-DUPONT\\jeux""#, r#"open "\\\\<HOST>\\jeux""#),
+            // P-9
+            (r"open \\?\UNC\NAS-DUPONT\jeux\x.nup", r"open \\?\UNC\<HOST>\jeux\x.nup"),
+            (r"cl -I\\NAS-DUPONT\jeux\include", r"cl -I\\<HOST>\jeux\include"),
+            ("open //NAS-DUPONT/jeux/x.nup", "open //<HOST>/jeux/x.nup"),
+            ("Le numéro de série du volume est 1A2B-3C4D", "Le numéro de série du volume est <SERIAL>"),
+            (r#"{"access_token": "abcdef0123456789", "b": 1}"#, r#"{"access_token": "<TOKEN>", "b": 1}"#),
+            ("titlekek_00 = 0123456789abcdef0123456789abcdef", "titlekek_00 = <KEY>"),
+            ("Key: 0123456789abcdef0123456789abcdef", "Key: <KEY>"),
         ] {
             assert_eq!(anonymize_as(line, &me), clean, "{line}");
         }
@@ -519,8 +659,19 @@ mod tests {
             "sha256 085e5397a3487357c263dfa159fb0fe20a5f3ea8ef82d7af6a7e848d3b9364e8",
             "crc d445f698, size 40960, version 1.0.2-beta",
             "token=short",
+            // P-15
+            "Donkey Kong Country 2 (USA).sfc: expected MD5 98458530599b9dff8a7414a7f20b777a",
+            "nvngx_dlss.dll 3.8.10.0 found, nvngx_dlssg.dll (version 1.2.3.4)",
+            r#"{"path": "game\\data\\x"}"#,
+            "https://github.com/x/y and a//b/c // a comment",
+            "unexpected token: identifier",
         ] {
             assert_eq!(anonymize_as(line, &me), line, "{line}");
         }
+        // P-23: a line of megabytes is gone over once
+        let long = "12 ab34 ".repeat(400_000);
+        let started = std::time::Instant::now();
+        assert_eq!(anonymize_as(&long, &me).len(), long.len());
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
     }
 }

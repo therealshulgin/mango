@@ -156,20 +156,20 @@ mod tests {
         let repo = manifest["repo"].as_str().unwrap();
         let dir = folder();
         let path = dir.join("recomplauncher.json");
-        lay_manifest("someone/else", &dir, None);
+        lay_manifest("someone/else", &dir, None).unwrap();
         assert!(!path.exists());
-        lay_manifest(repo, &dir, None);
+        lay_manifest(repo, &dir, None).unwrap();
         let laid: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(laid["written_by"] == "Mango" && laid["start"] == manifest["start"] && laid["saves"] == manifest["saves"]);
         // Built by Mango on Windows, in its own window on Linux
         assert_eq!((laid.get("prepare").is_some(), laid.get("inputs").is_some()), (cfg!(windows), cfg!(windows)));
         // Mango's own is written again, as it knows better
         std::fs::write(&path, "{ \"written_by\": \"Mango\" }").unwrap();
-        lay_manifest(repo, &dir, None);
+        lay_manifest(repo, &dir, None).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"start\""));
         // The project's own, once it has one
         std::fs::write(&path, "{\"name\": \"theirs\"}").unwrap();
-        lay_manifest(repo, &dir, None);
+        lay_manifest(repo, &dir, None).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"name\": \"theirs\"}");
         let _ = std::fs::remove_dir_all(&dir);
     }

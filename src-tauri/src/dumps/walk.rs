@@ -86,6 +86,10 @@ pub(super) fn walk(
         if left_out(&dir) || !seen.insert(key) {
             continue;
         }
+        // A game half unpacked, as Mango ended: its folders would pass for a whole one (P-5)
+        if std::fs::read_to_string(dir.join(UNPACKED_STAMP)).is_ok_and(|said| said.trim() == "partial") {
+            continue;
+        }
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };

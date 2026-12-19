@@ -677,6 +677,8 @@ mod tests {
             prepare_args: Vec::new(),
             prepare_label: None,
             prepare_done: Vec::new(),
+
+            looks_built: false,
             prepare_inputs: Vec::new(),
             prepare_options: Vec::new(),
             prepare_env: std::collections::HashMap::new(),

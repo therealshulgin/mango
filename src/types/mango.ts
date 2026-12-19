@@ -299,6 +299,8 @@ export interface GameEntry {
   needs_prepare: boolean;
   /** The installed version the last successful preparation was made for. */
   prepared_version?: string | null;
+  /** Its files say it is built, though Mango asks to prepare it: it may be played as it is. */
+  looks_built?: boolean;
   /** What that preparation was made with: the next release is prepared the same way, by itself. */
   prepare_choice?: PrepareChoice | null;
   manual: boolean;

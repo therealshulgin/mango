@@ -1035,6 +1035,67 @@ fn an_update_leaves_a_recomp_the_player_prepares_to_prepare() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// P-4: a line ends on `\r\n`, on `\r\r\n` too, as a script that passes on another program's lines writes them; on a
+/// `\r` alone, the next one is written over it.
+#[tokio::test]
+async fn a_builder_s_lines_are_read_however_they_end() {
+    let read = |text: &'static [u8]| async move {
+        // Cut anywhere, as a pipe gives them
+        let mut reader = tokio::io::BufReader::with_capacity(3, text);
+        let (mut lines, mut raw) = (Vec::new(), Vec::new());
+        while let Some(over) = read_console_line(&mut reader, &mut raw).await.unwrap() {
+            lines.push((decode_console_line(&raw), over));
+            raw.clear();
+        }
+        lines
+    };
+    let line = |text: &str, over: bool| (text.to_string(), over);
+    assert_eq!(read(b"a\r\r\nb\r\r\n").await, [line("a", false), line("b", false)]);
+    assert_eq!(read(b"a\r\nb\nc").await, [line("a", false), line("b", false), line("c", false)]);
+    assert_eq!(read(b"10%\r20%\r30%\n").await, [line("10%", true), line("20%", true), line("30%", false)]);
+    // P-9: in the Windows code page, its accents kept
+    assert_eq!(read(b"J\xe9r\xf4me\n").await, [line("Jérôme", false)]);
+}
+
+/// P-5: a package half unpacked as Mango ended is no game, and goes at the next start; a whole one is found.
+#[test]
+fn a_package_half_unpacked_is_no_game_and_goes() {
+    let dir = std::env::temp_dir().join(format!("mango-cut-nup-{}", uuid::Uuid::new_v4()));
+    let (cut, whole) = (dir.join("Wonder.part"), dir.join("Zelda"));
+    for (folder, stamp) in [(&cut, "partial"), (&whole, "2 10 20")] {
+        for part in ["exefs", "romfs"] {
+            fs::create_dir_all(folder.join(part)).unwrap();
+            fs::write(folder.join(part).join("main"), b"x").unwrap();
+        }
+        fs::write(folder.join(".mango-nup"), stamp).unwrap();
+    }
+    let game = format!("game-{}", uuid::Uuid::new_v4().simple());
+    super::history::unpacks_in(&game, Some(&cut));
+    super::nup_folder::sweep_cut_unpackings();
+    assert!(!cut.exists() && whole.join("exefs/main").is_file());
+    assert!(!super::history::cut_unpackings().iter().any(|(id, _)| *id == game));
+    // One finished since is the player's to keep
+    super::history::unpacks_in(&game, Some(&whole));
+    super::nup_folder::sweep_cut_unpackings();
+    assert!(whole.join("romfs/main").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// P-18: what downloads cut short left goes as Mango starts; one begun since stays.
+#[test]
+fn downloads_cut_short_are_taken_away() {
+    let staging = std::env::temp_dir().join(format!("mango-staging-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(staging.join("game-old").join("unpacked")).unwrap();
+    fs::write(staging.join("game-old").join("release.zip"), b"gigabytes").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let started = std::time::SystemTime::now();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    fs::create_dir_all(staging.join("game-new")).unwrap();
+    sweep_staging_in(&staging, started);
+    assert!(!staging.join("game-old").exists() && staging.join("game-new").is_dir());
+    let _ = fs::remove_dir_all(&staging);
+}
+
 /// A game folder and a release to lay over it, under a new temporary folder.
 fn game_and_release(game_files: &[(&str, &str)], release_files: &[(&str, &str)]) -> (PathBuf, PathBuf, PathBuf) {
     let root = std::env::temp_dir().join(format!("mango-overlay-{}", uuid::Uuid::new_v4()));

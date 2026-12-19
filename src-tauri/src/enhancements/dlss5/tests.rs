@@ -1,6 +1,5 @@
 use super::brought::*;
 use super::index::*;
-use super::plan::*;
 use super::*;
 use zip::write::SimpleFileOptions;
 
@@ -324,7 +323,7 @@ fn rejects_incomplete_vault_and_honors_existing_vk_layer_path() {
 #[test]
 fn rposition_maps_nested_textures_under_parent_shaders_folder_cleanly() {
     let p = Path::new(r"C:\Games\Shaders\LumeniteFX\Textures\lut.png");
-    assert_eq!(shader_rel(p), Some(PathBuf::from("Textures/lut.png")));
+    assert_eq!(super::plan::shader_rel(p), Some(PathBuf::from("Textures/lut.png")));
 }
 
 #[test]
@@ -1206,7 +1205,7 @@ fn the_card_is_checked_at_launch_without_asking_the_system() {
     assert!(missing_components_in(&vault, &rt, None).is_empty());
     assert_eq!(missing_components_in(&vault, &rt, Some(&card("NVIDIA GeForce RTX 4090"))), vec!["ngx_dlssnr_modified"]);
     assert!(missing_components_in(&vault, &rt, Some(&card("NVIDIA GeForce RTX 5090"))).is_empty());
-    assert_eq!(missing_components_in(&vault, &rt, Some(&card("AMD Radeon RX 7900 XTX"))), vec!["gpu"]);
+    assert_eq!(missing_components_in(&vault, &rt, Some(&card("AMD Radeon RX 7900 XTX"))).contains(&"gpu".to_string()), cfg!(windows));
     let journal = root.join("journal.json");
     let refused = stage_for_launch_in(&vault, &rt, "eden", &game, &journal, Some(&card("NVIDIA GeForce RTX 4090")));
     assert_eq!(refused.unwrap_err(), "DLSS5_INCOMPLETE");

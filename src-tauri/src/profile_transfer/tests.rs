@@ -268,6 +268,40 @@ fn emulator_overrides_strips_custom_exe_preserves_offline_and_validates_export_d
     let _ = fs::remove_dir_all(&root);
 }
 
+/// I-14: the precompilation Mango 0.8.1 saved off for everyone comes on with a profile it exported, as it does with its
+/// settings; one turned off since stays off.
+#[test]
+fn a_profile_of_081_does_not_turn_the_precompilation_off() {
+    let root = std::env::temp_dir().join(format!("mango-profile-precache-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let mut from = config::default_config();
+    from.emulator_settings.lichii.precache_shaders = "off".into();
+    let (made, read) = (root.join("made.zip"), root.join("read.zip"));
+    export_profile_in(&from, &[], &root.join("art"), &root.join("ico"), &made).unwrap();
+    for (version, precache) in [("0.8.1", "always"), ("0.8.2", "off"), ("0.9.0", "off")] {
+        // The same profile, as that Mango would have signed it
+        let mut zip = zip::ZipArchive::new(fs::File::open(&made).unwrap()).unwrap();
+        let mut out = zip::ZipWriter::new(fs::File::create(&read).unwrap());
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).unwrap();
+            let (name, mut text) = (entry.name().to_string(), Vec::new());
+            std::io::Read::read_to_end(&mut entry, &mut text).unwrap();
+            if let Ok(mut json) = serde_json::from_slice::<serde_json::Value>(&text) {
+                if json.get("mango_version").is_some() {
+                    json["mango_version"] = version.into();
+                    text = serde_json::to_vec(&json).unwrap();
+                }
+            }
+            out.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut out, &text).unwrap();
+        }
+        out.finish().unwrap();
+        let imported = import_profile_in(&config::default_config(), &[], &root.join("art2"), &root.join("ico2"), &read).unwrap();
+        assert_eq!(imported.config.emulator_settings.lichii.precache_shaders, precache, "{version}");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn dlss5_stays_with_the_machine_whose_files_it_has() {
     // A desktop PC with the DLSS 5 files the player brought, for Eden, Dolphin and one game

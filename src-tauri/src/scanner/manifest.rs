@@ -603,6 +603,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                 extensions,
                 needed_for: BTreeMap::new(),
                 // Only an engine Mango knows, one that lays out what this input is needed for
+                copy_kept: false,
                 spared_by: item.get("spared_by").and_then(|v| v.as_str()).filter(|e| *e == "dolphin").map(String::from),
                 disc_ids: disc_ids_of(item),
             });
@@ -626,6 +627,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
             accepts_folder: kind == "folder" || kind == "any",
             extensions: Vec::new(),
             needed_for: BTreeMap::new(),
+            copy_kept: false,
             spared_by: None,
             disc_ids: Vec::new(),
         });
@@ -704,8 +706,8 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     if keeps_copy && already_built {
-        for input in prepare_inputs.iter_mut().filter(|i| i.role == "game") {
-            input.optional = true;
+        for input in prepare_inputs.iter_mut().filter(|i| i.role == "game" && !i.optional) {
+            (input.optional, input.copy_kept) = (true, true);
         }
     }
 
@@ -747,6 +749,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         prepare_options,
         prepare_env,
         needs_prepare,
+        looks_built: already_built,
         prepared_version: None,
         prepare_choice: None,
         last_disc: None,

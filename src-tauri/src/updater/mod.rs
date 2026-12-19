@@ -28,6 +28,8 @@ mod room;
 mod history;
 mod trail;
 mod wii_disc;
+#[cfg(windows)]
+mod job;
 mod again;
 mod builder;
 mod install;
@@ -72,7 +74,8 @@ pub use self::install::install_catalog_project;
 pub(crate) use self::install::INSTALL_MARKER;
 pub use self::prepare::{run_prepare_wizard, start_args};
 pub use self::room::{room_for, Room};
-pub(crate) use self::history::left_unfinished;
+pub(crate) use self::history::{adopt as adopt_history, left_unfinished};
+pub use self::nup_folder::sweep_cut_unpackings;
 pub use self::trail::{last_failure, Failure};
 pub use self::wii_disc::{spared_inputs, sweep_laid_out};
 pub(crate) use self::prepare::waits_for_files;
@@ -88,6 +91,7 @@ pub(crate) use self::pages::release_on_pages;
 #[cfg(test)]
 pub(crate) use self::release::pick_asset_for;
 pub(crate) use self::release::up_to_date_info;
+pub(crate) use self::release::is_newer;
 
 /// Always removes a temporary `staging/<id>` folder when dropped (success, error, or cancellation), tried
 /// again while another program holds one of its files a moment.
@@ -97,6 +101,22 @@ impl Drop for StagingGuard {
     fn drop(&mut self) {
         if self.0.exists() {
             let _ = crate::guards::retrying(|| fs::remove_dir_all(&self.0));
+        }
+    }
+}
+
+/// What downloads cut short as Mango closed left in its staging folder: a release and what came out of it, gigabytes
+/// taken away only when the same game was tried again (P-18). Those begun since Mango started stay.
+pub fn sweep_staging(started: std::time::SystemTime) {
+    sweep_staging_in(&app_data_dir().join("staging"), started);
+}
+
+fn sweep_staging_in(staging: &Path, started: std::time::SystemTime) {
+    for entry in fs::read_dir(staging).into_iter().flatten().flatten() {
+        let made = entry.metadata().and_then(|meta| meta.created().or_else(|_| meta.modified()));
+        if made.is_ok_and(|made| made < started) {
+            let path = entry.path();
+            let _ = crate::guards::retrying(|| if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) });
         }
     }
 }

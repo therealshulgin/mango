@@ -165,11 +165,9 @@ pub fn scan_and_merge(scan_dirs: &[String], existing: &[GameEntry]) -> Vec<GameE
             let id = moved_from(&found, existing_by_id.values())?;
             existing_by_id.remove(&id).map(|entry| in_new_folder(entry, &found))
         });
-        let kept_id = prev.as_ref().map(|p| p.id.clone());
-        let mut merged = merge_found(found, prev);
-        if let Some(id) = kept_id {
-            merged.id = id;
-        }
+        // Under the id it is known by from the start: what is noted of its builds is looked for there (P-14)
+        let id = prev.as_ref().map_or_else(|| found.id.clone(), |p| p.id.clone());
+        let mut merged = merge_found(GameEntry { id, ..found }, prev);
         // Its folder is there, manifest included, but its program may not be
         refresh_presence(&mut merged);
         results.push(merged);
@@ -257,6 +255,7 @@ pub(super) fn moved_from<'a>(
 fn in_new_folder(mut entry: GameEntry, found: &GameEntry) -> GameEntry {
     if entry.id == stable_id(Path::new(&entry.install_dir)) {
         crate::backups::adopt(&entry.id, &found.id);
+        crate::updater::adopt_history(&entry.id, &found.id);
         entry.id = found.id.clone();
     }
     let moved = |text: &str| text.replace(&entry.install_dir, &found.install_dir);
@@ -304,6 +303,7 @@ pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
             (out[slot].clone(), entry)
         };
         crate::backups::adopt(&copy.id, &kept.id);
+        crate::updater::adopt_history(&copy.id, &kept.id);
         kept.playtime_seconds = kept.playtime_seconds.saturating_add(copy.playtime_seconds);
         // RFC 3339 times in UTC: their text sorts as they do
         if copy.last_played > kept.last_played {

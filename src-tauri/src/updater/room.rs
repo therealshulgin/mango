@@ -71,10 +71,21 @@ fn disk_of(folder: &Path) -> String {
         return prefix.as_os_str().to_string_lossy().to_uppercase();
     }
     #[cfg(not(windows))]
-    if let Some(mounted) = crate::drives::mount_folder(folder) {
+    if let Some(mounted) = crate::drives::mount_folder(folder).or_else(|| top_of_disk(folder)) {
         return mounted.to_string_lossy().to_string();
     }
     folder.ancestors().last().unwrap_or(folder).to_string_lossy().to_string()
+}
+
+/// The folder the system's own disk that holds `folder` is on: `/home` and `/tmp` are disks apart on SteamOS, and
+/// passed both for `/` (P-22).
+#[cfg(not(windows))]
+fn top_of_disk(folder: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let disk = |path: &Path| std::fs::metadata(path).ok().map(|meta| meta.dev());
+    let there = folder.ancestors().find(|path| disk(path).is_some())?;
+    let same = there.ancestors().take_while(|path| disk(path) == disk(there));
+    same.last().map(Path::to_path_buf)
 }
 
 /// What a preparation writes, and where: in the game's folder, the files it is given again; beside a
@@ -141,11 +152,20 @@ pub fn refusal(room: &Room) -> Option<String> {
     })
 }
 
+/// The last of the lines an error is made of: the one it failed on.
+fn last_line(said: &str) -> &str {
+    said.rsplit(" | ").next().unwrap_or(said)
+}
+
 /// Whether a program failed on a full disk, by what it said last: in the words of Python, Rust, the
 /// linker and the system, in English or in French, and by the codes of this system (112 is a full disk
 /// on Windows, a host down on Linux). A warning before another error is not the one it failed on.
 pub(super) fn ran_out_of_room(said: &str) -> bool {
-    let last = said.rsplit(" | ").next().unwrap_or(said).to_lowercase();
+    names_a_full_disk(last_line(said))
+}
+
+fn names_a_full_disk(line: &str) -> bool {
+    let last = line.to_lowercase();
     let words = [
         "no space left on device",
         "not enough space on the disk",
@@ -170,39 +190,55 @@ pub(super) fn ran_out_of_room(said: &str) -> bool {
     words.iter().chain(codes).any(|sign| last.contains(sign))
 }
 
-/// The disk of a path the error names: `D:\Dumps\x.nup`, or `/run/media/deck/x`.
-fn disk_named(error: &str) -> Option<PathBuf> {
-    let bytes = error.as_bytes();
-    let windows = (0..bytes.len().saturating_sub(2)).find(|&at| {
+/// The disks of the paths a line names: `D:\Dumps\x.nup`, or `/run/media/deck/x`. A copy names two, what it reads and
+/// what it writes.
+fn disks_named(line: &str) -> Vec<PathBuf> {
+    let bytes = line.as_bytes();
+    let windows = (0..bytes.len().saturating_sub(2)).filter(|&at| {
         bytes[at].is_ascii_alphabetic()
             && bytes[at + 1] == b':'
             && matches!(bytes[at + 2], b'\\' | b'/')
             && (at == 0 || !bytes[at - 1].is_ascii_alphanumeric())
     });
-    if let Some(at) = windows {
-        return Some(PathBuf::from(format!("{}:\\", bytes[at] as char)));
-    }
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut named: Vec<PathBuf> = windows.map(|at| PathBuf::from(format!("{}:\\", bytes[at] as char))).collect();
     // Between quotes, as Python and the GNU tools write them
     #[cfg(not(windows))]
-    if let Some(at) = ["'/", "\"/", "\u{2018}/"].iter().filter_map(|quoted| error.find(quoted)).min() {
-        let from = at + error[at..].chars().next().map_or(1, char::len_utf8);
-        let path: String = error[from..].chars().take_while(|c| !matches!(c, '\'' | '"' | '\u{2019}')).collect();
-        return Some(PathBuf::from(path));
+    for quoted in ["'/", "\"/", "\u{2018}/"] {
+        for (at, _) in line.match_indices(quoted) {
+            let from = at + line[at..].chars().next().map_or(1, char::len_utf8);
+            named.push(line[from..].chars().take_while(|c| !matches!(c, '\'' | '"' | '\u{2019}')).collect::<String>().into());
+        }
     }
-    None
+    named
 }
 
-/// The error of a preparation that filled a disk, as such: the disk and the room left on it. The disk is
-/// the one the error names, else, of those it wrote on (`places`: the game's folder first, the files given,
-/// the temporary folder), one that is nearly full, else the game's (B-5). Any other error as it is.
+/// Of the disks an error names and of those a preparation wrote on, the one that is full: a disk of its last line,
+/// when it is nearly full, else another that is. With none (what filled it has gone since), the only one it names, else
+/// the game's. A traceback names the disk of its own script first, a copy the one it reads from (P-6).
+fn full_one(error: &str, places: &[PathBuf], room: &dyn Fn(&Path) -> Option<(u64, String)>) -> Option<(u64, String)> {
+    let named: Vec<(u64, String)> = disks_named(last_line(error)).iter().filter_map(|disk| room(disk)).collect();
+    let fullest = |disks: &mut dyn Iterator<Item = (u64, String)>| disks.filter(|(free, _)| *free < TOOLS).min_by_key(|(free, _)| *free);
+    let alone = named.first().filter(|first| named.iter().all(|other| other.1 == first.1)).cloned();
+    fullest(&mut named.into_iter())
+        .or_else(|| fullest(&mut places.iter().filter_map(|place| room(place))))
+        .or(alone)
+        .or_else(|| places.first().and_then(|game| room(game)))
+}
+
+/// The error of a preparation that filled a disk, as such: the disk and the room left on it. `places`: those it wrote
+/// on, the game's folder first, the files given, the temporary folder. Any other error as it is. Said too when a line
+/// before the last one names a full disk and one of them is: a build tool has the last word after its compiler (P-6).
 pub(super) fn or_disk_full(error: String, places: &[PathBuf]) -> String {
-    if !ran_out_of_room(&error) {
-        return error;
-    }
     let room = |place: &Path| Some((crate::drives::room_of(place)?.0, disk_of(place)));
-    let named = disk_named(&error).and_then(|disk| room(&disk));
-    let nearly_full = || places.iter().filter_map(|place| room(place)).filter(|(free, _)| *free < TOOLS).min_by_key(|(free, _)| *free);
-    match named.or_else(nearly_full).or_else(|| places.first().and_then(|game| room(game))) {
+    let full = match ran_out_of_room(&error) {
+        true => full_one(&error, places, &room),
+        false if error.split(" | ").any(|line| names_a_full_disk(line) && !line.to_lowercase().contains("warning")) => {
+            places.iter().filter_map(|place| room(place)).filter(|(free, _)| *free < GIB).min_by_key(|(free, _)| *free)
+        }
+        false => None,
+    };
+    match full {
         Some((free, disk)) => format!("DISK_FULL|{}|{}", gigabytes(free, false), disk),
         None => error,
     }
@@ -279,12 +315,37 @@ mod tests {
         // RP-02: the disk the error names, not the game's
         #[cfg(windows)]
         {
-            let named = disk_named(r"OSError: [Errno 28] No space left on device: 'C:\Dumps\HeyListen.partial\x.bin'");
-            assert_eq!(named, Some(PathBuf::from("C:\\")));
+            let named = disks_named(r"OSError: [Errno 28] No space left on device: 'C:\Dumps\HeyListen.partial\x.bin'");
+            assert_eq!(named, [PathBuf::from("C:\\")]);
             let full = or_disk_full(r"PREPARE_FAILED|OSError: [Errno 28] No space left on device: 'C:\Dumps\x.bin'".into(), &[PathBuf::from("Z:\\nowhere")]);
             assert!(full.starts_with("DISK_FULL|") && full.ends_with("|C:"), "{full}");
         }
-        assert_eq!(disk_named("[Errno 28] No space left on device"), None);
+        assert!(disks_named("[Errno 28] No space left on device").is_empty());
+    }
+
+    /// P-6: of the disks around an error, the one that is full, never the script's nor the one a copy reads from.
+    #[cfg(windows)]
+    #[test]
+    fn the_full_disk_is_told_from_the_others_named() {
+        let room = |place: &Path| {
+            let disk = disk_of(place);
+            let free = match disk.as_str() { "D:" => 0, "G:" => 3 * GIB, _ => 800 * GIB };
+            Some((free, disk))
+        };
+        let places = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let full = |error: &str, on: &[&str]| full_one(error, &places(on), &room).unwrap().1;
+        // Python's last lines: its own library's path first
+        let trace = r#"PREPARE_FAILED|File "C:\Python311\Lib\shutil.py", line 200 | fdst_write(buf) | OSError: [Errno 28] No space left on device"#;
+        assert_eq!(full(trace, &[r"F:\Games\x", r"D:\Dumps\x.nup"]), "D:");
+        assert_eq!(full(trace, &[r"F:\Games\x"]), "F:");
+        // What a copy reads, then what it writes
+        assert_eq!(full(r"failed to copy E:\a to D:\b: (os error 112)", &[r"F:\Games\x"]), "D:");
+        // What filled it has gone since: the only one it names
+        assert_eq!(full(r"cannot write G:\a\b.bin (os error 112)", &[r"F:\Games\x"]), "G:");
+        assert_eq!(full(r"failed to copy E:\a to G:\b: (os error 112)", &[r"F:\Games\x"]), "F:");
+        // A build tool's last word after its compiler's: only told when a disk is full now
+        let cargo = "PREPARE_FAILED|error: failed to write x.rlib: No space left on device | error: could not compile x".to_string();
+        assert_eq!(or_disk_full(cargo.clone(), &[]), cargo);
     }
 
     #[test]

@@ -398,6 +398,9 @@ pub struct PrepareInputSpec {
     /// A disc of another game, or of another region, is refused before anything is laid out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disc_ids: Vec<String>,
+    /// Its builder keeps what it needs of it (`keeps_copy`), and has it now: not asked for, nor given, again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub copy_kept: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -477,6 +480,10 @@ pub struct GameEntry {
     pub prepare_env: HashMap<String, String>,
     #[serde(default)]
     pub needs_prepare: bool,
+    /// Its files say it is built, though Mango asks to prepare it (a build cut short, another launcher's): the player
+    /// may play it as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub looks_built: bool,
     /// The installed version the last successful preparation was made for: a new release has to
     /// be prepared again before it plays.
     #[serde(default)]

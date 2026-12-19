@@ -204,7 +204,7 @@ fn read_log_tail_bytes(path: &Path) -> Vec<u8> {
 
 /// A log's text. C and C++ programs often write their paths in the Windows code page, whose Western
 /// letters are Latin-1's: read as UTF-8, they lost the accents that tell the player's folder.
-fn decode_log(raw: &[u8]) -> String {
+pub(crate) fn decode_log(raw: &[u8]) -> String {
     raw.split_inclusive(|&b| b == b'\n')
         .map(|line| match std::str::from_utf8(line) {
             Ok(line) => line.to_string(),
@@ -356,11 +356,18 @@ pub(crate) fn without_colors(text: &str) -> String {
     out
 }
 
+/// A game's name in a report. It is Mango's own for the most part: with an account called "Mario", a "Super <USER>
+/// Galaxy 2" hid the game and told the account (P-15). One the player typed may hold anything.
+fn title_of(game: &GameEntry) -> String {
+    if game.manual { anonymize_user(&game.name) } else { game.name.clone() }
+}
+
 /// A report of an operation on a game that failed, ready for an issue on its project's page: the
 /// game, the PC, the error and the last lines its program printed. It names nobody.
 pub fn failure_report(failure: &crate::updater::Failure, game: Option<&GameEntry>) -> String {
     let sys = collect_system_diagnostics();
-    let mut out = format!("## Mango Failure Report - {}\n\n", anonymize_user(&failure.title));
+    let title = game.map_or_else(|| anonymize_user(&failure.title), title_of);
+    let mut out = format!("## Mango Failure Report - {title}\n\n");
     out.push_str(&format!(
         "- **Mango**: v{} ({})\n",
         sys.mango_version,
@@ -369,7 +376,7 @@ pub fn failure_report(failure: &crate::updater::Failure, game: Option<&GameEntry
     if let Some(game) = game {
         out.push_str(&format!(
             "- **Game**: {} ({}) | Version: `{}`\n",
-            anonymize_user(&game.name),
+            title_of(game),
             game.platform,
             game.installed_version.as_deref().unwrap_or("unknown")
         ));
@@ -404,7 +411,7 @@ pub fn build_diagnostic_report(game: &GameEntry, global_gfx: &GlobalGraphicsConf
     };
 
     let mut out = String::new();
-    let name = anonymize_user(&game.name);
+    let name = title_of(game);
     out.push_str(&format!("## Mango Diagnostic Report - {}\n\n", name));
     out.push_str(&format!(
         "- **Mango**: v{} ({})\n",

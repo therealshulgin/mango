@@ -693,6 +693,7 @@ export const en: Record<keyof typeof fr, string> = {
   "err.backupBeforeFailed": "Could not back up the profile, nothing was changed: {detail}",
   "err.prepareFailed": "Preparation failed: {detail}",
   "err.prepareExitCode": "Preparation failed (exit code {code}).",
+  "err.prepareNothingBuilt": "The preparation ended without building the game: {path} is not there. An antivirus may have taken it.",
   "err.prepareStopped": "Preparation failed: the program was stopped.",
   "err.prepareCancelled": "Preparation stopped.",
   "err.prepareNone": "This game has no preparation program.",

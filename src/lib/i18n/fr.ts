@@ -693,6 +693,7 @@ export const fr = {
   "err.backupBeforeFailed": "Sauvegarde du profil impossible, rien n'a été modifié : {detail}",
   "err.prepareFailed": "La préparation a échoué : {detail}",
   "err.prepareExitCode": "La préparation a échoué (code de sortie {code}).",
+  "err.prepareNothingBuilt": "La préparation s'est terminée sans construire le jeu : {path} n'est pas là. Un antivirus l'a peut-être retiré.",
   "err.prepareStopped": "La préparation a échoué : le programme a été arrêté.",
   "err.prepareCancelled": "Préparation arrêtée.",
   "err.prepareNone": "Aucun programme de préparation pour ce jeu.",

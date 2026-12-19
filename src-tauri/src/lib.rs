@@ -135,7 +135,12 @@ pub fn run() {
             sync_asset_scope(app.handle(), &scope_seed);
             tauri::async_runtime::spawn_blocking(artwork::prune_thumbnails);
             let laid_out = scope_seed.clone();
-            tauri::async_runtime::spawn_blocking(move || updater::sweep_laid_out(&laid_out));
+            let started = std::time::SystemTime::now();
+            tauri::async_runtime::spawn_blocking(move || {
+                updater::sweep_laid_out(&laid_out);
+                updater::sweep_staging(started);
+                updater::sweep_cut_unpackings();
+            });
             tauri::async_runtime::spawn(emulation::forget_unpacked());
             let handle = app.handle().clone();
             instance.on_call(move || backstage::called(&handle));

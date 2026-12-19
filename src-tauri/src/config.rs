@@ -329,7 +329,14 @@ pub fn load_config() -> MangoConfig {
     let path = config_path();
     if let Some(text) = non_empty_text(&path) {
         match serde_json::from_str::<MangoConfig>(text.trim_start_matches('\u{feff}')) {
-            Ok(cfg) => return cfg,
+            Ok(mut cfg) => {
+                for done in settled_before() {
+                    if !cfg.settled.contains(&done) {
+                        cfg.settled.push(done);
+                    }
+                }
+                return cfg;
+            }
             Err(_) => {
                 let _ = quarantine_corrupt(&path);
             }
@@ -344,7 +351,23 @@ pub fn load_config() -> MangoConfig {
 
 pub fn save_config(cfg: &MangoConfig) -> Result<(), String> {
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    save_text(&config_path(), &json)
+    save_text(&config_path(), &json)?;
+    if settled_before() != cfg.settled {
+        if let Ok(json) = serde_json::to_vec(&cfg.settled) {
+            let _ = write_atomic(&settled_path(), &json);
+        }
+    }
+    Ok(())
+}
+
+/// What Mango settled once, in a file of its own too: an earlier Mango the player goes back to for a while drops it from
+/// the settings, and their choice since would be settled again (I-14).
+fn settled_path() -> PathBuf {
+    app_data_dir().join("settled.json")
+}
+
+fn settled_before() -> Vec<String> {
+    fs::read(settled_path()).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
 }
 
 /// Every console Mango knows, as the catalog and the library name them.
@@ -362,11 +385,15 @@ pub fn settle_lichii_precache(cfg: &mut MangoConfig) -> bool {
         return false;
     }
     cfg.settled.push(SETTLED.into());
-    let lichii = &mut cfg.emulator_settings.lichii;
-    if lichii.precache_shaders == "off" {
-        lichii.precache_shaders = "always".into();
-    }
+    precache_from_081(&mut cfg.emulator_settings);
     true
+}
+
+/// The same for settings that come from a Mango before 0.8.2: a profile it exported (I-14).
+pub fn precache_from_081(settings: &mut crate::models::EmulatorSettingsConfig) {
+    if settings.lichii.precache_shaders == "off" {
+        settings.lichii.precache_shaders = "always".into();
+    }
 }
 
 /// Settings older than the choice of consoles keep what they showed: the Switches, each console

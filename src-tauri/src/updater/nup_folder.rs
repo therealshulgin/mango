@@ -7,7 +7,7 @@ use crate::guards::retrying;
 use crate::nup::{self, NupTitle, SplitPackage};
 
 /// Left in a folder Mango extracted: what it was made from, or `partial` while it is being made.
-const STAMP: &str = ".mango-nup";
+const STAMP: &str = crate::dumps::UNPACKED_STAMP;
 
 /// The recomp's own extraction tool, when it ships one: its Python and `nup.py`.
 fn extraction_tool(install_dir: &Path) -> Option<(PathBuf, PathBuf)> {
@@ -56,6 +56,33 @@ pub(super) fn will_unpack(install_dir: &Path, package: &Path) -> bool {
         return false;
     };
     folder_for(package, &stamp).is_some_and(|(_, done)| !done)
+}
+
+/// Takes a folder of Mango's away, its stamp last: cut short half-way, it still says whose it is (P-5).
+fn take_away(folder: &Path) -> std::io::Result<()> {
+    let entries = match fs::read_dir(folder) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries.flatten().filter(|entry| entry.file_name() != STAMP) {
+        let path = entry.path();
+        match entry.file_type()?.is_dir() {
+            true => retrying(|| fs::remove_dir_all(&path))?,
+            false => retrying(|| fs::remove_file(&path))?,
+        }
+    }
+    retrying(|| fs::remove_dir_all(folder))
+}
+
+/// The folders a `.nup` was being unpacked in as Mango ended: gigabytes nothing would take away, beside the player's
+/// games (P-5).
+pub fn sweep_cut_unpackings() {
+    for (game, folder) in super::history::cut_unpackings() {
+        let partial = stamp_in(&folder).as_deref() == Some("partial");
+        if !partial || take_away(&folder).is_ok() {
+            super::history::unpacks_in(&game, None);
+        }
+    }
 }
 
 fn partial_of(folder: &Path) -> PathBuf {
@@ -202,11 +229,12 @@ pub(super) async fn whole_game_folder(
     let partial = partial_of(&folder);
     for old in [&folder, &partial] {
         if old.exists() {
-            retrying(|| fs::remove_dir_all(old)).map_err(|e| format!("{} : {}", old.display(), e))?;
+            take_away(old).map_err(|e| format!("{} : {}", old.display(), e))?;
         }
     }
     fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
     fs::write(partial.join(STAMP), "partial").map_err(|e| e.to_string())?;
+    super::history::unpacks_in(&game.id, Some(&partial));
 
     let package_arg = package.to_string_lossy().to_string();
     let step_count = steps.len() as f64;
@@ -264,13 +292,19 @@ pub(super) async fn whole_game_folder(
             Err(e) => Err(e),
         };
         if let Err(e) = checked {
-            let _ = fs::remove_dir_all(&partial);
+            // A disk it filled is measured before what filled it goes (P-6)
+            let e = super::room::or_disk_full(e, &[partial.clone(), install_dir.clone(), std::env::temp_dir()]);
+            let gone = partial.clone();
+            if tokio::task::spawn_blocking(move || take_away(&gone)).await.is_ok_and(|done| done.is_ok()) {
+                super::history::unpacks_in(&game.id, None);
+            }
             return Err(e);
         }
     }
 
     fs::write(partial.join(STAMP), &stamp).map_err(|e| e.to_string())?;
     retrying(|| fs::rename(&partial, &folder)).map_err(|e| format!("{} : {}", folder.display(), e))?;
+    super::history::unpacks_in(&game.id, None);
     emit_progress(app, &game.id, &game.name, "build", 0.15, ProgressText::key("progress.nupExtracted"), None, false);
     Ok(Some(folder))
 }

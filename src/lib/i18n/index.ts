@@ -94,6 +94,7 @@ export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]
   BACKUP_BEFORE_FAILED: ["err.backupBeforeFailed", "detail"],
   PREPARE_FAILED: ["err.prepareFailed", "detail"],
   PREPARE_EXIT_CODE: ["err.prepareExitCode", "code"],
+  PREPARE_NOTHING_BUILT: ["err.prepareNothingBuilt", "path"],
   PREPARE_STOPPED: ["err.prepareStopped"],
   PREPARE_CANCELLED: ["err.prepareCancelled"],
   PREPARE_NONE: ["err.prepareNone"],

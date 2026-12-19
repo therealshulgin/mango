@@ -80,8 +80,11 @@ pub(crate) fn completed(mut game: GameEntry) -> GameEntry {
     if item.is_some_and(|item| item.disc.is_some()) {
         game.needs_prepare &= !crate::system::is_program(Path::new(&game.exe_path));
     } else if game.prepare_program.is_some() {
-        // A build begun and never gone through may have left the files that make it look built
-        game.needs_prepare |= crate::updater::waits_for_files(&game) || crate::updater::left_unfinished(&game.id);
+        // A build begun and never gone through may have left the files that make it look built: the player is told,
+        // and may play it all the same
+        let told = if game.prepare_done.is_empty() { vec![PathBuf::from(&game.exe_path)] } else { game.prepare_done.iter().map(PathBuf::from).collect() };
+        game.looks_built = told.iter().all(|file| file.exists());
+        game.needs_prepare |= crate::updater::waits_for_files(&game) || crate::updater::left_unfinished(&game.id, &told);
     }
     game
 }

@@ -158,10 +158,12 @@ pub(super) async fn run_game_update_inner(app: &AppHandle, game: GameEntry) -> R
         undo_overlay(journal).await;
         return Err(e);
     }
-    let _ = tokio::task::spawn_blocking(move || journal.commit()).await;
-    if let Some(repo) = &game.repo {
-        crate::recomp_setup::lay_manifest(repo, &install_dir, lone_program.as_deref());
+    // Before the release of before goes for good: without its manifest, the new one names a setup that is not there (P-21)
+    if let Some(Err(e)) = game.repo.as_deref().map(|repo| crate::recomp_setup::lay_manifest(repo, &install_dir, lone_program.as_deref())) {
+        undo_overlay(journal).await;
+        return Err(e);
     }
+    let _ = tokio::task::spawn_blocking(move || journal.commit()).await;
 
     let replaced = renamed_program.is_some() && named_after_version(&game.exe_path);
     let fresh = entry_after_update(
@@ -207,7 +209,24 @@ async fn rebuild_after_update(
     game: &GameEntry,
     install_dir: &Path,
 ) -> Result<(), String> {
-    let preparing = || Preparing::start(&game.id);
+    let preparing = || {
+        let preparing = Preparing::start(&game.id);
+        // Noted as any build is: cut short, the game it works on is half of each release (P-8)
+        preparing.time_the_build(super::history::last_took(&game.id));
+        preparing
+    };
+    let began = std::time::Instant::now();
+    let built = rebuild(app, game, install_dir, preparing).await;
+    match built {
+        Ok(true) => super::history::went_through(&game.id, began.elapsed().as_secs()),
+        Ok(false) => {}
+        Err(_) => super::history::fell_short(&game.id),
+    }
+    built.map(|_| ())
+}
+
+/// Whether its setup ran, and went through.
+async fn rebuild(app: &AppHandle, game: &GameEntry, install_dir: &Path, preparing: impl Fn() -> Preparing) -> Result<bool, String> {
     match game.adapter {
         // Their Windows setup alone does: on Linux, the player prepares them like any other
         _ if cfg!(not(windows)) => {}
@@ -228,6 +247,7 @@ async fn rebuild_after_update(
                     ProgressText::key("progress.preparing"),
                 )
                 .await?;
+                return Ok(true);
             }
         }
         AdapterKind::DkbRecomp => {
@@ -265,11 +285,12 @@ async fn rebuild_after_update(
                     ProgressText::key("progress.preparing"),
                 )
                 .await?;
+                return Ok(true);
             }
         }
         _ => {}
     }
-    Ok(())
+    Ok(false)
 }
 
 /// The game as an update leaves it, from what a scan finds in its folder now (`scanned`: none for
@@ -308,6 +329,14 @@ pub(super) fn entry_after_update(
     fresh
 }
 
+/// Whether Mango backed the saves of `game` up a moment ago: for the update this build follows.
+fn backed_up_lately(game: &GameEntry) -> bool {
+    const LATELY: Duration = Duration::from_secs(10 * 60);
+    let last = backups::list_save_backups(game).into_iter().find(|backup| backup.auto_created);
+    let made = last.and_then(|backup| fs::metadata(backup.path).ok()).and_then(|meta| meta.modified().ok());
+    made.is_some_and(|at| at.elapsed().is_ok_and(|since| since < LATELY))
+}
+
 /// Backs up the game's saves before new files are written into its folder, so player progress
 /// is always protected. `label` names the backup and the operation in the banner: `pre-update`
 /// or `pre-reinstall`. No saves at all is fine; a backup that fails stops everything.
@@ -317,7 +346,7 @@ pub(super) async fn backup_saves_before(
     label: &'static str,
     progress: f64,
 ) -> Result<(), String> {
-    if game.saves_dir.is_none() {
+    if game.saves_dir.is_none() || (label == "pre-prepare" && backed_up_lately(game)) {
         return Ok(());
     }
     let before = match label {

@@ -106,7 +106,14 @@ pub fn keep_preparing() {
 
 /// Ends every preparation, as Mango closes.
 pub fn stop_all() {
-    let left: Vec<u32> = running().iter().filter_map(|builder| builder.pid).collect();
+    // One between two programs starts no other (P-16)
+    let left: Vec<u32> = running()
+        .iter_mut()
+        .filter_map(|builder| {
+            builder.stopped = true;
+            builder.pid
+        })
+        .collect();
     for pid in left {
         let _ = tauri::async_runtime::block_on(crate::launcher::force_to_close(pid));
     }

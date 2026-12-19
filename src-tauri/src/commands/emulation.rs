@@ -942,6 +942,29 @@ pub async fn verify_game_dump(
 mod tests {
     use super::*;
 
+    /// I-5, G-9: DLSS 5 off everywhere, switched off then on again for one game, is tried again in its emulator.
+    #[test]
+    fn dlss5_switched_on_again_for_one_game_is_tried_again() {
+        let mut settings = EmulatorSettingsConfig::default();
+        settings.eden.dlss5 = false;
+        let game = |platform: &str, own: Option<Value>| -> GameEntry {
+            serde_json::from_value(serde_json::json!({
+                "id": "g", "name": "G", "platform": platform, "adapter": "emulated", "install_dir": "", "data_dir": "", "exe_path": "",
+                "launch_args": [], "launch_env": {}, "accent_color": "#000000", "playtime_seconds": 0, "settings_schema": [],
+                "prepare_args": [], "manual": false, "hidden": false, "emulator_overrides": own,
+            }))
+            .unwrap()
+        };
+        let (on, off) = (serde_json::json!({ "dlss5": true }), serde_json::json!({ "dlss5": false }));
+        assert_eq!(dlss5_on_again_for(&game("Switch", Some(off.clone())), Some(&on), &settings), Some("eden"));
+        assert_eq!(dlss5_on_again_for(&game("Switch", None), Some(&on), &settings), Some("eden"));
+        assert_eq!(dlss5_on_again_for(&game("Switch", Some(on.clone())), Some(&on), &settings), None, "on already");
+        assert_eq!(dlss5_on_again_for(&game("Switch", Some(on.clone())), None, &settings), None);
+        settings.eden.dlss5 = true;
+        assert_eq!(dlss5_on_again_for(&game("Switch", Some(off)), None, &settings), Some("eden"), "back to the setting of all");
+        assert_eq!(dlss5_on_again_for(&game("SNES", None), Some(&on), &settings), None, "ares has none");
+    }
+
     #[test]
     fn verifying_an_n64_dump_keeps_the_saves_found() {
         // A .v64 ROM, its bytes swapped two by two, as in many collections

@@ -49,6 +49,8 @@ fn detect_installed_project(dir: &Path) -> Option<GameEntry> {
         prepare_args: Vec::new(),
         prepare_label: None,
         prepare_done: Vec::new(),
+
+        looks_built: false,
         prepare_inputs: Vec::new(),
         prepare_options: Vec::new(),
         prepare_env: HashMap::new(),
@@ -156,6 +158,8 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             prepare_args: Vec::new(),
             prepare_label: None,
             prepare_done: Vec::new(),
+
+            looks_built: false,
             prepare_inputs: Vec::new(),
             prepare_options: Vec::new(),
             prepare_env: HashMap::new(),
@@ -209,6 +213,8 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             prepare_args: Vec::new(),
             prepare_label: None,
             prepare_done: Vec::new(),
+
+            looks_built: false,
             prepare_inputs: Vec::new(),
             prepare_options: Vec::new(),
             prepare_env: HashMap::new(),
@@ -263,6 +269,8 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             prepare_args: Vec::new(),
             prepare_label: None,
             prepare_done: Vec::new(),
+
+            looks_built: false,
             prepare_inputs: Vec::new(),
             prepare_options: Vec::new(),
             prepare_env: HashMap::new(),
@@ -317,6 +325,8 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             prepare_args: Vec::new(),
             prepare_label: None,
             prepare_done: Vec::new(),
+
+            looks_built: false,
             prepare_inputs: Vec::new(),
             prepare_options: Vec::new(),
             prepare_env: HashMap::new(),
@@ -416,6 +426,8 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
                     prepare_args: Vec::new(),
                     prepare_label: None,
                     prepare_done: Vec::new(),
+
+                    looks_built: false,
                     prepare_inputs: Vec::new(),
                     prepare_options: Vec::new(),
                     prepare_env: HashMap::new(),

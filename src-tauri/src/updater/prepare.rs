@@ -4,10 +4,11 @@
 use super::*;
 use crate::models::PrepareInputSpec;
 
-/// Decodes a line from a Windows child process without aborting on non-UTF-8 CP850/CP1252 bytes.
+/// Decodes a line from a Windows child process: in UTF-8, or in the Windows code page a Python whose output is read
+/// writes in, as a log's is. Its accents kept, the player's folder is known in it, and left out of a report (P-9).
 pub(super) fn decode_console_line(bytes: &[u8]) -> String {
     // Without a terminal's colors: `\x1b[1;32m[2/3]\x1b[0m Compiling` is a step all the same
-    crate::diagnostics::without_colors(&String::from_utf8_lossy(bytes)).trim().to_string()
+    crate::diagnostics::without_colors(&crate::diagnostics::decode_log(bytes)).trim().to_string()
 }
 
 /// Longer than any line worth reading: what is past it comes as another line.
@@ -30,13 +31,19 @@ pub(super) async fn read_console_line<R: tokio::io::AsyncBufRead + Unpin>(reader
             if !over {
                 return Ok(Some(false));
             }
-            // `\r\n` ends a line as `\n` does
-            let next = reader.fill_buf().await?;
-            if next.first() == Some(&b'\n') {
-                reader.consume(1);
-                return Ok(Some(false));
+            // `\r\n` ends a line as `\n` does, and so does `\r\r\n`: a script that passes on the lines of another
+            // program, read whole, ends them so (P-4)
+            loop {
+                let next = reader.fill_buf().await?.first().copied();
+                match next {
+                    Some(b'\r') => reader.consume(1),
+                    Some(b'\n') => {
+                        reader.consume(1);
+                        return Ok(Some(false));
+                    }
+                    _ => return Ok(Some(true)),
+                }
             }
-            return Ok(Some(true));
         }
         let taken = available.len().min(room);
         raw.extend_from_slice(&available[..taken]);
@@ -141,6 +148,20 @@ pub(super) fn prepare_failure(
     }
 }
 
+/// What is kept of a builder's output as it goes: its last lines, and the error it gave itself. Read even when a
+/// program it left running holds the pipe open (P-19).
+#[derive(Default)]
+pub(super) struct Tail {
+    lines: Vec<String>,
+    reported: Option<String>,
+}
+
+type Kept = std::sync::Arc<std::sync::Mutex<Tail>>;
+
+fn tail(kept: &Kept) -> std::sync::MutexGuard<'_, Tail> {
+    kept.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn keep_last(lines: &mut Vec<String>, line: String) {
     lines.push(line);
     if lines.len() > 15 {
@@ -232,6 +253,9 @@ pub(super) async fn run_prepare_stream(
         .spawn()
         .map_err(|e| format!("PROGRAM_START_FAILED|{}|{}", program.display(), e))?;
     preparing.runs(child.id());
+    // Ended with Mango, whatever ends it (P-20)
+    #[cfg(windows)]
+    let job = child.id().and_then(super::job::Job::of);
     // The game's own build has begun: it shows to prepare until it goes through. One that never started
     // left the game as it was
     if timed {
@@ -254,10 +278,10 @@ pub(super) async fn run_prepare_stream(
     let gid_out = game_id.to_string();
     let title_out = title.to_string();
     let shown_out = shown.clone();
+    let (out_kept, err_kept) = (Kept::default(), Kept::default());
+    let (out_tail, err_tail) = (out_kept.clone(), err_kept.clone());
 
     let stdout_task = tokio::spawn(async move {
-        let mut last_lines = Vec::new();
-        let mut reported = None;
         let mut step: Option<String> = None;
         // The step begun, of how many
         let mut counted: Option<(u32, u32)> = None;
@@ -309,16 +333,16 @@ pub(super) async fn run_prepare_stream(
                                 // Of no step: a line like another
                                 PrepareLine::Percent(_) => {
                                     if !over {
-                                        keep_last(&mut last_lines, line.clone());
+                                        keep_last(&mut tail(&out_tail).lines, line.clone());
                                     }
                                     shown.1 = ProgressText::Raw(line.clone());
                                 }
                                 PrepareLine::Eta(seconds) => said = Some((seconds, std::time::Instant::now())),
-                                PrepareLine::Error(text) => reported = Some(text),
+                                PrepareLine::Error(text) => tail(&out_tail).reported = Some(text),
                                 PrepareLine::Machine => {}
                                 PrepareLine::Text(text) => {
                                     if !over {
-                                        keep_last(&mut last_lines, text.clone());
+                                        keep_last(&mut tail(&out_tail).lines, text.clone());
                                     }
                                     shown.1 = ProgressText::Raw(text);
                                 }
@@ -340,15 +364,12 @@ pub(super) async fn run_prepare_stream(
                 }
             }
         }
-        (last_lines, reported)
     });
 
     let app_err = app.clone();
     let gid_err = game_id.to_string();
     let title_err = title.to_string();
     let stderr_task = tokio::spawn(async move {
-        let mut errs = Vec::new();
-        let mut reported = None;
         if let Some(err) = stderr {
             let mut reader = BufReader::new(err);
             let mut raw = Vec::new();
@@ -362,9 +383,9 @@ pub(super) async fn run_prepare_stream(
                             continue;
                         }
                         match parse_prepare_line(&line) {
-                            PrepareLine::Error(text) => reported = Some(text),
-                            PrepareLine::Text(text) if !over => keep_last(&mut errs, text),
-                            PrepareLine::Percent(_) if !over => keep_last(&mut errs, line.clone()),
+                            PrepareLine::Error(text) => tail(&err_tail).reported = Some(text),
+                            PrepareLine::Text(text) if !over => keep_last(&mut tail(&err_tail).lines, text),
+                            PrepareLine::Percent(_) if !over => keep_last(&mut tail(&err_tail).lines, line.clone()),
                             _ => {}
                         }
                         let (p, text, left) = shown.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -373,25 +394,24 @@ pub(super) async fn run_prepare_stream(
                 }
             }
         }
-        (errs, reported)
     });
 
     let status = child.wait().await;
     preparing.runs(None);
     let status = status.map_err(|e| e.to_string())?;
-    let (out_tail, out_error) = drained(stdout_task, DRAIN).await;
-    let (err_tail, err_error) = drained(stderr_task, DRAIN).await;
-
+    drained(stdout_task, DRAIN).await;
+    drained(stderr_task, DRAIN).await;
+    // Whatever it ended with: a script may say that all is well when its compiler was stopped (P-11)
+    if preparing.stopped() {
+        return Err(STOPPED.into());
+    }
     if !status.success() {
-        if preparing.stopped() {
-            return Err(STOPPED.into());
-        }
-        return Err(prepare_failure(
-            out_error.or(err_error),
-            &err_tail,
-            &out_tail,
-            status.code(),
-        ));
+        let (out, err) = (std::mem::take(&mut *tail(&out_kept)), std::mem::take(&mut *tail(&err_kept)));
+        return Err(prepare_failure(out.reported.or(err.reported), &err.lines, &out.lines, status.code()));
+    }
+    #[cfg(windows)]
+    if let Some(job) = job {
+        job.let_go();
     }
     Ok(())
 }
@@ -538,15 +558,36 @@ pub async fn run_prepare_wizard(
     res
 }
 
-/// Whether anything of the game's folder `folder` changed since `since`, Mango's own copy of a disc aside.
-/// One that cannot be read is taken for changed.
-fn touched_since(folder: &Path, since: std::time::SystemTime) -> bool {
+/// Where the builder of `game` writes: its folder, its data's when that is elsewhere (`%LOCALAPPDATA%\<project>`), and
+/// those of the files that say it is built (P-7).
+fn built_in(game: &GameEntry) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = vec![PathBuf::from(&game.install_dir)];
+    let done = game.prepare_done.iter().filter_map(|file| Path::new(file).parent()).map(Path::to_path_buf);
+    for folder in std::iter::once(PathBuf::from(&game.data_dir)).chain(done) {
+        if folder.is_absolute() && folder.is_dir() && !folders.iter().any(|known| folder.starts_with(known)) {
+            folders.push(folder);
+        }
+    }
+    folders
+}
+
+/// Whether anything of `folders` changed since `since`, Mango's own copy of a disc aside: through the links too, a
+/// heavy folder the player moved to another disk is written in all the same. One that cannot be read is taken for
+/// changed.
+fn touched_since(folders: &[PathBuf], since: std::time::SystemTime) -> bool {
     // A file system that keeps a time to two seconds only
     let since = since.checked_sub(Duration::from_secs(2)).unwrap_or(since);
-    let mut entries = walkdir::WalkDir::new(folder).into_iter().filter_entry(|entry| entry.file_name() != ".mango-disc");
-    entries.any(|entry| {
-        let changed = entry.ok().and_then(|entry| entry.metadata().ok()).and_then(|meta| meta.modified().ok());
-        changed.is_none_or(|changed| changed >= since)
+    folders.iter().any(|folder| {
+        let walk = walkdir::WalkDir::new(folder).follow_links(true);
+        walk.into_iter().filter_entry(|entry| entry.file_name() != ".mango-disc").any(|entry| {
+            let entry = match entry {
+                Ok(entry) => entry,
+                // A link back to a folder above: seen already
+                Err(e) => return e.loop_ancestor().is_none(),
+            };
+            let changed = entry.metadata().ok().and_then(|meta| meta.modified().ok());
+            changed.is_none_or(|changed| changed >= since)
+        })
     })
 }
 
@@ -636,8 +677,9 @@ pub(super) async fn run_prepare_wizard_inner(
         }
     }
 
-    // Built before: its saves are kept aside before its builder runs over its folder again
-    if back_up && game.prepared_version.is_some() {
+    // Its saves are kept aside before its builder runs over its folder again: built before by Mango, or by anything
+    // else (P-1)
+    if back_up {
         super::update::backup_saves_before(app, &game, "pre-prepare", 0.03).await?;
     }
 
@@ -712,22 +754,39 @@ pub(super) async fn run_prepare_wizard_inner(
         label,
     )
     .await;
+    // Looked at before Mango tidies up behind it: the copy of the disc it takes away would pass for a change (P-7)
+    let untouched = match built {
+        Ok(()) => false,
+        Err(_) => {
+            let folders = built_in(&game);
+            tokio::task::spawn_blocking(move || !touched_since(&folders, started_at)).await.unwrap_or(false)
+        }
+    };
     // Gone before the game shows ready or the failure is told: the builder has its own copy of the files
     if laid_out.is_some() {
         super::wii_disc::remove_laid_out(&staged).await;
     }
     if let Err(e) = built {
-        let folder = install_dir.clone();
-        let untouched = tokio::task::spawn_blocking(move || !touched_since(&folder, started_at)).await.unwrap_or(false);
+        // One whose program never started did not even begin
         if untouched {
             as_it_was(app, &game);
+        } else {
+            super::history::fell_short(&game.id);
         }
         return Err(e);
     }
-    super::history::went_through(&game.id, began.elapsed().as_secs());
     drop(laid_out);
 
-    let fresh = release_scan(&install_dir).unwrap_or_else(|| game.clone());
+    // Said to be well, with nothing built: a script that does not pass its compiler's failure on, an antivirus that
+    // took the game as it was made (P-11)
+    let scanned = release_scan(&install_dir);
+    if let Some(scan) = scanned.as_ref().filter(|scan| scan.needs_prepare) {
+        super::history::fell_short(&game.id);
+        let gone = scan.prepare_done.iter().find(|file| !Path::new(file).exists()).unwrap_or(&scan.exe_path);
+        return Err(format!("PREPARE_NOTHING_BUILT|{gone}"));
+    }
+    super::history::went_through(&game.id, began.elapsed().as_secs());
+    let fresh = scanned.unwrap_or_else(|| game.clone());
     let mut updated = persist_merged_game(app, fresh, &game, game.installed_version.as_deref(), None, false)?;
     // Prepared for this release: only a new one will ask for it again
     {
@@ -748,4 +807,64 @@ pub(super) async fn run_prepare_wizard_inner(
     emit_progress(app, &game.id, &game.name, "done", 1.0, ProgressText::key("progress.prepared"), None, true);
 
     Ok(updated)
+}
+
+#[cfg(test)]
+mod touched_tests {
+    use super::*;
+    use std::time::SystemTime;
+
+    /// P-7: a builder writes where its project does, through a junction the player made or in a folder of its own; what
+    /// Mango tidies up is no change of the game.
+    #[test]
+    fn a_build_is_looked_for_wherever_it_writes() {
+        let root = std::env::temp_dir().join(format!("mango-touched-{}", uuid::Uuid::new_v4()));
+        let (game, elsewhere, data) = (root.join("game"), root.join("big disk"), root.join("local"));
+        for dir in [&game, &elsewhere, &data] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let long_ago = SystemTime::now() - Duration::from_secs(3600);
+        let old = |path: &Path| {
+            fs::write(path, b"old").unwrap();
+            fs::File::options().write(true).open(path).unwrap().set_modified(long_ago).unwrap();
+        };
+        old(&game.join("game.exe"));
+        old(&elsewhere.join("data.bin"));
+        old(&data.join("built.dll"));
+        let entry: GameEntry = serde_json::from_value(json!({
+            "id": "g", "name": "G", "platform": "Wii", "adapter": "recomp_manifest", "install_dir": game, "data_dir": data,
+            "exe_path": game.join("game.exe"), "launch_args": [], "launch_env": {}, "accent_color": "#000000",
+            "playtime_seconds": 0, "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false,
+            "prepare_done": [elsewhere.join("data.bin"), game.join("game.exe")],
+        }))
+        .unwrap();
+        let folders = built_in(&entry);
+        assert_eq!(folders, [game.clone(), data.clone(), elsewhere.clone()]);
+        // The folders themselves were made a moment ago: from a little later on
+        let since = SystemTime::now() + Duration::from_secs(3);
+        assert!(!touched_since(&folders, since));
+        let later = |path: &Path| fs::File::options().write(true).open(path).unwrap().set_modified(since + Duration::from_secs(5)).unwrap();
+        later(&data.join("built.dll"));
+        assert!(touched_since(&folders, since) && !touched_since(&[game.clone()], since));
+        // Through a link in the game's folder
+        let link = game.join("assets");
+        #[cfg(windows)]
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&elsewhere).output().unwrap().status.success();
+        #[cfg(not(windows))]
+        let made = std::os::unix::fs::symlink(&elsewhere, &link).is_ok();
+        assert!(made);
+        assert!(!touched_since(&[game.clone()], since));
+        later(&elsewhere.join("data.bin"));
+        assert!(touched_since(&[game.clone()], since));
+        // The copy of the disc Mango lays out there and takes away
+        #[cfg(windows)]
+        let _ = fs::remove_dir(&link);
+        #[cfg(not(windows))]
+        let _ = fs::remove_file(&link);
+        fs::create_dir_all(game.join(".mango-disc")).unwrap();
+        fs::write(game.join(".mango-disc").join("disc"), b"x").unwrap();
+        later(&game.join(".mango-disc").join("disc"));
+        assert!(!touched_since(&[game.clone()], since));
+        let _ = fs::remove_dir_all(&root);
+    }
 }
