@@ -34,7 +34,7 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 ## Features
 
 ### Console-Inspired Library & Multi-Drive Discovery
-- **Only the Consoles You Play** - The Switch and the Switch 2 by default. The Nintendo 64 and the Super Nintendo, their recomps and their emulation, are turned on in **Consoles**, in the settings, as are the NES, GameCube, Wii and Wii U (experimental). Any console can be turned off.
+- **Only the Consoles You Play** - The Switch and the Switch 2 by default. The Nintendo 64 and the Super Nintendo, their recomps and their emulation, are turned on in **Consoles**, in the settings, as are the NES, GameCube, Wii and Wii U. Any console can be turned off.
 - **Switch 2 Carousel, Grid, Favorites, Groups, Album & Activity Log** - Dark & Light themes, optional Switch UI sound effects, selectable **Nintendo / Xbox / PlayStation** controller glyphs, per-game favorite stars (`Y` / `F`), local progress status (*Backlog / Playing / Completed / 100%*), a **Random game** picker, Switch-style custom **Groups**, a built-in **Screenshot Album** across emulators & recomps, gamepad-friendly sorting (**Default / Recent / Playtime / A–Z**), a local **Activity Log**, and instant **English / French** switching.
 - **Guided First Launch** - Three screens get Mango ready: the install folder, with the room left on each drive, your dump folders, and the recomps already installed. Mango finds the last two on your drives, and a controller is enough to go through.
 - **Universal Recursive Scanner** - Point Mango to one or more folders across any drive (or click **Auto-detect drives**) to automatically detect installed recomps, versions, executables, saves, mods, and `.ini` files.
@@ -60,8 +60,8 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 - **Per-game saves** - An emulated game's backups hold its own saves only, never the other ROMs' saves next to them.
 - One emulator per console, chosen by Mango: no plugins, no per-game tweaking. Mango provides no ROMs: use dumps of your own cartridges.
 
-### NES, GameCube, Wii & Wii U (Experimental)
-- **Off until you turn them on** - Their recomps and their emulation each have a switch in **Consoles**, in the settings, with an **Experimental** pill: they work, on fewer games tried than the other consoles.
+### NES, GameCube, Wii & Wii U
+- **Off until you turn them on** - Their recomps and their emulation each have a switch in **Consoles**, in the settings. Only the Switch 2's emulation is still marked **Experimental**.
 - **The NES, in recomps and in emulation** - Seventeen recomps, among them *Super Mario Bros.*, *The Legend of Zelda*, *Metroid* and *Mega Man* 1 to 6. Mango finds the dump each one wants in your folders, puts it in its place and starts the game past its launcher. The rest of your NES ROMs, zipped or not, join the library with their original boxes and play through **ares**, like the SNES ones.
 - **Super Mario Galaxy 2, built from your own disc (Windows)** - **FaceShip**, the first Wii recomp, takes your American copy (`.iso`, `.wbfs`, `.rvz` or an extracted folder). Mango checks the image before anything is written, lays an encrypted one out with its own Dolphin when you bring no key, follows the build, then opens the game in full screen.
 - **GameCube recomps on your own disc** - Eleven projects, among them *Twilight Princess*, *Super Smash Bros. Melee*, *Luigi's Mansion* and *Paper Mario: The Thousand-Year Door*. Mango finds the right disc in your dump folders by its game code, whatever its file name, says which one a project wants when it is missing, and starts the game on it. Two of them, *Pikmin* and *Skies of Arcadia*, ask for the disc on their own screen.

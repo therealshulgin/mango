@@ -45,10 +45,7 @@ export const ConsolesSection: React.FC<ConsolesSectionProps> = ({ lang, draft, s
               className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 px-4 py-2.5"
               style={{ borderColor: "var(--border-subtle)" }}
             >
-              <span className="flex items-center gap-2 text-xs font-bold">
-                {PLATFORM_TITLES[console]}
-                <ExperimentalPill lang={lang} platform={console} />
-              </span>
+              <span className="text-xs font-bold">{PLATFORM_TITLES[console]}</span>
               <div className="flex items-center gap-5">
                 {emulates && (
                   <label
@@ -56,7 +53,7 @@ export const ConsolesSection: React.FC<ConsolesSectionProps> = ({ lang, draft, s
                     title={t(lang, "set.emulationDesc", { engine: EMULATION_ENGINES[console] ?? "" })}
                   >
                     <span>{t(lang, "set.consoleEmulation")}</span>
-                    <ExperimentalPill lang={lang} platform={console} emulation />
+                    <ExperimentalPill lang={lang} platform={console} />
                     <input
                       type="checkbox"
                       checked={draft.emulated_consoles.includes(console)}

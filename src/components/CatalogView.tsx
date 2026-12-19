@@ -4,7 +4,7 @@ import { useVirtualGrid } from "../hooks/useVirtualGrid";
 import { api, isWebUrl } from "../lib/api";
 import { formatBackendError, localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import { CatalogTile, formatReleaseDate, isUnavailable } from "./CatalogTile";
-import { ConsoleMark, ExperimentalPill } from "./ConsoleMark";
+import { ConsoleMark } from "./ConsoleMark";
 import { groupCatalog, installedGame } from "../lib/catalogGroups";
 import { PlatformFilter } from "./PlatformFilter";
 import {
@@ -387,7 +387,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   <h2 className="text-lg font-extrabold tracking-tight">
                     {PLATFORM_TITLES[pf]}
                   </h2>
-                  <ExperimentalPill lang={lang} platform={pf} />
                   <button
                     type="button"
                     // The same filter as in the header: one stop less for the controller

@@ -23,16 +23,11 @@ export const PLATFORM_TITLES: Record<Platform, string> = {
 /** The consoles a first launch shows; the others are turned on in the settings. */
 export const FIRST_CONSOLES: Platform[] = ["Switch", "Switch 2"];
 
-/** Consoles Mango is still learning: only the player turns them on, never the first launch. */
-const EXPERIMENTAL: string[] = ["Wii U", "Wii", "GameCube", "NES"];
-export const isExperimental = (platform: string) => EXPERIMENTAL.includes(platform);
-/** Consoles whose recomps are not, but their emulation is. */
-const EXPERIMENTAL_EMULATION: string[] = ["Switch 2", "Switch"];
-export const isExperimentalEmulation = (platform: string) =>
-  isExperimental(platform) || EXPERIMENTAL_EMULATION.includes(platform);
-/** A game of a console Mango is still learning, or emulated where only the emulation is new. */
+/** Consoles whose emulation is still young: said beside it, and on its games. Their recomps are not. */
+const EXPERIMENTAL_EMULATION: string[] = ["Switch 2"];
+export const isExperimentalEmulation = (platform: string) => EXPERIMENTAL_EMULATION.includes(platform);
 export const isExperimentalGame = (game: Pick<GameEntry, "platform" | "adapter">) =>
-  game.adapter === "emulated" ? isExperimentalEmulation(game.platform) : isExperimental(game.platform);
+  game.adapter === "emulated" && isExperimentalEmulation(game.platform);
 
 /** Consoles whose ROMs Mango can play, through its own engine for each. On Linux, the SNES and
  * the NES (ares) stay Windows-only until upstream publishes official Linux builds. */

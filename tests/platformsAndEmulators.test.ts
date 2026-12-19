@@ -18,7 +18,8 @@ import {
   countByPlatform,
   EMULATION_ENGINES,
   isConsoleShown,
-  isExperimental,
+  isExperimentalEmulation,
+  isExperimentalGame,
   PLATFORMS,
   PLATFORM_TITLES,
   shownPlatforms,
@@ -26,13 +27,21 @@ import {
 } from "../src/lib/platforms";
 
 describe("platforms, Wii support, and emulator schemas", () => {
+  it("marks the Switch 2's emulation as experimental, and nothing else", () => {
+    assert.deepEqual(PLATFORMS.filter(isExperimentalEmulation), ["Switch 2"]);
+    assert.equal(isExperimentalGame({ platform: "Switch 2", adapter: "emulated" }), true);
+    assert.equal(isExperimentalGame({ platform: "Switch 2", adapter: "recomp_manifest" }), false);
+    for (const platform of PLATFORMS.filter((p) => p !== "Switch 2")) {
+      for (const adapter of ["emulated", "recomp_manifest"] as const) {
+        assert.equal(isExperimentalGame({ platform, adapter }), false, `${platform}, ${adapter}`);
+      }
+    }
+  });
+
   it("registers every supported console including Wii across all lookup tables", () => {
     assert.ok(PLATFORMS.includes("Wii"));
-    assert.equal(isExperimental("Wii"), true);
-    assert.equal(isExperimental("Switch 2"), false);
-    // The NES, played by ares as the SNES is, is new: only the player turns it on
+    // The NES is played by ares, as the SNES is
     assert.ok(PLATFORMS.includes("NES"));
-    assert.equal(isExperimental("NES"), true);
     assert.equal(PLATFORM_TO_EMULATOR_KEY.NES, PLATFORM_TO_EMULATOR_KEY.SNES);
 
     for (const platform of PLATFORMS) {
