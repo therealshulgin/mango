@@ -209,6 +209,8 @@ fn stages_preserves_presets_handles_concurrent_engines_and_blocks_manifest_trave
         env_eden.get("DISABLE_VK_LAYER_reshade_1").map(String::as_str),
         Some("1")
     );
+    let kept = env_eden.get("VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING").map(String::as_str);
+    assert_eq!(kept, Some("1"), "ReShade is not unloaded under the emulator");
     let layer_json = fs::read_to_string(vault.join("layer/ReShade64.json")).unwrap();
     assert!(layer_json.contains("\"1.1.0\""));
     assert!(layer_json.contains(MANGO_LAYER_NAME));

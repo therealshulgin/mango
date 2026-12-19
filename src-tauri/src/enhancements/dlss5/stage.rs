@@ -120,6 +120,9 @@ pub(super) fn build_vulkan_layer_env(
     env.insert("VK_INSTANCE_LAYERS".to_string(), names.unwrap_or_default());
     // Suppress any globally-registered Registry ReShade implicit layer (`VK_LAYER_reshade`)
     env.insert("DISABLE_VK_LAYER_reshade_1".to_string(), "1".to_string());
+    // ReShade stays loaded until the emulator ends: let go with its Vulkan instance, it took with it what Cemu still
+    // called, and Cemu crashed at every end
+    env.insert("VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING".to_string(), "1".to_string());
     env
 }
 
