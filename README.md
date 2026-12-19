@@ -48,6 +48,11 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 - **DLSS & FSR 4 Runtime Vault** - Harvest your newest `nvngx_dlss.dll`, `nvngx_dlssg.dll`, and AMD FSR 4 DLLs from installed games (or import local `.dll` files, modified builds included: each game's original is kept and one click puts it back), inspect exact PE versions, and deploy them across your entire library in one click.
 - **DLSS 5 in the Emulators (Windows, GeForce RTX)** - Choose the folder of your own ReShade, Deep Fried Chicken and NVIDIA files: Mango recognizes them, says what is missing and whether they fit your card, then runs neural rendering in Lichii, Eden, Cemu, Dolphin and gopher64, light, normal or strong. The files sit beside the emulator for the game only, and its folder is as before once you leave. Mango provides none of them.
 
+<p align="center">
+  <a href="https://therealshulgin.github.io/mango/dlss5/"><img src="docs/dlss5/comparison.webp" alt="Ocarina of Time on Switch 2, DLSS 5 off then on" width="720" /></a><br />
+  <sub><a href="https://therealshulgin.github.io/mango/dlss5/">Drag the handle yourself to compare</a></sub>
+</p>
+
 ### Built-in Mod Manager & Save Backups
 - **Per-Game Mod Manager, Drag-and-Drop & Shader Cache Purge** - Toggle mods on/off, drag-and-drop `.zip` or folder mods straight into the drawer (with automatic Atmosphere `atmosphere/contents/<TitleID>` unwrapping for Switch 1 & 2, isolated disabling outside Dolphin/Cemu/Switch engine trees, and `totk.ini`/`dkb.ini` load order sync), view grouped Switch base/updates/DLC files, inspect per-game storage usage, and purge per-game shader caches in one click.
 - **Save Backups, Auto-Protection & Shared-Folder Sync** - Create timestamped `.zip` save snapshots with custom notes, restore safely in one click (automatically creates a `pre-restore` snapshot first), rely on **automatic `pre-update` backups**, and optionally sync saves across Windows PC & Steam Deck via your own Syncthing, OneDrive, Google Drive, or NAS folder (SHA-256 verified, 100% local).

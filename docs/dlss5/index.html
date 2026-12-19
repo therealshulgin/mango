@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DLSS 5 off and on - Mango</title>
+<meta name="description" content="Ocarina of Time on Switch 2 in Mango, with and without DLSS 5. Drag the handle to compare.">
+<meta property="og:title" content="DLSS 5 off and on, in Mango">
+<meta property="og:description" content="Ocarina of Time on Switch 2, with and without DLSS 5. Drag the handle to compare.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://therealshulgin.github.io/mango/dlss5/">
+<meta property="og:image" content="https://therealshulgin.github.io/mango/dlss5/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mango.png">
+<style>
+  :root { color-scheme: dark; --ink: #f5f7fb; --soft: #98a2b8; --line: rgba(255, 255, 255, .12); --violet: #a78bfa; --orange: #ff6b4a; }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 22px; padding: clamp(18px, 3.5vw, 44px);
+    color: var(--ink); font: 500 16px/1.5 "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    background: radial-gradient(60vw 50vh at 8% 0%, rgba(255, 107, 74, .16), transparent 70%), radial-gradient(60vw 60vh at 96% 100%, rgba(139, 92, 246, .16), transparent 70%), #111318;
+  }
+  header, main, footer { width: 100%; max-width: 1280px; }
+  header { display: flex; align-items: center; gap: 16px; }
+  header img { width: 52px; height: auto; }
+  h1 { font-size: clamp(22px, 3vw, 34px); line-height: 1.15; font-weight: 800; letter-spacing: -.02em; }
+  header p, footer { color: var(--soft); font-size: 14.5px; }
+  .stage {
+    --at: 50%; position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: clamp(14px, 2vw, 26px); cursor: ew-resize;
+    touch-action: pan-y; user-select: none; -webkit-user-select: none; background: #1a1d25;
+    box-shadow: 0 0 0 1px rgba(167, 139, 250, .55), 0 30px 80px -30px rgba(139, 92, 246, .55), 0 24px 60px -24px rgba(0, 0, 0, .8);
+  }
+  .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  .stage .on { clip-path: inset(0 0 0 var(--at)); }
+  .chip {
+    position: absolute; top: clamp(10px, 1.6vw, 20px); padding: .42em 1em; border-radius: 99px; font-size: clamp(12px, 1.35vw, 17px); font-weight: 700;
+    pointer-events: none; transition: opacity .2s;
+  }
+  .chip.left { left: clamp(10px, 1.6vw, 20px); background: rgba(17, 19, 24, .82); }
+  .chip.right { right: clamp(10px, 1.6vw, 20px); background: linear-gradient(135deg, #8b5cf6, #6d4ae0); }
+  .stage.near-left .left, .stage.near-right .right { opacity: 0; }
+  .bar { position: absolute; top: 0; bottom: 0; left: var(--at); width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 14px rgba(0, 0, 0, .55); pointer-events: none; }
+  .grip {
+    position: absolute; top: 50%; left: 50%; width: clamp(40px, 4.6vw, 58px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
+    display: grid; place-items: center; background: #fff; color: #111318; box-shadow: 0 6px 22px rgba(0, 0, 0, .45); transition: transform .15s;
+  }
+  .grip svg { width: 52%; }
+  .stage.held .grip { transform: translate(-50%, -50%) scale(1.1); }
+  .stage input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  .stage:not(.by-hand):has(input:focus-visible) { outline: 3px solid #38e8ff; outline-offset: 4px; }
+  .under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 16px; color: var(--soft); font-size: 14.5px; }
+  .views { display: flex; padding: 4px; border: 1px solid var(--line); border-radius: 99px; background: rgba(255, 255, 255, .04); }
+  .views button { border: 0; padding: 7px 18px; border-radius: 99px; background: none; color: var(--soft); font: inherit; font-weight: 700; cursor: pointer; }
+  .views button[aria-pressed="true"] { background: #2a2f3d; color: var(--ink); }
+  .views button:focus-visible, a:focus-visible { outline: 3px solid #38e8ff; outline-offset: 2px; }
+  footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+  .get { padding: 10px 22px; border-radius: 99px; background: linear-gradient(135deg, #d43f1e, #c2410c); color: #fff; font-weight: 700; text-decoration: none; white-space: nowrap; }
+  .get:hover { filter: brightness(1.12); }
+</style>
+</head>
+<body>
+<header>
+  <img src="mango.png" alt="Mango">
+  <div>
+    <h1>DLSS 5 off and on</h1>
+    <p>Ocarina of Time on Switch 2, played in Mango. Drag the handle to compare.</p>
+  </div>
+</header>
+<main>
+  <div class="stage" id="stage">
+    <img class="off" src="link-off.webp" alt="The title screen without DLSS 5" draggable="false">
+    <img class="on" src="link-on.webp" alt="The same moment with DLSS 5" draggable="false">
+    <span class="chip left">DLSS 5 off</span>
+    <span class="chip right">DLSS 5 on</span>
+    <div class="bar"><div class="grip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6-6 6 6 6M15 6l6 6-6 6"/></svg></div></div>
+    <input type="range" id="range" min="0" max="100" step="0.5" value="50" aria-label="Divider, DLSS 5 off on its left and on on its right">
+  </div>
+  <div class="under">
+    <div class="views" role="group" aria-label="View">
+      <button type="button" data-view="link" aria-pressed="true">Close-up</button>
+      <button type="button" data-view="screen" aria-pressed="false">Whole screen</button>
+    </div>
+    <span>Same moment of the title screen, 3840x2160, GeForce RTX 4090, Lichii, normal strength</span>
+  </div>
+</main>
+<footer>
+  <span>Mango is free and open source. Bring your own games and DLSS 5 files: it never ships games, keys or firmware.<br>Not affiliated with Nintendo or NVIDIA.</span>
+  <a class="get" href="https://github.com/therealshulgin/mango">Mango on GitHub</a>
+</footer>
+<script>
+  const stage = document.getElementById("stage"), range = document.getElementById("range");
+  const [off, on] = stage.querySelectorAll("img");
+  const set = (value) => {
+    const at = Math.min(100, Math.max(0, value));
+    stage.style.setProperty("--at", at + "%");
+    stage.classList.toggle("near-left", at < 16);
+    stage.classList.toggle("near-right", at > 84);
+    range.value = at;
+  };
+  // Moves a little by itself once, to show that it does, until the player takes it
+  let showing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const show = (start) => requestAnimationFrame(function step(now) {
+    if (!showing) return;
+    const t = Math.min(1, (now - start) / 2600);
+    set(50 - 22 * Math.sin(t * 2 * Math.PI));
+    if (t < 1) requestAnimationFrame(step); else showing = false;
+  });
+  const follow = (e) => {
+    const box = stage.getBoundingClientRect();
+    set(((e.clientX - box.left) / box.width) * 100);
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    showing = false;
+    stage.setPointerCapture(e.pointerId);
+    stage.classList.add("held", "by-hand");
+    range.focus({ preventScroll: true });
+    follow(e);
+  });
+  // The press would take the focus back from the slider, and the arrow keys with it
+  stage.addEventListener("mousedown", (e) => e.preventDefault());
+  stage.addEventListener("pointermove", (e) => stage.hasPointerCapture(e.pointerId) && follow(e));
+  for (const end of ["pointerup", "pointercancel"]) stage.addEventListener(end, () => stage.classList.remove("held"));
+  range.addEventListener("keydown", () => stage.classList.remove("by-hand"));
+  range.addEventListener("input", () => { showing = false; set(Number(range.value)); });
+  for (const button of document.querySelectorAll("[data-view]")) {
+    button.addEventListener("click", () => {
+      off.src = `${button.dataset.view}-off.webp`;
+      on.src = `${button.dataset.view}-on.webp`;
+      for (const other of document.querySelectorAll("[data-view]")) other.setAttribute("aria-pressed", String(other === button));
+    });
+  }
+  Promise.all([off.decode(), on.decode()]).then(() => showing && show(performance.now()), () => {});
+</script>
+</body>
+</html>

@@ -48,6 +48,11 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 - **Coffre Runtimes DLSS & FSR 4** - Récupérez vos DLL les plus récentes (`nvngx_dlss.dll`, `nvngx_dlssg.dll`, AMD FSR 4) depuis vos jeux installés ou importez un `.dll` local, même modifié (l'original de chaque jeu est gardé, un clic le remet), vérifiez leur version exacte et déployez-les sur toute votre bibliothèque en 1 clic.
 - **Le DLSS 5 dans les émulateurs (Windows, GeForce RTX)** - Choisissez le dossier de vos propres fichiers ReShade, Deep Fried Chicken et NVIDIA : Mango les reconnaît, dit ce qui manque et s'ils conviennent à votre carte, puis fait tourner le rendu neuronal dans Lichii, Eden, Cemu, Dolphin et gopher64, en intensité légère, normale ou forte. Les fichiers ne sont à côté de l'émulateur que le temps du jeu, et son dossier redevient comme avant ensuite. Mango n'en fournit aucun.
 
+<p align="center">
+  <a href="https://therealshulgin.github.io/mango/dlss5/"><img src="docs/dlss5/comparison.webp" alt="Ocarina of Time sur Switch 2, sans puis avec DLSS 5" width="720" /></a><br />
+  <sub><a href="https://therealshulgin.github.io/mango/dlss5/">Déplacer le curseur soi-même pour comparer</a></sub>
+</p>
+
 ### Gestionnaire de Mods & Sauvegardes automatiques
 - **Gestionnaire de Mods, Glisser-déposer & Purge Cache Shaders** - Activez/désactivez chaque mod en un clic, glissez-déposez un `.zip` ou dossier directement dans l'onglet Mods (déballage automatique des archives Atmosphere Switch 1 & 2, désactivation isolée hors de l'arborescence scannée par Lichii/Eden/Dolphin/Cemu, et ordre synchronisé avec `totk.ini`/`dkb.ini`), consultez la liste des MAJ et DLC Switch regroupés, l'espace disque et videz le cache shaders en 1 clic.
 - **Sauvegardes, Protection auto & Synchro dossier partagé** - Créez des instantanés `.zip` horodatés, restaurez en toute sécurité (backup `pre-restore` automatique), profitez du **backup `pre-update`**, et synchronisez optionnellement vos sauvegardes entre PC Windows et Steam Deck via votre dossier Syncthing, OneDrive, Google Drive ou NAS (vérifié SHA-256, 100 % local).
