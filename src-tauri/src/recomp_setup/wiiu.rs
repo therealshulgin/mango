@@ -15,13 +15,19 @@ const DATA: &str = "data";
 struct Built {
     exe: String,
     game_dir: Option<String>,
+    version: Option<String>,
 }
+
+/// From this version on, New Super Mario Bros. U is told its folders by its environment: it has no `--game`
+/// any more, and its `--save` is the number of a save file. Given the old ones, it ended at once.
+const NSMBU_TOLD_BY_ENVIRONMENT: &str = "0.15.0";
 
 /// The game built, and how it starts.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct BuiltGame {
     pub program: PathBuf,
     pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
     /// Where it runs.
     pub folder: PathBuf,
 }
@@ -45,10 +51,16 @@ pub(super) fn built_game(setup: Setup, install: &Path) -> Option<BuiltGame> {
     if built.exe.contains("..") || !path_within(&program, &data) || !crate::system::is_program(&program) {
         return None;
     }
-    let game = place(built.game_dir.as_deref().unwrap_or("game"));
     let text = |path: PathBuf| path.to_string_lossy().into_owned();
-    let args = vec!["--game".into(), text(game), "--save".into(), text(place(saves))];
-    Some(BuiltGame { program, args, folder: data })
+    let (game, saves) = (text(place(built.game_dir.as_deref().unwrap_or("game"))), text(place(saves)));
+    let older = |version: &str| {
+        crate::updater::has_version_number(version) && crate::updater::is_newer(Some(version), NSMBU_TOLD_BY_ENVIRONMENT)
+    };
+    let (args, env) = match setup == Setup::Nsmbu && !built.version.as_deref().is_some_and(older) {
+        true => (Vec::new(), vec![("NSMBU_GAME_DIR".into(), game), ("NSMBU_SAVE_DIR".into(), saves)]),
+        false => (vec!["--game".into(), game, "--save".into(), saves], Vec::new()),
+    };
+    Some(BuiltGame { program, args, env, folder: data })
 }
 
 /// Closed by Mango, it asks nothing: the player did.
@@ -134,9 +146,25 @@ mod tests {
         let text = |path: PathBuf| path.to_string_lossy().into_owned();
         assert_eq!((&built.program, &built.folder), (&program, &data));
         assert_eq!(built.args, ["--game".to_string(), text(data.join("game")), "--save".into(), text(data.join("save"))]);
-        let luigi = built_game(Setup::Nsmbu, &dir).unwrap();
-        assert!(Path::new(&luigi.args[3]).ends_with(Path::new("data/nsmbu/save")));
+        assert!(built.env.is_empty());
         assert_eq!(built_game(Setup::Sdl2, &dir), None);
+
+        // New Super Mario Bros. U, as its own launcher starts each version
+        let (game, saves) = (text(data.join("game")), text(data.join("nsmbu").join("save")));
+        for version in ["v0.13.3", "v0.14.0"] {
+            note(format!(r#"{{"version": "{version}", "exe": "bin/{exe}", "game_dir": "game"}}"#));
+            let mario = built_game(Setup::Nsmbu, &dir).unwrap();
+            assert_eq!(mario.args, ["--game", &game, "--save", &saves], "{version}");
+            assert!(mario.env.is_empty(), "{version}");
+        }
+        for version in [r#""version": "v0.15.0", "#, r#""version": "v0.16.0", "#, r#""version": "dev", "#, ""] {
+            note(format!(r#"{{{version}"exe": "bin/{exe}", "game_dir": "game"}}"#));
+            let mario = built_game(Setup::Nsmbu, &dir).unwrap();
+            let told = |name: &str, value: &String| (name.to_string(), value.clone());
+            assert_eq!(mario.env, [told("NSMBU_GAME_DIR", &game), told("NSMBU_SAVE_DIR", &saves)], "{version}");
+            assert!(mario.args.is_empty(), "{version}");
+            assert!(mario.env.iter().all(|(name, _)| crate::guards::is_safe_game_env_key(name)));
+        }
 
         // An extracted game stays where the player has it
         let dump = std::env::temp_dir().join("WWHD dump");

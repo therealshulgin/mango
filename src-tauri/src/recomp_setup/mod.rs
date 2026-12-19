@@ -264,6 +264,7 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         };
         wiiu::write_first_choices(setup, Path::new(&game.install_dir), full_screen, language);
         prepared.direct_args = built.args;
+        prepared.direct_env.extend(built.env);
         prepared.direct_program = Some(built.program);
         prepared.direct_folder = Some(built.folder);
     }

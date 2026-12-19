@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-18T16:12:56Z",
+  "updated_at": "2026-12-19T20:35:40Z",
   "items": [
     {
       "id": "totk-recomp",
@@ -5056,8 +5056,7 @@
         "RW"
       ],
       "play_args": [
-        "--game",
-        "trw"
+        "--boot"
       ],
       "linux": true
     },
