@@ -1,6 +1,11 @@
+use super::brought::*;
 use super::index::*;
+use super::plan::*;
 use super::*;
 use zip::write::SimpleFileOptions;
+
+mod session;
+mod vault;
 
 fn fake_pe64() -> Vec<u8> {
     let mut buf = vec![0u8; 160];
@@ -406,9 +411,11 @@ fn imports_dfc_by_its_own_list_of_files() {
     // A later release brought again takes the place of the one before, whole
     let src2 = root.join("brought2");
     dfc_release(&src2, "7.1.0", "deep-fried-chicken.cfg", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
+    fs::write(dfc.join("of-the-one-before.bin"), b"old").unwrap();
     import_with(&src2, &vault, &rt, None, &[]).unwrap();
     assert_eq!(read_index(&vault).dfc.unwrap().version.as_deref(), Some("7.1.0"));
-    assert!(!dfc.join("deep-fried-chicken-neural/dfc-neural-motion.onnx").exists(), "nothing left from the one before");
+    assert!(!dfc.join("of-the-one-before.bin").exists(), "nothing left from the one before");
+    assert!(dfc.join("deep-fried-chicken-neural/dfc-neural-motion.onnx").is_file(), "not brought, but there as the new list prints it");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -529,8 +536,8 @@ fn a_7z_is_taken_in_and_what_cannot_be_opened_is_said() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// A vault an earlier Mango made is set out again once: the Feeder among the add-ons, with its settings, each NVIDIA
-/// DLL with its kept copy, and the index written. Emptying the vault keeps the player's settings.
+/// A vault an earlier Mango made is set out again once: the Feeder among the add-ons, with its settings, and where that
+/// Mango looks for it still (D-8), each NVIDIA DLL with its kept copy, and the index written. Emptying the vault keeps the player's settings.
 #[test]
 fn an_old_vault_is_set_out_again_once_and_emptying_it_keeps_the_settings() {
     let root = std::env::temp_dir().join(format!("mango-dlss5-old-{}", uuid::Uuid::new_v4()));
@@ -544,9 +551,9 @@ fn an_old_vault_is_set_out_again_once_and_emptying_it_keeps_the_settings() {
     let set_out = settled_index(&vault);
     assert!(set_out.ngx.iter().all(|n| n.nvidia_signed.is_none()), "no signature asked of Windows to set it out");
     let status = inspect_status_with(&vault, &rt, &[]);
-    assert!(status.feeder.present, "found where it moved");
+    assert!(status.feeder.present, "found among the add-ons");
     assert!(status.feeder_needed, "beside a DFC from before 7");
-    assert!(!vault.join("feeder").exists());
+    assert!(vault.join("feeder/dlss5-feed.addon64").is_file(), "gone back to, the earlier Mango starts no game without it");
     assert!(vault.join("addons/dlss5-feed/dlss5-feed.cfg").is_file(), "with its settings");
     let index = read_index(&vault);
     assert_eq!(index.format, 2);
@@ -558,7 +565,7 @@ fn an_old_vault_is_set_out_again_once_and_emptying_it_keeps_the_settings() {
     // Once: read again, nothing moves
     assert_eq!(settled_index(&vault), index);
 
-    clear_vault_in(&vault, &rt).unwrap();
+    clear_vault_in(&vault, &rt, Some(&[])).unwrap();
     for gone in ["addons", "dfc", "ngx", "reshade", "shaders"] {
         assert!(!vault.join(gone).exists(), "{gone}");
     }
@@ -660,7 +667,7 @@ fn live_dlss5_the_players_own_files() {
         }
         let before = prints(&copy);
         let started = std::time::Instant::now();
-        let staged = stage_for_launch_in(&vault, &rt, &engine, &copy, &root.join("journal.json"), Some(&cards)).unwrap();
+        let staged = stage_for_launch_in(&vault, &rt, &engine, &copy, &root.join("journal.json"), cards.as_deref()).unwrap();
         println!("{engine}: laid out in {:.1} s, note {:?}, layers {}", started.elapsed().as_secs_f64(), staged.note, staged.env["VK_INSTANCE_LAYERS"]);
         let list = read_dfc_manifest(&vault.join("dfc").join(DFC_MANIFEST)).unwrap();
         let mut checked = 0;
@@ -780,7 +787,7 @@ fn the_neural_rendering_dll_is_chosen_for_the_card() {
         version: Some(version.into()),
         sha256: file.into(),
         nvidia_signed: signed,
-        active: false,
+        ..NgxKept::default()
     };
     let chosen = |all: &[NgxKept], rtx| chosen_dlssnr(all, rtx).map(|n| n.file.clone());
     let nvidia = kept("nvidia", "310.8.0.0", Some(true));
@@ -807,7 +814,7 @@ fn ready_without_feeder_or_shaders_with_the_dll_the_card_asks_for() {
     let root = std::env::temp_dir().join(format!("mango-dlss5-ready-{}", uuid::Uuid::new_v4()));
     let (vault, rt, src) = (root.join("vault"), root.join("rt"), root.join("brought"));
     fs::create_dir_all(&rt).unwrap();
-    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
     fs::write(src.join("ReShade64.dll"), pe64_versioned([6, 8, 0, 2155])).unwrap();
     fs::write(src.join("nvngx_dlss.dll"), fake_pe64()).unwrap();
     let (mut modified, mut nvidia) = (fake_pe64(), fake_pe64());
@@ -848,7 +855,7 @@ fn ready_without_feeder_or_shaders_with_the_dll_the_card_asks_for() {
     assert_eq!(status.ready, cfg!(windows));
     assert_eq!(status.reshade.version.as_deref(), Some("6.8.0.2155"));
     assert_eq!(status.dfc.version.as_deref(), Some("7.0.1"));
-    assert_eq!(status.dfc_missing, vec!["deep-fried-chicken-present-support.dll".to_string()]);
+    assert_eq!(status.dfc_missing, vec!["deep-fried-chicken-neural/dfc-neural-motion.onnx".to_string()]);
     assert_eq!(status.dfc_altered, vec!["DeepFriedChicken/LUTs/identity_33.cube".to_string()]);
 
     let status = inspect_status_with(&vault, &rt, &["NVIDIA GeForce RTX 5090".to_string()]);
@@ -856,7 +863,7 @@ fn ready_without_feeder_or_shaders_with_the_dll_the_card_asks_for() {
     assert!(active().eq_ignore_ascii_case(&nvidia_print));
     assert!(status.gpu_rtx50 && status.dlssnr_fits && status.missing_components.is_empty());
 
-    // Changed by hand: put back
+    // Half of one there (a copy cut short, an antivirus): put back
     fs::write(vault.join("ngx").join("nvngx_dlssnr.dll"), b"MZ changed by hand").unwrap();
     inspect_status_with(&vault, &rt, &["NVIDIA GeForce RTX 5090".to_string()]);
     assert_eq!(given(), nvidia);
@@ -972,7 +979,7 @@ fn dfc_is_laid_out_as_its_own_list_says_and_the_folder_is_left_as_it_was() {
     for dir in [&rt, &eden, &lichii] {
         fs::create_dir_all(dir).unwrap();
     }
-    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
     for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll", "nvngx_dlssg.dll", "nvngx_dlssd.dll"] {
         fs::write(src.join(dll), fake_pe64()).unwrap();
     }
@@ -991,7 +998,7 @@ fn dfc_is_laid_out_as_its_own_list_says_and_the_folder_is_left_as_it_was() {
     for rel in [
         "deep-fried-chicken.addon64",
         "deep-fried-chicken-nvngx.dll",
-        "deep-fried-chicken-neural/dfc-neural-motion.onnx",
+        "deep-fried-chicken-present-support.dll",
         "deep-fried-chicken-neural/dfc-neural-helper64.exe",
         "DeepFriedChicken/LUTs/identity_33.cube",
         "reshade-shaders/Shaders/DFC_NR.fx",
@@ -1002,7 +1009,7 @@ fn dfc_is_laid_out_as_its_own_list_says_and_the_folder_is_left_as_it_was() {
     ] {
         assert!(eden.join(rel).is_file(), "{rel}");
     }
-    for rel in ["dfc-payload.json", "deep-fried-chicken-present-support.dll", "nvngx_dlssnr.dll", "nvngx_dlssg.dll", "nvngx_dlssd.dll"] {
+    for rel in ["dfc-payload.json", "deep-fried-chicken-neural/dfc-neural-motion.onnx", "nvngx_dlssnr.dll", "nvngx_dlssg.dll", "nvngx_dlssd.dll"] {
         assert!(!eden.join(rel).exists(), "{rel}");
     }
     assert_eq!(
@@ -1151,7 +1158,7 @@ fn what_a_player_put_by_hand_is_said_and_never_touched() {
     let journal = root.join("journal.json");
     fs::create_dir_all(&rt).unwrap();
     fs::create_dir_all(&game).unwrap();
-    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
     for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
         fs::write(src.join(dll), fake_pe64()).unwrap();
     }
@@ -1168,8 +1175,11 @@ fn what_a_player_put_by_hand_is_said_and_never_touched() {
     assert_eq!(stage_for_launch_in(&vault, &rt, "cemu", &game, &journal, None).unwrap_err(), "DLSS5_OTHER_DFC");
     assert_eq!(listing(&game), before, "nothing laid out");
 
-    assert_eq!(said_once("a note said once".to_string()).as_deref(), Some("a note said once"));
-    assert_eq!(said_once("a note said once".to_string()), None);
+    let said = |engine: &str| said_once(engine, "a note said once".to_string()).is_some();
+    assert!(said("cemu-of-a-test") && !said("cemu-of-a-test"));
+    assert!(said("eden-of-a-test"), "of another emulator, it says something else");
+    say_again("cemu-of-a-test");
+    assert!(said("cemu-of-a-test") && !said("eden-of-a-test"), "tried again there");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -1181,7 +1191,7 @@ fn the_card_is_checked_at_launch_without_asking_the_system() {
     let (vault, rt, src, game) = (root.join("vault"), root.join("rt"), root.join("brought"), root.join("eden"));
     fs::create_dir_all(&rt).unwrap();
     fs::create_dir_all(&game).unwrap();
-    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
     for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
         fs::write(src.join(dll), fake_pe64()).unwrap();
     }
@@ -1214,7 +1224,7 @@ fn what_could_not_be_taken_away_stays_mangos_until_it_goes() {
     let src = root.join("brought");
     fs::create_dir_all(&rt).unwrap();
     fs::create_dir_all(&game).unwrap();
-    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
     for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
         fs::write(src.join(dll), fake_pe64()).unwrap();
     }
@@ -1242,7 +1252,7 @@ fn an_addon_is_switched_on_and_off_for_the_next_games() {
     let journal = root.join("journal.json");
     fs::create_dir_all(&rt).unwrap();
     fs::create_dir_all(&game).unwrap();
-    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-present-support.dll");
+    dfc_release(&src, "7.0.1", "DeepFriedChicken/LUTs/identity_33.cube", "deep-fried-chicken-neural/dfc-neural-motion.onnx");
     for dll in ["ReShade64.dll", "nvngx_dlss.dll", "nvngx_dlssnr.dll"] {
         fs::write(src.join(dll), fake_pe64()).unwrap();
     }
@@ -1251,18 +1261,18 @@ fn an_addon_is_switched_on_and_off_for_the_next_games() {
     import_with(&src, &vault, &rt, None, &[]).unwrap();
     let enabled = |status: &Dlss5Status| status.addons.iter().find(|a| a.id == "renodx-dlss5").map(|a| a.enabled);
 
-    let status = set_addon_enabled_in(&vault, &rt, "renodx-dlss5", true, &[]).unwrap();
+    let status = set_addon_enabled_in(&vault, &rt, "renodx-dlss5", true, Some(&[])).unwrap();
     assert_eq!(enabled(&status), Some(true));
     stage_for_launch_in(&vault, &rt, "eden", &game, &journal, None).unwrap();
     assert!(game.join("renodx-dlss5.addon64").is_file());
     assert!(cleanup_exe_dir_in(&vault, "eden", &game));
 
-    let status = set_addon_enabled_in(&vault, &rt, "renodx-dlss5", false, &[]).unwrap();
+    let status = set_addon_enabled_in(&vault, &rt, "renodx-dlss5", false, Some(&[])).unwrap();
     assert_eq!(enabled(&status), Some(false));
     stage_for_launch_in(&vault, &rt, "eden", &game, &journal, None).unwrap();
     assert!(!game.join("renodx-dlss5.addon64").exists());
     assert!(cleanup_exe_dir_in(&vault, "eden", &game));
 
-    assert_eq!(set_addon_enabled_in(&vault, &rt, "nothing-here", true, &[]).unwrap_err(), "INVALID_REQUEST");
+    assert_eq!(set_addon_enabled_in(&vault, &rt, "nothing-here", true, Some(&[])).unwrap_err(), "INVALID_REQUEST");
     let _ = fs::remove_dir_all(&root);
 }

@@ -38,9 +38,14 @@ interface Dlss5VaultCardProps {
   /** The emulators' settings, and the consoles whose emulation is on: a switch for each emulator they need */
   emulatorSettings?: EmulatorSettingsConfig;
   emulatedConsoles?: string[];
-  onSaveEmulatorSettings?: (next: EmulatorSettingsConfig, console?: Platform) => Promise<void>;
+  /** False when they could not be saved: the player was told why */
+  onSaveEmulatorSettings?: (next: EmulatorSettingsConfig, console?: Platform) => Promise<boolean>;
   /** The vault as it is after an add-on was switched, or the intensity set */
   onStatus?: (next: Dlss5Status) => void;
+  /** Asks again what the vault holds: a change stopped half-way */
+  onRefresh?: () => void;
+  /** What the last import could not open or keep */
+  notes?: string[];
   onImportFile: () => void;
   onImportFolder: () => void;
   /** Files or folders dropped on the card */
@@ -63,9 +68,10 @@ const Switch: React.FC<{
     type="button"
     role="switch"
     aria-checked={checked}
-    disabled={disabled}
-    onClick={onToggle}
-    className="w-full flex items-center justify-between gap-3 py-2 px-3 rounded-2xl cursor-pointer transition-colors hover:bg-[var(--hover-bg)] text-left disabled:opacity-50"
+    // Never `disabled` for the moment it takes: the keyboard would lose its place (I-17)
+    aria-disabled={disabled}
+    onClick={disabled ? undefined : onToggle}
+    className="w-full flex items-center justify-between gap-3 py-2 px-3 rounded-2xl cursor-pointer transition-colors hover:bg-[var(--hover-bg)] text-left aria-disabled:opacity-50"
     style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)" }}
   >
     <span className="min-w-0">
@@ -98,6 +104,8 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
   emulatedConsoles,
   onSaveEmulatorSettings,
   onStatus,
+  onRefresh,
+  notes = [],
   onImportFile,
   onImportFolder,
   onImportPaths,
@@ -183,8 +191,8 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
     const { next, toVulkan } = withDlss5(emulatorSettings, key.key, !on);
     setSwitching(key.key);
     try {
-      await onSaveEmulatorSettings(next, platform);
-      if (toVulkan) onToast(t(lang, "dlss5.toVulkan", { name: key.name }));
+      const saved = await onSaveEmulatorSettings(next, platform);
+      if (saved && toVulkan) onToast(t(lang, "dlss5.toVulkan", { name: key.name }));
     } catch (e) {
       onToast(formatBackendError(lang, e));
     } finally {
@@ -200,6 +208,7 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
       onStatus?.(next);
     } catch (e) {
       onToast(formatBackendError(lang, e));
+      onRefresh?.();
     } finally {
       setSwitching(null);
     }
@@ -212,6 +221,7 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
       onStatus?.(await api.setDlss5Level(level));
     } catch (e) {
       onToast(formatBackendError(lang, e));
+      onRefresh?.();
     } finally {
       setSwitching(null);
     }
@@ -310,6 +320,18 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
         {t(lang, "dlss5.desc")}
       </p>
 
+      {notes.length > 0 && (
+        <ul
+          data-dlss5-notes="true"
+          className="rounded-2xl px-3 py-2 space-y-1 text-[11px] leading-snug"
+          style={{ background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", color: "var(--warning)" }}
+        >
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+
       <div className="rounded-2xl overflow-hidden" style={{ border: "1px solid var(--border-subtle)" }}>
         {lines.map((line, i) => (
           <div
@@ -392,9 +414,11 @@ export const Dlss5VaultCard: React.FC<Dlss5VaultCardProps> = ({
                   key={level}
                   type="button"
                   aria-pressed={active}
-                  disabled={switching !== null || busy}
-                  onClick={() => void handleLevel(level)}
-                  className="px-3.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-all disabled:opacity-50"
+                  aria-disabled={switching !== null || busy}
+                  onClick={() => {
+                    if (switching === null && !busy) void handleLevel(level);
+                  }}
+                  className="px-3.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-all aria-disabled:opacity-50"
                   style={
                     active
                       ? {

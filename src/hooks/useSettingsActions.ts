@@ -137,9 +137,11 @@ export function useSettingsActions({
           await run();
           return true;
         } catch (e) {
+          // The settings may be kept and an emulator's file alone refused: what Mango has is shown (I-11)
+          const kept = await api.getConfig().catch(() => prev);
           if (seq === saveSeqRef.current) {
-            configRef.current = prev;
-            setConfig(prev);
+            configRef.current = kept;
+            setConfig(kept);
             onRollback?.();
           }
           showToast(formatBackendError(errLang, e));
@@ -280,11 +282,11 @@ export function useSettingsActions({
   );
 
   const handleSaveEmulatorSettings = useCallback(
-    async (nextEmu: EmulatorSettingsConfig, console?: Platform) => {
-      if (!configLoadedRef.current) return;
+    async (nextEmu: EmulatorSettingsConfig, console?: Platform): Promise<boolean> => {
+      if (!configLoadedRef.current) return false;
       const prev = configRef.current;
       const nextCfg: MangoConfig = { ...prev, emulator_settings: nextEmu };
-      await enqueueConfigSave(nextCfg, prev, lang, () =>
+      return enqueueConfigSave(nextCfg, prev, lang, () =>
         api.saveEmulatorSettings(nextEmu, console ?? null)
       );
     },

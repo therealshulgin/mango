@@ -88,8 +88,32 @@ describe("the DLSS 5 card", () => {
     assert.equal(dlss5.value, "310.8.0, NVIDIA : RTX 50 seulement");
     assert.equal(dlss5.ok, false);
     assert.ok(dlss5.note?.includes("version modifiée"));
-    assert.equal(dfc.note, "1 fichier modifié");
+    assert.equal(dfc.note, "1 fichier modifié : identity_33.cube");
     assert.equal(dlss5StateLine("fr", nvidiaOnly), "Il manque : DLL DLSS 5 modifiée");
+  });
+
+  it("says which files are gone, and nothing of cards nobody named", () => {
+    // D-7: one Mango 0.8.1 kept three files of, and one the antivirus cut short
+    const partial: Dlss5Status = {
+      ...ready,
+      ready: false,
+      dfc: { ...part(true, "7.0.1"), file_count: 3 },
+      dfc_missing: ["deep-fried-chicken-present-support.dll"],
+      missing_components: ["dfc_partial"],
+    };
+    const line = (status: Dlss5Status, key: string) => dlss5Lines("fr", status).find((l) => l.key === key);
+    assert.equal(dlss5StateLine("fr", partial), "Il manque : le reste de Deep Fried Chicken (à importer de nouveau)");
+    assert.deepEqual([line(partial, "dfc")?.ok, line(partial, "dfc")?.note], [false, "1 fichier manquant : deep-fried-chicken-present-support.dll"]);
+    const cut: Dlss5Status = { ...partial, dfc: part(false), dfc_missing: ["a/one.dll", "two.cfg", "three.dll"], missing_components: ["dfc"] };
+    assert.deepEqual([line(cut, "dfc")?.value, line(cut, "dfc")?.note], ["Manquant", "3 fichiers manquants"]);
+    assert.ok(dlss5StateLine("fr", { ...ready, ready: false, missing_components: ["feeder_off"] }).includes("éteint dans les add-ons"));
+
+    // D-14: Windows did not answer: NVIDIA's own DLL is not said to need an RTX 50; nor is it on a Radeon
+    const signed = part(true, "310.8.0.0", true);
+    for (const cards of [{ gpu_known: false, dlssnr_fits: true }, { gpu_known: true, dlssnr_fits: false, missing_components: ["gpu"] }]) {
+      const nr = line({ ...ready, gpu: null, ngx_dlssnr: signed, ...cards }, "dlss5");
+      assert.deepEqual([nr?.value, nr?.note], ["310.8.0, NVIDIA", undefined]);
+    }
   });
 
   it("switches DLSS 5 for an emulator as its own page does, on Vulkan", () => {
@@ -133,6 +157,7 @@ describe("the DLSS 5 card", () => {
         emulatedConsoles: ["Switch", "Switch 2"],
         onSaveEmulatorSettings: async (next: EmulatorSettingsConfig) => {
           settings = next;
+          return true;
         },
         onStatus: (next: Dlss5Status) => {
           status = next;
@@ -165,6 +190,46 @@ describe("the DLSS 5 card", () => {
     await settle();
     assert.deepEqual(asked, [{ id: "renodx-dlss5", enabled: true }]);
     assert.equal(status.addons?.find((a) => a.id === "renodx-dlss5")?.enabled, true);
+  });
+
+  it("keeps the keyboard's place, says what was not saved, and what an import left out", async () => {
+    let answer: (saved: boolean) => void = nothing;
+    const said: string[] = [];
+    const opengl = { ...DEFAULT_EMULATOR_SETTINGS, eden: { ...DEFAULT_EMULATOR_SETTINGS.eden, backend: "opengl" as const } };
+    const saves: unknown[] = [];
+    await render(
+      React.createElement(Dlss5VaultCard, {
+        lang: "fr",
+        status: ready,
+        busyAction: null,
+        emulatorSettings: opengl,
+        emulatedConsoles: ["Switch"],
+        onSaveEmulatorSettings: (next: EmulatorSettingsConfig) => {
+          saves.push(next);
+          return new Promise<boolean>((resolve) => (answer = resolve));
+        },
+        notes: ["Pack.zip est illisible"],
+        onImportFile: nothing,
+        onImportFolder: nothing,
+        onClear: nothing,
+        onToast: (msg: string) => said.push(msg),
+      })
+    );
+    assert.equal(document.querySelector("[data-dlss5-notes]")?.textContent, "Pack.zip est illisible");
+    const eden = switchNamed("Eden") as HTMLButtonElement;
+    eden.focus();
+    await click(eden);
+    await settle();
+    // I-17: off while it saves, but still where the focus is, and deaf to a second press
+    assert.equal(eden.getAttribute("aria-disabled"), "true");
+    assert.ok(!eden.disabled && document.activeElement === eden);
+    await click(eden);
+    assert.equal(saves.length, 1);
+    // I-11: refused: the player was told why, never that Eden goes to Vulkan
+    answer(false);
+    await settle();
+    assert.deepEqual(said, []);
+    assert.notEqual(eden.getAttribute("aria-disabled"), "true");
   });
 
   it("sets how strongly DLSS 5 changes the picture, and says what the strong one costs", async () => {

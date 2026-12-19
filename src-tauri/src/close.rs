@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 use windows_sys::core::BOOL;
-use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM, RECT};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+    EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
 };
 
 /// Asks every window of the game, or of a program it started, to close. False when it has none:
@@ -58,32 +58,53 @@ pub(crate) fn end_now(pid: u32) -> bool {
     }
 }
 
-/// Whether a program, or one it started, shows a window, its console aside. A minimized one counts.
-pub(crate) fn has_window(pid: u32) -> bool {
-    // Its own first: the programs it started are only looked for when it has none
-    shows_one(&HashSet::from([pid])) || shows_one(&with_children(pid))
+/// What there is of a program, the ones it started with it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Presence {
+    /// It shows a window, its console aside. A minimized one counts.
+    pub shown: bool,
+    /// It has a window, shown or not: one put away by a tray or a virtual desktops tool is only hidden.
+    pub window: bool,
+    /// The processor time it took since it started.
+    pub cpu: std::time::Duration,
 }
 
-fn shows_one(programs: &HashSet<u32>) -> bool {
+pub(crate) fn presence(pid: u32) -> Presence {
+    let programs = with_children(pid);
+    let (shown, window) = windows_of(&programs);
+    Presence { shown, window, cpu: programs.iter().filter_map(|&pid| cpu_time(pid)).sum() }
+}
+
+/// Whether these programs show a window, and whether they have one at all: those Windows gives each program for its
+/// own use (an input method's) have no size.
+fn windows_of(programs: &HashSet<u32>) -> (bool, bool) {
     struct Search<'a> {
         programs: &'a HashSet<u32>,
-        found: bool,
+        shown: bool,
+        any: bool,
     }
     unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
         // SAFETY: the `Search` below, alive while `EnumWindows` runs
         let search = unsafe { &mut *(search as *mut Search) };
         let mut owner = 0;
-        // SAFETY: a window Windows just named; one closed meanwhile only makes the calls fail
+        // SAFETY: a window Windows just named; one closed meanwhile only makes the calls fail, and a rectangle to fill
         unsafe {
             GetWindowThreadProcessId(window, &mut owner);
-            search.found |= search.programs.contains(&owner) && IsWindowVisible(window) != 0 && !is_console(window);
+            if !search.programs.contains(&owner) || is_console(window) {
+                return 1;
+            }
+            let mut place: RECT = std::mem::zeroed();
+            let sized = GetWindowRect(window, &mut place) != 0 && place.right - place.left > 1 && place.bottom - place.top > 1;
+            let shown = IsWindowVisible(window) != 0;
+            search.shown |= shown;
+            search.any |= shown || sized;
         }
         1
     }
-    let mut search = Search { programs, found: false };
+    let mut search = Search { programs, shown: false, any: false };
     // SAFETY: `look` gets back the pointer given here, and nothing keeps it
     unsafe { EnumWindows(Some(look), &mut search as *mut Search as LPARAM) };
-    search.found
+    (search.shown, search.any)
 }
 
 /// A recomp may log in a console beside its window.
@@ -132,6 +153,22 @@ fn parents() -> Vec<(u32, u32)> {
     found
 }
 
+/// The processor time a program took since it started.
+fn cpu_time(pid: u32) -> Option<std::time::Duration> {
+    // SAFETY: a handle closed below, and four times to fill in
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let [mut born, mut ended, mut kernel, mut user]: [FILETIME; 4] = std::mem::zeroed();
+        let read = GetProcessTimes(process, &mut born, &mut ended, &mut kernel, &mut user) != 0;
+        CloseHandle(process);
+        let hundreds_of_ns = |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+        read.then(|| std::time::Duration::from_nanos((hundreds_of_ns(kernel) + hundreds_of_ns(user)).saturating_mul(100)))
+    }
+}
+
 /// When a program started, in Windows' own count.
 fn started_at(pid: u32) -> Option<u64> {
     // SAFETY: a handle closed below, and four times to fill in
@@ -172,7 +209,8 @@ mod tests {
         assert!(!tree.contains(&std::process::id()), "never the one that started it");
         // None of them has a window: nobody to ask
         assert!(!ask_to_close(launcher.id()));
-        assert!(!has_window(launcher.id()));
+        let there = presence(launcher.id());
+        assert!(!there.shown && !there.window, "{there:?}");
         for pid in tree {
             assert!(end_now(pid), "ended on the spot");
         }

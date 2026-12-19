@@ -471,6 +471,9 @@ export const en: Record<keyof typeof fr, string> = {
   "gfx.rtDeployedAll": "Runtimes deployed to {games} game(s) ({files} file(s))",
   "gfx.rtDeployedOne": "{files} DLSS/FSR file(s) deployed",
   "gfx.rtVaultEmpty": "Vault empty: import or harvest a DLL first.",
+  "gfx.rtNothingToGive": "Nothing to deploy: the games already have these DLLs, or later ones.",
+  "gfx.rtGiveBack": "Put the original back ({name})",
+  "gfx.rtGivenBack": "Original {name} put back ({games} game(s)).",
   "gfx.rtPickDll": "Select nvngx_dlss.dll / nvngx_dlssg.dll / amd_fidelityfx_*.dll",
 
   // Diagnostics & Logs tab
@@ -627,6 +630,7 @@ export const en: Record<keyof typeof fr, string> = {
   "err.gameRunning": "Action not possible while the game is running.",
   "err.gameBusy": "Another operation is already running for this game.",
   "err.pathNotAllowed": "Path refused: it does not belong to any registered game.",
+  "err.networkPath": "Network folder: copy the files to this PC first.",
   "err.gameNotFound": "Game not found in the library.",
   "err.exeNotFound": "Program not found: {path}",
   "err.gameFailed": "The game stopped right away: {detail}",
@@ -1213,6 +1217,8 @@ export const en: Record<keyof typeof fr, string> = {
   "dlss5.partDlss": "DLSS DLL",
   "dlss5.partDlss5": "DLSS 5 DLL",
   "dlss5.partDlss5Modified": "modified DLSS 5 DLL",
+  "dlss5.partDfcRest": "the rest of Deep Fried Chicken (to import again)",
+  "dlss5.partFeederOff": "DLSS5-Feeder (switched off in the add-ons)",
   "dlss5.absent": "Missing",
   "dlss5.tooOld": "{version} - 6.8 or newer needed",
   "dlss5.filesAltered": "{count} files modified",
@@ -1265,6 +1271,11 @@ export const en: Record<keyof typeof fr, string> = {
   "err.dlss5NoFilesFound": "No recognized DLSS 5 files found (ReShade Add-on, Deep Fried Chicken, Feeder, LumeniteFX, or 64-bit NGX DLLs).",
   "err.dlss5ArchivePassword": "{name} is protected by a password: extract it, then import the folder.",
   "err.dlss5RarNeeds7zip": "{name} is a .rar archive: extract it with 7-Zip, then import the folder.",
+  "err.dlss5ArchiveTooBig": "{name} is too big for a DLSS 5 pack: it was left out.",
+  "err.dlss5ArchiveUnreadable": "{name} cannot be read: download it again, or extract it, then import the folder.",
+  "err.dlss5FolderTooBig": "Too many files in {path}: pick the folder of the DLSS 5 files.",
+  "err.dlss5VaultInUse": "An emulated game is starting, running or closing: try again once it is closed.",
+  "err.dlss5Administrator": "DLSS 5 not applied: the emulator runs as administrator.",
   "err.dlss5ReshadeNotAddon": "This is the standard ReShade installer. The Add-on build is needed (ReShade_Setup_…_Addon.exe).",
   "err.dlss5InvalidArchive": "Unreadable or rejected DLSS 5 archive: {detail}",
 };

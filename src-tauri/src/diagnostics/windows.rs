@@ -6,7 +6,7 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The graphics cards, once Windows named them.
@@ -14,6 +14,10 @@ static CARDS: OnceLock<Vec<GpuInfo>> = OnceLock::new();
 
 /// How long it has to: with its management service stuck, it never answered, nor did the report.
 const LIMIT: Duration = Duration::from_secs(15);
+
+/// When it last did not answer: the card that asks as the player comes back to Mango would wait as long each time.
+static NO_ANSWER: Mutex<Option<Instant>> = Mutex::new(None);
+const ASKED_AGAIN_AFTER: Duration = Duration::from_secs(60);
 
 const CARDS_SCRIPT: &str =
     "Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, AdapterRAM | ConvertTo-Json -Compress";
@@ -27,11 +31,21 @@ pub(super) fn gpus() -> Vec<GpuInfo> {
     if let Some(cards) = CARDS.get() {
         return cards.clone();
     }
-    // Asked again the next time
-    let Some(answer) = answer_to(CARDS_SCRIPT, LIMIT) else {
+    let mut no_answer = NO_ANSWER.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(cards) = CARDS.get() {
+        return cards.clone();
+    }
+    if no_answer.is_some_and(|when| when.elapsed() < ASKED_AGAIN_AFTER) {
         return Vec::new();
-    };
-    CARDS.get_or_init(|| cards_in(&answer)).clone()
+    }
+    // Asked again later when it fails, or names none: a PC has one at least
+    match answer_to(CARDS_SCRIPT, LIMIT).map(|answer| cards_in(&answer)).filter(|cards| !cards.is_empty()) {
+        Some(cards) => CARDS.get_or_init(|| cards).clone(),
+        None => {
+            *no_answer = Some(Instant::now());
+            Vec::new()
+        }
+    }
 }
 
 /// What a PowerShell script prints. `None` when it fails, or takes longer than `limit`.

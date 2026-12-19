@@ -1,6 +1,7 @@
 //! Before a game: the vault's files laid out beside the emulator as Deep Fried Chicken's own list says, and the
 //! Vulkan layers that load them.
 
+use super::brought::files_under;
 use super::index::*;
 use super::*;
 use std::collections::HashSet;
@@ -176,17 +177,6 @@ struct Placements {
     layers: Vec<(PathBuf, String)>,
 }
 
-fn files_under(root: &Path) -> Vec<PathBuf> {
-    WalkDir::new(root)
-        .max_depth(MAX_WALK_DEPTH)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.into_path())
-        .collect()
-}
-
 fn rel_of(path: &Path, root: &Path) -> Option<String> {
     let rel = path.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/");
     is_safe_manifest_rel(&rel).then_some(rel)
@@ -325,6 +315,130 @@ pub(crate) struct Staged {
     pub restore: Dlss5SessionRestore,
     /// For the player, when something beside the emulator gets in Deep Fried Chicken's way
     pub note: Option<String>,
+    /// Neural rendering stays off all the same: Deep Fried Chicken's own safety holds it
+    pub held_off: bool,
+}
+
+/// Where a file laid beside the emulator comes from.
+enum Source {
+    /// One nobody writes to: linked when the disk allows it
+    Link(PathBuf),
+    /// Settings: the game writes to its own copy
+    Copy(PathBuf),
+    Text(Vec<u8>),
+}
+
+/// What a start lays beside the emulator, settled before the first file is.
+struct Laying {
+    files: Vec<(String, Source)>,
+    manifest: StagedManifest,
+}
+
+impl Laying {
+    /// `rel` laid beside the emulator, where nothing is; kept in the emulator's profile after the game when it is a
+    /// `setting`.
+    fn add(&mut self, exe_dir: &Path, rel: &str, source: Source, setting: bool) -> Result<(), String> {
+        let dst = exe_dir.join(rel);
+        verify_safe_target_ancestors(&dst, exe_dir)?;
+        note_new_dirs(&dst, exe_dir, &mut self.manifest.created_dirs);
+        if !self.manifest.staged_files.iter().any(|s| s.eq_ignore_ascii_case(rel)) {
+            self.manifest.staged_files.push(rel.to_string());
+        }
+        if setting {
+            self.manifest.profile_files.push(rel.to_string());
+        }
+        self.files.push((rel.to_string(), source));
+        Ok(())
+    }
+
+    fn has(&self, rel: &str) -> bool {
+        self.files.iter().any(|(there, _)| there.eq_ignore_ascii_case(rel))
+    }
+}
+
+/// Everything a start is about to lay out, never over a file that is there. What an earlier session could not take away
+/// (`left`) stays on the list: never left behind.
+fn what_to_lay(
+    engine_id: &str,
+    exe_dir: &Path,
+    profile_dir: &Path,
+    plan: &Placements,
+    left: &StagedManifest,
+    safety: &mut Safety,
+) -> Result<Laying, String> {
+    let staged_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let manifest = StagedManifest {
+        engine_id: engine_id.to_string(),
+        staged_files: left.staged_files.clone(),
+        created_dirs: left.created_dirs.clone(),
+        staged_at,
+        ..StagedManifest::default()
+    };
+    let mut laying = Laying { files: Vec::new(), manifest };
+    let free = |rel: &str| !exe_dir.join(rel).exists();
+    // The player's settings for this emulator, unless a power cut left them empty or garbled
+    let kept = |rel: &str| Some(profile_dir.join(rel)).filter(|path| is_sound_setting(path));
+
+    for placed in plan.files.iter().filter(|placed| free(&placed.rel)) {
+        if !placed.setting {
+            laying.add(exe_dir, &placed.rel, Source::Link(placed.from.clone()), false)?;
+            continue;
+        }
+        let from = kept(&placed.rel).unwrap_or_else(|| placed.from.clone());
+        let source = if placed.rel.eq_ignore_ascii_case(DFC_CFG) {
+            let text = fs::read(&from).map_err(|e| format!("FILE_READ_FAILED|{}|{e}", from.display()))?;
+            let (text, found) = ready_to_start(&text, profile_dir);
+            *safety = found;
+            Source::Text(text)
+        } else {
+            Source::Copy(from)
+        };
+        laying.add(exe_dir, &placed.rel, source, true)?;
+    }
+    if free(RESHADE_INI) {
+        let source = kept(RESHADE_INI).map_or_else(|| Source::Text(DEFAULT_RESHADE_INI.as_bytes().to_vec()), Source::Copy);
+        laying.add(exe_dir, RESHADE_INI, source, true)?;
+    }
+    // ReShade's preset and an add-on's own settings are made in game: those of the last one come back (G-1), and the
+    // ones a game makes are kept, then taken away
+    let in_game = std::iter::once(RESHADE_PRESET_INI.to_string());
+    let in_game = in_game.chain(plan.addons.iter().flat_map(|id| [format!("{id}.cfg"), format!("{id}.ini")]));
+    for rel in in_game.filter(|rel| free(rel) && is_allowed_profile_rel(rel)) {
+        if laying.has(&rel) {
+            continue;
+        }
+        match kept(&rel) {
+            Some(saved) => laying.add(exe_dir, &rel, Source::Copy(saved), true)?,
+            None => laying.manifest.session_created_profiles.push(rel),
+        }
+    }
+    // The logs the game will write: the session's are taken to the vault after it, the player's from before
+    // are only copied
+    let logs = SESSION_LOGS.iter().map(|s| s.to_string()).chain(plan.addons.iter().map(|id| format!("{id}.log")));
+    for name in logs {
+        if !free(&name) {
+            laying.manifest.logs_before.push(name.clone());
+        }
+        laying.manifest.logs.push(name);
+    }
+    for name in dfc_records(exe_dir) {
+        if !laying.manifest.logs_before.iter().any(|b| b.eq_ignore_ascii_case(&name)) {
+            laying.manifest.logs_before.push(name);
+        }
+    }
+    Ok(laying)
+}
+
+fn lay(files: &[(String, Source)], exe_dir: &Path) -> Result<(), String> {
+    for (rel, source) in files {
+        let dst = exe_dir.join(rel);
+        match source {
+            Source::Link(from) => link_or_copy(from, &dst)?,
+            Source::Copy(from) => copy_file_atomic(from, &dst)?,
+            Source::Text(text) => write_atomic(&dst, text)?,
+        }
+    }
+    Ok(())
 }
 
 /// Lays DLSS 5 out beside the emulator as Deep Fried Chicken's list says, never over a file that is there, and
@@ -337,7 +451,7 @@ pub(crate) fn stage_for_launch_in(
     engine_id: &str,
     exe_dir: &Path,
     journal_path: &Path,
-    gpus: Option<&[String]>,
+    gpus: Cards,
 ) -> Result<Staged, String> {
     if !is_valid_engine_id(engine_id) {
         return Err("INVALID_REQUEST".into());
@@ -372,134 +486,28 @@ pub(crate) fn stage_for_launch_in(
     let profile_dir = vault.join("profiles").join(engine_id);
     let plan = placements(vault, rt_dir, engine_id, &index);
 
-    let staged_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    // What an earlier session could not take away stays on the list: never left behind
-    let mut manifest = StagedManifest {
-        engine_id: engine_id.to_string(),
-        staged_files: left.staged_files.clone(),
-        created_dirs: left.created_dirs.clone(),
-        staged_at,
-        ..StagedManifest::default()
-    };
-    let already_listed = |manifest: &StagedManifest, rel: &str| manifest.staged_files.iter().any(|s| s.eq_ignore_ascii_case(rel));
-
-    let mut safety = Safety::NotSet;
-    let stage_result: Result<(), String> = (|| {
-        for placed in &plan.files {
-            let dst = exe_dir.join(&placed.rel);
-            if dst.exists() {
-                continue;
-            }
-            verify_safe_target_ancestors(&dst, exe_dir)?;
-            note_new_dirs(&dst, exe_dir, &mut manifest.created_dirs);
-            if placed.setting {
-                let saved = profile_dir.join(&placed.rel);
-                let from = if saved.is_file() { saved } else { placed.from.clone() };
-                if placed.rel.eq_ignore_ascii_case(DFC_CFG) {
-                    let text = fs::read(&from).map_err(|e| format!("FILE_READ_FAILED|{}|{e}", from.display()))?;
-                    if let Some(parent) = dst.parent() {
-                        fs::create_dir_all(parent).map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", parent.display()))?;
-                    }
-                    let (text, found) = ready_to_start(&text, &profile_dir);
-                    safety = found;
-                    write_atomic(&dst, &text)?;
-                } else {
-                    copy_file_atomic(&from, &dst)?;
-                }
-                manifest.profile_files.push(placed.rel.clone());
-            } else {
-                link_or_copy(&placed.from, &dst)?;
-            }
-            if !already_listed(&manifest, &placed.rel) {
-                manifest.staged_files.push(placed.rel.clone());
-            }
-        }
-
-        let ini_dst = exe_dir.join(RESHADE_INI);
-        if !ini_dst.exists() {
-            let saved_ini = profile_dir.join(RESHADE_INI);
-            if saved_ini.is_file() {
-                copy_file_atomic(&saved_ini, &ini_dst)?;
-            } else {
-                write_atomic(&ini_dst, DEFAULT_RESHADE_INI.as_bytes())?;
-            }
-            manifest.staged_files.push(RESHADE_INI.to_string());
-            manifest.profile_files.push(RESHADE_INI.to_string());
-        }
-
-        // ReShadePreset.ini: restore saved preset if present, else track if ReShade creates one
-        let preset_dst = exe_dir.join(RESHADE_PRESET_INI);
-        if !preset_dst.exists() {
-            let saved_preset = profile_dir.join(RESHADE_PRESET_INI);
-            if saved_preset.is_file() {
-                copy_file_atomic(&saved_preset, &preset_dst)?;
-                manifest.staged_files.push(RESHADE_PRESET_INI.to_string());
-                manifest.profile_files.push(RESHADE_PRESET_INI.to_string());
-            } else {
-                manifest
-                    .session_created_profiles
-                    .push(RESHADE_PRESET_INI.to_string());
-            }
-        }
-
-        // An add-on's settings it makes itself during the game: kept, then taken away, like ReShade's preset
-        for id in &plan.addons {
-            let cfg = format!("{id}.cfg");
-            if !exe_dir.join(&cfg).exists() && is_allowed_profile_rel(&cfg) {
-                manifest.session_created_profiles.push(cfg);
-            }
-        }
-
-        // The logs the game will write: the session's are taken to the vault after it, the player's from before
-        // are only copied
-        let logs = SESSION_LOGS.iter().map(|s| s.to_string()).chain(plan.addons.iter().map(|id| format!("{id}.log")));
-        for name in logs {
-            if exe_dir.join(&name).exists() {
-                manifest.logs_before.push(name.clone());
-            }
-            manifest.logs.push(name);
-        }
-        for name in dfc_records(exe_dir) {
-            if !manifest.logs_before.iter().any(|b| b.eq_ignore_ascii_case(&name)) {
-                manifest.logs_before.push(name);
-            }
-        }
-
-        let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-        write_atomic(&exe_dir.join(MANIFEST_FILE), &manifest_bytes)?;
-        Ok(())
-    })();
-
-    let laid_now = |manifest: &StagedManifest| -> Vec<String> {
-        manifest.staged_files.iter().filter(|s| !left.staged_files.contains(s)).cloned().collect()
-    };
-    if safety == Safety::Kept {
-        note = Some(held_off(engine_id));
-    }
-    if let Err(err) = stage_result {
-        if safety == Safety::Lifted {
-            try_again_in(vault, engine_id);
-        }
-        rollback_staged_files(exe_dir, &laid_now(&manifest), &manifest.created_dirs);
-        if left.staged_files.is_empty() {
-            let _ = fs::remove_file(exe_dir.join(MANIFEST_FILE));
-        }
-        return Err(err);
-    }
-
     let restore = Dlss5SessionRestore {
         engine_id: engine_id.to_string(),
         exe_dir: exe_dir.to_path_buf(),
         vault_dir: vault.to_path_buf(),
     };
-    let mut journal_map = load_journal_map(journal_path);
-    journal_map.insert(engine_id.to_string(), restore.clone());
-    if let Err(err) = save_journal_map(journal_path, &journal_map) {
-        // Taken away at once: nothing would remember to later
-        cleanup_exe_dir_in(vault, engine_id, exe_dir);
+    let mut safety = Safety::NotSet;
+    let laid = what_to_lay(engine_id, exe_dir, &profile_dir, &plan, &left, &mut safety).and_then(|laying| {
+        // Written down before the first file is laid: a start cut short, by a power cut or by Mango's end, is put away
+        // by the next (G-2)
+        let done = write_manifest(exe_dir, &laying.manifest)
+            .and_then(|()| note_in_journal(journal_path, &restore))
+            .and_then(|()| lay(&laying.files, exe_dir));
+        done.inspect_err(|_| take_back(exe_dir, &laying, &left, journal_path, engine_id))
+    });
+    if let Err(err) = laid {
+        if safety == Safety::Lifted {
+            try_again_in(vault, engine_id);
+        }
         return Err(err);
+    }
+    if safety == Safety::Kept {
+        note = Some(held_off(engine_id));
     }
 
     let mut layers = vec![(strip_windows_verbatim(&layer_dir), MANGO_LAYER_NAME.to_string())];
@@ -514,14 +522,37 @@ pub(crate) fn stage_for_launch_in(
         std::env::var("VK_INSTANCE_LAYERS").ok(),
     );
 
-    Ok(Staged { env, restore, note })
+    Ok(Staged { env, restore, note, held_off: safety == Safety::Kept })
 }
 
-/// Said to the player once a session: the same note at each start would only be noise.
+/// A layout that failed half-way taken back: its files, the folders it made, its list. What could not go stays on the
+/// list, with what an earlier session had left.
+fn take_back(exe_dir: &Path, laying: &Laying, left: &StagedManifest, journal_path: &Path, engine_id: &str) {
+    let laid: Vec<String> = laying.files.iter().map(|(rel, _)| rel.clone()).collect();
+    rollback_staged_files(exe_dir, &laid, &laying.manifest.created_dirs);
+    let still_there = laid.into_iter().filter(|rel| exe_dir.join(rel).exists());
+    let staged_files: Vec<String> = left.staged_files.iter().cloned().chain(still_there).collect();
+    if staged_files.is_empty() {
+        let _ = fs::remove_file(exe_dir.join(MANIFEST_FILE));
+        forget_in_journal(journal_path, engine_id);
+    } else {
+        let manifest = StagedManifest { staged_files, created_dirs: laying.manifest.created_dirs.clone(), ..left.clone() };
+        let _ = write_manifest(exe_dir, &manifest);
+    }
+}
+
+/// The notes said this session, with the emulator each was said of.
+static SAID: std::sync::Mutex<BTreeSet<(String, String)>> = std::sync::Mutex::new(BTreeSet::new());
+
+/// Said to the player once a session and an emulator: the same note at each start would only be noise.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(super) fn said_once(note: String) -> Option<String> {
-    static SAID: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
-    lock_recover(&SAID).insert(note.clone()).then_some(note)
+pub(super) fn said_once(engine_id: &str, note: String) -> Option<String> {
+    lock_recover(&SAID).insert((engine_id.to_string(), note.clone())).then_some(note)
+}
+
+/// The player tries again in this emulator: what stops it is said again (I-5).
+pub(super) fn say_again(engine_id: &str) {
+    lock_recover(&SAID).retain(|(engine, _)| engine != engine_id);
 }
 
 /// What DLSS 5 gives a game: its layers' environment, what to clean after it, and a note for the player.
@@ -531,6 +562,8 @@ pub struct Dlss5Launch {
     pub restore: Option<Dlss5SessionRestore>,
     /// Why DLSS 5 was not applied, or what gets in its way, as a coded message, once a session
     pub note: Option<String>,
+    /// Neural rendering is about to run: laid out, and not held off by Deep Fried Chicken's safety
+    pub runs: bool,
 }
 
 /// Whether DLSS 5 has what a game needs, as its start will check it: an emulator's own frame generation is cut only
@@ -555,8 +588,9 @@ pub fn prepare_for_launch(engine_id: &str, exe_path: &Path, enabled: bool, is_vu
             return Dlss5Launch::default();
         };
         if !enabled || !is_vulkan {
+            let _vault = lock_recover(&VAULT_LOCK);
             cleanup_exe_dir_in(&vault, engine_id, exe_dir);
-            let note = enabled.then(|| said_once("DLSS5_NOT_VULKAN".to_string())).flatten();
+            let note = enabled.then(|| said_once(engine_id, "DLSS5_NOT_VULKAN".to_string())).flatten();
             return Dlss5Launch { note, ..Dlss5Launch::default() };
         }
         // The cards as the system said them this session: never asked here, under the engines' lock
@@ -565,12 +599,13 @@ pub fn prepare_for_launch(engine_id: &str, exe_path: &Path, enabled: bool, is_vu
             Ok(staged) => Dlss5Launch {
                 env: staged.env,
                 restore: Some(staged.restore),
-                note: staged.note.and_then(said_once),
+                note: staged.note.and_then(|note| said_once(engine_id, note)),
+                runs: !staged.held_off,
             },
             Err(code) => {
                 eprintln!("[mango] DLSS 5 not applied for {engine_id}: {code}");
                 let note = if code.starts_with("DLSS5_") { code } else { "DLSS5_NOT_APPLIED".to_string() };
-                Dlss5Launch { note: said_once(note), ..Dlss5Launch::default() }
+                Dlss5Launch { note: said_once(engine_id, note), ..Dlss5Launch::default() }
             }
         }
     }

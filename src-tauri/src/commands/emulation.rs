@@ -107,19 +107,29 @@ pub async fn save_emulator_settings(
     emulation::apply_settings_to_installed(&updated_cfg, console.as_deref()).await
 }
 
+/// Each emulator's DLSS 5 switch.
+fn dlss5_switches(s: &EmulatorSettingsConfig) -> [(&'static str, bool); 5] {
+    [
+        ("eden", s.eden.dlss5),
+        ("lichii", s.lichii.dlss5),
+        ("dolphin", s.dolphin.dlss5),
+        ("cemu", s.cemu.dlss5),
+        ("gopher64", s.gopher64.dlss5),
+    ]
+}
+
 /// The emulators DLSS 5 was off for, and now is on.
 fn dlss5_switched_on(before: &EmulatorSettingsConfig, after: &EmulatorSettingsConfig) -> Vec<&'static str> {
-    let switches = |s: &EmulatorSettingsConfig| {
-        [
-            ("eden", s.eden.dlss5),
-            ("lichii", s.lichii.dlss5),
-            ("dolphin", s.dolphin.dlss5),
-            ("cemu", s.cemu.dlss5),
-            ("gopher64", s.gopher64.dlss5),
-        ]
-    };
-    let pairs = switches(before).into_iter().zip(switches(after));
+    let pairs = dlss5_switches(before).into_iter().zip(dlss5_switches(after));
     pairs.filter(|((_, was_on), (_, is_on))| !was_on && *is_on).map(|((engine, _), _)| engine).collect()
+}
+
+/// The emulator of `game`, when DLSS 5 was off for that game and is on with `after`, its own settings to come (I-5).
+fn dlss5_on_again_for(game: &GameEntry, after: Option<&Value>, settings: &EmulatorSettingsConfig) -> Option<&'static str> {
+    let engine = crate::guards::engine_op_key(game)?;
+    let (engine, everywhere) = dlss5_switches(settings).into_iter().find(|(id, _)| engine.ends_with(&format!(":{id}")))?;
+    let is_on = |own: Option<&Value>| own.and_then(|own| own.get("dlss5")).and_then(Value::as_bool).unwrap_or(everywhere);
+    (!is_on(game.emulator_overrides.as_ref()) && is_on(after)).then_some(engine)
 }
 
 /// Saves per-game emulator setting overrides on a library entry (pass `None` to reset to global).
@@ -130,13 +140,18 @@ pub fn set_game_emulator_overrides(
     overrides: Option<Value>,
 ) -> Result<Vec<GameEntry>, String> {
     let cleaned = emulation::sanitize_emulator_overrides(overrides);
+    let settings = lock_recover(&state.config).emulator_settings.clone();
     let mut lib = lock_recover(&state.library);
     let entry = lib
         .iter_mut()
         .find(|g| g.id == game_id)
         .ok_or("GAME_NOT_FOUND")?;
+    let again = dlss5_on_again_for(entry, cleaned.as_ref(), &settings);
     entry.emulator_overrides = cleaned;
     config::save_library(&lib)?;
+    if let Some(engine) = again {
+        crate::enhancements::dlss5::try_again(engine);
+    }
     Ok(lib.clone())
 }
 
@@ -165,7 +180,7 @@ pub async fn sync_switch_keys(state: State<'_, AppState>) -> Result<Vec<Emulator
             let custom = emulation::engine::resolve_custom_exe(custom_raw);
             if custom.is_some() || dir.is_dir() {
                 let user = emulation::switch_user_dir(console_name, custom.as_deref(), &dir);
-                emulation::switch_ini::sync_keys_and_firmware(&user, &cfg.dump_dirs, prefer);
+                emulation::switch_ini::sync_keys_and_firmware(&user, &cfg.dump_dirs, prefer, true);
             }
         }
         emulation::list_emulator_statuses()
@@ -327,7 +342,7 @@ pub async fn import_switch_keys(
 ) -> Result<Vec<EmulatorStatus>, String> {
     let src = PathBuf::from(source_path);
     if emulation::switch_ini::is_unc_path(&src) {
-        return Err("PATH_NOT_ALLOWED".into());
+        return Err("NETWORK_PATH".into());
     }
     let (_guards, _lock) = lock_switch_engines_idle(&state).await?;
     let cfg = lock_recover(&state.config).clone();
@@ -355,7 +370,7 @@ pub async fn import_switch_firmware(
 ) -> Result<Vec<EmulatorStatus>, String> {
     let src = PathBuf::from(source_path);
     if emulation::switch_ini::is_unc_path(&src) {
-        return Err("PATH_NOT_ALLOWED".into());
+        return Err("NETWORK_PATH".into());
     }
     let (_guards, _lock) = lock_switch_engines_idle(&state).await?;
     let cfg = lock_recover(&state.config).clone();
@@ -632,6 +647,12 @@ pub async fn set_switch_addon_enabled(
     .map_err(|e| e.to_string())?
 }
 
+/// Whether a cartridge's game, when it is in an archive, unpacks to what the archive says of it (N-12).
+fn packed_whole(path: &std::path::Path) -> bool {
+    use crate::dumps::archives::{is_archive, GameFile};
+    !is_archive(path) || GameFile::at(path).is_some_and(|game| game.all().is_some())
+}
+
 fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResult {
     use sha2::{Digest, Sha256};
     use std::io::Read;
@@ -766,7 +787,7 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
             {
                 (true, "ISO")
             } else if is_zip || is_7z {
-                (true, "Archive")
+                (crate::dumps::discs::read_any_disc(path).is_some(), "Archive")
             } else {
                 (false, "Disc")
             }
@@ -776,9 +797,9 @@ fn verify_dump_on_disk(platform: &str, path: &std::path::Path) -> DumpVerifyResu
                 h.get(..4),
                 Some([0x80, 0x37, 0x12, 0x40] | [0x37, 0x80, 0x40, 0x12] | [0x40, 0x12, 0x37, 0x80])
             );
-            (n64_magic || is_zip || is_7z, "N64")
+            (n64_magic || ((is_zip || is_7z) && emulation::rom::read_header(path).is_some() && packed_whole(path)), "N64")
         }
-        "SNES" => (emulation::snes::read_header(path).is_some(), "SNES"),
+        "SNES" => (emulation::snes::read_header(path).is_some() && packed_whole(path), "SNES"),
         "NES" => (emulation::nes::is_whole_dump(path), "NES"),
         _ => (size_bytes > 0, "ROM"),
     };

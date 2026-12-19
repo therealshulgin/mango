@@ -277,14 +277,14 @@ fn n64_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
 /// ares gets each game's own saves folder: its backups take it whole.
 /// The saves of a game whose id changed, in a folder named after its id beside the others' (ares's): moved
 /// to the folder of its new id, when there is none yet. Any other place is the engine's own, left alone.
-fn carry_saves(old: Option<&str>, new: Option<&str>, old_id: &str, new_id: &str) {
+/// False when another program holds them: the game keeps its id, and they are moved another time (N-10).
+fn carry_saves(old: Option<&str>, new: Option<&str>, old_id: &str, new_id: &str) -> bool {
     let (Some(old), Some(new)) = (old.map(Path::new), new.map(Path::new)) else {
-        return;
+        return true;
     };
     let named = |dir: &Path, id: &str| dir.file_name().is_some_and(|name| name == id);
-    if named(old, old_id) && named(new, new_id) && old.parent() == new.parent() && old.is_dir() && !new.exists() {
-        let _ = std::fs::rename(old, new);
-    }
+    let to_move = named(old, old_id) && named(new, new_id) && old.parent() == new.parent() && old.is_dir() && !new.exists();
+    !to_move || crate::guards::retrying(|| std::fs::rename(old, new)).is_ok()
 }
 
 fn ares_files(platform: &str, dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
@@ -719,6 +719,8 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
         .iter()
         .map(|f| crate::scanner::path_key(&f.path))
         .collect();
+    // Those whose saves could not follow them to their new id this time
+    let mut held: HashSet<String> = HashSet::new();
     for rom in &found {
         // Another file with the same header does not take the place of the one that was played
         let played = library
@@ -740,10 +742,12 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
             .or_else(|| {
                 // Migrate an earlier entry pointing to the exact same ROM file when its identity
                 // improves (e.g. a ticketless Switch NSP upgraded from a filename hash to its real
-                // Title ID from `.cnmt.xml`).
+                // Title ID from `.cnmt.xml`). Not the entry of a game found elsewhere now: this is
+                // another one put under its old name, which would take its saves (N-1).
                 library.iter().position(|g| {
                     is_emulated(g)
                         && g.platform == console.platform
+                        && !found_ids.contains(&g.id)
                         && g.rom
                             .as_ref()
                             .is_some_and(|r| crate::scanner::path_key(Path::new(&r.path)) == fresh_key)
@@ -761,7 +765,10 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
                 // Known by another id now, read better or patched in place: its saves and their backups go
                 // with it (RN-02)
                 if prev.id != fresh.id {
-                    carry_saves(prev.saves_dir.as_deref(), fresh.saves_dir.as_deref(), &prev.id, &fresh.id);
+                    if !carry_saves(prev.saves_dir.as_deref(), fresh.saves_dir.as_deref(), &prev.id, &fresh.id) {
+                        held.insert(prev.id.clone());
+                        continue;
+                    }
                     crate::backups::adopt(&prev.id, &fresh.id);
                 }
                 prev.id = fresh.id.clone();
@@ -787,7 +794,7 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
         }
     }
     library.retain_mut(|game| {
-        if !is_emulated(game) || game.platform != console.platform || found_ids.contains(&game.id) {
+        if !is_emulated(game) || game.platform != console.platform || found_ids.contains(&game.id) || held.contains(&game.id) {
             return true;
         }
         let Some(path) = game.rom.as_ref().map(|r| PathBuf::from(&r.path)) else {
@@ -939,16 +946,25 @@ mod tests {
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join("game.sav"), b"save").unwrap();
         let path = |dir: &Path| dir.to_string_lossy().into_owned();
-        carry_saves(Some(&path(&old)), Some(&path(&new)), "nes-old", "nes-new");
+        assert!(carry_saves(Some(&path(&old)), Some(&path(&new)), "nes-old", "nes-new"));
         assert!(!old.exists() && std::fs::read(new.join("game.sav")).unwrap() == b"save");
         // The new one's own saves are never replaced, and a folder not named after the id is not moved
         std::fs::create_dir_all(&old).unwrap();
-        carry_saves(Some(&path(&old)), Some(&path(&new)), "nes-old", "nes-new");
+        assert!(carry_saves(Some(&path(&old)), Some(&path(&new)), "nes-old", "nes-new"));
         assert!(old.exists());
         let shared = root.join("nand");
         std::fs::create_dir_all(&shared).unwrap();
-        carry_saves(Some(&path(&shared)), Some(&path(&root.join("nes-other"))), "nes-old", "nes-other");
+        assert!(carry_saves(Some(&path(&shared)), Some(&path(&root.join("nes-other"))), "nes-old", "nes-other"));
         assert!(shared.exists());
+        // N-10: held by another program, they are said not to have moved
+        #[cfg(windows)]
+        {
+            let held = std::fs::File::create(old.join("held.sav")).unwrap();
+            let there = root.join("nes-third");
+            assert!(!carry_saves(Some(&path(&old)), Some(&path(&there)), "nes-old", "nes-third") && old.is_dir());
+            drop(held);
+            assert!(carry_saves(Some(&path(&old)), Some(&path(&there)), "nes-old", "nes-third") && there.is_dir());
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
     use crate::system::test_kit::native;
@@ -1038,6 +1054,21 @@ mod tests {
         assert_eq!(rom.path, new.to_string_lossy());
         // Another file: its hash is computed again
         assert_eq!(rom.sha256, None);
+    }
+
+    /// N-1: another game put under the old name of one that moved does not take its place, nor its saves.
+    #[test]
+    fn a_game_found_elsewhere_is_not_replaced_by_the_one_under_its_old_name() {
+        let dir = std::env::temp_dir();
+        let (old, new) = (dir.join("Game.z64"), dir.join("Other folder").join("Game.z64"));
+        let mut library = vec![entry_for(&old, &header(1, "NGMP"), "")];
+        library[0].playtime_seconds = 3600;
+        let id = library[0].id.clone();
+        refresh(&mut library, vec![(old.clone(), header(2, "NOTH")), (new.clone(), header(1, "NGMP"))], "");
+        let times: Vec<(&str, u64, &str)> = library.iter().map(|g| (g.id.as_str(), g.playtime_seconds, g.rom.as_ref().unwrap().path.as_str())).collect();
+        assert_eq!(times.len(), 2);
+        assert!(times.contains(&(id.as_str(), 3600, new.to_string_lossy().as_ref())), "{times:?}");
+        assert!(times.iter().any(|(other, played, path)| *other != id && *played == 0 && *path == old.to_string_lossy()), "{times:?}");
     }
 
     #[test]

@@ -15,6 +15,7 @@ mod places;
 mod settings_sync;
 mod display;
 mod prepare;
+pub(crate) use self::restore::runs_from;
 pub use self::restore::{
     SwitchSessionRestore,
     replay_pending_switch_restore,
@@ -74,6 +75,12 @@ use tauri::{AppHandle, Manager};
 
 /// One engine operation at a time: installing it, or getting it ready for a game.
 pub(crate) static ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Clears the games taken out of their archives and not played for a week, when no game is being made ready.
+pub async fn forget_unpacked() {
+    let _engine = ENGINE_LOCK.lock().await;
+    let _ = tokio::task::spawn_blocking(unpacked::forget_old).await;
+}
 
 /// Sanitizes per-game emulator setting overrides: accepts only a flat JSON object of at most 64
 /// scalar entries (`bool`, `number`, or short `string` <= 128 chars) and ALWAYS strips `custom_exe`
@@ -344,6 +351,7 @@ pub async fn prepare_launch(
         eprintln!("[mango] DLSS 5 not prepared: {e}");
         Default::default()
     });
+    let restore_switch_addons = if dlss5.runs { restore_switch_addons } else { restore::give_back_frame_gen(restore_switch_addons) };
 
     Ok(PreparedEmulation {
         game: prepared_game,

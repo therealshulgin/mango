@@ -43,45 +43,57 @@ fn grace_of(state: &AppState, game_id: &str) -> Duration {
 }
 
 /// An emulator DLSS 5 ran in does not leave once its window is closed: NVIDIA's runtime holds it some fifteen seconds,
-/// then it crashes. Its saves and settings are written as its window goes: without one for this long, it is over.
+/// then it crashes. Its saves and settings are written as its window goes. Seen in the five emulators: its windows are
+/// destroyed, then it does nothing at all. In that state for this long, it is over.
 #[cfg(windows)]
-const WINDOWLESS: Duration = Duration::from_secs(3);
+const HELD: Duration = Duration::from_secs(3);
+/// The processor time a program that does nothing may still take meanwhile.
+#[cfg(windows)]
+const NOTHING: Duration = Duration::from_millis(60);
 
-/// Since when a program that had shown a window has none.
+/// Since when a program that had shown a window has none left and does nothing, and the processor time it had taken
+/// then. One whose window is only hidden is alive, and one at work may be writing a save (G-6).
 #[cfg(windows)]
 #[derive(Default)]
-struct Windowless {
+struct Held {
     shown: bool,
-    since: Option<Instant>,
+    since: Option<(Instant, Duration)>,
 }
 
 #[cfg(windows)]
-impl Windowless {
-    /// Looked at now and then: whether it has had no window for `WINDOWLESS`, after it had shown one.
-    fn is_over(&mut self, has_window: bool, now: Instant) -> bool {
-        if has_window {
-            *self = Self { shown: true, since: None };
+impl Held {
+    /// Looked at now and then: whether it has been so for `HELD`.
+    fn is_over(&mut self, there: crate::close::Presence, now: Instant) -> bool {
+        self.shown |= there.shown;
+        if !self.shown || there.window {
+            self.since = None;
             return false;
         }
-        self.shown && now.duration_since(*self.since.get_or_insert(now)) >= WINDOWLESS
+        match self.since {
+            Some((since, cpu)) if there.cpu.saturating_sub(cpu) <= NOTHING => now.duration_since(since) >= HELD,
+            _ => {
+                self.since = Some((now, there.cpu));
+                false
+            }
+        }
     }
 }
 
-/// Waits for the end of an emulator DLSS 5 runs in, however it is left: ended once its window has been gone for a
-/// while. `ending` is told before: what ends it is Mango, not a fault.
+/// Waits for the end of an emulator DLSS 5 runs in, however it is left: ended once nothing is left of it but what
+/// NVIDIA's runtime holds. `ending` is told before: what ends it is Mango, not a fault.
 #[cfg(windows)]
 pub(super) async fn until_over(
     child: &mut tokio::process::Child,
     pid: u32,
     ending: impl FnOnce(),
 ) -> std::io::Result<std::process::ExitStatus> {
-    let mut windowless = Windowless::default();
+    let mut held = Held::default();
     loop {
         tokio::select! {
             status = child.wait() => return status,
             () = tokio::time::sleep(Duration::from_millis(500)) => {}
         }
-        if windowless.is_over(crate::close::has_window(pid), Instant::now()) {
+        if held.is_over(crate::close::presence(pid), Instant::now()) {
             ending();
             let _ = force_to_close(pid).await;
             return child.wait().await;
@@ -171,17 +183,25 @@ mod tests {
     use super::*;
 
     /// The window of an emulator comes a while after it starts, goes and comes back as the game takes the screen, then
-    /// goes for good: only then is it over.
+    /// goes for good. It is over once nothing is left of it: neither a window, shown or put away, nor any work (G-6).
     #[test]
-    fn an_emulator_is_over_once_its_window_has_been_gone_for_a_while() {
+    fn an_emulator_is_over_once_it_has_no_window_left_and_does_nothing() {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
-        let mut windowless = Windowless::default();
-        assert!(!windowless.is_over(false, at(0)) && !windowless.is_over(false, at(60_000)), "not shown yet: it loads");
-        assert!(!windowless.is_over(true, at(61_000)));
-        assert!(!windowless.is_over(false, at(62_000)) && !windowless.is_over(false, at(64_500)));
-        assert!(!windowless.is_over(true, at(64_900)), "back, full screen");
-        assert!(!windowless.is_over(false, at(90_000)) && !windowless.is_over(false, at(92_900)));
-        assert!(windowless.is_over(false, at(93_000)));
+        let there = |shown: bool, window: bool, cpu: u64| crate::close::Presence { shown, window, cpu: Duration::from_millis(cpu) };
+        let mut held = Held::default();
+        assert!(!held.is_over(there(false, false, 10), at(0)) && !held.is_over(there(false, false, 10), at(60_000)), "not shown yet: it loads");
+        assert!(!held.is_over(there(true, true, 9_000), at(61_000)));
+        assert!(!held.is_over(there(false, false, 9_000), at(62_000)) && !held.is_over(there(false, false, 9_000), at(64_500)));
+        assert!(!held.is_over(there(true, true, 9_100), at(64_900)), "back, full screen");
+        // Put away by another program, or a game that goes on without a window: alive
+        for ms in (70_000..80_000).step_by(500) {
+            assert!(!held.is_over(there(false, true, 9_100), at(ms)), "hidden");
+        }
+        for (n, ms) in (80_000..90_000).step_by(500).enumerate() {
+            assert!(!held.is_over(there(false, false, 10_000 + 100 * n as u64), at(ms)), "at work");
+        }
+        assert!(!held.is_over(there(false, false, 20_000), at(90_000)) && !held.is_over(there(false, false, 20_010), at(92_900)));
+        assert!(held.is_over(there(false, false, 20_010), at(93_000)));
     }
 }

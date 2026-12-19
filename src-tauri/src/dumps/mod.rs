@@ -169,6 +169,13 @@ pub(crate) fn disc_images(dump_dirs: &[String]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The files of the dump folders, subfolders included, by one of these names: the closest to their top first.
+pub(crate) fn files_named(dump_dirs: &[String], names: &[&str]) -> Vec<PathBuf> {
+    let names: HashSet<String> = names.iter().map(|name| name.to_lowercase()).collect();
+    let files = walk(&distinct_roots(dump_dirs), &HashSet::new(), &names, false, &LIBRARY, discover::is_installed_game);
+    files.into_iter().filter(|f| !f.folder).map(|f| f.path).collect()
+}
+
 /// The Wii U games of the dump folders, subfolders included: `.wua` archives, and the program of
 /// each extracted game. Their titles are read by the library, installed games are not entered.
 pub(crate) fn wiiu_games(dump_dirs: &[String]) -> Vec<PathBuf> {

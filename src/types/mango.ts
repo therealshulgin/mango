@@ -556,6 +556,8 @@ export interface Dlss5Status {
   missing_components: string[];
   /** The graphics card DLSS 5 would run on, when it is an NVIDIA RTX. */
   gpu?: string | null;
+  /** Windows said which cards there are: without its answer, nothing is said of them. */
+  gpu_known?: boolean;
   /** An RTX 50: NVIDIA's own neural rendering DLL runs on those alone. */
   gpu_rtx50?: boolean;
   /** The nvngx_dlssnr.dll games get fits this card. */
@@ -583,7 +585,7 @@ export interface Dlss5AddonStatus {
 
 export interface Dlss5ImportResult {
   imported_files: string[];
-  /** What could not be opened: an archive under a password, a .rar without 7-Zip. */
+  /** What could not be opened or kept: an archive under a password, a .rar without 7-Zip, a full disk. */
   notes?: string[];
   status: Dlss5Status;
 }

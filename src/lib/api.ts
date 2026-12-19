@@ -292,9 +292,12 @@ export const api = {
       includeFsr,
     }),
 
+  /** Takes a modified DLL out of the vault and of the games, each with the one it had before. How many games got theirs. */
+  giveBackOriginalRuntime: (name: string) => invoke<number>("give_back_original_runtime", { name }),
+
   inspectDlss5: () => invoke<Dlss5Status>("inspect_dlss5"),
-  importDlss5Path: (path: string) =>
-    invoke<Dlss5ImportResult>("import_dlss5_path", { path }),
+  /** All of it together: what one brings may complete another. */
+  importDlss5: (paths: string[]) => invoke<Dlss5ImportResult>("import_dlss5", { paths }),
   clearDlss5Vault: () => invoke<Dlss5Status>("clear_dlss5_vault"),
   setDlss5Addon: (id: string, enabled: boolean) =>
     invoke<Dlss5Status>("set_dlss5_addon", { id, enabled }),
@@ -382,7 +385,8 @@ export const api = {
   closeAgain: () => invoke<void>("close_again"),
 
   /** What came while Mango had no page, there for a game alone: told once. */
-  takeWaiting: () => invoke<{ game: string | null; error: string | null }>("take_waiting"),
+  takeWaiting: () =>
+    invoke<{ game: string | null; error: string | null; note: string | null }>("take_waiting"),
   onWaiting: (cb: () => void): Promise<UnlistenFn> => listen("waiting", () => cb()),
 
   pickFolder: (title: string): Promise<string | null> =>

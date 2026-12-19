@@ -54,10 +54,11 @@ interface EmulatorsViewProps {
   selectedPlatform?: Platform;
   onSelectPlatform?: (platform: Platform) => void;
   dlss5Status?: Dlss5Status | null;
+  /** False when they could not be saved: the player was told why. */
   onSaveSettings: (
     next: EmulatorSettingsConfig,
     console?: Platform
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onOpenGraphicsTab?: () => void;
   onToast: (msg: string) => void;
 }
@@ -298,12 +299,14 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
     latestSettingsRef.current = nextAll;
     setSaving(true);
     try {
-      await onSaveSettingsRef.current(nextAll, selected);
-      onToast(
-        t(lang, "emu.resetDone", {
-          engine: EMULATION_ENGINES[selected] ?? selected,
-        })
-      );
+      const saved = await onSaveSettingsRef.current(nextAll, selected);
+      if (saved) {
+        onToast(
+          t(lang, "emu.resetDone", {
+            engine: EMULATION_ENGINES[selected] ?? selected,
+          })
+        );
+      }
     } finally {
       setSaving(false);
     }

@@ -2,8 +2,7 @@
 //! CRC-32, checked as the project will, and put beside its exe.
 
 use super::*;
-use crate::dumps::archives::GameFile;
-use std::io::Read;
+use crate::dumps::archives::{readable, GameFile};
 
 const ROM_EXTENSIONS: [&str; 3] = ["sfc", "smc", "nes"];
 
@@ -163,22 +162,11 @@ fn as_placed(kind: Kind, data: Vec<u8>) -> Option<Vec<u8>> {
     }
 }
 
-/// All of the ROM of `rom`, as its archive or its file says it holds.
-fn whole(rom: &GameFile) -> Option<Vec<u8>> {
-    rom.start(rom.size).filter(|data| data.len() as u64 == rom.size)
-}
-
 /// The ROM a dump file holds, as it goes beside the exe: a `.sfc` or a `.smc`, a `.nes`, or the one such
 /// file of an archive.
 fn rom_in(path: &Path, kind: Kind) -> Option<Vec<u8>> {
     let rom = GameFile::at(path).filter(|rom| rom.size <= max_rom(kind) && is_of(kind, &rom.ext))?;
-    as_placed(kind, whole(&rom)?)
-}
-
-/// A file that opens and reads: one that does not may be a ROM all the same, on a disk asleep or held by
-/// another program.
-fn readable(path: &Path) -> bool {
-    std::fs::File::open(path).and_then(|mut file| file.read(&mut [0u8; 1])).is_ok()
+    as_placed(kind, rom.all()?)
 }
 
 /// What a dump file holds: the CRC-32 of its ROM, as No-Intro gives it, and the ROM as it goes beside the
@@ -194,7 +182,7 @@ fn read_dump(path: &Path, kind: Kind) -> Result<(Option<u32>, Option<Vec<u8>>), 
     if let Some(told) = rom.crc32.filter(|_| kind == Kind::Snes && rom.size % 1024 != 512) {
         return Ok((Some(told), None));
     }
-    let data = whole(&rom).ok_or(())?;
+    let data = rom.all().ok_or(())?;
     let crc = identity(kind, &data).map(crc32);
     Ok((crc, as_placed(kind, data)))
 }
@@ -344,9 +332,27 @@ pub fn rom_in_place(dir: &Path, wanted: &RomWanted) -> bool {
     fits && std::fs::read(&path).is_ok_and(|data| is_wanted(&data, wanted))
 }
 
-/// Puts `rom` beside the exe under the name the project looks for. False when it could not.
+/// Puts `rom` beside the exe under the name the project looks for. What is there under that name, another version or
+/// a patched one, is the player's: kept beside, as `<name>.old` (N-13). False when it could not.
 pub fn put_rom(dir: &Path, wanted: &RomWanted, rom: &[u8]) -> bool {
-    is_plain_rom_name(&wanted.file) && crate::config::write_atomic(&dir.join(&wanted.file), rom).is_ok()
+    if !is_plain_rom_name(&wanted.file) {
+        return false;
+    }
+    let path = dir.join(&wanted.file);
+    let aside = path.exists().then(|| {
+        let free = |n: u32| dir.join(if n == 1 { format!("{}.old", wanted.file) } else { format!("{}.old{n}", wanted.file) });
+        (1..100).map(free).find(|aside| !aside.exists())
+    });
+    if let Some(aside) = &aside {
+        if !aside.as_ref().is_some_and(|aside| std::fs::rename(&path, aside).is_ok()) {
+            return false;
+        }
+    }
+    let put = crate::config::write_atomic(&path, rom).is_ok();
+    if let (false, Some(Some(aside))) = (put, &aside) {
+        let _ = std::fs::rename(aside, &path);
+    }
+    put
 }
 
 /// Puts `rom` on the first line of `rom.cfg`, beside the exe: a file name, never a path that would not
@@ -504,6 +510,12 @@ mod tests {
         assert!(put_rom(&game, &want, &rom));
         assert!(rom_in_place(&game, &want));
         assert!(!game.join("game.sfc.part").exists());
+        // N-13: the player's own file under that name stays, beside
+        for (n, theirs) in [("game.sfc.old", b"patched one"), ("game.sfc.old2", b"another one")] {
+            std::fs::write(game.join("game.sfc"), theirs).unwrap();
+            assert!(put_rom(&game, &want, &rom) && rom_in_place(&game, &want));
+            assert_eq!(std::fs::read(game.join(n)).unwrap(), theirs);
+        }
 
         // A dump with a copier header, outside any zip, is found too
         let loose = dir.path().join("loose");

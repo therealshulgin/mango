@@ -18,6 +18,7 @@ pub(super) async fn prepare_ares(
     let pads = sdl::pads(&dir).await.unwrap_or_default();
     let saves = ares::saves_dir(&dir, &game.id);
     std::fs::create_dir_all(&saves).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", saves.display(), e))?;
+    ares::name_saves_after(&saves.join(ares::system_of(&game.platform)), Path::new(rom));
     let settings = ares::settings_path(&dir);
     let text = ares::settings_with_options(&pads, &saves, cfg, display);
     write_atomic(&settings, text.as_bytes())?;
@@ -210,7 +211,7 @@ pub(super) async fn prepare_switch(
     }
     std::fs::create_dir_all(&user)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
-    switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
+    switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden", false);
     // Without the console's keys, the emulator only says so in a window of its own
     if !switch_ini::has_keys(&user) {
         return Err(format!("EMU_SWITCH_KEYS|{}", pin.name));
@@ -315,7 +316,7 @@ pub(super) async fn prepare_switch2(
     }
     std::fs::create_dir_all(&user)
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", user.display(), e))?;
-    switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
+    switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii", false);
     // Without the console's keys, the emulator only says so in a window of its own
     if !switch_ini::has_keys(&user) {
         return Err(format!("EMU_SWITCH_KEYS|{}", pin.name));

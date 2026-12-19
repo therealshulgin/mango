@@ -38,9 +38,11 @@ pub fn collect_system_diagnostics() -> SystemDiagnostics {
     }
 }
 
-/// The names of the PC's graphics cards ("NVIDIA GeForce RTX 4090"), asked of the system once a session.
-pub fn gpu_names() -> Vec<String> {
-    here::gpus().into_iter().map(|gpu| gpu.name).collect()
+/// The names of the PC's graphics cards ("NVIDIA GeForce RTX 4090"), asked of the system once a session. `None` when it
+/// did not answer, which says nothing of the cards (D-14).
+pub fn gpu_names() -> Option<Vec<String>> {
+    let names: Vec<String> = here::gpus().into_iter().map(|gpu| gpu.name).collect();
+    (!names.is_empty()).then_some(names)
 }
 
 /// The names of the PC's graphics cards when the system already gave them this session: never asked here.

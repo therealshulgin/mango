@@ -1,5 +1,5 @@
 import React from "react";
-import { Download, HardDriveDownload, Loader2, Package, Upload } from "lucide-react";
+import { Download, HardDriveDownload, Loader2, Package, Undo2, Upload } from "lucide-react";
 import { t, type Lang } from "../../lib/i18n";
 
 import type { RuntimeOverview } from "../../types/mango";
@@ -12,6 +12,8 @@ interface RuntimeVaultCardProps {
   onHarvest: () => void;
   onImport: () => void;
   onDeployAll: () => void;
+  /** Takes a modified DLL out of the vault and of the games, each with the one it had before */
+  onGiveBack: (name: string) => void;
 }
 
 /** The shared DLSS / FSR 4 runtime vault: what it holds, collecting and deploying. */
@@ -23,6 +25,7 @@ export const RuntimeVaultCard: React.FC<RuntimeVaultCardProps> = ({
   onHarvest: handleHarvestRuntimes,
   onImport: handleImportDll,
   onDeployAll: handleDeployAllRuntimes,
+  onGiveBack,
 }) => (
   <section
     className="rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4"
@@ -92,6 +95,22 @@ export const RuntimeVaultCard: React.FC<RuntimeVaultCardProps> = ({
           </span>
         ))}
       </div>
+      {[runtimes.vault.dlss, runtimes.vault.dlss_fg, runtimes.vault.fsr4_loader, runtimes.vault.fsr4_upscaler, runtimes.vault.fsr4_fg]
+        .filter((info) => info.present && info.modified)
+        .map((info) => (
+          <button
+            key={info.name}
+            type="button"
+            data-give-back={info.name}
+            onClick={() => onGiveBack(info.name)}
+            disabled={rtBusy}
+            className="flex items-center gap-1.5 text-[11px] font-bold cursor-pointer hover:underline disabled:opacity-40"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>{t(lang, "gfx.rtGiveBack", { name: info.name })}</span>
+          </button>
+        ))}
     </div>
 
     <div className="flex flex-wrap items-center gap-2">

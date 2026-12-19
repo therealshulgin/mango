@@ -919,6 +919,9 @@ pub struct Dlss5Status {
     /// The graphics card DLSS 5 would run on, when it is an NVIDIA RTX
     #[serde(default)]
     pub gpu: Option<String>,
+    /// Windows said which cards there are: without its answer, nothing is said of them
+    #[serde(default)]
+    pub gpu_known: bool,
     /// An RTX 50: NVIDIA's own neural rendering DLL runs on those alone
     #[serde(default)]
     pub gpu_rtx50: bool,

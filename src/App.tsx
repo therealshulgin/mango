@@ -1315,7 +1315,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-5 py-2.5 rounded-full text-xs font-bold shadow-2xl animate-fade-up max-w-[90vw] truncate pointer-events-none"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-5 py-2.5 rounded-3xl text-xs font-bold shadow-2xl animate-fade-up w-max max-w-[min(90vw,44rem)] line-clamp-3 text-center pointer-events-none"
           style={{
             background: "var(--text-primary)",
             color: "var(--bg-canvas)",

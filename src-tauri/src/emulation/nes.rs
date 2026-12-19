@@ -103,7 +103,7 @@ fn read(path: &Path) -> Option<(NesHeader, bool)> {
     if !ROM_EXTENSIONS.contains(&rom.ext.as_str()) || !(MIN_ROM_SIZE..=MAX_ROM_SIZE).contains(&rom.size) {
         return None;
     }
-    dump_from(&rom.start(rom.size)?, rom.size)
+    dump_from(&rom.all()?, rom.size)
 }
 
 /// The header of an NES ROM file, alone or in an archive, and what it heads.

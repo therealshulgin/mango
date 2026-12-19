@@ -326,6 +326,7 @@ pub async fn launch_game_process(
     // ALREADY_RUNNING, or spawn error) replays cleanups instead of leaving mutated files behind.
     let restore_addons = how.restore_switch_addons.clone();
     let restore_dlss5 = how.restore_dlss5.clone();
+    let mut note = how.note.clone();
     let unpacked_place = how.unpacked.clone();
     let exe_path = Path::new(&game.exe_path);
     if !exe_path.is_file() {
@@ -383,6 +384,10 @@ pub async fn launch_game_process(
             return Err(e);
         }
     };
+    // Windows does not hand the layers to a program run as administrator: DLSS 5 does not run there (G-8)
+    if elevated && restore_dlss5.is_some() {
+        note = Some("DLSS5_ADMINISTRATOR".into());
+    }
     // Its window may open behind Mango if the player touched the mouse meanwhile
     #[cfg(windows)]
     if pid != 0 {
@@ -426,7 +431,7 @@ pub async fn launch_game_process(
             playtime_seconds: current_playtime,
             last_played: Some(now_iso),
             error: None,
-            note: how.note.clone(),
+            note: note.clone(),
         },
     );
 
@@ -557,16 +562,16 @@ pub async fn launch_game_process(
             .await;
         }
 
-        // Restore temporary per-session Switch settings and clean up staged DLSS 5 files
-        // under ENGINE_LOCK while clearing crash-recovery journals.
-        if let Some(snap) = restore_addons {
-            crate::emulation::restore_switch_session(snap).await;
-        }
+        // The files DLSS 5 had laid out, then the game is over for the player: its settings are put back behind,
+        // under ENGINE_LOCK, which another emulator being installed may hold for minutes (G-12). Its emulator
+        // stays taken until then
         if let Some(snap) = restore_dlss5 {
             crate::enhancements::restore_dlss5_session(snap).await;
         }
-        drop(_sync_engine_guard);
-
+        // Said as it started, behind the game: said again now that Mango is seen (G-10)
+        if let Some(note) = note.as_deref().filter(|_| crate::backstage::is_unseen()) {
+            crate::backstage::leave_note(note);
+        }
         let _ = app_clone.emit(
             "game-status",
             GameStatusEvent {
@@ -575,9 +580,13 @@ pub async fn launch_game_process(
                 playtime_seconds: total_playtime,
                 last_played,
                 error: error.clone(),
-                note: None,
+                note: note.filter(|_| error.is_none()),
             },
         );
+        if let Some(snap) = restore_addons {
+            crate::emulation::restore_switch_session(snap).await;
+        }
+        drop(_sync_engine_guard);
 
         // Then the saves to the shared folder, when the player asked for it: shown ended first, the game
         // no longer looks on for the 20 s a NAS turned off takes to answer. It stays busy until they are

@@ -245,14 +245,15 @@ fn match_game_for_shot<'a>(
     };
     let shot_norm = normalize(file_name);
     if shot_norm.len() >= 5 {
-        for g in library {
-            if !root_holds(root, g) {
-                continue;
-            }
-            let game_norm = normalize(&g.name);
-            if game_norm.len() >= 5 && shot_norm.starts_with(&game_norm) {
-                return (Some(g.id.clone()), Some(g.name.clone()), Some(g.platform.clone()));
-            }
+        // "Mega Man 2 (USA)" starts as "Mega Man" does: the longest name is the game's (N-14)
+        let named = library
+            .iter()
+            .filter(|g| root_holds(root, g))
+            .map(|g| (normalize(&g.name), g))
+            .filter(|(name, _)| name.len() >= 5 && shot_norm.starts_with(name.as_str()))
+            .max_by_key(|(name, _)| name.len());
+        if let Some((_, g)) = named {
+            return (Some(g.id.clone()), Some(g.name.clone()), Some(g.platform.clone()));
         }
     }
 
@@ -405,6 +406,12 @@ mod tests {
         let nes = emulated_game("nes-metroid", "Metroid", "NES", "");
         let found = match_game_for_shot(&ares, Path::new(shot), shot, &[switch, nes]);
         assert_eq!(found.0.as_deref(), Some("nes-metroid"));
+        // N-14: of the games of a series, the one whose whole name it starts with
+        let shot = "Mega Man 2 (USA) 2026-12-19.png";
+        let (one, two) = (emulated_game("nes-mm", "Mega Man", "NES", ""), emulated_game("nes-mm2", "Mega Man 2", "NES", ""));
+        for library in [[one.clone(), two.clone()], [two, one]] {
+            assert_eq!(match_game_for_shot(&ares, Path::new(shot), shot, &library).0.as_deref(), Some("nes-mm2"));
+        }
     }
 
     #[test]

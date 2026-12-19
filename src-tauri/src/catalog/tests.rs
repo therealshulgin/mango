@@ -637,6 +637,13 @@ fn a_project_this_build_knows_is_not_withdrawn_by_an_entry_it_cannot_read() {
     let mut unknown = list[at].clone();
     unknown["id"] = "unknown-to-this-build".into();
     list.push(unknown);
+    // N-7: two others got a setup and a console this build does not know
+    let [setup, console] = ["setup", "platform"].map(|field| {
+        let at = list.iter().position(|i| i["id"] != "wondershot" && i[field].is_string() && i["later"].is_null()).unwrap();
+        list[at][field] = "a-later-one".into();
+        list[at]["later"] = true.into();
+        at
+    });
 
     let published = catalog_in(served.to_string().as_bytes(), builtin().0.len() / 2).unwrap();
     // Read just now, then from the copy kept of it, at the next launch
@@ -647,6 +654,10 @@ fn a_project_this_build_knows_is_not_withdrawn_by_an_entry_it_cannot_read() {
         let items = assemble(Reading { catalog, error: None }, None).items;
         assert_eq!(items.len(), builtin().0.len(), "the other unreadable entry is left out");
         assert_eq!((&*items[at].id, &items[at].adapter), ("wondershot", &builtin().0[at].adapter));
+        for at in [setup, console] {
+            let (item, known) = (&items[at], &builtin().0[at]);
+            assert_eq!((&item.id, &item.setup, &item.platform), (&known.id, &known.setup, &known.platform));
+        }
     }
     let _ = fs::remove_dir_all(&dir);
 }

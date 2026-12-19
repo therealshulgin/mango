@@ -390,6 +390,29 @@ pub fn settle_consoles(cfg: &mut MangoConfig, library: &[GameEntry]) -> bool {
     true
 }
 
+/// The NES came with Mango 0.8.2, off until it is turned on. Its recomps passed for another console's before, and
+/// showed as such: those of the library stay in sight, once, the player's choice from then on (N-4). True when the
+/// settings changed, to be saved.
+pub fn settle_nes_recomps(cfg: &mut MangoConfig, library: &[GameEntry]) -> bool {
+    const SETTLED: &str = "nes-recomps";
+    if cfg.settled.iter().any(|done| done == SETTLED) {
+        return false;
+    }
+    cfg.settled.push(SETTLED.into());
+    let Some(shown) = cfg.recomp_consoles.as_mut().filter(|shown| !shown.iter().any(|c| c == "NES")) else {
+        return true;
+    };
+    let is_nes = |game: &GameEntry| {
+        let folder = Path::new(&game.install_dir).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        crate::scanner::infer_accent_and_platform_from_names(game.repo.as_deref(), &[&game.name, &folder]).1 == "NES"
+    };
+    let in_sight = |game: &&GameEntry| !crate::emulation::library::is_emulated(game) && shown.contains(&game.platform);
+    if library.iter().filter(in_sight).any(is_nes) {
+        shown.push("NES".into());
+    }
+    true
+}
+
 /// Loads the library, skipping (but preserving on disk) individual entries that no longer parse.
 pub fn load_library() -> Vec<GameEntry> {
     let path = library_path();
@@ -456,6 +479,34 @@ mod tests {
         assert!(settle_consoles(&mut cfg, &[]));
         assert_eq!(cfg.recomp_consoles, switches_and(&[]));
         assert!(cfg.emulated_consoles.is_empty());
+    }
+
+    /// N-4: an NES recomp Mango 0.8.1 showed as another console's stays in sight; once only, and nothing more.
+    #[test]
+    fn the_nes_recomps_of_an_older_library_stay_in_sight() {
+        use crate::emulation::{library::entry_for, rom::RomHeader};
+        use crate::models::AdapterKind;
+        let header = RomHeader { internal_name: "GAME".into(), crc1: 1, crc2: 2, game_code: "NGMP".into() };
+        let recomp = |name: &str| GameEntry {
+            adapter: AdapterKind::RecompManifest,
+            rom: None,
+            name: name.into(),
+            platform: "Switch 2".into(),
+            install_dir: format!(r"D:\Games\{name}"),
+            ..entry_for(Path::new(r"D:\ROMS\Game.z64"), &header, "")
+        };
+        let settings = |consoles: &str| -> MangoConfig { serde_json::from_str(&format!(r#"{{ "recomp_consoles": {consoles} }}"#)).unwrap() };
+        let with = |consoles: &str, library: &[GameEntry]| {
+            let mut cfg = settings(consoles);
+            assert!(settle_nes_recomps(&mut cfg, library) && !settle_nes_recomps(&mut cfg, library));
+            assert!(cfg.emulated_consoles.is_empty());
+            cfg.recomp_consoles.unwrap().contains(&"NES".to_string())
+        };
+        let (metroid, odyssey) = (recomp("MetroidNESRecomp"), recomp("Super Mario Odyssey"));
+        assert!(with(r#"["Switch", "Switch 2"]"#, &[odyssey.clone(), metroid.clone()]));
+        assert!(!with(r#"["Switch", "Switch 2"]"#, &[odyssey]));
+        assert!(!with(r#"["Switch", "Switch 2"]"#, &[]), "a first launch");
+        assert!(!with(r#"["N64"]"#, &[metroid]), "hidden already");
     }
 
     /// B-4: the precompilation Mango 0.8.1 saved off, before anyone chose, is turned

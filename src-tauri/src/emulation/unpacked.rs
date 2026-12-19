@@ -21,6 +21,8 @@ const EVERY: Duration = Duration::from_millis(200);
 const STARTING: Duration = Duration::from_secs(5 * 60);
 /// Touched each time its game is made ready.
 const READIED: &str = "readied";
+/// How long the last game taken out stays once nothing is played from there: a disc's is gigabytes (N-15).
+const KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 fn folder() -> PathBuf {
     crate::config::app_data_dir().join("unpacked")
@@ -49,7 +51,7 @@ fn biggest(platform: &str) -> u64 {
 /// `place` marked as being made ready: before anything comes out of its archives, and again before each game,
 /// so that another start, on another engine, leaves it alone however long it takes (RT-15).
 fn mark_readied(place: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(place).and_then(|()| fs::write(place.join(READIED), b""))
+    fs::create_dir_all(place).and_then(|()| fs::write(place.join(READIED), b"."))
 }
 
 /// `place` taken for a start: marked first, then the other folders cleared (unless another game is being
@@ -79,6 +81,22 @@ fn place_under(folder: &Path, rom: &Path) -> Option<PathBuf> {
 /// The game played from `place` is over: the next start may clear it at once, however recently it was made ready.
 pub fn ended(place: &Path) {
     let _ = fs::remove_file(place.join(READIED));
+}
+
+/// Clears what was taken out and has not served for a week, as Mango starts.
+pub(super) fn forget_old() {
+    forget_older_than(&folder(), KEPT_FOR);
+}
+
+fn forget_older_than(folder: &Path, age: Duration) {
+    let touched = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    for place in fs::read_dir(folder).into_iter().flatten().flatten().map(|place| place.path()) {
+        // Its mark is set as its game is made ready; taken off as it ends, the folder's own date tells when
+        let last = touched(&place.join(READIED)).max(touched(&place));
+        if last.is_some_and(|when| when.elapsed().is_ok_and(|since| since > age)) {
+            let _ = fs::remove_dir_all(&place);
+        }
+    }
 }
 
 /// Whether the folder `place` was made ready for a game a moment ago.
@@ -317,7 +335,7 @@ mod tests {
         fs::create_dir_all(old.join("0")).unwrap();
         fs::write(old.join("0").join("Old.z64"), b"old").unwrap();
         let long_ago = std::time::SystemTime::now() - STARTING - Duration::from_secs(60);
-        fs::write(old.join(READIED), b"").unwrap();
+        fs::write(old.join(READIED), b".").unwrap();
         fs::File::options().write(true).open(old.join(READIED)).unwrap().set_modified(long_ago).unwrap();
         // Mario starts on another engine meanwhile
         claim(&folder, &mario, false);
@@ -328,6 +346,27 @@ mod tests {
         fs::create_dir_all(old.join("0")).unwrap();
         claim(&folder, &mario, true);
         assert!(old.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// N-15: the last game taken out goes once it has not been played for a while.
+    #[test]
+    fn a_game_taken_out_long_ago_goes() {
+        let dir = temp_dir();
+        let folder = dir.join("unpacked");
+        let (over, playing) = (folder.join("over"), folder.join("playing"));
+        for place in [&over, &playing] {
+            mark_readied(place).unwrap();
+            fs::create_dir_all(place.join("0")).unwrap();
+            fs::write(place.join("0").join("Disc.iso"), b"disc").unwrap();
+        }
+        ended(&over);
+        forget_older_than(&folder, Duration::from_secs(3600));
+        assert!(over.exists() && playing.exists(), "used a moment ago");
+        std::thread::sleep(Duration::from_millis(60));
+        mark_readied(&playing).unwrap();
+        forget_older_than(&folder, Duration::from_millis(50));
+        assert!(!over.exists() && playing.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

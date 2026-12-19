@@ -63,10 +63,11 @@ interface SettingsModalProps {
   ) => void;
   onChangeGlobalGraphics: (next: GlobalGraphicsConfig) => void;
   onApplyGlobalGraphicsAll: (cfg: GlobalGraphicsConfig) => Promise<void>;
+  /** False when they could not be saved: the player was told why. */
   onSaveEmulatorSettings: (
     next: EmulatorSettingsConfig,
     console?: Platform
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onToggleGameGlobalGraphics: (gameId: string, enabled: boolean) => Promise<void>;
   onRestoreRemoved: () => void;
   onProfileImported?: (result: ProfileImportResult) => void;
@@ -125,6 +126,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
   const [dlss5Status, setDlss5Status] = useState<Dlss5Status | null>(null);
   const [dlss5BusyAction, setDlss5BusyAction] = useState<Dlss5BusyAction>(null);
+  const [dlss5Notes, setDlss5Notes] = useState<string[]>([]);
   const dlss5SeqRef = useRef(0);
   const dlss5BusyRef = useRef(false);
   const mountedRef = useRef(true);
@@ -180,30 +182,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       try {
         await work();
       } catch (e) {
-        if (mountedRef.current) onToast(formatBackendError(lang, e));
+        if (mountedRef.current) {
+          onToast(formatBackendError(lang, e));
+          // Half of it may be done: the card says what there is
+          refreshDlss5();
+        }
       } finally {
         dlss5BusyRef.current = false;
         if (mountedRef.current) setDlss5BusyAction(null);
       }
     },
-    [lang, onToast]
+    [lang, onToast, refreshDlss5]
   );
 
-  /** Imports each path into the DLSS 5 vault, then says how many files came and what could not be opened. */
+  /** Imports all of it into the DLSS 5 vault, says how many files came, and leaves under the card what did not. */
   const importDlss5 = useCallback(
     async (paths: string[]) => {
-      let count = 0;
-      const notes: string[] = [];
-      for (const path of paths) {
-        const res = await api.importDlss5Path(path);
-        if (!mountedRef.current) return;
-        dlss5SeqRef.current += 1;
-        setDlss5Status(res.status);
-        count += res.imported_files.length;
-        notes.push(...(res.notes ?? []).map((note) => formatBackendError(lang, note)));
-      }
+      setDlss5Notes([]);
+      const res = await api.importDlss5(paths);
+      if (!mountedRef.current) return;
+      dlss5SeqRef.current += 1;
+      setDlss5Status(res.status);
+      setDlss5Notes((res.notes ?? []).map((note) => formatBackendError(lang, note)));
       sounds.confirm();
-      onToast([t(lang, "dlss5.importedToast", { count }), ...notes].join(" "));
+      onToast(t(lang, "dlss5.importedToast", { count: res.imported_files.length }));
     },
     [lang, onToast]
   );
@@ -252,6 +254,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (!mountedRef.current) return;
       dlss5SeqRef.current += 1;
       setDlss5Status(next);
+      setDlss5Notes([]);
       sounds.back();
       onToast(t(lang, "dlss5.cleared"));
     });
@@ -434,6 +437,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }
               dlss5Status={dlss5Status}
               dlss5BusyAction={dlss5BusyAction}
+              dlss5Notes={dlss5Notes}
               onRefreshDlss5={refreshDlss5}
               onImportDlss5File={handleImportDlss5File}
               onImportDlss5Folder={handleImportDlss5Folder}

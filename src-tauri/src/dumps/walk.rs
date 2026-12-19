@@ -176,7 +176,7 @@ pub(super) fn emulator_key_folders() -> Vec<(String, PathBuf)> {
         .map(|(_, name, user)| (name.to_string(), crate::emulation::switch_ini::keys_dir(&user)))
         .filter(|(_, p)| p.is_dir())
         .collect();
-    if let Some(appdata) = dirs::config_dir() {
+    for appdata in crate::emulation::switch_ini::emulators_data() {
         folders.extend(emulator_key_folders_in(&appdata));
     }
     folders

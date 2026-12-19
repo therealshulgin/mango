@@ -5,8 +5,9 @@ use std::collections::HashSet;
 
 /// The files the Switch emulators read in `<user>/keys`.
 const KEY_FILES: [&str; 4] = ["prod.keys", "title.keys", "console.keys", "key_retail.bin"];
-/// A keys file is a few kilobytes: past this, it is something else.
-const MAX_KEYS_BYTES: u64 = 1024 * 1024;
+/// A `prod.keys` is a few kilobytes; the `title.keys` of every game there is, a few megabytes. Past this, it is
+/// something else.
+pub(super) const MAX_KEYS_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Whether `<user_dir>/keys/prod.keys` holds the console's keys: with an empty or garbled file,
 /// the emulator would only say so in a window of its own.
@@ -15,10 +16,15 @@ pub fn has_keys(user_dir: &Path) -> bool {
 }
 
 /// The names of the keys a `name = value` file holds, or `None` when it holds none: missing,
-/// empty, not text, or past 1 MiB.
+/// empty, garbled, or too big to be one.
 pub(crate) fn key_names(path: &Path) -> Option<HashSet<String>> {
-    let bytes = read_bounded_key_file(path, MAX_KEYS_BYTES).ok()?;
-    let text = std::str::from_utf8(&bytes).ok()?;
+    names_in(&read_bounded_key_file(path, MAX_KEYS_BYTES).ok()?)
+}
+
+/// The names of the keys these lines hold. A comment in any encoding does not spoil them (N-5); one in UTF-16,
+/// which no emulator reads, holds none.
+fn names_in(bytes: &[u8]) -> Option<HashSet<String>> {
+    let text = String::from_utf8_lossy(bytes);
     let names: HashSet<String> = text
         .lines()
         .filter_map(|line| {
@@ -28,7 +34,8 @@ pub(crate) fn key_names(path: &Path) -> Option<HashSet<String>> {
             }
             let (name, value) = line.split_once('=')?;
             let (name, value) = (name.trim(), value.trim());
-            (!name.is_empty() && !value.is_empty()).then(|| name.to_ascii_lowercase())
+            let named = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            (named && !value.is_empty()).then(|| name.to_ascii_lowercase())
         })
         .collect();
     (!names.is_empty()).then_some(names)
@@ -36,9 +43,17 @@ pub(crate) fn key_names(path: &Path) -> Option<HashSet<String>> {
 
 /// Whether keys by these names should take the place of the file at `target`: it holds none, or
 /// they are all of its keys and more (dumped again after a system update). Never fewer keys, nor
-/// other ones: those the player imported stay.
+/// other ones: those the player imported stay. One that does not read, or is bigger than any, is left alone (N-5).
 fn holds_more(target: &Path, found: &HashSet<String>) -> bool {
-    key_names(target).is_none_or(|have| have.len() < found.len() && have.is_subset(found))
+    match fs::metadata(target) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+        Ok(meta) if meta.len() == 0 => return true,
+        _ => {}
+    }
+    let Ok(bytes) = read_bounded_key_file(target, MAX_KEYS_BYTES) else {
+        return false;
+    };
+    names_in(&bytes).is_none_or(|have| have.len() < found.len() && have.is_subset(found))
 }
 
 /// Whether the keys file at `source` should take the place of the one at `target`.
@@ -81,33 +96,36 @@ pub fn has_firmware(user_dir: &Path) -> bool {
     firmware_count(user_dir) > 0
 }
 
+/// Where the player's own Switch emulators keep their data: `%APPDATA%`, and under Linux Ryujinx's `~/.config`
+/// and the others' `~/.local/share` (N-11).
+pub(crate) fn emulators_data() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = dirs::config_dir().into_iter().chain(dirs::data_dir()).collect();
+    roots.dedup();
+    roots
+}
 
-/// Hands `<user_dir>/keys` the console's keys found in the player's folders, or else in a Switch
-/// emulator they already use: of each file, the copy holding the most keys (the player's folders
-/// first among equals), written over Mango's only when it holds all of its keys and more.
-pub fn sync_keys(user_dir: &Path, dump_dirs: &[String], prefer_appdata_dir: &str) {
-    sync_keys_from(user_dir, dump_dirs, prefer_appdata_dir, dirs::config_dir().as_deref());
+/// Hands `<user_dir>/keys` the console's keys found in the player's folders, or in a Switch emulator
+/// they already use: of each file, the copy holding the most keys (the player's folders first among
+/// equals), written over Mango's only when it holds all of its keys and more. Their folders are searched
+/// down to their subfolders when `deep` says so (N-6); as a game starts, only for what is nowhere else.
+pub fn sync_keys(user_dir: &Path, dump_dirs: &[String], prefer_appdata_dir: &str, deep: bool) {
+    sync_keys_from(user_dir, dump_dirs, prefer_appdata_dir, &emulators_data(), deep);
 }
 
 pub(super) fn sync_keys_from(
     user_dir: &Path,
     dump_dirs: &[String],
     prefer_appdata_dir: &str,
-    appdata: Option<&Path>,
+    emulators: &[PathBuf],
+    deep: bool,
 ) {
     let dest_keys = keys_dir(user_dir);
     let _ = fs::create_dir_all(&dest_keys);
 
     // The folders the player gave Mango come before the emulators they use
-    let mut places: Vec<PathBuf> = Vec::new();
-    for dir in dump_dirs {
-        let p = PathBuf::from(dir);
-        if p.is_dir() {
-            places.push(p.join("keys"));
-            places.push(p);
-        }
-    }
-    if let Some(appdata) = appdata {
+    let given: Vec<PathBuf> = dump_dirs.iter().map(PathBuf::from).filter(|p| p.is_dir()).flat_map(|p| [p.join("keys"), p]).collect();
+    let mut theirs: Vec<PathBuf> = Vec::new();
+    for appdata in emulators {
         for (folder, sub) in [
             (prefer_appdata_dir, "keys"),
             ("lichii", "keys"),
@@ -119,22 +137,25 @@ pub(super) fn sync_keys_from(
             ("yuzu", "keys"),
         ] {
             let p = appdata.join(folder).join(sub);
-            if !places.contains(&p) {
-                places.push(p);
+            if !theirs.contains(&p) {
+                theirs.push(p);
             }
         }
     }
 
     // Deeper in the player's folders, looked for once for all the files
-    let mut deeper: Option<HashMap<String, PathBuf>> = None;
+    let mut deeper: Option<Vec<PathBuf>> = None;
     for name in KEY_FILES {
         let target = dest_keys.join(name);
-        let mut found: Vec<PathBuf> =
-            places.iter().map(|p| p.join(name)).filter(|p| p.is_file()).collect();
-        if found.is_empty() {
-            let nested = deeper.get_or_insert_with(|| find_keys_in_dump_dirs(dump_dirs, &KEY_FILES));
-            found.extend(nested.get(name).cloned());
+        let there = |places: &[PathBuf]| places.iter().map(|p| p.join(name)).filter(|p| p.is_file()).collect::<Vec<_>>();
+        let (mut found, of_emulators) = (there(&given), there(&theirs));
+        if deep || (found.is_empty() && of_emulators.is_empty()) {
+            let nested = deeper.get_or_insert_with(|| crate::dumps::files_named(dump_dirs, &KEY_FILES));
+            let named = |path: &&PathBuf| path.file_name().is_some_and(|file| file.eq_ignore_ascii_case(name));
+            let more: Vec<PathBuf> = nested.iter().filter(named).filter(|path| !found.contains(path)).cloned().collect();
+            found.extend(more);
         }
+        found.extend(of_emulators);
         if name == "key_retail.bin" {
             // Not a list of keys, and the same on every console: copied once
             if !target.is_file() {
@@ -163,14 +184,14 @@ pub(super) fn sync_keys_from(
 /// Hands `<user_dir>` the console's keys (`sync_keys`) and, when it has none, the firmware NCAs
 /// found in `dump_dirs` (recursively, firmware `.zip` archives included) or in an emulator
 /// installed in AppData, copied once.
-pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appdata_dir: &str) {
-    sync_keys(user_dir, dump_dirs, prefer_appdata_dir);
+pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appdata_dir: &str, deep: bool) {
+    sync_keys(user_dir, dump_dirs, prefer_appdata_dir, deep);
 
     // Firmware NCAs: copy once from existing Lichii/Eden/yuzu NAND or dump folders / firmware zips
     if !has_firmware(user_dir) {
         let dest_fw = firmware_dir(user_dir);
         let mut fw_sources: Vec<PathBuf> = Vec::new();
-        if let Some(appdata) = dirs::config_dir() {
+        for appdata in emulators_data() {
             fw_sources.push(
                 appdata
                     .join(prefer_appdata_dir)
@@ -199,36 +220,6 @@ pub fn sync_keys_and_firmware(user_dir: &Path, dump_dirs: &[String], prefer_appd
         // Fallback: inspect configured dump_dirs for an extracted firmware folder or firmware `.zip`
         sync_firmware_from_dump_dirs(dump_dirs, &dest_fw);
     }
-}
-
-pub(super) fn find_keys_in_dump_dirs(dump_dirs: &[String], key_files: &[&str]) -> HashMap<String, PathBuf> {
-    let mut found = HashMap::new();
-    let mut visited = 0usize;
-    for dir in dump_dirs {
-        let root = Path::new(dir);
-        if !root.is_dir() {
-            continue;
-        }
-        for entry in walkdir::WalkDir::new(root).max_depth(4).into_iter().flatten() {
-            visited += 1;
-            if visited > 5_000 {
-                return found;
-            }
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy();
-            for &wanted in key_files {
-                if name.eq_ignore_ascii_case(wanted) && !found.contains_key(wanted) {
-                    found.insert(wanted.to_string(), entry.path().to_path_buf());
-                }
-            }
-            if found.len() == key_files.len() {
-                return found;
-            }
-        }
-    }
-    found
 }
 
 pub(super) const MAX_FIRMWARE_FILES: usize = 2_000;
@@ -554,18 +545,7 @@ pub(super) fn read_bounded_key_file(path: &Path, max_bytes: u64) -> Result<Vec<u
 }
 
 pub(super) fn valid_key_file_bytes(bytes: &[u8]) -> bool {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return false;
-    };
-    text.lines().any(|line| {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            return false;
-        }
-        trimmed
-            .split_once('=')
-            .is_some_and(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
-    })
+    names_in(bytes).is_some()
 }
 
 /// Imports a player-selected `prod.keys`, `title.keys`, or `console.keys` file into

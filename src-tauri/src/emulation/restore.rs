@@ -35,17 +35,39 @@ pub(crate) fn journal_for(ini_path: &Path) -> std::path::PathBuf {
 /// Whether the program `exe` runs now.
 #[cfg(windows)]
 fn runs_now(exe: &Path) -> bool {
+    let plain = |path: &str| path.replace('/', "\\").to_lowercase();
+    let wanted = plain(&exe.to_string_lossy());
+    let Some(name) = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {
+        return false;
+    };
+    some_program_is(|file| file.to_lowercase() == name, |path| plain(path) == wanted)
+}
+
+/// Whether a program of the folder `dir`, or of one below, runs now.
+#[cfg(windows)]
+pub(crate) fn runs_from(dir: &Path) -> bool {
+    let plain = |path: &str| path.replace('/', "\\").to_lowercase();
+    let mut within = plain(&crate::enhancements::dlss5::strip_windows_verbatim(dir));
+    if !within.ends_with('\\') {
+        within.push('\\');
+    }
+    some_program_is(|_| true, |path| plain(path).starts_with(&within))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn runs_from(_dir: &Path) -> bool {
+    false
+}
+
+/// Looks at the programs running: their file's name first, then, for those it suits, their whole path.
+#[cfg(windows)]
+fn some_program_is(named: impl Fn(&str) -> bool, at: impl Fn(&str) -> bool) -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
     };
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    let plain = |path: &str| path.replace('/', "\\").to_lowercase();
-    let wanted = plain(&exe.to_string_lossy());
-    let Some(name) = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {
-        return false;
     };
     let mut found = false;
     // SAFETY: a snapshot closed below, entries whose size is set as asked, handles closed after use, and a
@@ -60,13 +82,13 @@ fn runs_now(exe: &Path) -> bool {
         let mut more = Process32FirstW(snapshot, &mut entry) != 0;
         while more && !found {
             let file = String::from_utf16_lossy(entry.szExeFile.split(|&c| c == 0).next().unwrap_or(&[]));
-            if file.to_lowercase() == name {
+            if named(&file) {
                 let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
                 if !process.is_null() {
                     let mut path = [0u16; 2048];
                     let mut len = path.len() as u32;
                     if QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut len) != 0 {
-                        found = plain(&String::from_utf16_lossy(&path[..len as usize])) == wanted;
+                        found = at(&String::from_utf16_lossy(&path[..len as usize]));
                     }
                     CloseHandle(process);
                 }
@@ -150,6 +172,29 @@ pub fn replay_pending_switch_restore() {
             replay_pending_switch_restore_at(&entry.path());
         }
     }
+}
+
+/// Lichii's frame generation, cut for a game DLSS 5 was about to run in, given back before it starts: DLSS 5 does not run
+/// after all (G-8). What is left to put back after the game, if anything.
+pub(super) fn give_back_frame_gen(restore: Option<SwitchSessionRestore>) -> Option<SwitchSessionRestore> {
+    let mut restore = restore?;
+    if restore.previous_frame_gen.is_none() {
+        return Some(restore);
+    }
+    let alone = SwitchSessionRestore { title_id: None, previous_disabled: None, previous_docked: None, ..restore.clone() };
+    if apply_switch_restore(&alone).is_err() {
+        return Some(restore);
+    }
+    restore.previous_frame_gen = None;
+    let journal = journal_for(&restore.ini_path);
+    if restore.previous_disabled.is_none() && restore.previous_docked.is_none() {
+        let _ = std::fs::remove_file(journal);
+        return None;
+    }
+    if let Ok(bytes) = serde_json::to_vec_pretty(&restore) {
+        let _ = write_atomic(&journal, &bytes);
+    }
+    Some(restore)
 }
 
 /// Restores a Switch session snapshot under `ENGINE_LOCK` on a blocking thread and clears the journal.

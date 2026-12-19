@@ -109,7 +109,7 @@ pub(super) fn level_in(vault: &Path) -> Option<String> {
 
 /// Sets every emulator's DLSS 5 to a level, for the games started after. What the player set in game stays, but for the
 /// strength itself.
-pub(super) fn set_level_in(vault: &Path, rt_dir: &Path, level: &str, gpus: &[String]) -> Result<Dlss5Status, String> {
+pub(super) fn set_level_in(vault: &Path, rt_dir: &Path, level: &str, gpus: Cards) -> Result<Dlss5Status, String> {
     let (_, values) = LEVELS.iter().find(|(name, _)| *name == level).ok_or("INVALID_REQUEST")?;
     let _vault = lock_recover(&VAULT_LOCK);
     for (engine, _) in ENGINES {
@@ -126,7 +126,7 @@ pub fn set_level(level: &str) -> Result<Dlss5Status, String> {
         return Err("DLSS5_UNSUPPORTED_OS".into());
     }
     let gpus = crate::diagnostics::gpu_names();
-    set_level_in(&dlss5_dir(), &runtimes_dir(), level, &gpus)
+    set_level_in(&dlss5_dir(), &runtimes_dir(), level, gpus.as_deref())
 }
 
 /// Deep Fried Chicken's safety as a game starts.
@@ -178,9 +178,10 @@ pub(super) fn try_again_in(vault: &Path, engine_id: &str) {
     let _ = fs::remove_file(profile(vault, engine_id).join(RETRIED));
 }
 
-/// The player switched DLSS 5 on again for an emulator.
+/// The player switched DLSS 5 on again for an emulator, or for a game it plays.
 pub fn try_again(engine_id: &str) {
     try_again_in(&dlss5_dir(), engine_id);
+    say_again(engine_id);
 }
 
 #[cfg(test)]
@@ -212,7 +213,7 @@ mod tests {
         assert_eq!(level_in(&vault).as_deref(), Some(CUSTOM));
 
         for (level, passes, intensity) in [("strong", "2.0", "1.000"), ("light", "1.0", "0.500"), ("normal", "1.0", "1.000")] {
-            let status = set_level_in(&vault, &rt, level, &[]).unwrap();
+            let status = set_level_in(&vault, &rt, level, Some(&[])).unwrap();
             assert_eq!(status.level.as_deref(), Some(level));
             for (engine, _) in ENGINES {
                 let text = cfg_of(&vault, engine);
@@ -223,7 +224,7 @@ mod tests {
         assert!(eden.contains("lut_layer_1_strength=0.400\n") && !eden.contains('\r'), "{eden}");
         assert!(cfg_of(&vault, "cemu").contains("hook_mode=3\r\n"));
 
-        assert_eq!(set_level_in(&vault, &rt, "custom", &[]).unwrap_err(), "INVALID_REQUEST");
+        assert_eq!(set_level_in(&vault, &rt, "custom", Some(&[])).unwrap_err(), "INVALID_REQUEST");
         fs::remove_dir_all(vault.join("dfc")).unwrap();
         assert_eq!(level_in(&vault), None, "nothing to set without Deep Fried Chicken");
         let _ = fs::remove_dir_all(&vault);

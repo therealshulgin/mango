@@ -27,10 +27,8 @@ pub(super) fn remove_made_dirs(exe_dir: &Path, made: &[String]) {
     let mut dirs: Vec<&String> = made.iter().filter(|d| is_safe_manifest_rel(d)).collect();
     dirs.sort_by_key(|d| std::cmp::Reverse(d.matches('/').count()));
     for dir in dirs {
-        let path = exe_dir.join(dir);
-        if path.is_dir() && stays_in_root_on_disk(&path, exe_dir) {
-            let _ = fs::remove_dir(&path);
-        }
+        // With the empty ones the game made in it
+        prune_empty_dirs(&exe_dir.join(dir), exe_dir);
     }
 }
 
@@ -78,6 +76,25 @@ fn keep_logs(vault: &Path, engine_id: &str, exe_dir: &Path, manifest: &StagedMan
         }
     }
     left
+}
+
+/// A file half written when Mango, or the PC, stopped: copied or written under a name of its own, then given its place.
+fn is_half_written(name: &str) -> bool {
+    let is_uuid = |text: &str| uuid::Uuid::parse_str(text).is_ok();
+    name.split_once(".mango-tmp-").is_some_and(|(_, id)| is_uuid(id))
+        || (name.starts_with('.') && name.rsplit_once(".tmp-").is_some_and(|(_, id)| is_uuid(id)))
+}
+
+/// Those a start cut short left beside the emulator and in the folders it made (G-2).
+fn sweep_half_written(exe_dir: &Path, made: &[String]) {
+    let folders = made.iter().filter(|dir| is_safe_manifest_rel(dir)).map(|dir| exe_dir.join(dir));
+    for folder in std::iter::once(exe_dir.to_path_buf()).chain(folders).filter(|folder| stays_in_root_on_disk(folder, exe_dir) || folder == exe_dir) {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            if is_half_written(&entry.file_name().to_string_lossy()) && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
 }
 
 pub(super) fn prune_empty_dirs(root: &Path, exe_dir: &Path) {
@@ -131,12 +148,16 @@ pub fn cleanup_exe_dir_in(vault: &Path, engine_id: &str, exe_dir: &Path) -> bool
             profiles_to_save.push(rel.clone());
         }
     }
+    // Settings whose copy fails (a full disk) stay beside the emulator and on the list, for the next time. Those a
+    // power cut left empty or garbled never take the place of the last sound ones (G-4)
+    let mut unsaved: Vec<String> = Vec::new();
     for rel in &profiles_to_save {
         let src = exe_dir.join(rel);
-        if stays_in_root_on_disk(&src, exe_dir) && src.is_file() {
-            if let Some(fname) = src.file_name() {
-                let _ = copy_file_atomic(&src, &profile_dir.join(fname));
-            }
+        let Some(fname) = src.file_name().filter(|_| stays_in_root_on_disk(&src, exe_dir) && is_sound_setting(&src)) else {
+            continue;
+        };
+        if copy_file_atomic(&src, &profile_dir.join(fname)).is_err() {
+            unsaved.push(rel.clone());
         }
     }
 
@@ -154,8 +175,15 @@ pub fn cleanup_exe_dir_in(vault: &Path, engine_id: &str, exe_dir: &Path) -> bool
     if !manifest.logs.is_empty() {
         note_a_good_run(vault, engine_id);
     }
+    // Another emulator may have the same files loaded, linked to the vault's: none goes then, and waiting for each
+    // would hold everything for half a minute. Waited for once (G-12)
+    let mut waited = false;
     for rel in targets_to_remove {
         if !is_safe_manifest_rel(&rel) {
+            continue;
+        }
+        if unsaved.contains(&rel) {
+            remaining.push(rel);
             continue;
         }
         let target = exe_dir.join(&rel);
@@ -165,14 +193,17 @@ pub fn cleanup_exe_dir_in(vault: &Path, engine_id: &str, exe_dir: &Path) -> bool
         if !stays_in_root_on_disk(&target, exe_dir) {
             continue;
         }
-        if fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file())
-            && retrying(|| fs::remove_file(&target)).is_err()
-            && target.exists()
-        {
+        if !fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file()) {
+            continue;
+        }
+        let removed = if waited { fs::remove_file(&target) } else { retrying(|| fs::remove_file(&target)) };
+        if removed.is_err() && target.exists() {
+            waited = true;
             remaining.push(rel);
         }
     }
 
+    sweep_half_written(exe_dir, &manifest.created_dirs);
     remove_made_dirs(exe_dir, &manifest.created_dirs);
     // An earlier Mango's session, which did not say what it made
     if manifest.staged_at == 0 {
@@ -186,17 +217,33 @@ pub fn cleanup_exe_dir_in(vault: &Path, engine_id: &str, exe_dir: &Path) -> bool
         manifest.logs.clear();
         manifest.logs_before.clear();
         manifest.staged_files = remaining;
-        manifest.profile_files.retain(|p| {
-            manifest
-                .staged_files
-                .iter()
-                .any(|r| r.eq_ignore_ascii_case(p))
-        });
+        // Settings still there, not kept yet or held by the emulator: kept again as they go
+        manifest.profile_files = profiles_to_save
+            .into_iter()
+            .filter(|p| manifest.staged_files.iter().any(|r| r.eq_ignore_ascii_case(p)))
+            .collect();
         manifest.session_created_profiles.clear();
-        if let Ok(updated) = serde_json::to_vec_pretty(&manifest) {
-            let _ = write_atomic(&manifest_path, &updated);
-        }
+        let _ = write_manifest(exe_dir, &manifest);
         false
+    }
+}
+
+pub(super) fn write_manifest(exe_dir: &Path, manifest: &StagedManifest) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(manifest).map_err(|e| e.to_string())?;
+    write_atomic(&exe_dir.join(MANIFEST_FILE), &bytes)
+}
+
+/// A session written down among those to put away, should Mango end before it does.
+pub(super) fn note_in_journal(journal_path: &Path, restore: &Dlss5SessionRestore) -> Result<(), String> {
+    let mut map = load_journal_map(journal_path);
+    map.insert(restore.engine_id.clone(), restore.clone());
+    save_journal_map(journal_path, &map)
+}
+
+pub(super) fn forget_in_journal(journal_path: &Path, engine_id: &str) {
+    let mut map = load_journal_map(journal_path);
+    if map.remove(engine_id).is_some() {
+        let _ = save_journal_map(journal_path, &map);
     }
 }
 
@@ -228,13 +275,17 @@ pub(super) fn save_journal_map(
     write_atomic(journal_path, &bytes)
 }
 
-/// Replays and clears all pending DLSS 5 cleanups left behind by a crash.
+/// Replays and clears all pending DLSS 5 cleanups left behind by a crash. An emulator that still runs (Mango ended before
+/// it) keeps its files: taken from under the game, what it wrote as it closed would pass for the player's. Its next
+/// start, or Mango's, puts them away (G-3).
 pub fn replay_pending_dlss5_cleanup_at(journal_path: &Path) {
     let mut map = load_journal_map(journal_path);
     if map.is_empty() {
         return;
     }
-    map.retain(|_, restore| !cleanup_exe_dir_in(&restore.vault_dir, &restore.engine_id, &restore.exe_dir));
+    map.retain(|_, restore| {
+        crate::emulation::runs_from(&restore.exe_dir) || !cleanup_exe_dir_in(&restore.vault_dir, &restore.engine_id, &restore.exe_dir)
+    });
     let _ = save_journal_map(journal_path, &map);
 }
 
@@ -242,17 +293,16 @@ pub fn replay_pending_dlss5_cleanup() {
     replay_pending_dlss5_cleanup_at(&pending_cleanup_journal_path());
 }
 
-/// Cleans up a single emulator's DLSS 5 session under `ENGINE_LOCK` without disturbing other
-/// concurrently running emulators in the crash-recovery journal.
+/// Cleans up a single emulator's DLSS 5 session without disturbing other concurrently running emulators in the
+/// crash-recovery journal. Under `VAULT_LOCK`, held for a moment, never `ENGINE_LOCK`: another emulator being
+/// installed would keep the game shown as running for minutes after it closed (G-12). Its own emulator is the
+/// caller's (`engine_op_key`).
 pub async fn restore_dlss5_session(restore: Dlss5SessionRestore) {
-    let _engine = crate::emulation::ENGINE_LOCK.lock().await;
     let journal = pending_cleanup_journal_path();
     let _ = tokio::task::spawn_blocking(move || {
-        let cleaned = cleanup_exe_dir_in(&restore.vault_dir, &restore.engine_id, &restore.exe_dir);
-        if cleaned {
-            let mut map = load_journal_map(&journal);
-            map.remove(&restore.engine_id);
-            let _ = save_journal_map(&journal, &map);
+        let _vault = lock_recover(&VAULT_LOCK);
+        if cleanup_exe_dir_in(&restore.vault_dir, &restore.engine_id, &restore.exe_dir) {
+            forget_in_journal(&journal, &restore.engine_id);
         }
     })
     .await;

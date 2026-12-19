@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
+mod modified;
+pub use self::modified::give_back_originals;
+use self::modified::*;
+
 /// Signature checks already made this session, by path, size and modification date.
 type SignatureCache = HashMap<(PathBuf, u64, SystemTime), Option<String>>;
 static SIGNATURE_CACHE: Mutex<Option<SignatureCache>> = Mutex::new(None);
@@ -105,56 +109,6 @@ pub const DLL_FSR_FG: &str = "amd_fidelityfx_framegeneration_vk.dll";
 
 /// Every DLL the vault keeps for the games.
 const TRACKED: [&str; 5] = [DLL_DLSS, DLL_DLSSG, DLL_FSR_LOADER, DLL_FSR_UPSCALER, DLL_FSR_FG];
-
-/// The DLLs the player brought themself that NVIDIA or AMD did not sign, a modified build: kept as they are, given to
-/// the games like the signed ones, never taken back by a harvest. By name, with the print they came with: one changed
-/// since, or put there by anything else, is never given.
-const BROUGHT_FILE: &str = "modified.json";
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct Brought {
-    sha256: String,
-    size: u64,
-}
-
-fn read_brought(vdir: &Path) -> BTreeMap<String, Brought> {
-    fs::read(vdir.join(BROUGHT_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-fn write_brought(vdir: &Path, list: &BTreeMap<String, Brought>) -> Result<(), String> {
-    let path = vdir.join(BROUGHT_FILE);
-    if list.is_empty() {
-        let _ = fs::remove_file(&path);
-        return Ok(());
-    }
-    let bytes = serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?;
-    crate::config::write_atomic(&path, &bytes)
-}
-
-/// Whether the vault's `name` is still the modified build the player brought: the print it came with.
-fn is_players_build(vdir: &Path, name: &str, list: &BTreeMap<String, Brought>) -> bool {
-    let Some(kept) = list.get(name) else {
-        return false;
-    };
-    let path = vdir.join(name);
-    fs::metadata(&path).is_ok_and(|m| m.len() == kept.size)
-        && crate::emulation::engine::sha256_file(&path).is_ok_and(|print| print.eq_ignore_ascii_case(&kept.sha256))
-}
-
-/// The vault's DLLs a game may get: signed by NVIDIA or AMD, or the modified build the player brought.
-fn deployable(vdir: &Path) -> Vec<&'static str> {
-    let list = read_brought(vdir);
-    TRACKED
-        .into_iter()
-        .filter(|name| {
-            let src = vdir.join(name);
-            src.is_file() && is_valid_pe_file(&src) && (is_vendor_signed(&src) || is_players_build(vdir, name, &list))
-        })
-        .collect()
-}
 
 const MAX_RSRC_READ_BYTES: usize = 16 * 1024 * 1024;
 const VS_VERSION_INFO_UTF16LE: [u8; 32] = [
@@ -543,18 +497,7 @@ pub(crate) fn import_dll_to_vault_in(source_path: &Path, vdir: &Path) -> Result<
     }
     let signed = is_vendor_signed(source_path);
 
-    let dest = vdir.join(canonical);
-    copy_dll_safe(source_path, &dest).map_err(|e| format!("DLL_COPY_FAILED|{}|{}", canonical, e))?;
-    let mut list = read_brought(vdir);
-    if signed {
-        list.remove(canonical);
-    } else {
-        let sha256 = crate::emulation::engine::sha256_file(&dest)
-            .map_err(|e| format!("DLL_COPY_FAILED|{}|{}", canonical, e))?;
-        let size = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
-        list.insert(canonical.to_string(), Brought { sha256, size });
-    }
-    write_brought(vdir, &list).map_err(|e| format!("DLL_COPY_FAILED|{}|{}", canonical, e))?;
+    keep_in_vault(source_path, vdir, canonical, signed).map_err(|e| format!("DLL_COPY_FAILED|{}|{}", canonical, e))?;
     let mut info = inspect_dll(vdir, canonical);
     info.modified = !signed;
     Ok(info)
@@ -699,6 +642,7 @@ pub(crate) fn deploy_to_game_in(
     }
 
     let mut copied = 0usize;
+    let (modified, builds) = (read_brought(vdir), Builds::brought(vdir));
     let ngx_sub = if !is_ngx_dir(&target) {
         let sub = target.join("ngx");
         sub.is_dir().then_some(sub)
@@ -717,15 +661,8 @@ pub(crate) fn deploy_to_game_in(
             Some(ngx) if !target.join(dll).is_file() && ngx.join(dll).is_file() => ngx.join(dll),
             _ => target.join(dll),
         };
-        // Never replace a newer DLL the game already has with an older one from the vault
-        if dst.is_file()
-            && parse_ver_tuple(read_pe_file_version(&dst).as_deref())
-                > parse_ver_tuple(read_pe_file_version(&src).as_deref())
-        {
-            continue;
-        }
-        copy_dll_safe(&src, &dst).map_err(|e| format!("{} ({}): {}", game.name, dll, e))?;
-        copied += 1;
+        let given = builds.give(&src, &dst, modified.contains_key(dll)).map_err(|e| format!("{} ({}): {}", game.name, dll, e))?;
+        copied += usize::from(given);
     }
 
     Ok(copied)
@@ -861,6 +798,84 @@ mod brought_tests {
         fs::remove_file(bare.join(DLL_DLSS)).unwrap();
         assert!(deployable(&vdir).is_empty());
         assert!(!inspect_vault_in(&vdir).dlss.modified);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A DLL of this version, as Windows reads it in its resources.
+    fn versioned([major, minor, build]: [u32; 3], mark: &str) -> Vec<u8> {
+        let mut pe = unsigned_dll("");
+        pe[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+        pe[0x98..0x9d].copy_from_slice(b".rsrc");
+        pe[0x98 + 16..0x98 + 20].copy_from_slice(&96u32.to_le_bytes());
+        pe[0x98 + 20..0x98 + 24].copy_from_slice(&0x100u32.to_le_bytes());
+        let key: Vec<u8> = "VS_VERSION_INFO\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        pe[0x100..0x120].copy_from_slice(&key);
+        pe[0x120..0x124].copy_from_slice(&[0xBD, 0x04, 0xEF, 0xFE]);
+        pe[0x124..0x128].copy_from_slice(&[0x00, 0x00, 0x01, 0x00]);
+        pe[0x128..0x12C].copy_from_slice(&((major << 16) | minor).to_le_bytes());
+        pe[0x12C..0x130].copy_from_slice(&(build << 16).to_le_bytes());
+        pe.extend_from_slice(mark.as_bytes());
+        pe
+    }
+
+    /// D-3: a modified DLL goes to the games whatever its version, the one each had kept beside, and all of it is undone
+    /// on the player's word. A 32-bit one goes to no 64-bit game.
+    #[test]
+    fn a_modified_dll_is_undone_everywhere() {
+        let root = std::env::temp_dir().join(format!("mango-runtimes-undo-{}", uuid::Uuid::new_v4()));
+        let (vdir, brought) = (root.join("runtimes"), root.join(DLL_DLSS));
+        let (newer, bare, updated) = (root.join("newer"), root.join("bare"), root.join("updated"));
+        for dir in [&vdir, &newer, &bare, &updated] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("game.exe"), b"MZ").unwrap();
+        }
+        let games: Vec<GameEntry> = [&newer, &bare, &updated].map(|dir| game(&dir.join("game.exe"))).into();
+        let (own, signed, modified) = (versioned([310, 11, 0], "the game's"), versioned([310, 8, 0], "the vault's"), versioned([310, 9, 16], "modified"));
+        fs::write(newer.join(DLL_DLSS), &own).unwrap();
+        fs::write(updated.join(DLL_DLSS), &own).unwrap();
+        fs::write(vdir.join(DLL_DLSS), &signed).unwrap();
+        let give = || games.iter().map(|g| deploy_to_game_in(g, &vdir, &[DLL_DLSS], true, false, false).unwrap()).collect::<Vec<_>>();
+        assert_eq!(give(), [0, 1, 0], "a signed one never over a later one");
+        fs::remove_file(bare.join(DLL_DLSS)).unwrap();
+
+        fs::write(&brought, &modified).unwrap();
+        import_dll_to_vault_in(&brought, &vdir).unwrap();
+        assert_eq!(give(), [1, 1, 1], "older than theirs: the player chose it");
+        assert_eq!(give(), [0, 0, 0], "there already");
+        for dir in [&newer, &bare, &updated] {
+            assert_eq!(fs::read(dir.join(DLL_DLSS)).unwrap(), modified);
+        }
+        // One of them is updated meanwhile, with a DLL of its own
+        fs::write(updated.join(DLL_DLSS), versioned([310, 12, 0], "the new release's")).unwrap();
+
+        assert_eq!(give_back_in(&games, &vdir, DLL_DLSS).unwrap(), 2);
+        assert_eq!(fs::read(newer.join(DLL_DLSS)).unwrap(), own);
+        assert!(!bare.join(DLL_DLSS).exists(), "it had none");
+        assert_eq!(fs::read(updated.join(DLL_DLSS)).unwrap(), versioned([310, 12, 0], "the new release's"));
+        assert_eq!(fs::read(vdir.join(DLL_DLSS)).unwrap(), signed, "and the vault's");
+        assert!(!inspect_vault_in(&vdir).dlss.modified);
+        for dir in [&newer, &bare, &updated] {
+            let left: Vec<String> = fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains("mango")).collect();
+            assert!(left.is_empty(), "{left:?}");
+        }
+        assert_eq!(give_back_in(&games, &vdir, "other.dll").unwrap_err(), "INVALID_REQUEST");
+
+        // A signed one given after a modified one: the game's own comes back when it is later
+        import_dll_to_vault_in(&brought, &vdir).unwrap();
+        give();
+        let builds = Builds::brought(&vdir);
+        fs::write(root.join("signed.dll"), &signed).unwrap();
+        assert!(builds.give(&root.join("signed.dll"), &newer.join(DLL_DLSS), false).unwrap());
+        assert_eq!(fs::read(newer.join(DLL_DLSS)).unwrap(), own);
+        assert!(builds.give(&root.join("signed.dll"), &bare.join(DLL_DLSS), false).unwrap());
+        assert_eq!(fs::read(bare.join(DLL_DLSS)).unwrap(), signed);
+
+        // Made for another processor
+        let mut x86 = versioned([999, 0, 0], "32-bit");
+        x86[0x84..0x86].copy_from_slice(&0x014Cu16.to_le_bytes());
+        fs::write(&brought, &x86).unwrap();
+        assert!(import_dll_to_vault_in(&brought, &vdir).unwrap().modified, "kept all the same");
+        assert_eq!(give(), [0, 0, 0]);
         let _ = fs::remove_dir_all(&root);
     }
 

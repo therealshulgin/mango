@@ -17,10 +17,10 @@ const NES_IN_ARCHIVES: [&str; 1] = ["nes"];
 /// More than a game comes with, pictures and notes included. One that says it holds millions of files would
 /// take the memory before it is read.
 const MAX_FILES: u64 = 10_000;
-/// What opening a `.7z` may take of the memory, in kilobytes: its dictionary, for the most part. 7-Zip
-/// never gives a small archive more than it holds, a disc's at most a gigabyte.
+/// What opening a `.7z` may take of the memory, in kilobytes: its dictionary, for the most part. A disc's is a
+/// gigabyte at most; a small archive's, the 256 MB of 7-Zip's strongest level and what goes with it (N-8).
 const MAX_MEMORY_KB: usize = 1 << 20;
-const SMALL_MEMORY_KB: usize = 256 << 10;
+const SMALL_MEMORY_KB: usize = 288 << 10;
 /// What a small archive is, there: a cartridge's.
 const SMALL_ARCHIVE: u64 = 64 * 1024 * 1024;
 /// What may come before the game in the block of a `.7z`, which has to be unpacked to reach it: notes and
@@ -99,12 +99,17 @@ impl GameFile {
         if !whole {
             archive.set_thread_count(1);
         }
+        let beside = packed_with(archive.archive(), name);
         let mut done = None;
         let walked = archive.for_each_entries_with_decision(|entry, content| {
             if done.is_some() {
+                return Ok(EntryDecision::Stop);
+            }
+            // The blocks it is not in are left packed: what they hold is nothing to it, damaged or not (N-9)
+            if entry.has_stream() && !beside.contains(entry.name()) {
                 return Ok(EntryDecision::SkipBlock);
             }
-            // What comes before it in the same block has to be unpacked to reach it
+            // What comes before it in its own has to be unpacked to reach it
             if entry.name() != name {
                 return Ok(EntryDecision::Continue);
             }
@@ -123,6 +128,12 @@ impl GameFile {
         let mut head = Vec::with_capacity(len.min(self.size) as usize);
         self.read_with(false, &mut |content| content.take(len).read_to_end(&mut head).map(|_| ())).ok()?;
         Some(head)
+    }
+
+    /// All of it, checked: `None` when it does not read to its end, or is no longer what its archive says of it.
+    pub(crate) fn all(&self) -> Option<Vec<u8>> {
+        let data = self.start(self.size).filter(|data| data.len() as u64 == self.size)?;
+        self.crc32.is_none_or(|crc| crate::recomp_setup::crc32(&data) == crc).then_some(data)
     }
 
     /// Copies it whole to `to`, saying how much is done as it goes. Never more than its archive says it
@@ -160,6 +171,20 @@ fn ahead_of(archive: &sevenz_rust2::Archive, index: usize) -> u64 {
         return 0;
     };
     archive.files.get(*first..index).unwrap_or_default().iter().filter(|f| f.has_stream()).map(|f| f.size()).fold(0, u64::saturating_add)
+}
+
+/// The names of the files packed in the same block of a `.7z` as `name`, its own with them.
+fn packed_with(archive: &sevenz_rust2::Archive, name: &str) -> HashSet<String> {
+    let block_of = |index: usize| archive.stream_map.file_block_index.get(index).copied().flatten();
+    let block = archive.files.iter().position(|f| f.has_stream() && f.name() == name).and_then(block_of);
+    let with_it = |index: usize| block.is_some() && block_of(index) == block;
+    archive.files.iter().enumerate().filter(|(index, _)| with_it(*index)).map(|(_, f)| f.name().to_string()).collect()
+}
+
+/// A file that opens and reads. One that does not may hold a game all the same, on a disk asleep or unplugged, in
+/// the cloud, or held by another program.
+pub(crate) fn readable(path: &Path) -> bool {
+    File::open(path).and_then(|mut file| file.read(&mut [0u8; 1])).is_ok()
 }
 
 fn is_zip(path: &Path) -> bool {
@@ -270,7 +295,12 @@ pub(super) fn console_of(path: &Path, stamp: (u64, u64), open: bool) -> Option<S
     let key = path.to_string_lossy();
     let console = known().as_ref().and_then(|known| known.get(&key, stamp)).map(str::to_string);
     let console = console.or_else(|| {
-        let console = open.then(|| look_into(path).unwrap_or_default())?;
+        let console = open.then(|| look_into(path))?;
+        // Not read this time: opened again the next, never taken for an archive without a game (N-2)
+        if console.is_none() && !readable(path) {
+            return None;
+        }
+        let console = console.unwrap_or_default();
         if let Some(known) = known().as_mut() {
             known.add(key.into_owned(), stamp, console);
         }
@@ -433,6 +463,12 @@ pub(crate) mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(console_of(&path, (10, 1), true).as_deref(), Some("N64"), "known by its size and date");
         assert_eq!(console_of(&path, (10, 2), true), None, "changed since");
+        // N-2: one that was not there to be read, its disk unplugged, is opened again once it is
+        zipped(&path, &[("Zelda.z64", b"rom")]);
+        assert_eq!(console_of(&path, (10, 2), true).as_deref(), Some("N64"));
+        zipped(&path, &[("readme.txt", b"1")]);
+        assert_eq!(console_of(&path, (10, 3), true), None, "nothing in it");
+        assert_eq!(known().as_ref().and_then(|known| known.get(&path.to_string_lossy(), (10, 3)).map(str::to_string)).as_deref(), Some(""), "and that is kept");
         // The library's own are not opened at all
         let other = dir.join("other.7z");
         learn([(other.to_string_lossy().as_ref(), (5, 5), "SNES")].into_iter());
@@ -453,6 +489,42 @@ pub(crate) mod tests {
         let mut out = Vec::new();
         assert!(game.copy_to(&mut out, &mut |_| {}).is_err());
         assert!(out.len() <= 50_000, "{} written", out.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// N-9: what the other blocks of a `.7z` hold is neither unpacked nor checked to reach the game.
+    #[test]
+    fn the_other_blocks_of_a_7z_are_left_packed() {
+        let dir = temp_dir();
+        let path = dir.join("game.7z");
+        let (other, data) = (rom(50_000), rom(60_000));
+        sevenzipped(&path, &[("manual.pdf", &other), ("Zelda.z64", &data), ("cover.png", &other)], false);
+        let mut bytes = std::fs::read(&path).unwrap();
+        // In the manual's block, the first one, past the signature
+        bytes[32 + 20_000] ^= 0xFF;
+        std::fs::write(&path, &bytes).unwrap();
+        let game = GameFile::at(&path).unwrap();
+        assert_eq!(game.start(16).as_deref(), Some(&data[..16]));
+        assert!(game.all().is_some_and(|all| all == data) && whole(&game).unwrap() == data);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// N-12: a game read whole is checked against what its archive says of it.
+    #[test]
+    fn a_damaged_game_is_never_read_as_whole() {
+        let dir = temp_dir();
+        let path = dir.join("game.zip");
+        let data = rom(9_000);
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file("Game.nes", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+        zip.write_all(&data).unwrap();
+        zip.finish().unwrap();
+        assert!(GameFile::at(&path).unwrap().all().is_some_and(|all| all == data));
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.windows(16).position(|w| *w == data[4_000..4_016]).unwrap();
+        bytes[at] ^= 0xFF;
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(GameFile::at(&path).unwrap().all(), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

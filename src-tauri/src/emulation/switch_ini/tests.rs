@@ -92,8 +92,8 @@ fn recursive_keys_and_firmware_zip_sync_safely() {
     }
 
     let user_dir = root.join("user");
-    let found_keys = find_keys_in_dump_dirs(&[dumps.to_string_lossy().into_owned()], &["prod.keys"]);
-    assert_eq!(found_keys.get("prod.keys"), Some(&nested_keys.join("prod.keys")));
+    let found_keys = crate::dumps::files_named(&[dumps.to_string_lossy().into_owned()], &["prod.keys"]);
+    assert_eq!(found_keys, [nested_keys.join("prod.keys")]);
 
     let dest_fw = firmware_dir(&user_dir);
     assert!(extract_firmware_zip(&zip_path, &dest_fw));
@@ -421,7 +421,7 @@ fn the_players_keys_reach_the_emulators_and_stay_the_most_complete() {
     let dirs = [folder.to_string_lossy().into_owned()];
     let appdata = root.join("appdata");
     let prod = keys_dir(&user).join("prod.keys");
-    let sync = || sync_keys_from(&user, &dirs, "eden", Some(&appdata));
+    let sync = || sync_keys_from(&user, &dirs, "eden", std::slice::from_ref(&appdata), false);
 
     assert!(!has_keys(&user));
     sync();
@@ -461,6 +461,15 @@ fn the_players_keys_reach_the_emulators_and_stay_the_most_complete() {
     sync();
     assert_eq!(fs::read(keys_dir(&user).join("key_retail.bin")).unwrap(), [7u8; 16]);
 
+    // N-6: more complete still, deeper in the player's folder: a search of it whole finds them
+    let deeper = format!("{newest}master_key_17 = 55\n");
+    fs::create_dir_all(folder.join("Dumps").join("Keys 21.0")).unwrap();
+    fs::write(folder.join("Dumps").join("Keys 21.0").join("prod.keys"), &deeper).unwrap();
+    sync();
+    assert_eq!(fs::read_to_string(&prod).unwrap(), newest, "not looked for as a game starts");
+    sync_keys_from(&user, &dirs, "eden", &[appdata], true);
+    assert_eq!(fs::read_to_string(&prod).unwrap(), deeper);
+
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -492,6 +501,19 @@ fn keys_improve_a_copy_only_with_all_of_its_keys_and_more() {
     assert!(!improves(&three, &other), "other keys than those there");
     assert!(!improves(&binary, &missing));
     assert!(!improves(&empty, &missing));
+    // N-5: a comment in an old encoding spoils nothing, UTF-16 holds nothing an emulator reads
+    let ansi = file("ansi.keys", b"# cl\xE9s de la console\na = 1\nb = 2\nc = 3\n");
+    assert!(key_names(&ansi).is_some_and(|n| n.len() == 3) && improves(&ansi, &two) && !improves(&two, &ansi));
+    let utf16: Vec<u8> = "\u{feff}a = 1\nb = 2\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let utf16 = file("utf16.keys", &utf16);
+    assert!(key_names(&utf16).is_none() && improves(&two, &utf16));
+    // A list of every game there is stays, against one with a key
+    let titles: String = (0..40_000).map(|n| format!("{n:032x} = {n:032x}\n")).collect();
+    let many = file("title.keys", titles.as_bytes());
+    assert!(key_names(&many).is_some_and(|n| n.len() == 40_000) && !improves(&two, &many));
+    // And one past any bound, or that does not read, is never replaced
+    let huge = file("huge.keys", &vec![b'#'; MAX_KEYS_BYTES as usize + 1]);
+    assert!(!improves(&two, &huge));
 
     let _ = fs::remove_dir_all(&root);
 }

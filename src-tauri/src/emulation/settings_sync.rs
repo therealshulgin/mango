@@ -8,7 +8,11 @@ pub async fn apply_settings_to_installed(
     config: &MangoConfig,
     target_console: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let _engine = ENGINE_LOCK.lock().await;
+    // An emulator being installed, or a game being taken out of its archive, holds it for minutes: each start writes the
+    // settings anyway (I-8)
+    let Ok(_engine) = tokio::time::timeout(std::time::Duration::from_secs(3), ENGINE_LOCK.lock()).await else {
+        return Ok(Vec::new());
+    };
     let screen = Screen::default();
     let display = display_for(&config.global_graphics, screen.height);
     let language = match config.global_graphics.game_language.as_str() {
@@ -24,7 +28,7 @@ pub async fn apply_settings_to_installed(
         let dir = engine::engine_dir(&engine::LICHII);
         if custom.is_some() || engine::is_installed(&engine::LICHII) || dir.is_dir() {
             let user = switch_user_dir(library::SWITCH2.platform, custom.as_deref(), &dir);
-            switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii");
+            switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "lichii", true);
             let cfg_file = switch_config_path(library::SWITCH2.platform, custom.as_deref(), &dir);
             let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
             let pads = probe_sdl_pads_if_available().await;
@@ -49,7 +53,7 @@ pub async fn apply_settings_to_installed(
         let dir = engine::engine_dir(&engine::EDEN);
         if custom.is_some() || engine::is_installed(&engine::EDEN) || dir.is_dir() {
             let user = switch_user_dir(library::SWITCH.platform, custom.as_deref(), &dir);
-            switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden");
+            switch_ini::sync_keys_and_firmware(&user, &config.dump_dirs, "eden", true);
             let cfg_file = switch_config_path(library::SWITCH.platform, custom.as_deref(), &dir);
             let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
             let pads = probe_sdl_pads_if_available().await;
@@ -174,6 +178,6 @@ pub fn own_switch_users() -> Vec<(&'static str, &'static str, std::path::PathBuf
 /// written whole, so a game starting meanwhile reads the old one or the new one.
 pub fn hand_keys_to_own_switch_engines(dump_dirs: &[String]) {
     for (id, _, user) in own_switch_users() {
-        switch_ini::sync_keys(&user, dump_dirs, id);
+        switch_ini::sync_keys(&user, dump_dirs, id, true);
     }
 }

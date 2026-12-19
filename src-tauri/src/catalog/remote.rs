@@ -24,17 +24,25 @@ pub(super) struct Reading {
 
 /// Reads a catalog's entries one by one: one this build cannot read (an adapter added later, a
 /// missing field) is skipped instead of the whole catalog (NET-06), unless this build knows its
-/// project: still listed, it has not been withdrawn, and stays as this build has it. A list of
-/// which no entry can be read is refused, so that the last good copy stays in use.
+/// project: still listed, it has not been withdrawn, and stays as this build has it. So does one
+/// whose setup or console is a later Mango's (N-7). A list of which no entry can be read is
+/// refused, so that the last good copy stays in use.
 fn read_items(values: Vec<serde_json::Value>) -> Result<Vec<CatalogItem>, String> {
     let listed = values.len();
     let known = |entry: &serde_json::Value| {
         let id = entry.get("id")?.as_str()?;
         builtin().0.iter().find(|b| b.id.eq_ignore_ascii_case(id)).cloned()
     };
+    let later = |item: &CatalogItem| {
+        item.setup.as_deref().is_some_and(|setup| crate::recomp_setup::Setup::named(setup).is_none())
+            || !crate::config::CONSOLES.contains(&item.platform.as_str())
+    };
     let items: Vec<CatalogItem> = values
         .iter()
-        .filter_map(|entry| CatalogItem::deserialize(entry).ok().or_else(|| known(entry)))
+        .filter_map(|entry| match CatalogItem::deserialize(entry).ok() {
+            Some(item) if !later(&item) => Some(item),
+            other => known(entry).or(other),
+        })
         .collect();
     if items.len() < listed {
         eprintln!("[mango] catalog: {} unreadable entries skipped", listed - items.len());

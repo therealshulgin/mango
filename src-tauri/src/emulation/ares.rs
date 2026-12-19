@@ -47,6 +47,30 @@ pub fn saves_dir(engine_dir: &Path, game_id: &str) -> PathBuf {
         .join(crate::backups::sanitize_game_id(game_id))
 }
 
+/// ares names a game's saves after its ROM's file: renamed, out of its archive or brought from another PC under
+/// another name, it started over. The saves of its folder take the ROM's name then (N-3). Those of several games there,
+/// as older versions could leave, are not told apart: they stay as they are.
+pub fn name_saves_after(saves: &Path, rom: &Path) {
+    let Some(name) = rom.file_stem().map(|stem| stem.to_string_lossy().into_owned()) else {
+        return;
+    };
+    let named = |entry: std::fs::DirEntry| {
+        let path = entry.path();
+        let (stem, ext) = (path.file_stem()?.to_string_lossy().into_owned(), path.extension()?.to_string_lossy().into_owned());
+        path.is_file().then_some((stem, ext, path))
+    };
+    let files: Vec<_> = std::fs::read_dir(saves).into_iter().flatten().flatten().filter_map(named).collect();
+    let Some((old, ..)) = files.first() else {
+        return;
+    };
+    if *old == name || files.iter().any(|(stem, ..)| stem != old) {
+        return;
+    }
+    for (_, ext, path) in &files {
+        let _ = crate::guards::retrying(|| std::fs::rename(path, saves.join(format!("{name}.{ext}"))));
+    }
+}
+
 /// ares's name for the console that plays a game of `platform`: its Japanese one.
 pub fn system_of(platform: &str) -> &'static str {
     match platform {
@@ -295,6 +319,30 @@ pub fn launch_args(system: &str, rom: &str, settings: &Path, saves: &Path, fulls
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// N-3: a ROM renamed, or out of its archive, finds its saves again.
+    #[test]
+    fn the_saves_of_a_game_take_the_name_of_its_rom() {
+        let dir = std::env::temp_dir().join(format!("mango-ares-saves-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let there = || {
+            let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        };
+        name_saves_after(&dir, Path::new("roms/Dr. Mario.nes"));
+        assert!(there().is_empty(), "a game never played");
+        std::fs::write(dir.join("Dr. Mario (USA).sav"), b"save").unwrap();
+        std::fs::write(dir.join("Dr. Mario (USA).rtc"), b"clock").unwrap();
+        name_saves_after(&dir, Path::new("roms/Dr. Mario.nes"));
+        assert_eq!(there(), ["Dr. Mario.rtc", "Dr. Mario.sav"]);
+        assert_eq!(std::fs::read(dir.join("Dr. Mario.sav")).unwrap(), b"save");
+        // Another game's there too: which is which cannot be told
+        std::fs::write(dir.join("Zelda.sav"), b"other").unwrap();
+        name_saves_after(&dir, Path::new("roms/Mario.nes"));
+        assert_eq!(there(), ["Dr. Mario.rtc", "Dr. Mario.sav", "Zelda.sav"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A Switch Pro Controller as SDL 3 lays it out through HIDAPI.
     const SWITCH_PRO: &str = "a:b0,b:b1,back:b4,dpdown:b12,dpleft:b13,dpright:b14,dpup:b11,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,misc1:b15,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3";

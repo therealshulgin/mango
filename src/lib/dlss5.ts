@@ -19,7 +19,9 @@ const PARTS: Record<string, string | TranslationKey> = {
   reshade: "ReShade Add-on",
   reshade_old: "ReShade 6.8",
   dfc: "Deep Fried Chicken",
+  dfc_partial: "dlss5.partDfcRest",
   feeder: "DLSS5-Feeder",
+  feeder_off: "dlss5.partFeederOff",
   ngx_dlss: "dlss5.partDlss",
   ngx_dlssnr: "dlss5.partDlss5",
   ngx_dlssnr_modified: "dlss5.partDlss5Modified",
@@ -34,6 +36,13 @@ const part = (lang: Lang, missing: string): string => {
 export function shortVersion(version?: string | null): string | null {
   if (!version) return null;
   return version.split(".").slice(0, 3).join(".");
+}
+
+/** How many files, and which when they are few: the player knows what to look for. */
+function filesLine(lang: Lang, key: "dlss5.filesAltered" | "dlss5.filesLacking", files: string[]): string | null {
+  if (files.length === 0) return null;
+  const names = files.length > 2 ? "" : ` : ${files.map((f) => f.split("/").pop()).join(", ")}`;
+  return `${tCount(lang, key, files.length)}${names}`;
 }
 
 /** A graphics card as the card names it: "RTX 4090" for "NVIDIA GeForce RTX 4090". */
@@ -83,21 +92,23 @@ export function dlss5Lines(lang: Lang, status: Dlss5Status): Dlss5Line[] {
   const total = status.dfc.file_count + lacking.length;
   const counted = status.dfc.file_count > 3 || lacking.length > 0;
   const dfcNotes = [
-    altered.length > 0 ? tCount(lang, "dlss5.filesAltered", altered.length) : null,
-    lacking.length > 0 ? tCount(lang, "dlss5.filesLacking", lacking.length) : null,
+    filesLine(lang, "dlss5.filesAltered", altered),
+    filesLine(lang, "dlss5.filesLacking", lacking),
   ].filter((n): n is string => n !== null);
+  const partial = missing.includes("dfc_partial");
   const dfc: Dlss5Line = {
     key: "dfc",
     label: "Deep Fried Chicken",
     value: !status.dfc.present
       ? absent
       : `${shortVersion(status.dfc.version) ?? there}${counted ? ` (${status.dfc.file_count}/${total})` : ""}`,
-    ok: status.dfc.present,
-    note: status.dfc.present && dfcNotes.length > 0 ? dfcNotes.join(", ") : undefined,
+    ok: status.dfc.present && !partial,
+    note: dfcNotes.length > 0 ? dfcNotes.join(" - ") : undefined,
   };
 
   const nr = status.ngx_dlssnr;
-  const fits = status.dlssnr_fits ?? true;
+  // NVIDIA's own runs on an RTX 50 alone: said of an older RTX, never of a card nobody named nor of no RTX at all
+  const fits = (status.dlssnr_fits ?? true) || !status.gpu || nr.nvidia_signed === false;
   const maker = nr.nvidia_signed === false ? t(lang, "dlss5.modified") : "NVIDIA";
   const forCard = status.gpu ? `, ${t(lang, "dlss5.forCard", { gpu: shortGpu(status.gpu) })}` : "";
   const dlss5: Dlss5Line = {

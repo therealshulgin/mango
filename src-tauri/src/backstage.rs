@@ -22,7 +22,7 @@ const PATIENCE: Duration = Duration::from_secs(8);
 static UNSEEN: AtomicBool = AtomicBool::new(false);
 /// Games being got ready, which run in a moment.
 static STARTING: AtomicUsize = AtomicUsize::new(0);
-static WAITING: Mutex<Waiting> = Mutex::new(Waiting { game: None, error: None });
+static WAITING: Mutex<Waiting> = Mutex::new(Waiting { game: None, error: None, note: None });
 
 /// What the page has to settle, told once: there may have been no page when it came.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -31,6 +31,8 @@ pub struct Waiting {
     pub game: Option<String>,
     /// Why a game ended as it started.
     pub error: Option<String>,
+    /// What the player was told as a game started, in front of it, or in a Mango without its window.
+    pub note: Option<String>,
 }
 
 pub fn is_unseen() -> bool {
@@ -64,7 +66,22 @@ pub fn begin() {
 }
 
 pub fn take_waiting() -> Waiting {
-    std::mem::take(&mut *lock_recover(&WAITING))
+    let mut waiting = std::mem::take(&mut *lock_recover(&WAITING));
+    if waiting.note.is_none() {
+        waiting.note = std::fs::read_to_string(note_left()).ok().filter(|note| !note.is_empty() && note.len() <= 500);
+        let _ = std::fs::remove_file(note_left());
+    }
+    waiting
+}
+
+/// Where a Mango without its window, gone with its game, leaves a note for the next one with a page.
+fn note_left() -> PathBuf {
+    crate::config::app_data_dir().join("note-left")
+}
+
+/// A note no page was there to show: read the next time there is one. Not worth opening a window after a game (G-10).
+pub fn leave_note(note: &str) {
+    let _ = std::fs::write(note_left(), note);
 }
 
 /// Another Mango was started on the same data: for a game, by its shortcut, or by the player.
@@ -286,7 +303,10 @@ mod tests {
     #[test]
     fn what_waits_for_the_page_is_told_once() {
         lock_recover(&WAITING).error = Some("EMU_GAME_FAILED|Dolphin".into());
-        assert_eq!(take_waiting().error.as_deref(), Some("EMU_GAME_FAILED|Dolphin"));
+        leave_note("DLSS5_NOT_VULKAN");
+        let waiting = take_waiting();
+        assert_eq!(waiting.error.as_deref(), Some("EMU_GAME_FAILED|Dolphin"));
+        assert_eq!(waiting.note.as_deref(), Some("DLSS5_NOT_VULKAN"), "left by a Mango gone with its game");
         assert_eq!(take_waiting(), Waiting::default());
     }
 

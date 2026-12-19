@@ -52,6 +52,9 @@ fn a_port_known_by_its_names_alone_gets_its_console() {
     assert_eq!(console(&["Super NES Classics"]), "SNES");
     assert_eq!(console(&["SuperFamicomWars"]), "SNES");
     assert_eq!(console(&["Famicom Wars"]), "NES");
+    // N-4: run together, within one word only
+    assert_eq!(console(&["Port", "supermariobrosnesrecomp"]), "NES");
+    assert_eq!(console(&["Port", "DragonQuestHeroinesRecomp"]), "Switch 2");
     assert_eq!(console(&["Port", "SuperMarioGalaxyWii"]), "Wii");
     // RN-10: an accented letter is a letter, never the end of a word
     for name in ["Les Arènes de Hyrule", "Scènes de crime", "Les Sirènes", "Schönes Spiel", "Préwii"] {

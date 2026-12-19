@@ -175,15 +175,24 @@ export function useDialog(
         root.focus();
         return;
       }
-      const first = items[0];
-      const last = items[items.length - 1];
+      const top = items[0];
+      const bottom = items[items.length - 1];
       const active = document.activeElement;
-      if (e.shiftKey && (active === first || active === root)) {
+      // The button just pressed is off while it works, the focus fell out of the window: on from its place, where the
+      // one after it is now (I-17)
+      if (!root.contains(active) && last?.root === root && last.at >= 0) {
         e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (active === last || !root.contains(active))) {
+        const here = items.indexOf(last.el);
+        const to = e.shiftKey ? (here >= 0 ? here : last.at) - 1 : here >= 0 ? here + 1 : last.at;
+        items[(to + items.length) % items.length].focus();
+        return;
+      }
+      if (e.shiftKey && (active === top || active === root)) {
         e.preventDefault();
-        first.focus();
+        bottom.focus();
+      } else if (!e.shiftKey && (active === bottom || !root.contains(active))) {
+        e.preventDefault();
+        top.focus();
       }
     };
 

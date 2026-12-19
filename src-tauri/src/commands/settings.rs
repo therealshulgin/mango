@@ -8,7 +8,7 @@ use crate::models::{
 };
 use crate::{config, enhancements, graphics, ini_editor, runtimes};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::State;
 
 #[tauri::command]
@@ -103,6 +103,16 @@ pub async fn deploy_runtimes_all(
     .map_err(|e| e.to_string())
 }
 
+/// Takes a modified DLSS or FSR DLL the player brought out of the vault and of the games, each with the DLL it had before.
+#[tauri::command]
+pub async fn give_back_original_runtime(state: State<'_, AppState>, name: String) -> Result<usize, String> {
+    let snapshot = lock_recover(&state.library).clone();
+    let running_ids: HashSet<String> = lock_recover(&state.running).keys().cloned().collect();
+    let busy_ids: HashSet<String> = lock_recover(busy_set()).clone();
+    let idle: Vec<GameEntry> = snapshot.into_iter().filter(|g| !running_ids.contains(&g.id) && !busy_ids.contains(&g.id)).collect();
+    tokio::task::spawn_blocking(move || runtimes::give_back_originals(&idle, &name)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn inspect_dlss5() -> Result<Dlss5Status, String> {
     tokio::task::spawn_blocking(enhancements::dlss5::inspect_status)
@@ -122,10 +132,7 @@ pub async fn set_dlss5_addon(id: String, enabled: bool) -> Result<Dlss5Status, S
 /// its settings, kept at its end, would take the place of these.
 #[tauri::command]
 pub async fn set_dlss5_level(state: State<'_, AppState>, level: String) -> Result<Dlss5Status, String> {
-    if an_emulator_runs(&state) {
-        return Err("GAME_RUNNING".into());
-    }
-    let _engine = crate::emulation::ENGINE_LOCK.lock().await;
+    let _at_rest = vault_at_rest(&state).await?;
     tokio::task::spawn_blocking(move || enhancements::dlss5::set_level(&level))
         .await
         .map_err(|e| e.to_string())?
@@ -137,23 +144,37 @@ fn an_emulator_runs(state: &AppState) -> bool {
     lib.iter().any(|g| crate::emulation::library::is_emulated(g) && running.contains_key(&g.id))
 }
 
-#[tauri::command]
-pub async fn import_dlss5_path(path: String) -> Result<Dlss5ImportResult, String> {
-    if crate::emulation::switch_ini::is_unc_path(Path::new(&path)) {
-        return Err("PATH_NOT_ALLOWED".into());
+/// The DLSS 5 vault, for a change of it, with no game near it as long as this is held. One being made ready, running, or
+/// put away would get half of the change, and write its own settings over it as it ends: refused at once then, never
+/// waited for (G-5, I-8).
+async fn vault_at_rest(state: &AppState) -> Result<(Vec<GameOpGuard>, tokio::sync::MutexGuard<'static, ()>), String> {
+    let in_use = || "DLSS5_VAULT_IN_USE".to_string();
+    let mut engines = Vec::new();
+    for engine in ["cemu", "dolphin", "eden", "gopher64", "lichii"] {
+        engines.push(acquire_game_op(&format!("__engine__:{engine}")).map_err(|_| in_use())?);
     }
-    let _engine = crate::emulation::ENGINE_LOCK.lock().await;
-    tokio::task::spawn_blocking(move || enhancements::dlss5::import_from_path(Path::new(&path)))
+    if an_emulator_runs(state) {
+        return Err(in_use());
+    }
+    Ok((engines, crate::emulation::ENGINE_LOCK.lock().await))
+}
+
+/// Takes what the player brings into the DLSS 5 vault, all of it together. Not while a game has the vault's files.
+#[tauri::command]
+pub async fn import_dlss5(state: State<'_, AppState>, paths: Vec<String>) -> Result<Dlss5ImportResult, String> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    if paths.iter().any(|path| crate::emulation::switch_ini::is_unc_path(path)) {
+        return Err("NETWORK_PATH".into());
+    }
+    let _at_rest = vault_at_rest(&state).await?;
+    tokio::task::spawn_blocking(move || enhancements::dlss5::import_from_paths(&paths))
         .await
         .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn clear_dlss5_vault(state: State<'_, AppState>) -> Result<Dlss5Status, String> {
-    if an_emulator_runs(&state) {
-        return Err("GAME_RUNNING".into());
-    }
-    let _engine = crate::emulation::ENGINE_LOCK.lock().await;
+    let _at_rest = vault_at_rest(&state).await?;
     tokio::task::spawn_blocking(enhancements::dlss5::clear_vault)
         .await
         .map_err(|e| e.to_string())?

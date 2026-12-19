@@ -119,7 +119,8 @@ pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Optio
         if n64_key.contains("snes") || n64_key.contains("superfamicom") || key.contains("super famicom") {
             Some("SNES")
         } else {
-            ["nesrecomp", "fdsrecomp", "famicom"].iter().any(|word| n64_key.contains(word)).then_some("NES")
+            // Within a word: "supermariobrosnesrecomp", never across two ("DragonQuestHeroinesRecomp")
+            words.iter().any(|word| ["nesrecomp", "fdsrecomp", "famicom"].iter().any(|said| word.contains(said))).then_some("NES")
         }
     });
     let found: (String, String) = if said == Some("SNES") {

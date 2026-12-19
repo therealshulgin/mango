@@ -21,7 +21,7 @@ pub(crate) fn held_open(e: &std::io::Error) -> bool {
 /// Retries a rename or a delete that Windows blocks for a moment, when an antivirus, the indexer or
 /// a backup has just opened a freshly extracted file. Without it, an antivirus reading the files
 /// made a whole extraction fail, and each attempt start over.
-pub(crate) fn retrying(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+pub(crate) fn retrying<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     let mut tries = 0;
     loop {
         match op() {

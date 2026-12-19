@@ -104,6 +104,9 @@ pub fn run() {
     }
     scanner::sort_library(&mut library);
     catalog::open(&cfg.catalog_url);
+    if config::settle_nes_recomps(&mut cfg, &library) {
+        let _ = config::save_config(&cfg);
+    }
     let emulated = cfg.emulated_consoles.clone();
 
     let scope_seed = library.clone();
@@ -133,6 +136,7 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(artwork::prune_thumbnails);
             let laid_out = scope_seed.clone();
             tauri::async_runtime::spawn_blocking(move || updater::sweep_laid_out(&laid_out));
+            tauri::async_runtime::spawn(emulation::forget_unpacked());
             let handle = app.handle().clone();
             instance.on_call(move || backstage::called(&handle));
             if let Some(game) = game {
@@ -208,8 +212,9 @@ pub fn run() {
             commands::settings::sync_runtimes_from_library,
             commands::settings::deploy_runtimes_to_game,
             commands::settings::deploy_runtimes_all,
+            commands::settings::give_back_original_runtime,
             commands::settings::inspect_dlss5,
-            commands::settings::import_dlss5_path,
+            commands::settings::import_dlss5,
             commands::settings::clear_dlss5_vault,
             commands::settings::set_dlss5_addon,
             commands::settings::set_dlss5_level,

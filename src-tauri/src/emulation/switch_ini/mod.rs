@@ -62,7 +62,7 @@ pub use self::lists::{
 #[cfg(test)]
 pub use self::lists::write_game_dirs;
 pub use self::titles::{known_switch_title};
-pub(crate) use self::keys::{import_keys_file_named, import_firmware_source, improves, key_names};
+pub(crate) use self::keys::{emulators_data, import_keys_file_named, import_firmware_source, improves, key_names};
 #[allow(unused_imports)]
 use self::settings::*;
 #[allow(unused_imports)]

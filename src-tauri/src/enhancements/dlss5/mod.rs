@@ -21,7 +21,9 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
+mod brought;
 mod index;
+mod plan;
 mod settings;
 mod status;
 mod import;
@@ -29,7 +31,7 @@ mod stage;
 mod cleanup;
 pub use self::settings::{set_level, try_again};
 pub use self::status::inspect_status;
-pub use self::import::{import_from_path, clear_vault, set_addon_enabled};
+pub use self::import::{import_from_paths, clear_vault, set_addon_enabled};
 pub use self::stage::{prepare_for_launch, ready_for_a_game};
 pub use self::cleanup::{cleanup_exe_dir_in, replay_pending_dlss5_cleanup, restore_dlss5_session};
 pub(crate) use self::status::{missing_components_in};
@@ -43,6 +45,9 @@ use self::import::*;
 use self::stage::*;
 #[allow(unused_imports)]
 use self::cleanup::*;
+
+/// The names of the PC's graphics cards; `None` when the system did not say: never taken for a PC without an RTX.
+type Cards<'a> = Option<&'a [String]>;
 
 /// Held while the vault is written or laid out: an import, its emptying, the status that sets it out again or puts in
 /// place the DLL games get, and a game's start. Never while asking the system for its graphics cards.
@@ -61,6 +66,8 @@ const RESHADE_DLL: &str = "ReShade64.dll";
 const DFC_ADDON: &str = "deep-fried-chicken.addon64";
 const DFC_CFG: &str = "deep-fried-chicken.cfg";
 const DFC_NVNGX: &str = "deep-fried-chicken-nvngx.dll";
+/// From 7.0 on, what lets it work on Vulkan: without it, it loads and never runs.
+const DFC_PRESENT: &str = "deep-fried-chicken-present-support.dll";
 const FEEDER_ADDON: &str = "dlss5-feed.addon64";
 const FEEDER_CFG: &str = "dlss5-feed.cfg";
 const RESHADE_INI: &str = "ReShade.ini";
@@ -98,8 +105,8 @@ const SHADER_ALLOWED_EXTS: &[&str] = &[
     "fx", "fxh", "addonfx", "png", "jpg", "jpeg", "dds", "bmp", "tga", "lut", "cube",
 ];
 
-/// Where the Feeder is kept: among the add-ons the player brought, or where an earlier Mango put it, until the
-/// vault is set out again.
+/// Where the Feeder is kept: among the add-ons the player brought, or where an earlier Mango put it and still looks
+/// for it, until the vault is set out again.
 fn feeder_dir(vault: &Path) -> PathBuf {
     let among_addons = vault.join("addons").join(self::index::FEEDER_ID);
     if among_addons.join(FEEDER_ADDON).is_file() || !vault.join("feeder").join(FEEDER_ADDON).is_file() {
@@ -190,6 +197,12 @@ pub fn is_valid_pe64_file(path: &Path) -> bool {
     }
     let machine = u16::from_le_bytes([pe_hdr[4], pe_hdr[5]]);
     machine == 0x8664
+}
+
+/// Settings a game wrote: a file a power cut left empty, or full of zeros, is none (G-4).
+fn is_sound_setting(path: &Path) -> bool {
+    let fits = fs::metadata(path).is_ok_and(|meta| meta.is_file() && (1..=4 * MAX_CFG_BYTES).contains(&meta.len()));
+    fits && fs::read(path).is_ok_and(|bytes| !bytes.contains(&0))
 }
 
 fn is_valid_text_config(path: &Path) -> bool {

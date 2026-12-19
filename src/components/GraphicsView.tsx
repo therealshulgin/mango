@@ -45,7 +45,9 @@ interface GraphicsViewProps {
   /** The emulators' settings and the consoles whose emulation is on: the DLSS 5 card's switches */
   emulatorSettings?: EmulatorSettingsConfig;
   emulatedConsoles?: string[];
-  onSaveEmulatorSettings?: (next: EmulatorSettingsConfig, console?: Platform) => Promise<void>;
+  onSaveEmulatorSettings?: (next: EmulatorSettingsConfig, console?: Platform) => Promise<boolean>;
+  /** What the last DLSS 5 import could not open or keep */
+  dlss5Notes?: string[];
   onToast: (msg: string) => void;
   libraryVersion: number;
   embedded?: boolean;
@@ -70,6 +72,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
   emulatorSettings,
   emulatedConsoles,
   onSaveEmulatorSettings,
+  dlss5Notes,
   onToast,
   libraryVersion,
   embedded = false,
@@ -219,6 +222,21 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
     }
   };
 
+  const handleGiveBack = async (name: string) => {
+    setRtBusy(true);
+    try {
+      const games = await api.giveBackOriginalRuntime(name);
+      sounds.back();
+      onToast(t(lang, "gfx.rtGivenBack", { name, games }));
+      loadRuntimes();
+      onRefreshDlss5?.();
+    } catch (e) {
+      onToast(formatBackendError(lang, e));
+    } finally {
+      setRtBusy(false);
+    }
+  };
+
   const handleDeployAllRuntimes = async () => {
     setRtBusy(true);
     try {
@@ -234,7 +252,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
           })
         );
       } else {
-        onToast(t(lang, "gfx.rtVaultEmpty"));
+        onToast(t(lang, vaultHasAny ? "gfx.rtNothingToGive" : "gfx.rtVaultEmpty"));
       }
       loadRuntimes();
     } catch (e) {
@@ -253,7 +271,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
         onToast(t(lang, "gfx.rtDeployedOne", { files: count }));
         loadRuntimes();
       } else {
-        onToast(t(lang, "gfx.rtVaultEmpty"));
+        onToast(t(lang, vaultHasAny ? "gfx.rtNothingToGive" : "gfx.rtVaultEmpty"));
       }
     } catch (e) {
       onToast(formatBackendError(lang, e));
@@ -507,6 +525,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
           onHarvest={handleHarvestRuntimes}
           onImport={handleImportDll}
           onDeployAll={handleDeployAllRuntimes}
+          onGiveBack={(name) => void handleGiveBack(name)}
         />
       )}
 
@@ -524,6 +543,8 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
           emulatorSettings={emulatorSettings}
           emulatedConsoles={emulatedConsoles}
           onSaveEmulatorSettings={onSaveEmulatorSettings}
+          onRefresh={onRefreshDlss5}
+          notes={dlss5Notes}
           onToast={onToast}
         />
       )}
