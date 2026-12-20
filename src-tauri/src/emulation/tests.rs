@@ -286,7 +286,7 @@ fn a_game_keeps_its_choices_under_the_names_ares_has() {
     assert_eq!(sanitize_emulator_overrides(Some(game.clone())), Some(own.clone()));
     let all: crate::models::EmulatorSettingsConfig =
         serde_json::from_value(serde_json::json!({ "ares": { "video_driver": "GDI", "audio_driver": "XAudio2" } })).unwrap();
-    assert_eq!((all.ares.video_driver.as_str(), all.ares.audio_driver.as_str()), ("OpenGL 3.2", "XAudio 2.9"));
+    assert_eq!((all.ares.video_driver.as_str(), all.ares.audio_driver.as_str()), ("OpenGL 3.2", "WASAPI"));
     let with_its_own = effective_settings(&all.ares, Some(&game));
     assert_eq!((with_its_own.output.as_str(), with_its_own.aspect_correction.as_str()), ("Integer", "None"));
 }

@@ -198,6 +198,14 @@ fn over(mango: &str, theirs: &str) -> String {
         all
     };
     let mut merged = sections(theirs);
+    // Each way of playing sound has its own names for the speakers: another one starts on those of Windows
+    let way = |all: &[Section]| {
+        let (_, audio) = all.iter().find(|(name, _)| name == "Audio")?;
+        audio.iter().find(|(name, _)| name == "Driver").map(|(_, line)| line.trim().to_string())
+    };
+    if way(&merged) != way(&sections(mango)) {
+        merged.iter_mut().filter(|(name, _)| name == "Audio").for_each(|(_, audio)| audio.retain(|(name, _)| name != "Device"));
+    }
     for (section, settings) in sections(mango) {
         let at = merged.iter().position(|(name, _)| *name == section).unwrap_or_else(|| {
             merged.push((section, Vec::new()));
@@ -232,7 +240,7 @@ pub fn settings_with_options(
     let video_driver = known(&cfg.video_driver, &["OpenGL 3.2", "OpenGL 4.6", "Direct3D 9.0"]);
     let output = known(&cfg.output, &["Scale", "Integer", "Stretch"]);
     let aspect = known(&cfg.aspect_correction, &["Standard", "None", "Anamorphic"]);
-    let audio_driver = known(&cfg.audio_driver, &["WASAPI", "XAudio 2.9", "DirectSound 7.0"]);
+    let audio_driver = known(&cfg.audio_driver, &["WASAPI", "DirectSound 7.0"]);
     let prefer = match cfg.region_prefer.as_str() {
         "NTSC-J" => "NTSC-J",
         "PAL" => "PAL",
@@ -497,7 +505,7 @@ mod tests {
             let text = settings_with_options(&[], Path::new("C:/saves"), &cfg, &display);
             [("Video", "Driver"), ("Video", "Output"), ("Video", "AspectCorrectionMode"), ("Audio", "Driver")].map(|(section, name)| line(&text, section, name).to_string())
         };
-        assert_eq!(written("GDI", "Center", "Pixel", "XAudio2"), ["OpenGL 3.2", "Integer", "None", "XAudio 2.9"]);
+        assert_eq!(written("GDI", "Center", "Pixel", "XAudio2"), ["OpenGL 3.2", "Integer", "None", "WASAPI"]);
         assert_eq!(written("OpenGL 4.6", "Integer", "Anamorphic", "DirectSound 7.0"), ["OpenGL 4.6", "Integer", "Anamorphic", "DirectSound 7.0"]);
         assert_eq!(written("a later one", "", "", ""), ["OpenGL 3.2", "Scale", "Standard", "WASAPI"]);
     }
@@ -505,13 +513,15 @@ mod tests {
     #[test]
     fn what_mango_has_no_setting_for_stays_in_ares() {
         // EMU-10: a shader and the sound card picked in ares were gone at the next game
-        let theirs = "Input\n  Driver: XInput\nVideo\n  Driver: OpenGL 3.2\n  Shader: crt/crt-royale.slangp\n    Strength: 2\n  Output: Stretch\nAudio\n  Device: Headphones\n\nNintendo64\n  ExpansionPak: false\n";
-        let mango = "Input\n  Driver: SDL\nVideo\n  Output: Scale\n  Gamma: 1.00\nBoot\n  Prefer: PAL\n";
+        let theirs = "Input\n  Driver: XInput\nVideo\n  Driver: OpenGL 3.2\n  Shader: crt/crt-royale.slangp\n    Strength: 2\n  Output: Stretch\nAudio\n  Driver: WASAPI\n  Device: Headphones\n\nNintendo64\n  ExpansionPak: false\n";
+        let mango = "Input\n  Driver: SDL\nVideo\n  Output: Scale\n  Gamma: 1.00\nAudio\n  Driver: WASAPI\nBoot\n  Prefer: PAL\n";
         let merged = over(mango, theirs);
         assert_eq!(
             merged,
-            "Input\n  Driver: SDL\nVideo\n  Driver: OpenGL 3.2\n  Shader: crt/crt-royale.slangp\n    Strength: 2\n  Output: Scale\n  Gamma: 1.00\nAudio\n  Device: Headphones\nNintendo64\n  ExpansionPak: false\nBoot\n  Prefer: PAL\n"
+            "Input\n  Driver: SDL\nVideo\n  Driver: OpenGL 3.2\n  Shader: crt/crt-royale.slangp\n    Strength: 2\n  Output: Scale\n  Gamma: 1.00\nAudio\n  Driver: WASAPI\n  Device: Headphones\nNintendo64\n  ExpansionPak: false\nBoot\n  Prefer: PAL\n"
         );
+        // The speakers of another way of playing sound say nothing to this one
+        assert!(!over(&mango.replace("WASAPI", "DirectSound 7.0"), theirs).contains("Headphones"));
         assert_eq!(over(mango, &merged), merged);
         assert_eq!(over(mango, ""), mango);
     }

@@ -486,11 +486,12 @@ impl Default for Gopher64Settings {
 }
 
 /// What ares calls a choice Mango up to 0.8.2 gave it under a name it does not have: there was no picture with `GDI`,
-/// and no sound with `XAudio2` (EMU-01).
+/// and no sound with `XAudio2` (EMU-01). Its own XAudio 2.9 plays on the first speakers of the list, not on those
+/// Windows has chosen.
 pub fn ares_name(name: &str) -> &str {
     match name {
         "GDI" => "OpenGL 3.2",
-        "XAudio2" => "XAudio 2.9",
+        "XAudio2" => "WASAPI",
         "Center" => "Integer",
         "Pixel" => "None",
         other => other,
@@ -542,7 +543,7 @@ pub struct AresSettings {
     pub gamma: u8,
     pub run_ahead: bool,
     pub rewind: bool,
-    /// "WASAPI" | "XAudio 2.9" | "DirectSound 7.0"
+    /// "WASAPI" | "DirectSound 7.0"
     #[serde(deserialize_with = "known_to_ares")]
     pub audio_driver: String,
     /// 0..=200 (maps to 0.0..=2.0)

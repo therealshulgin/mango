@@ -105,7 +105,7 @@ describe("platforms, Wii support, and emulator schemas", () => {
         .find((field) => field.key === key)
         ?.options?.map((option) => option.value);
     assert.deepEqual(choices("video_driver"), ["OpenGL 3.2", "OpenGL 4.6", "Direct3D 9.0"]);
-    assert.deepEqual(choices("audio_driver"), ["WASAPI", "XAudio 2.9", "DirectSound 7.0"]);
+    assert.deepEqual(choices("audio_driver"), ["WASAPI", "DirectSound 7.0"]);
     assert.deepEqual(choices("output"), ["Scale", "Integer", "Stretch"]);
     assert.deepEqual(choices("aspect_correction"), ["Standard", "None", "Anamorphic"]);
     // No Wii Remote on a GameCube (EMU-14)

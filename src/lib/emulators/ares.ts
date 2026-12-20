@@ -66,7 +66,6 @@ export const ARES_GROUPS: EmuSettingGroup[] = [
         kind: "pills",
         options: [
           { value: "WASAPI", raw: "WASAPI" },
-          { value: "XAudio 2.9", raw: "XAudio2" },
           { value: "DirectSound 7.0", raw: "DirectSound" },
         ],
       },

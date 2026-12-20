@@ -2,6 +2,7 @@
 
 use crate::ini_editor::{self, read_text, replace_text};
 use crate::own_files::Letters;
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -52,10 +53,26 @@ pub(super) fn change(path: &Path, form: Form, changes: &Values) -> Result<(), St
             for (name, value) in changes {
                 put(&mut root, &way(form, name), value.as_deref().map(json_of));
             }
-            let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
-            replace_text(path, &format!("{text}\n"), Letters::Utf8)
+            replace_text(path, &laid_out(&root, &read_text(path)?.0)?, Letters::Utf8)
         }
     }
+}
+
+/// `root` as JSON, laid out as it `was`: on one line or several, and set in by as much.
+fn laid_out(root: &Value, was: &str) -> Result<String, String> {
+    if !was.trim().is_empty() && !was.trim().contains('\n') {
+        return serde_json::to_string(root).map_err(|e| e.to_string());
+    }
+    let margin = |line: &str| line.chars().take_while(|c| matches!(c, ' ' | '\t')).collect::<String>();
+    let margin = was.lines().map(margin).find(|margin| !margin.is_empty()).unwrap_or_else(|| "  ".into());
+    let mut text = Vec::new();
+    let mut to = serde_json::Serializer::with_formatter(&mut text, serde_json::ser::PrettyFormatter::with_indent(margin.as_bytes()));
+    root.serialize(&mut to).map_err(|e| e.to_string())?;
+    let mut text = String::from_utf8(text).map_err(|e| e.to_string())?;
+    if was.trim().is_empty() || was.ends_with('\n') {
+        text.push('\n');
+    }
+    Ok(if was.contains("\r\n") { text.replace('\n', "\r\n") } else { text })
 }
 
 fn way(form: Form, name: &str) -> Vec<String> {

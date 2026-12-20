@@ -37,6 +37,9 @@ fn settle_in(notes: &Path, path: &Path, form: Form, wanted: &BTreeMap<String, St
     if wanted.is_empty() && kept.is_empty() {
         return Ok(false);
     }
+    if matches!(form, Form::Ini(_)) {
+        rename(&mut kept, wanted);
+    }
     let now = values_of(path, form, wanted.keys().chain(kept.keys()))?;
     let changes = plan(&mut kept, &now, wanted);
     // Noted first: cut short between the two, Mango finds another value than its own, the game's
@@ -53,6 +56,22 @@ fn settle_in(notes: &Path, path: &Path, form: Form, wanted: &BTreeMap<String, St
         change(path, form, &changes)?;
     }
     Ok(true)
+}
+
+/// Gives the notes of settings the name they are `wanted` under. One is named with its section at times, at others
+/// without: Mango's own value passed for the game's, and stayed (Mario Kart World's upscaler).
+fn rename(kept: &mut Kept, wanted: &BTreeMap<String, String>) {
+    let of = |name: &str| name.split_once('/').map_or((None, name.to_lowercase()), |(section, key)| (Some(section.to_lowercase()), key.to_lowercase()));
+    let same = |a: &str, b: &str| {
+        let ((section, key), (other, name)) = (of(a), of(b));
+        key == name && (section.is_none() || other.is_none() || section == other)
+    };
+    for name in wanted.keys() {
+        let known = kept.keys().find(|known| !wanted.contains_key(*known) && same(known, name)).cloned();
+        if let Some(was) = known.filter(|_| !kept.contains_key(name)).and_then(|known| kept.remove(&known)) {
+            kept.insert(name.clone(), was);
+        }
+    }
 }
 
 fn read(notes: &Path) -> Result<BTreeMap<String, Kept>, String> {
@@ -132,6 +151,39 @@ mod tests {
             assert_eq!(value(hdr).as_deref(), Some("2"), "{name}");
         }
         assert_eq!(std::fs::read_to_string(&notes).unwrap(), "{}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_setting_named_with_its_section_or_without_is_one() {
+        let dir = std::env::temp_dir().join(format!("mango-named-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (notes, path) = (dir.join("notes.json"), dir.join("mkw.ini"));
+        let was = "\r\n[display]\r\nfullscreen = 1\r\n\r\n[input]\r\nbind_a = key:default\r\n";
+        std::fs::write(&path, was).unwrap();
+        for (name, value) in [("display/upscaler", "dlss"), ("upscaler", "bilinear"), ("Display/Upscaler", "fsr")] {
+            settle_in(&notes, &path, Form::Ini(" = "), &BTreeMap::from([(name.to_string(), value.to_string())])).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert_eq!((text.matches("pscaler").count(), text.contains(&format!(" = {value}"))), (1, true), "{text}");
+        }
+        settle_in(&notes, &path, Form::Ini(" = "), &BTreeMap::new()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), was);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_json_file_keeps_its_layout() {
+        let dir = std::env::temp_dir().join(format!("mango-layout-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (notes, path) = (dir.join("notes.json"), dir.join("ship.json"));
+        let want = BTreeMap::from([("Window.Full".to_string(), "true".to_string())]);
+        for was in ["{\n    \"CVars\": {\n        \"a\": 1\n    },\n    \"Window\": {\n        \"Full\": false\n    }\n}", "{\r\n\t\"Window\": {\r\n\t\t\"Full\": false\r\n\t}\r\n}\r\n", "{\"Window\":{\"Full\":false}}"] {
+            std::fs::write(&path, was).unwrap();
+            settle_in(&notes, &path, Form::JsonPaths, &want).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), was.replace("false", "true"));
+            settle_in(&notes, &path, Form::JsonPaths, &BTreeMap::new()).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), was);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

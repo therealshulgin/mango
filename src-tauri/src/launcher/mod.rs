@@ -127,11 +127,12 @@ fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a
     Path::new(".")
 }
 
-/// Windows starts no program in a folder whose path is longer than this, with what ends it: it answered "invalid
-/// folder name" (REC-14).
-fn too_long(folder: &Path) -> bool {
+/// Windows starts no program whose path is longer than this, with what ends it, nor any in a folder whose path is: it
+/// answered "invalid folder name", or that the path is nowhere (REC-14).
+fn too_long(exe: &Path, folder: &Path) -> bool {
     const MAX_PATH: usize = 260;
-    cfg!(windows) && folder.to_string_lossy().encode_utf16().count() + 2 > MAX_PATH
+    let letters = |path: &Path| path.to_string_lossy().encode_utf16().count();
+    cfg!(windows) && (letters(folder) + 2 > MAX_PATH || letters(exe) + 1 > MAX_PATH)
 }
 
 /// What starts `game` past its project's own screen: LASRecomp's `--play`, or the command the
@@ -253,7 +254,7 @@ fn find_gamescope_bin() -> Option<PathBuf> {
 async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), String> {
     let exe_path = Path::new(&game.exe_path);
     let work_dir = how.folder.as_deref().unwrap_or_else(|| resolve_working_directory(exe_path, game));
-    if too_long(work_dir) {
+    if too_long(exe_path, work_dir) {
         return Err(format!("PATH_TOO_LONG|{}", work_dir.display()));
     }
     let safe_game_env: HashMap<String, String> = game
@@ -689,8 +690,9 @@ mod tests {
     #[test]
     fn a_folder_too_deep_for_windows_is_told_before_it_refuses() {
         let deep = |length: usize| PathBuf::from(format!("C:\\{}", "a".repeat(length - 3)));
-        assert!(!too_long(&deep(258)));
-        assert!(too_long(&deep(259)));
+        let program = |length: usize, name: &str| too_long(&deep(length).join(name), &deep(length));
+        // 259 letters for the program, 260, then a folder of 259
+        assert_eq!([program(250, "game.exe"), program(251, "game.exe"), program(259, "g")], [false, cfg!(windows), cfg!(windows)]);
     }
 
     #[test]
