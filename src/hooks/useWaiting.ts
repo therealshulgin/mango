@@ -14,7 +14,8 @@ interface UseWaitingParams {
 /**
  * What came while Mango had no page, there for a game alone: the game of a desktop shortcut that did not
  * start by itself, started from here as from the library (its preparation opens, what it lacks is
- * said), why a game ended as it started, or what was to be told as it did.
+ * said), why a game ended as it started, or what was to be told as it did. And what became of the
+ * player's own files, when one was damaged.
  */
 export function useWaiting({ configLoaded, library, handleLaunch, showToast, lang }: UseWaitingParams) {
   const latest = useRef({ library, handleLaunch, showToast, lang });
@@ -25,10 +26,11 @@ export function useWaiting({ configLoaded, library, handleLaunch, showToast, lan
     let left = false;
     let stop: (() => void) | undefined;
     const take = async () => {
-      const { game: id, error, note } = await api.takeWaiting();
+      const { game: id, error, note, files } = await api.takeWaiting();
       const { library, handleLaunch, showToast, lang } = latest.current;
       const game = id ? library.find((g) => g.id === id) : undefined;
-      if (error ?? note) showToast(formatBackendError(lang, error ?? note));
+      const told = [error ?? note, ...files].filter(Boolean);
+      if (told.length > 0) showToast(told.map((word) => formatBackendError(lang, word)).join(" "));
       if (game) void handleLaunch(game);
       else if (id) showToast(formatBackendError(lang, "GAME_NOT_FOUND"));
     };

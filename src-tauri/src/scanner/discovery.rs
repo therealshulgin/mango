@@ -254,9 +254,7 @@ pub(super) fn moved_from<'a>(
 /// and the backups follow; what the player set by hand pointed into the old folder.
 fn in_new_folder(mut entry: GameEntry, found: &GameEntry) -> GameEntry {
     if entry.id == stable_id(Path::new(&entry.install_dir)) {
-        crate::backups::adopt(&entry.id, &found.id);
-        crate::updater::adopt_history(&entry.id, &found.id);
-        entry.id = found.id.clone();
+        entry.takes_id(&found.id);
     }
     let moved = |text: &str| text.replace(&entry.install_dir, &found.install_dir);
     let exe_path = moved(&entry.exe_path);
@@ -278,6 +276,9 @@ fn in_new_folder(mut entry: GameEntry, found: &GameEntry) -> GameEntry {
 /// copy was (a copy hidden to tidy the library must not hide the game). Games added by hand from
 /// one folder, each with its own program, are no copies of each other.
 pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
+    // A ROM kept beside a recomp is another game (FIC-01)
+    let (emulated, entries): (Vec<GameEntry>, Vec<GameEntry>) =
+        entries.into_iter().partition(|g| g.adapter == AdapterKind::Emulated);
     let named_by_scan = |g: &GameEntry| g.id == stable_id(Path::new(&g.install_dir));
     let mut out: Vec<GameEntry> = Vec::with_capacity(entries.len());
     let mut slots_by_folder: HashMap<String, Vec<usize>> = HashMap::new();
@@ -302,8 +303,8 @@ pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
         } else {
             (out[slot].clone(), entry)
         };
-        crate::backups::adopt(&copy.id, &kept.id);
-        crate::updater::adopt_history(&copy.id, &kept.id);
+        kept.former_ids.extend(copy.former_ids);
+        kept.knew_as(&copy.id);
         kept.playtime_seconds = kept.playtime_seconds.saturating_add(copy.playtime_seconds);
         // RFC 3339 times in UTC: their text sorts as they do
         if copy.last_played > kept.last_played {
@@ -332,6 +333,7 @@ pub(super) fn merge_same_folder(entries: Vec<GameEntry>) -> Vec<GameEntry> {
         }
         out[slot] = kept;
     }
+    out.extend(emulated);
     out
 }
 

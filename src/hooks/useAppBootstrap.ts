@@ -65,6 +65,7 @@ export function useAppBootstrap({
     let unlistenProg: (() => void) | undefined;
     let unlistenStatus: (() => void) | undefined;
     let unlistenArtwork: (() => void) | undefined;
+    let unlistenFollowed: (() => void) | undefined;
 
     (async () => {
       try {
@@ -227,8 +228,27 @@ export function useAppBootstrap({
       })
       .catch(() => {});
 
+    // Its folder renamed, a game has another id: the groups saved from here must not bring the old one back
+    api
+      .onSettingsFollowed(({ collections, linux_game_options }) => {
+        if (disposed) return;
+        const next: MangoConfig = {
+          ...configRef.current,
+          collections: collections ?? [],
+          linux_game_options: linux_game_options ?? {},
+        };
+        configRef.current = next;
+        setConfig(next);
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenFollowed = fn;
+      })
+      .catch(() => {});
+
     return () => {
       disposed = true;
+      unlistenFollowed?.();
       unlistenProg?.();
       unlistenStatus?.();
       unlistenArtwork?.();

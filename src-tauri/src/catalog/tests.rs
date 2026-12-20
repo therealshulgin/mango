@@ -268,13 +268,17 @@ fn feed_entries_give_tags_and_dates() {
     let mut xml = feed(&["v1.0%2Bbuild7", "v0.9"]);
     // An entry cut off by the download limit is skipped
     xml.push_str("<entry><link href=\"https://github.com/o/r/releases/tag/v0.8");
-    let releases = parse_release_feed(&xml);
+    let releases = parse_release_feed(&xml).unwrap();
     assert_eq!(releases.len(), 2);
     assert_eq!(releases[0].tag, "v1.0+build7");
     assert_eq!(releases[0].date.as_deref(), Some("2026-12-09T13:52:42Z"));
     // A title that only repeats the tag is no title
     assert_eq!(releases[1].title, None);
-    assert!(parse_release_feed(&feed(&[])).is_empty());
+    assert!(parse_release_feed(&feed(&[])).unwrap().is_empty());
+    // CAT-07: what a proxy answers in the place of the feed tells nothing of the project
+    for page in ["", "<!DOCTYPE html><html><body>Log in to the hotel's network</body></html>"] {
+        assert!(parse_release_feed(page).is_none());
+    }
 }
 
 #[test]
@@ -285,14 +289,14 @@ fn feed_entries_give_the_release_s_title() {
         <link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/o/r/releases/tag/v2\"/>\n\
         <title>Pok&#233;mon &amp; Friends &#x263A; &lt;3 &bogus; 5&amp;6 &#99999999;</title>\n\
         <content type=\"html\">&lt;title&gt;Notes&lt;/title&gt;</content>\n</entry></feed>";
-    let releases = parse_release_feed(xml);
+    let releases = parse_release_feed(xml).unwrap();
     assert_eq!(
         releases[0].title.as_deref(),
         Some("Pok\u{e9}mon & Friends \u{263a} <3 &bogus; 5&6 &#99999999;")
     );
     assert_eq!(releases[0].date.as_deref(), Some("2026-11-29T20:23:17Z"));
-    let long = format!("<entry><link href=\"/o/r/releases/tag/v3\"/><title>{}</title>", "a".repeat(5000));
-    assert_eq!(parse_release_feed(&long)[0].title.as_ref().map(|t| t.len()), Some(200));
+    let long = format!("<feed><entry><link href=\"/o/r/releases/tag/v3\"/><title>{}</title>", "a".repeat(5000));
+    assert_eq!(parse_release_feed(&long).unwrap()[0].title.as_ref().map(|t| t.len()), Some(200));
 }
 
 #[test]
@@ -487,6 +491,41 @@ fn checks_are_given_up_when_no_project_answers() {
     // One that answers is enough: the others are checked
     outlook.record(true);
     assert!(!outlook.is_offline());
+    // CAT-06: the network lost on the way, or a site that has had enough: the 300 others are not waited for
+    (0..2 * STATUS_CONCURRENCY).for_each(|_| outlook.record(false));
+    assert!(outlook.is_offline());
+}
+
+#[test]
+fn one_state_that_cannot_be_read_costs_none_of_the_others() {
+    // CAT-05: every project passed for one never checked, and nothing was left of the file
+    let state = |tag: &str| serde_json::json!({ "state": "ok", "latest_tag": tag, "published_at": null, "prerelease": false, "checked_at": "2026-12-19T20:00:00Z" });
+    let mut later = state("v2");
+    later["prerelease"] = serde_json::Value::Null;
+    let kept = kept_states(&serde_json::json!({ "owner/a": state("v1"), "owner/b": later, "owner/c": state("v3") }).to_string());
+    assert_eq!((kept["owner/a"].latest_tag.as_deref(), kept["owner/c"].latest_tag.as_deref()), (Some("v1"), Some("v3")));
+    assert!(kept_states("{").is_empty() && kept_states("").is_empty());
+}
+
+#[test]
+fn a_copy_of_the_catalog_without_its_projects_is_not_used() {
+    // CAT-04: an empty catalog for six hours, with nothing to say why
+    let dir = std::env::temp_dir().join(format!("mango-copy-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("catalog-cache.json");
+    let least = builtin().0.len() / 2;
+    let write = |items: Vec<CatalogItem>| {
+        let copy = serde_json::json!({ "source_url": OFFICIAL_URL, "updated_at": "2026-12-20", "items": items });
+        fs::write(&path, copy.to_string()).unwrap();
+        read_copy(&path, OFFICIAL_URL, least).map(|copy| copy.items.len())
+    };
+    assert_eq!(write(Vec::new()), None);
+    assert_eq!(write(builtin().0[..2].to_vec()), None);
+    assert_eq!(write(builtin().0.to_vec()), Some(builtin().0.len()));
+    // The projects of another console than those Mango knows are no catalog either
+    let elsewhere = builtin().0.iter().map(|item| CatalogItem { id: format!("x-{}", item.id), platform: "PS5".into(), ..item.clone() });
+    assert_eq!(write(elsewhere.collect()), None);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 // ---- Live check (network), to run before a release ----
@@ -650,7 +689,7 @@ fn a_project_this_build_knows_is_not_withdrawn_by_an_entry_it_cannot_read() {
     let dir = std::env::temp_dir().join(format!("mango-catalog-{}", uuid::Uuid::new_v4()));
     let copy = dir.join("catalog-cache.json");
     keep_copy(&copy, OFFICIAL_URL, &served.to_string());
-    for catalog in [Some(published), read_copy(&copy, OFFICIAL_URL)] {
+    for catalog in [Some(published), read_copy(&copy, OFFICIAL_URL, 0)] {
         let items = assemble(Reading { catalog, error: None }, None).items;
         assert_eq!(items.len(), builtin().0.len(), "the other unreadable entry is left out");
         assert_eq!((&*items[at].id, &items[at].adapter), ("wondershot", &builtin().0[at].adapter));
@@ -682,12 +721,12 @@ fn a_cached_catalog_is_only_served_for_its_own_address() {
         fs::write(&cache, serde_json::to_string(&cached).unwrap()).unwrap();
     };
     write(Some(a));
-    let copy = read_copy(&cache, a).expect("its own address");
+    let copy = read_copy(&cache, a, 0).expect("its own address");
     assert_eq!((copy.items.len(), copy.updated_at.as_deref()), (1, Some("2026-12-01T00:00:00Z")));
-    assert!(read_copy(&cache, "https://catalog-b.example.org/catalog.json").is_none());
+    assert!(read_copy(&cache, "https://catalog-b.example.org/catalog.json", 0).is_none());
     // A copy cached before the address was kept with it is downloaded again
     write(None);
-    assert!(read_copy(&cache, a).is_none());
+    assert!(read_copy(&cache, a, 0).is_none());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -804,7 +843,7 @@ fn a_status_checked_in_the_future_is_checked_again() {
 }
 
 #[test]
-fn linux_offers_no_project_it_cannot_install_proton_or_not() {
+fn linux_offers_no_project_it_cannot_install() {
     // NET-02: with Proton (on by default), the projects without a Linux build were offered, and their
     // install always ended in RELEASE_NO_LINUX: Mango installs the Linux build of a project, no other
     let mut win_only = project("win-only", "owner/win", "Win");
@@ -824,12 +863,9 @@ fn linux_offers_no_project_it_cannot_install_proton_or_not() {
         "browser_download_url": "https://github.com/owner/win/releases/download/v1.0/Game-v1.0-Windows-x64.zip",
     })];
     assert!(crate::updater::pick_asset_for(Os::Linux, &windows_build, true, false).is_none());
-    for proton in [false, true] {
-        let offered: Vec<String> =
-            offered_on_with_proton(Os::Linux, proton, &resp).items.into_iter().map(|i| i.id).collect();
-        assert_eq!(offered, ["lin-ok"], "Proton {proton}");
-    }
-    assert_eq!(offered_on_with_proton(Os::Windows, false, &resp).items.len(), 3);
+    let offered: Vec<String> = offered_on(Os::Linux, &resp).items.into_iter().map(|i| i.id).collect();
+    assert_eq!(offered, ["lin-ok"]);
+    assert_eq!(offered_on(Os::Windows, &resp).items.len(), 3);
 }
 
 /// R-1, RU-01: the copy Mango 0.8.1 kept of the published list (its `items` and
@@ -845,7 +881,7 @@ fn a_copy_kept_by_081_keeps_the_newer_projects() {
     let older: Vec<&serde_json::Value> = raw.items.iter().chain(raw.more_items.iter()).collect();
     let copy = serde_json::json!({ "updated_at": built_at, "source_url": OFFICIAL_URL, "items": older });
     fs::write(&path, copy.to_string()).unwrap();
-    let kept = read_copy(&path, OFFICIAL_URL).expect("its copy");
+    let kept = read_copy(&path, OFFICIAL_URL, 0).expect("its copy");
     let _ = fs::remove_dir_all(&dir);
     assert!(!kept.whole);
     let items = assemble(Reading { catalog: Some(kept), error: None }, None).items;
@@ -868,7 +904,7 @@ fn the_copy_kept_shows_081_only_what_it_can_set_up() {
     assert!(read_by_081.iter().all(|item| item["platform"] != "NES" && item["setup"] != "faceship"));
     assert_eq!(kept["source_url"], OFFICIAL_URL);
     // Read again by this build: the whole list
-    let again = read_copy(&path, OFFICIAL_URL).unwrap();
+    let again = read_copy(&path, OFFICIAL_URL, 0).unwrap();
     let _ = fs::remove_dir_all(&dir);
     assert!(again.whole && again.items.len() == builtin().0.len());
 }
@@ -895,7 +931,7 @@ fn what_mangos_list_holds_for_a_later_build_is_left_to_it() {
     let items = assemble(Reading { catalog: Some(published), error: None }, None).items;
     assert!(!items.iter().any(|i| i.id.starts_with("a-later")));
     // From a list the player adds, a console of its own is shown
-    let added = catalog_in(serde_json::json!({ "items": [console] }).to_string().as_bytes(), 1).unwrap();
+    let added = catalog_in(serde_json::json!({ "items": [console] }).to_string().as_bytes(), 0).unwrap();
     let items = assemble(Reading::default(), Some(Reading { catalog: Some(added), error: None })).items;
     assert!(items.iter().any(|i| i.id == "a-later-console"));
 }

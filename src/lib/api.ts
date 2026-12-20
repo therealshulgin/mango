@@ -385,9 +385,9 @@ export const api = {
   settingsToKeep: (some: boolean) => invoke<void>("settings_to_keep", { some }),
   closeAgain: () => invoke<void>("close_again"),
 
-  /** What came while Mango had no page, there for a game alone: told once. */
+  /** What came while Mango had no page, there for a game alone, and what became of the player's own files: told once. */
   takeWaiting: () =>
-    invoke<{ game: string | null; error: string | null; note: string | null }>("take_waiting"),
+    invoke<{ game: string | null; error: string | null; note: string | null; files: string[] }>("take_waiting"),
   onWaiting: (cb: () => void): Promise<UnlistenFn> => listen("waiting", () => cb()),
 
   pickFolder: (title: string): Promise<string | null> =>
@@ -443,6 +443,10 @@ export const api = {
 
   onGameStatus: (cb: (ev: GameStatusEvent) => void): Promise<UnlistenFn> =>
     listen<GameStatusEvent>("game-status", (e) => cb(e.payload)),
+
+  /** The settings after a scan found a game in a renamed folder: its groups know it by its new id. */
+  onSettingsFollowed: (cb: (config: MangoConfig) => void): Promise<UnlistenFn> =>
+    listen<MangoConfig>("settings-followed", (e) => cb(e.payload)),
 
   /** One cover found by the automatic search, as soon as it is saved. */
   onArtworkUpdated: (cb: (ev: ArtworkUpdatedEvent) => void): Promise<UnlistenFn> =>

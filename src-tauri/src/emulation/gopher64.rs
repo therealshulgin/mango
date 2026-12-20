@@ -66,28 +66,6 @@ pub struct Settings {
     pub players: usize,
 }
 
-/// Merges optional sparse per-game overrides onto global `Gopher64Settings`.
-pub fn effective_settings(
-    base: &crate::models::Gopher64Settings,
-    overrides: Option<&Value>,
-) -> crate::models::Gopher64Settings {
-    let Some(obj) = overrides.and_then(Value::as_object) else {
-        return base.clone();
-    };
-    if obj.is_empty() {
-        return base.clone();
-    }
-    let Ok(mut merged) = serde_json::to_value(base) else {
-        return base.clone();
-    };
-    if let Some(target) = merged.as_object_mut() {
-        for (k, v) in obj {
-            target.insert(k.clone(), v.clone());
-        }
-    }
-    serde_json::from_value(merged).unwrap_or_else(|_| base.clone())
-}
-
 /// Resolves Mango's global display + gopher64 settings into concrete launch settings.
 pub fn resolve(
     cfg: &crate::models::Gopher64Settings,

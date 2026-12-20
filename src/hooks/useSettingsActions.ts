@@ -64,36 +64,47 @@ export function useSettingsActions({
   lang,
   askForRuntime,
 }: UseSettingsActionsParams) {
+  const statusSeqRef = useRef(0);
+
   /** Flags catalog projects whose repository vanished or that have no release (cached 12 h). */
   const refreshCatalogStatus = useCallback(async (force: boolean) => {
+    const seq = ++statusSeqRef.current;
+    const isLast = () => seq === statusSeqRef.current;
     setCheckingCatalogStatus(true);
     try {
-      setCatalogStatus(await api.checkCatalogStatus(force));
+      const status = await api.checkCatalogStatus(force);
+      if (isLast()) setCatalogStatus(status);
     } catch {
       // Offline or rate limited: items simply show no availability badge
     } finally {
-      setCheckingCatalogStatus(false);
+      if (isLast()) setCheckingCatalogStatus(false);
     }
   }, [setCatalogStatus, setCheckingCatalogStatus]);
 
-  /** Reads the catalog again where it is published, and says so, or why it could not. */
+  /**
+   * Reads the catalog again where it is published, and says so, or why it could not. False when
+   * another address was asked for meanwhile: what became of this one is no news any more (CAT-11).
+   */
   const refreshCatalog = useCallback(
-    async (activeLang: Lang) => {
+    async (activeLang: Lang): Promise<boolean> => {
       const seq = ++catalogSeqRef.current;
+      const isLast = () => seq === catalogSeqRef.current;
       setRefreshingCatalog(true);
       try {
         const catalog = await api.fetchCatalog(true);
-        if (seq === catalogSeqRef.current) setCatalogMeta(catalog);
+        if (!isLast()) return false;
+        setCatalogMeta(catalog);
         showToast(
           catalog.warning
             ? formatBackendError(activeLang, catalog.warning)
             : t(activeLang, "cat.refreshed", { count: catalog.items.length })
         );
       } catch (e) {
-        showToast(formatBackendError(activeLang, e));
+        if (isLast()) showToast(formatBackendError(activeLang, e));
       } finally {
-        setRefreshingCatalog(false);
+        if (isLast()) setRefreshingCatalog(false);
       }
+      return isLast();
     },
     [catalogSeqRef, setCatalogMeta, setRefreshingCatalog, showToast]
   );
@@ -198,8 +209,8 @@ export function useSettingsActions({
 
       // Saved: what follows goes on behind, each on its own
       if (catalogUrlChanged) {
-        refreshCatalog(nextLang).then(() => {
-          if (catalogStatusRequestedRef.current) refreshCatalogStatus(false);
+        refreshCatalog(nextLang).then((isLast) => {
+          if (isLast && catalogStatusRequestedRef.current) refreshCatalogStatus(false);
         });
       }
       // Installed now, so the first game starts at once; its progress panel shows the download
@@ -237,8 +248,7 @@ export function useSettingsActions({
 
   const handleRefreshCatalog = useCallback(async () => {
     sounds.tick();
-    await refreshCatalog(lang);
-    refreshCatalogStatus(true);
+    if (await refreshCatalog(lang)) refreshCatalogStatus(true);
   }, [lang, refreshCatalog, refreshCatalogStatus]);
 
   const handleFetchArtworkFromSettings = useCallback(

@@ -762,5 +762,6 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         missing_files: false,
         rom: None,
         emulator_overrides: None,
+        former_ids: Vec::new(),
     })
 }

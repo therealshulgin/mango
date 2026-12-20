@@ -127,14 +127,7 @@ fn is_allowed_sdl_library(dll: &Path) -> bool {
         return false;
     };
     let mut allowed_roots = vec![crate::config::engines_dir()];
-    for g in crate::config::load_library() {
-        if !g.install_dir.trim().is_empty() {
-            allowed_roots.push(PathBuf::from(&g.install_dir));
-        }
-        if !g.data_dir.trim().is_empty() {
-            allowed_roots.push(PathBuf::from(&g.data_dir));
-        }
-    }
+    allowed_roots.extend(crate::config::library_folders());
     allowed_roots
         .iter()
         .filter_map(|r| std::fs::canonicalize(r).ok())

@@ -221,6 +221,9 @@ pub struct MangoConfig {
     /// `lichii-precache` (0.8.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settled: Vec<String>,
+    /// The settings of a later Mango, kept as they are for when the player goes back to it.
+    #[serde(flatten)]
+    pub later: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Per-game Linux / Steam Deck launch options stored in `config.json`.
@@ -428,11 +431,18 @@ pub struct PrepareChoice {
     pub options: BTreeMap<String, bool>,
 }
 
+/// A kind of recomp only a later Mango knows passes for one with a manifest: the next scan says which it is.
+fn kind_of_game<'de, D: serde::Deserializer<'de>>(read: D) -> Result<AdapterKind, D::Error> {
+    let kind = String::deserialize(read)?;
+    Ok(serde_json::from_value(kind.into()).unwrap_or(AdapterKind::RecompManifest))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameEntry {
     pub id: String,
     pub name: String,
     pub platform: String,
+    #[serde(deserialize_with = "kind_of_game")]
     pub adapter: AdapterKind,
     pub install_dir: String,
     pub data_dir: String,
@@ -517,6 +527,29 @@ pub struct GameEntry {
     /// Optional per-game emulator setting overrides (merged over the console's global emulator settings).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emulator_overrides: Option<serde_json::Value>,
+    /// The ids it had before, made from a folder it has left or from what its ROM told then: its groups,
+    /// its sessions and its shortcuts know it by them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former_ids: Vec<String>,
+}
+
+impl GameEntry {
+    /// The game has the id `to` from now on. The copies of its saves and what is known of its builds follow.
+    pub fn takes_id(&mut self, to: &str) {
+        if self.id == to {
+            return;
+        }
+        let from = std::mem::replace(&mut self.id, to.to_string());
+        self.knew_as(&from);
+    }
+
+    /// `from` was this game too, under an id that goes.
+    pub fn knew_as(&mut self, from: &str) {
+        crate::backups::adopt(from, &self.id);
+        crate::updater::adopt_history(from, &self.id);
+        self.former_ids.retain(|id| id != from && *id != self.id);
+        self.former_ids.push(from.to_string());
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

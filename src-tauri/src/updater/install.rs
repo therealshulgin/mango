@@ -193,6 +193,7 @@ pub(super) async fn install_catalog_project_inner(
                 missing_files: false,
                 rom: None,
                 emulator_overrides: None,
+                former_ids: Vec::new(),
             }
         }
     };

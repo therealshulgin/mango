@@ -380,6 +380,7 @@ mod tests {
             missing_files: false,
             rom: None,
             emulator_overrides: None,
+            former_ids: Vec::new(),
         }
     }
 

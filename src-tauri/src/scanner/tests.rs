@@ -446,6 +446,7 @@ fn entry_at(install: &Path, exe: &Path, manual: bool) -> GameEntry {
         missing_files: false,
         rom: None,
         emulator_overrides: None,
+        former_ids: Vec::new(),
     };
     refresh_presence(&mut entry);
     entry
@@ -962,6 +963,8 @@ fn a_game_whose_folder_moved_keeps_its_entry() {
         assert_eq!(g.exe_path, to.join(exe("other")).to_string_lossy());
         assert_eq!(g.launch_args, [format!("--root={}", to.display())]);
     }
+    // Its groups, its sessions and its shortcuts knew it by those (FIC-08)
+    assert_eq!(lib[0].former_ids, [stable_id(&first), stable_id(&moved)]);
 
     // Another one put where it was is a game of its own
     tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
@@ -1033,6 +1036,28 @@ fn a_copy_started_during_the_scan_loses_no_play_time() {
     live[0].last_played = Some("2026-12-11T20:00:00+00:00".into());
     let lib = reconcile_scan(scanned, &snapshot, &live);
     assert_eq!((lib.len(), lib[0].playtime_seconds), (1, 10_800));
+}
+
+#[test]
+fn a_rom_kept_beside_a_recomp_is_another_game() {
+    // FIC-01: at the next launch, the ROM took the play time, the star and the copies of saves of the recomp
+    let tmp = TempDir::new();
+    let folder = tmp.manifest_game("someone/game-recomp", serde_json::json!({}));
+    let mut rom = entry_at(&folder, &folder.join(exe("gopher64")), false);
+    (rom.id, rom.adapter, rom.playtime_seconds) = ("n64-ec7083b812345678".into(), AdapterKind::Emulated, 1_800);
+    let mut recomp = entry_at(&folder, &folder.join(exe("game")), false);
+    (recomp.playtime_seconds, recomp.favorite) = (7_200, true);
+    for order in [[rom.clone(), recomp.clone()], [recomp.clone(), rom.clone()]] {
+        let mut library = order.to_vec();
+        let snapshot = before_scan(&mut library);
+        let dirs = vec![tmp.0.to_string_lossy().to_string()];
+        for games in [library, scan_and_merge(&dirs, &snapshot)] {
+            assert_eq!(games.len(), 2);
+            let of = |id: &str| games.iter().find(|g| g.id == id).map(|g| (g.playtime_seconds, g.favorite));
+            assert_eq!(of(&rom.id), Some((1_800, false)));
+            assert_eq!(of(&recomp.id), Some((7_200, true)));
+        }
+    }
 }
 
 #[test]

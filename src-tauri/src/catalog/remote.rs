@@ -66,8 +66,9 @@ pub(super) fn parse_catalog_json(raw: &str) -> Result<(Vec<CatalogItem>, Option<
 }
 
 /// The copy kept of the catalog at `url`, never the one of a catalog configured before: the old
-/// catalog used to stay installable under the new address while it failed (NET-07).
-pub(super) fn read_copy(path: &Path, url: &str) -> Option<Published> {
+/// catalog used to stay installable under the new address while it failed (NET-07). One with fewer
+/// than `least` projects is no more a catalog than such a download (CAT-04).
+pub(super) fn read_copy(path: &Path, url: &str, least: usize) -> Option<Published> {
     let raw = fs::read_to_string(path).ok()?;
     let kept: RemoteCatalogEnvelope<serde_json::Value> =
         serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
@@ -75,7 +76,14 @@ pub(super) fn read_copy(path: &Path, url: &str) -> Option<Published> {
         return None;
     }
     let (updated_at, whole) = (kept.updated_at.clone(), kept.kept_whole);
-    Some(Published { items: read_items(kept.all()).ok()?, updated_at, live: false, whole })
+    let items = read_items(kept.all()).ok().filter(|items| enough(items, least))?;
+    Some(Published { items, updated_at, live: false, whole })
+}
+
+/// `items` has at least `least` projects of consoles this Mango knows.
+fn enough(items: &[CatalogItem], least: usize) -> bool {
+    let known = |item: &&CatalogItem| crate::config::CONSOLES.contains(&item.platform.as_str());
+    items.iter().filter(known).count() >= least
 }
 
 /// Keeps the catalog at `url` as it was published, every list apart: an older Mango reads from it the
@@ -101,7 +109,7 @@ pub(super) fn keep_copy(path: &Path, url: &str, body: &str) {
 /// short or emptied by mistake.
 pub(super) fn catalog_in(body: &[u8], least: usize) -> Result<Published, String> {
     let (items, updated_at) = parse_catalog_json(&String::from_utf8_lossy(body))?;
-    if items.len() < least {
+    if !enough(&items, least) {
         return Err(INVALID_CATALOG.into());
     }
     Ok(Published { items, updated_at, live: true, whole: true })
@@ -126,7 +134,7 @@ async fn download(url: &str, least: usize) -> Result<(Published, String), String
 /// The catalog at `url`: its copy while that is recent, unless `force`d, else the address itself,
 /// else the copy again, whatever its age.
 pub(super) async fn read(url: &str, copy_path: &Path, least: usize, force: bool) -> Reading {
-    let copy = read_copy(copy_path, url);
+    let copy = read_copy(copy_path, url, least);
     let recent = fs::metadata(copy_path)
         .and_then(|meta| meta.modified())
         .ok()

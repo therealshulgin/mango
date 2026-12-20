@@ -10,27 +10,7 @@
 use super::controllers::{self, Controller, Named};
 use super::{Display, Screen};
 use crate::models::{DolphinSettings, GlobalGraphicsConfig};
-use serde_json::Value;
 use std::path::{Path, PathBuf};
-
-/// Merges optional sparse per-game JSON overrides onto global `DolphinSettings`.
-pub fn effective_settings(base: &DolphinSettings, overrides: Option<&Value>) -> DolphinSettings {
-    let Some(obj) = overrides.and_then(Value::as_object) else {
-        return base.clone();
-    };
-    if obj.is_empty() {
-        return base.clone();
-    }
-    let Ok(mut merged) = serde_json::to_value(base) else {
-        return base.clone();
-    };
-    if let Some(target) = merged.as_object_mut() {
-        for (k, v) in obj {
-            target.insert(k.clone(), v.clone());
-        }
-    }
-    serde_json::from_value(merged).unwrap_or_else(|_| base.clone())
-}
 
 /// Dolphin's folder for Mango: settings, caches and logs, next to its exe.
 pub fn user_dir(engine_dir: &Path) -> PathBuf {

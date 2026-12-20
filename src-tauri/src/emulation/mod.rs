@@ -82,6 +82,21 @@ pub async fn forget_unpacked() {
     let _ = tokio::task::spawn_blocking(unpacked::forget_old).await;
 }
 
+/// An emulator's settings with those a game has of its own over them. One of these that cannot be (out of
+/// bounds, or of a later Mango) is the emulator's, and the others stay: it undid them all (EMU-12). Which
+/// program is the emulator is no choice of a game's.
+pub fn effective_settings<T: Clone + serde::Serialize + serde::de::DeserializeOwned>(all: &T, own: Option<&Value>) -> T {
+    let (Some(own), Ok(base)) = (own.and_then(Value::as_object), serde_json::to_value(all)) else {
+        return all.clone();
+    };
+    let mut merged = base.clone();
+    if let Some(fields) = merged.as_object_mut() {
+        let allowed = own.iter().filter(|(name, _)| !name.eq_ignore_ascii_case("custom_exe"));
+        fields.extend(allowed.map(|(name, value)| (name.clone(), value.clone())));
+    }
+    crate::own_files::mend(merged, &base).map_or_else(|| all.clone(), |(settings, _)| settings)
+}
+
 /// Sanitizes per-game emulator setting overrides: accepts only a flat JSON object of at most 64
 /// scalar entries (`bool`, `number`, or short `string` <= 128 chars) and ALWAYS strips `custom_exe`
 /// so per-game overrides (and imported portable profiles) can never redirect executables or keys.
@@ -232,7 +247,7 @@ pub async fn prepare_launch(
     let display = display_for(graphics, screen.height);
     let overrides = game.emulator_overrides.clone();
     if game.platform == library::SNES.platform || game.platform == library::NES.platform {
-        let ares_cfg = ares::effective_settings(&config.emulator_settings.ares, overrides.as_ref());
+        let ares_cfg = effective_settings(&config.emulator_settings.ares, overrides.as_ref());
         let prepared = prepare_ares(app, game, &rom.path, &ares_cfg, &display).await?;
         return Ok(PreparedEmulation {
             game: prepared,
@@ -251,7 +266,7 @@ pub async fn prepare_launch(
     let (prepared_game, restore_switch_addons, dlss5_plan) =
         if game.platform == library::GAMECUBE.platform || game.platform == library::WII.platform {
             let dolphin_cfg =
-                dolphin::effective_settings(&config.emulator_settings.dolphin, overrides.as_ref());
+                effective_settings(&config.emulator_settings.dolphin, overrides.as_ref());
             let is_wii = game.platform == library::WII.platform;
             let g = prepare_dolphin(
                 app,
@@ -268,11 +283,11 @@ pub async fn prepare_launch(
             .await?;
             (g, None, ("dolphin", dolphin_cfg.dlss5, dolphin_cfg.backend == "vulkan"))
         } else if game.platform == library::WIIU.platform {
-            let cemu_cfg = cemu::effective_settings(&config.emulator_settings.cemu, overrides.as_ref());
+            let cemu_cfg = effective_settings(&config.emulator_settings.cemu, overrides.as_ref());
             let g = prepare_wiiu(app, game, &rom, &display, &screen, language, &cemu_cfg, graphics).await?;
             (g, None, ("cemu", cemu_cfg.dlss5, cemu_cfg.graphics_api == "vulkan"))
         } else if game.platform == library::SWITCH.platform {
-            let mut eden_cfg = eden::effective_settings(&config.emulator_settings.eden, overrides.as_ref());
+            let mut eden_cfg = effective_settings(&config.emulator_settings.eden, overrides.as_ref());
             let restore_docked = session
                 .switch_docked
                 .is_some()
@@ -294,7 +309,7 @@ pub async fn prepare_launch(
             (g, restore, ("eden", eden_cfg.dlss5, eden_cfg.backend == "vulkan"))
         } else if game.platform == library::SWITCH2.platform {
             let mut lichii_cfg =
-                lichii::effective_settings(&config.emulator_settings.lichii, overrides.as_ref());
+                effective_settings(&config.emulator_settings.lichii, overrides.as_ref());
             let restore_docked = session
                 .switch_docked
                 .is_some()
@@ -330,7 +345,7 @@ pub async fn prepare_launch(
                 gopher64::assign_controller(&exe, number, port).await?;
             }
 
-            let g64_cfg = gopher64::effective_settings(&config.emulator_settings.gopher64, overrides.as_ref());
+            let g64_cfg = effective_settings(&config.emulator_settings.gopher64, overrides.as_ref());
             let settings = gopher64::resolve(&g64_cfg, &display, plan.len());
             write_engine_config(&engine::config_path(pin), &settings)?;
 

@@ -6,7 +6,7 @@ use crate::models::{AdapterKind, AddManualGameRequest, DiscoveredFolder, GameEnt
 use crate::{catalog, config, net, scanner, updater};
 use std::collections::HashMap;
 use std::path::Path;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 
 #[tauri::command]
 pub fn get_config(state: State<AppState>) -> Result<MangoConfig, String> {
@@ -19,7 +19,10 @@ pub fn save_config(state: State<AppState>, mut new_config: MangoConfig) -> Resul
     if !trimmed_url.is_empty() {
         net::check_https_url(trimmed_url)?;
     }
+    let former = config::former_ids(&lock_recover(&state.library));
     let mut cfg = lock_recover(&state.config);
+    // The window may not know yet that a game changed ids
+    config::follow_games(&mut new_config, &former);
     // What Mango settled once stays settled, whatever the window sends back
     for done in &cfg.settled {
         if !new_config.settled.contains(done) {
@@ -66,12 +69,22 @@ pub async fn scan_library(
         *lib = merged.clone();
         merged
     };
-    // Older settings that waited for this scan to know their consoles
-    if !recomps_only {
+    let former = config::former_ids(&final_lib);
+    let followed = {
         let mut config = lock_recover(&state.config);
-        if config::settle_consoles(&mut config, &final_lib) {
+        // Older settings that waited for this scan to know their consoles
+        let settled = !recomps_only && config::settle_consoles(&mut config, &final_lib);
+        let followed = config::follow_games(&mut config, &former);
+        if settled || followed {
             let _ = config::save_config(&config);
         }
+        followed.then(|| config.clone())
+    };
+    if let Some(config) = followed {
+        let _ = app.emit("settings-followed", config);
+    }
+    if !former.is_empty() {
+        tokio::task::spawn_blocking(move || crate::sessions::follow_games(&former));
     }
 
     sync_asset_scope(&app, &final_lib);
@@ -156,6 +169,7 @@ pub async fn add_manual_game(
         missing_files: false,
         rom: None,
         emulator_overrides: None,
+        former_ids: Vec::new(),
     });
 
     if !req.name.trim().is_empty() {
@@ -223,12 +237,10 @@ pub async fn add_manual_game(
     }
     entry.manual = true;
 
-    let out = {
-        let mut lib = lock_recover(&state.library);
-        upsert_manual_entry(&mut lib, entry);
-        config::save_library(&lib)?;
-        lib.clone()
-    };
+    let ((), out) = state.change_library(|lib| {
+        upsert_manual_entry(lib, entry);
+        Ok(())
+    })?;
     sync_asset_scope(&app, &out);
     Ok(out)
 }
@@ -276,7 +288,10 @@ pub fn update_game_metadata(state: State<AppState>, game: GameEntry) -> Result<V
         None => None,
     };
 
-    let mut lib = lock_recover(&state.library);
+    Ok(state.change_library(|lib| patch_game(lib, game, clean_repo))?.1)
+}
+
+fn patch_game(lib: &mut [GameEntry], game: GameEntry, clean_repo: Option<String>) -> Result<(), String> {
     let slot = lib
         .iter_mut()
         .find(|g| g.id == game.id)
@@ -325,9 +340,7 @@ pub fn update_game_metadata(state: State<AppState>, game: GameEntry) -> Result<V
     slot.manual = true;
     // A program picked by hand may repair a game whose files were missing, or not
     scanner::refresh_presence(slot);
-
-    config::save_library(&lib)?;
-    Ok(lib.clone())
+    Ok(())
 }
 
 /// Flips a game's favorite star without marking it as manually edited, so future scans keep
@@ -369,18 +382,12 @@ pub fn set_game_completion_status(
     game_id: String,
     status: Option<String>,
 ) -> Result<Vec<GameEntry>, String> {
-    let mut lib = lock_recover(&state.library);
-    update_completion_status(&mut lib, &game_id, status)?;
-    config::save_library(&lib)?;
-    Ok(lib.clone())
+    Ok(state.change_library(|lib| update_completion_status(lib, &game_id, status))?.1)
 }
 
 #[tauri::command]
 pub fn toggle_game_favorite(state: State<AppState>, game_id: String) -> Result<Vec<GameEntry>, String> {
-    let mut lib = lock_recover(&state.library);
-    flip_favorite(&mut lib, &game_id)?;
-    config::save_library(&lib)?;
-    Ok(lib.clone())
+    Ok(state.change_library(|lib| flip_favorite(lib, &game_id))?.1)
 }
 
 #[tauri::command]
@@ -390,10 +397,11 @@ pub fn remove_game(state: State<AppState>, game_id: String) -> Result<Vec<GameEn
     }
     let _removing = acquire_game_op(&game_id)?;
     let scan_dirs = lock_recover(&state.config).scan_dirs.clone();
-    let mut lib = lock_recover(&state.library);
-    take_out(&mut lib, &game_id, &scan_dirs);
-    config::save_library(&lib)?;
-    Ok(lib.clone())
+    let ((), lib) = state.change_library(|lib| {
+        take_out(lib, &game_id, &scan_dirs);
+        Ok(())
+    })?;
+    Ok(lib)
 }
 
 /// Takes a game out of the library. One that the next scan would find again is hidden instead, with
@@ -424,10 +432,11 @@ fn take_out(lib: &mut Vec<GameEntry>, game_id: &str, scan_dirs: &[String]) {
 /// Puts the games taken out of the library back into it.
 #[tauri::command]
 pub fn restore_removed_games(state: State<AppState>) -> Result<Vec<GameEntry>, String> {
-    let mut lib = lock_recover(&state.library);
-    lib.iter_mut().for_each(|g| g.hidden = false);
-    config::save_library(&lib)?;
-    Ok(lib.clone())
+    let ((), lib) = state.change_library(|lib| {
+        lib.iter_mut().for_each(|g| g.hidden = false);
+        Ok(())
+    })?;
+    Ok(lib)
 }
 
 #[tauri::command]
@@ -472,28 +481,28 @@ pub async fn import_profile(
     .await
     .map_err(|e| e.to_string())??;
 
-    // Merge onto live config & library under lock AFTER blocking extraction completes (no lost updates).
-    let next_cfg = {
-        let mut cfg_guard = lock_recover(&state.config);
-        let merged = staged.merge_config(&cfg_guard);
-        config::save_config(&merged)?;
-        net::set_offline_mode(merged.offline_mode);
-        *cfg_guard = merged.clone();
-        merged
-    };
-    let (next_lib, matched_games, artworks_count) = {
-        let mut lib_guard = lock_recover(&state.library);
-        let (merged, matched, artworks) = staged.commit_library(&lib_guard)?;
-        config::save_library(&merged)?;
-        *lib_guard = merged.clone();
-        (merged, matched, artworks)
-    };
+    // Merged onto what is live now that the archive is read. Whole or not at all: the library is put back
+    // when the settings cannot be written, and the player is told that nothing came in (FIC-06)
+    let mut lib_guard = lock_recover(&state.library);
+    let mut cfg_guard = lock_recover(&state.config);
+    let next_cfg = staged.merge_config(&cfg_guard);
+    let (next_lib, matched_games, artworks_count) = staged.commit_library(&lib_guard)?;
+    config::save_library(&next_lib)?;
+    if let Err(e) = config::save_config(&next_cfg) {
+        let _ = config::save_library(&lib_guard);
+        return Err(e);
+    }
+    net::set_offline_mode(next_cfg.offline_mode);
+    *lib_guard = next_lib.clone();
+    *cfg_guard = next_cfg.clone();
+    drop((cfg_guard, lib_guard));
     sync_asset_scope(&app, &next_lib);
     Ok(crate::profile_transfer::ProfileImportResult {
         collections_count: next_cfg.collections.len(),
         presets_count: next_cfg.custom_graphics_presets.len(),
         matched_games,
         artworks_count,
+        whole: staged.is_whole(),
         config: next_cfg,
         library: next_lib,
     })

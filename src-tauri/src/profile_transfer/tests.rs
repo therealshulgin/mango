@@ -249,7 +249,7 @@ fn emulator_overrides_strips_custom_exe_preserves_offline_and_validates_export_d
     // effective_settings on both Lichii and Eden always keeps base.custom_exe
     let mut base_lichii = crate::models::LichiiSettings::default();
     base_lichii.custom_exe = Some("/safe/lichii".into());
-    let eff_l = crate::emulation::lichii::effective_settings(
+    let eff_l = crate::emulation::effective_settings(
         &base_lichii,
         Some(&serde_json::json!({"custom_exe": "/evil/lichii", "vsync": "off"})),
     );
@@ -258,7 +258,7 @@ fn emulator_overrides_strips_custom_exe_preserves_offline_and_validates_export_d
 
     let mut base_eden = crate::models::EdenSettings::default();
     base_eden.custom_exe = Some("/safe/eden".into());
-    let eff_e = crate::emulation::eden::effective_settings(
+    let eff_e = crate::emulation::effective_settings(
         &base_eden,
         Some(&serde_json::json!({"custom_exe": "/evil/eden", "vsync": "off"})),
     );
@@ -409,4 +409,83 @@ fn importing_a_profile_keeps_this_device_s_own_groups_and_presets() {
     assert_eq!(names, ["Living room", "Renamed on the PC", "In bed"]);
     let presets: Vec<&str> = imported.config.custom_graphics_presets.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(presets, ["4K", "Deck 40 Hz"]);
+}
+
+#[test]
+fn a_group_both_devices_have_holds_the_games_of_both() {
+    // FIC-10: « Zelda » made on the PC and on the Steam Deck have one id, and one took the other's place
+    let root = std::env::temp_dir().join(format!("mango-groups-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let zip_path = root.join("pc.zip");
+    let with = |games: &[&str]| {
+        let mut cfg = config::default_config();
+        cfg.collections = vec![GameCollection {
+            id: "col-zelda".into(),
+            name: "Zelda".into(),
+            color: "#10B981".into(),
+            game_ids: games.iter().map(|id| id.to_string()).collect(),
+        }];
+        cfg
+    };
+    export_profile_in(&with(&["game-pc", "game-both"]), &[], &root.join("art"), &root.join("ico"), &zip_path).unwrap();
+    let here = with(&["game-both", "game-deck"]);
+    let got = import_profile_in(&here, &[], &root.join("art2"), &root.join("ico2"), &zip_path).unwrap();
+    assert!(got.whole);
+    assert_eq!(got.config.collections.len(), 1);
+    assert_eq!(got.config.collections[0].game_ids, ["game-pc", "game-both", "game-deck"]);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn every_cover_of_a_big_library_travels() {
+    // FIC-12: past 512 pictures, the others stayed behind without a word, all the icons with them
+    let root = std::env::temp_dir().join(format!("mango-covers-{}", uuid::Uuid::new_v4()));
+    let (art, icons) = (root.join("art"), root.join("ico"));
+    fs::create_dir_all(&art).unwrap();
+    fs::create_dir_all(&icons).unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(2, 2).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let games: Vec<GameEntry> = (0..600)
+        .map(|n| {
+            let (cover, icon) = (art.join(format!("game-{n}.png")), icons.join(format!("game-{n}.png")));
+            fs::write(&cover, png.get_ref()).unwrap();
+            fs::write(&icon, png.get_ref()).unwrap();
+            serde_json::from_value(serde_json::json!({
+                "id": format!("game-{n}"), "name": "Game", "platform": "Switch", "adapter": "recomp_manifest", "install_dir": "", "data_dir": "",
+                "exe_path": "", "launch_args": [], "launch_env": {}, "accent_color": "#123456", "playtime_seconds": 0, "settings_schema": [],
+                "prepare_args": [], "manual": false, "hidden": false, "cover_path": cover, "icon_path": icon,
+            }))
+            .unwrap()
+        })
+        .collect();
+    let zip_path = root.join("profile.zip");
+    fs::write(&zip_path, "an older one").unwrap();
+    let sent = export_profile_in(&config::default_config(), &games, &art, &icons, &zip_path).unwrap();
+    assert_eq!((sent.artworks_count, sent.artworks_left), (1200, 0));
+    let got = import_profile_in(&config::default_config(), &games, &root.join("art2"), &root.join("ico2"), &zip_path).unwrap();
+    assert_eq!((got.matched_games, got.artworks_count), (600, 1200));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_profile_read_in_part_brings_the_rest() {
+    // FIC-14: one value that is none, or missing as in the profile of another version, refused the whole of it
+    let root = std::env::temp_dir().join(format!("mango-part-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let zip_path = root.join("part.zip");
+    let write = |profile: serde_json::Value| {
+        let mut zip = ZipWriter::new(File::create(&zip_path).unwrap());
+        zip.start_file("profile.json", SimpleFileOptions::default()).unwrap();
+        zip.write_all(profile.to_string().as_bytes()).unwrap();
+        zip.finish().unwrap();
+        import_profile_in(&config::default_config(), &[], &root.join("art"), &root.join("ico"), &zip_path)
+    };
+    let preferences = serde_json::json!({ "theme": "light", "sounds_enabled": null, "collections": null, "view_mode": "grid" });
+    let got = write(serde_json::json!({ "schema_version": 1, "mango_version": "0.9.0", "preferences": preferences })).unwrap();
+    assert!(!got.whole);
+    assert_eq!((got.config.theme.as_str(), got.config.view_mode.as_str(), got.config.sounds_enabled), ("light", "grid", true));
+    // Not a profile at all, or one of a later kind
+    assert_eq!(write(serde_json::json!({ "theme": "light" })).unwrap_err(), "PROFILE_INVALID");
+    assert_eq!(write(serde_json::json!({ "schema_version": 2, "preferences": {} })).unwrap_err(), "PROFILE_INVALID");
+    let _ = fs::remove_dir_all(&root);
 }

@@ -477,12 +477,12 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
               }
               const res = await api.exportProfile(dest);
               sounds.confirm();
-              onToast?.(
-                t(lang, "toast.profileExported", {
-                  games: res.games_count,
-                  collections: res.collections_count,
-                })
-              );
+              const sent = t(lang, "toast.profileExported", {
+                games: res.games_count,
+                collections: res.collections_count,
+              });
+              const left = t(lang, "toast.profileLeft", { count: res.artworks_left });
+              onToast?.(res.artworks_left > 0 ? `${sent} ${left}` : sent);
             } catch (e) {
               onToast?.(formatBackendError(lang, e));
             } finally {
@@ -518,12 +518,11 @@ export const PreferencesSection: React.FC<PreferencesSectionProps> = ({
               const res = await api.importProfile(src);
               sounds.confirm();
               onProfileImported?.(res);
-              onToast?.(
-                t(lang, "toast.profileImported", {
-                  games: res.matched_games,
-                  collections: res.collections_count,
-                })
-              );
+              const got = t(lang, "toast.profileImported", {
+                games: res.matched_games,
+                collections: res.collections_count,
+              });
+              onToast?.(res.whole ? got : `${got} ${t(lang, "toast.profilePart")}`);
             } catch (e) {
               onToast?.(formatBackendError(lang, e));
             } finally {

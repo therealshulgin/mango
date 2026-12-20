@@ -67,6 +67,16 @@ pub(crate) fn controller_plugged() -> bool {
     crate::emulation::quit_combo::plugged()
 }
 
+/// Asks whether to try again, before Mango has a window of its own.
+pub(crate) fn ask_again(text: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDRETRY, MB_ICONWARNING, MB_RETRYCANCEL, MB_SETFOREGROUND};
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("Mango"));
+    // SAFETY: two texts that end with a zero and outlive the call
+    let answer = unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) };
+    answer == IDRETRY
+}
+
 /// Opens a folder in the file manager, whose path it is given as the player would write it.
 pub(crate) fn open_folder(dir: &Path) -> std::io::Result<()> {
     let text = dir.to_string_lossy();

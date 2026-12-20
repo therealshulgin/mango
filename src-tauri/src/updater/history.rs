@@ -40,7 +40,10 @@ fn file() -> std::path::PathBuf {
 fn kept() -> MutexGuard<'static, Option<HashMap<String, Kept>>> {
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if kept.is_none() {
-        let mut all = read();
+        // Out of reach for now: looked for again the next time, and not written over
+        let Some(mut all) = read() else {
+            return kept;
+        };
         // Cut short as Mango ended, its builder with it: nothing of it is later than now
         let mut cut = all.values_mut().filter(|kept| kept.unfinished && kept.ended.is_none()).peekable();
         if cut.peek().is_some() {
@@ -52,34 +55,33 @@ fn kept() -> MutexGuard<'static, Option<HashMap<String, Kept>>> {
     kept
 }
 
-/// What the file holds. One held a moment by another program (an antivirus, a backup) is read again; one
-/// saved again by a text editor has its mark of UTF-8 left out; one that cannot be read at all is kept
-/// aside before it is written again: never taken for empty, which would let a build left unfinished pass
-/// for one that went through.
-fn read() -> HashMap<String, Kept> {
-    use std::io::ErrorKind::NotFound;
+/// What the file holds, `None` while another program keeps it. A damaged one is kept aside before it is written
+/// again: taken for empty, it would let a build left unfinished pass for one that went through.
+fn read() -> Option<HashMap<String, Kept>> {
+    use crate::own_files::{read_json, set_aside, Held};
     let path = file();
-    let mut tries = 0;
-    let text = loop {
-        match std::fs::read_to_string(&path) {
-            Err(e) if e.kind() == NotFound => return HashMap::new(),
-            Err(_) if tries < 30 => tries += 1,
-            read => break read,
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+    let (Held::Whole(values, _) | Held::FromCopy(values, _)) = read_json(&path).ok()? else {
+        return Some(HashMap::new());
     };
-    let read = text.ok().and_then(|text| serde_json::from_str(text.trim_start_matches('\u{feff}')).ok());
-    read.unwrap_or_else(|| {
-        let _ = crate::config::quarantine_corrupt(&path);
-        HashMap::new()
-    })
+    let (all, whole) = builds_in(values);
+    if !whole {
+        set_aside(&path);
+    }
+    Some(all)
+}
+
+/// Build by build: one that cannot be read costs none of the others (FIC-07). Then, whether all of them could.
+fn builds_in(values: serde_json::Value) -> (HashMap<String, Kept>, bool) {
+    crate::own_files::mend(values, &serde_json::json!({})).unwrap_or_default()
 }
 
 /// Changes what is kept of `game_id`, written down at once. A note lost costs an estimate, at worst
 /// a game shown as still to prepare.
 fn change(game_id: &str, how: impl FnOnce(&mut Kept)) {
     let mut kept = kept();
-    let all = kept.get_or_insert_with(HashMap::new);
+    let Some(all) = kept.as_mut() else {
+        return;
+    };
     let entry = all.entry(game_id.to_string()).or_default();
     how(entry);
     if *entry == Kept::default() {
@@ -181,6 +183,17 @@ mod tests {
 
     /// The tests that read the file again from the disk, one at a time: it is the same for all.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn one_build_that_cannot_be_read_costs_none_of_the_others() {
+        // FIC-07: the game whose build was cut short passed for built
+        let values = serde_json::json!({ "game-a": { "unfinished": true, "seconds": 600 }, "game-b": { "unfinished": null, "seconds": 120 }, "game-c": 3 });
+        let (all, whole) = builds_in(values);
+        assert!(!whole && all["game-a"].unfinished);
+        assert_eq!((all["game-a"].seconds, all["game-b"].seconds), (Some(600), Some(120)));
+        assert!(builds_in(serde_json::json!({})).1);
+        assert!(!builds_in(serde_json::json!([1])).1);
+    }
 
     #[test]
     fn a_build_that_never_went_through_is_remembered() {

@@ -11,12 +11,28 @@ pub struct StagedProfile {
     icons_root: PathBuf,
     staged_artworks: BTreeMap<String, PathBuf>,
     staged_icons: BTreeMap<String, PathBuf>,
+    whole: bool,
 }
 
 impl Drop for StagedProfile {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.stage_dir);
     }
+}
+
+/// The profile `text` holds. A value of it that cannot be read is that of a new player, and its version tells
+/// nothing then: refused. The second says whether all of it was read (FIC-14).
+fn read_profile(text: &[u8]) -> Option<(PortableProfile, bool)> {
+    let first = PortableProfile {
+        schema_version: 0,
+        exported_at: String::new(),
+        mango_version: String::new(),
+        preferences: PortablePreferences::of(&config::default_config()),
+        games: BTreeMap::new(),
+        repos: BTreeMap::new(),
+    };
+    let read = serde_json::from_str(&crate::own_files::text_of(text)).ok()?;
+    crate::own_files::mend(read, &serde_json::to_value(first).ok()?)
 }
 
 /// `local_games`: the id of each game of this device, with the repository of its project.
@@ -49,7 +65,7 @@ pub(super) fn stage_profile_in(
     }
 
     // 1. Parse and validate `profile.json` before extracting any assets
-    let mut profile: PortableProfile = {
+    let (mut profile, whole) = {
         let entry = archive
             .by_name("profile.json")
             .map_err(|_| "PROFILE_INVALID".to_string())?;
@@ -64,7 +80,7 @@ pub(super) fn stage_profile_in(
         if buf.len() as u64 > MAX_PROFILE_JSON_BYTES {
             return Err("ZIP_TOO_LARGE".into());
         }
-        serde_json::from_slice(&buf).map_err(|_| "PROFILE_INVALID".to_string())?
+        read_profile(&buf).ok_or("PROFILE_INVALID")?
     };
 
     if profile.schema_version == 0 || profile.schema_version > PROFILE_SCHEMA_VERSION {
@@ -108,6 +124,7 @@ pub(super) fn stage_profile_in(
         icons_root: icons_root.to_path_buf(),
         staged_artworks: BTreeMap::new(),
         staged_icons: BTreeMap::new(),
+        whole,
     };
 
     let mut total_written = 0u64;
@@ -170,6 +187,11 @@ pub(super) fn stage_profile_in(
 }
 
 impl StagedProfile {
+    /// Nothing of it had to be left out, unreadable.
+    pub fn is_whole(&self) -> bool {
+        self.whole
+    }
+
     /// Merges validated portable preferences onto `current_config`, preserving local paths, keys,
     /// and an already-active local `offline_mode`.
     pub fn merge_config(&self, current_config: &MangoConfig) -> MangoConfig {
@@ -209,8 +231,18 @@ impl StagedProfile {
         next_cfg.global_graphics = p.global_graphics.clone();
         // This device's own groups and presets stay, beside the profile's: replaced, they went
         // without a word
+        let mut groups = sanitize_collections(&p.collections);
+        for group in &mut groups {
+            // Named the same on both devices, a group holds the games of both (FIC-10)
+            let here = current_config.collections.iter().find(|own| own.id == group.id);
+            for id in here.into_iter().flat_map(|own| &own.game_ids) {
+                if group.game_ids.len() < MAX_COLLECTION_GAME_IDS && !group.game_ids.contains(id) {
+                    group.game_ids.push(id.clone());
+                }
+            }
+        }
         next_cfg.collections = merged_by_id(
-            sanitize_collections(&p.collections),
+            groups,
             &current_config.collections,
             |group| &group.id,
             MAX_COLLECTIONS,
@@ -305,6 +337,7 @@ pub(super) fn import_profile_in(
     let next_cfg = staged.merge_config(current_config);
     let (next_lib, matched_games, artworks_count) = staged.commit_library(current_library)?;
     Ok(ProfileImportResult {
+        whole: staged.whole,
         collections_count: next_cfg.collections.len(),
         presets_count: next_cfg.custom_graphics_presets.len(),
         matched_games,

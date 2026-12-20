@@ -73,14 +73,20 @@ export function recompConsoles(config: ConsoleChoice): string[] {
 const emulatedConsoles = (config: ConsoleChoice): string[] =>
   config.emulated_consoles.filter((p) => (EMULATED_PLATFORMS as string[]).includes(p));
 
-/** A game of a console the settings show: its recomps, or its emulation. */
+const isPlatform = (name: string): name is Platform =>
+  (PLATFORMS as readonly string[]).includes(name);
+
+/**
+ * A game of a console the settings show: its recomps, or its emulation. A recomp of a console Mango
+ * does not know, which an added catalog may bring, always shows: no setting could bring it back.
+ */
 export function isConsoleShown(
   config: ConsoleChoice,
   game: { platform: string; adapter?: string }
 ): boolean {
   return game.adapter === "emulated"
     ? emulatedConsoles(config).includes(game.platform)
-    : recompConsoles(config).includes(game.platform);
+    : !isPlatform(game.platform) || recompConsoles(config).includes(game.platform);
 }
 
 /** The consoles the settings show, recomps or emulation, in Mango's order. */
@@ -90,12 +96,12 @@ export function shownPlatforms(config: ConsoleChoice): Platform[] {
   );
 }
 
-/** `list` with `console` in or out, in Mango's order. */
+/** `list` with `console` in or out, in Mango's order. Those of a later Mango stay, for when it is back. */
 export function withConsole(list: string[], console: string, on: boolean): string[] {
   const next = new Set(list);
   if (on) next.add(console);
   else next.delete(console);
-  return PLATFORMS.filter((p) => next.has(p));
+  return [...PLATFORMS.filter((p) => next.has(p)), ...[...next].filter((p) => !isPlatform(p))];
 }
 
 /** Two-letter cartridge ID of an N64 game code ("NSMP" gives "SM"), the same in every region. */

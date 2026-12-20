@@ -509,3 +509,49 @@ fn a_switch_save_from_another_device_goes_under_this_device_s_user() {
     let _ = fs::remove_dir_all(game_backups_dir(&id));
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_copies_mango_makes_by_itself_do_not_pile_up() {
+    // FIC-13: one at each update, each restore, each save taken from the shared folder, for years
+    let root = std::env::temp_dir().join(format!("mango-copies-{}", uuid::Uuid::new_v4()));
+    let saves = root.join("saves");
+    fs::create_dir_all(&saves).unwrap();
+    fs::write(saves.join("slot1.sav"), b"data").unwrap();
+    let mut game = emulated(&saves, None);
+    (game.adapter, game.rom) = (AdapterKind::RecompManifest, None);
+    game.id = format!("copies-{}", uuid::Uuid::new_v4().simple());
+
+    let own = create_save_backup(&game, Some("before the castle"), false).unwrap();
+    for n in 0..14 {
+        create_save_backup(&game, Some(&format!("auto-{n}")), true).unwrap();
+    }
+    let left = list_save_backups(&game);
+    assert!(left.iter().any(|copy| copy.filename == own.filename), "the player's own copies are theirs");
+    let automatic: Vec<&str> = left.iter().filter(|copy| copy.auto_created).map(|copy| copy.label.as_str()).collect();
+    assert_eq!(automatic.len(), 10);
+    assert!(automatic.contains(&"auto 13") && !automatic.contains(&"auto 3"), "{automatic:?}");
+    let _ = fs::remove_dir_all(game_backups_dir(&game.id));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn what_a_mango_cut_short_left_is_taken_away() {
+    let root = std::env::temp_dir().join(format!("mango-leftovers-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(root.join(".mango-profile-stage-1").join("artwork")).unwrap();
+    fs::write(root.join(".sync-pull-1.zip"), b"half").unwrap();
+    fs::write(root.join("game.zip"), b"kept").unwrap();
+    let names = || {
+        let mut names: Vec<String> = fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    // On its way since this Mango started
+    let long_ago = std::time::SystemTime::UNIX_EPOCH;
+    sweep_in(&root, ".sync-pull-", long_ago);
+    assert_eq!(names().len(), 3);
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    sweep_in(&root, ".sync-pull-", later);
+    sweep_in(&root, ".mango-profile-stage-", later);
+    assert_eq!(names(), ["game.zip"]);
+    let _ = fs::remove_dir_all(&root);
+}

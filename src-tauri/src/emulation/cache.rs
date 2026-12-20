@@ -367,6 +367,7 @@ mod tests {
                 patch_version: None,
             }),
             emulator_overrides: None,
+            former_ids: Vec::new(),
         }
     }
 

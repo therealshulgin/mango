@@ -3,8 +3,7 @@
 use super::*;
 
 /// Live status of every supported emulator on this platform (installed, version, keys/firmware).
-pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
-    let cfg = crate::config::load_config();
+pub fn list_emulator_statuses(settings: &crate::models::EmulatorSettingsConfig) -> Vec<EmulatorStatus> {
     let mut out = Vec::new();
     for console in library::CONSOLES {
         let Some(pin) = engine_for(console.platform) else {
@@ -12,8 +11,8 @@ pub fn list_emulator_statuses() -> Vec<EmulatorStatus> {
         };
         let dir = engine::engine_dir(pin);
         let custom = match console.platform {
-            "Switch 2" => engine::resolve_custom_exe(cfg.emulator_settings.lichii.custom_exe.as_deref()),
-            "Switch" => engine::resolve_custom_exe(cfg.emulator_settings.eden.custom_exe.as_deref()),
+            "Switch 2" => engine::resolve_custom_exe(settings.lichii.custom_exe.as_deref()),
+            "Switch" => engine::resolve_custom_exe(settings.eden.custom_exe.as_deref()),
             _ => None,
         };
         #[cfg(windows)]

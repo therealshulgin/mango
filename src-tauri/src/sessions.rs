@@ -85,7 +85,7 @@ pub fn append_session_in(path: &Path, session: PlaySession) -> Result<(), String
         None => (Vec::new(), false),
     };
     if had_corrupt {
-        let _ = config::quarantine_corrupt(path);
+        crate::own_files::set_aside(path);
     }
     sessions.push(session);
     if sessions.len() > MAX_SESSIONS {
@@ -94,6 +94,32 @@ pub fn append_session_in(path: &Path, session: PlaySession) -> Result<(), String
     }
     let bytes = serde_json::to_vec(&sessions).map_err(|e| e.to_string())?;
     config::write_atomic(path, &bytes)
+}
+
+/// The sessions played know the games by the ids they have now, `former` being the ones they had.
+pub fn follow_games(former: &[(String, String)]) {
+    let _guard = SESSIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    follow_in(&config::sessions_path(), former);
+}
+
+fn follow_in(path: &Path, former: &[(String, String)]) {
+    let Ok(Some(bytes)) = read_bounded_retrying(path) else {
+        return;
+    };
+    // One that cannot be read whole waits for the next session, which keeps it aside
+    let (mut sessions, false) = parse_sessions_resilient(&bytes) else {
+        return;
+    };
+    let mut changed = false;
+    for session in &mut sessions {
+        if let Some((_, to)) = former.iter().find(|(from, _)| *from == session.game_id) {
+            session.game_id = to.clone();
+            changed = true;
+        }
+    }
+    if let (true, Ok(bytes)) = (changed, serde_json::to_vec(&sessions)) {
+        let _ = config::write_atomic(path, &bytes);
+    }
 }
 
 pub fn record_session(
@@ -163,6 +189,26 @@ mod tests {
         assert_eq!(loaded[0].game_id, "g1");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_sessions_follow_a_game_whose_folder_is_renamed() {
+        let path = std::env::temp_dir().join(format!("mango-sessions-{}.json", uuid::Uuid::new_v4()));
+        let session = |id: &str| PlaySession {
+            game_id: id.into(),
+            game_name: "Game".into(),
+            platform: "Switch".into(),
+            started_at: "2026-12-01T20:00:00Z".into(),
+            ended_at: "2026-12-01T21:00:00Z".into(),
+            duration_seconds: 3600,
+        };
+        for id in ["before", "other", "before"] {
+            append_session_in(&path, session(id)).unwrap();
+        }
+        follow_in(&path, &[("before".into(), "now".into())]);
+        let ids: Vec<String> = load_sessions_from(&path).into_iter().map(|s| s.game_id).collect();
+        assert_eq!(ids, ["now", "other", "now"]);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

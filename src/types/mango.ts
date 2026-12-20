@@ -102,6 +102,8 @@ export interface ProfileExportResult {
   presets_count: number;
   games_count: number;
   artworks_count: number;
+  /** Pictures there was no room for. */
+  artworks_left: number;
   size_bytes: number;
 }
 
@@ -112,6 +114,8 @@ export interface ProfileImportResult {
   presets_count: number;
   matched_games: number;
   artworks_count: number;
+  /** Nothing of the profile had to be left out, unreadable. */
+  whole: boolean;
 }
 
 export type CompletionStatus = "backlog" | "playing" | "completed" | "mastered";

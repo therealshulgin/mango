@@ -127,7 +127,26 @@ pub(super) fn create_backup_within(
         sanitize_label(label.unwrap_or(if auto_created { "auto" } else { "backup" }));
     let zip_path = unique_backup_path(&out_dir, &stamp, kind, &clean_label);
     write_backup_zip_within(game, &zip_path, limits)?;
-    parse_backup_info(&zip_path).ok_or_else(|| "BACKUP_UNREADABLE".into())
+    let made = parse_backup_info(&zip_path).ok_or("BACKUP_UNREADABLE")?;
+    if auto_created {
+        leave_the_latest(&out_dir);
+    }
+    Ok(made)
+}
+
+/// The copies Mango made by itself of one game's saves, the last ones. The player's own are theirs to delete.
+const AUTOMATIC_KEPT: usize = 10;
+
+fn leave_the_latest(dir: &Path) {
+    let files = fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
+    let mut automatic: Vec<SaveBackupInfo> =
+        files.filter_map(|path| parse_backup_info(&path)).filter(|copy| copy.auto_created).collect();
+    // Named after the day: the latest last
+    automatic.sort_by(|a, b| a.filename.cmp(&b.filename));
+    let extra = automatic.len().saturating_sub(AUTOMATIC_KEPT);
+    for old in &automatic[..extra] {
+        let _ = fs::remove_file(dir.join(&old.filename));
+    }
 }
 
 pub(super) fn extract_backup_to_staging(zip_path: &Path, staging_dir: &Path, limits: Limits) -> Result<(), String> {

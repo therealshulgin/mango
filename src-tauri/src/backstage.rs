@@ -22,7 +22,7 @@ const PATIENCE: Duration = Duration::from_secs(8);
 static UNSEEN: AtomicBool = AtomicBool::new(false);
 /// Games being got ready, which run in a moment.
 static STARTING: AtomicUsize = AtomicUsize::new(0);
-static WAITING: Mutex<Waiting> = Mutex::new(Waiting { game: None, error: None, note: None });
+static WAITING: Mutex<Waiting> = Mutex::new(Waiting { game: None, error: None, note: None, files: Vec::new() });
 
 /// What the page has to settle, told once: there may have been no page when it came.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -33,6 +33,8 @@ pub struct Waiting {
     pub error: Option<String>,
     /// What the player was told as a game started, in front of it, or in a Mango without its window.
     pub note: Option<String>,
+    /// What became of the player's own files: one was damaged, and this is what was kept of it.
+    pub files: Vec<String>,
 }
 
 pub fn is_unseen() -> bool {
@@ -67,6 +69,7 @@ pub fn begin() {
 
 pub fn take_waiting() -> Waiting {
     let mut waiting = std::mem::take(&mut *lock_recover(&WAITING));
+    waiting.files = crate::own_files::take_notes();
     if waiting.note.is_none() {
         waiting.note = std::fs::read_to_string(note_left()).ok().filter(|note| !note.is_empty() && note.len() <= 500);
         let _ = std::fs::remove_file(note_left());
@@ -84,9 +87,16 @@ pub fn leave_note(note: &str) {
     let _ = std::fs::write(note_left(), note);
 }
 
+/// The game a shortcut names, under the id it has now: its folder may have been renamed since (FIC-08).
+fn as_known_now(app: &AppHandle, id: String) -> String {
+    let state = app.state::<AppState>();
+    let former = crate::config::former_ids(&lock_recover(&state.library));
+    former.into_iter().find(|(from, _)| *from == id).map_or(id, |(_, now)| now)
+}
+
 /// Another Mango was started on the same data: for a game, by its shortcut, or by the player.
 pub fn called(app: &AppHandle) {
-    let Some(game) = word_left() else {
+    let Some(game) = word_left().map(|id| as_known_now(app, id)) else {
         return show(app);
     };
     let on = lock_recover(&app.state::<AppState>().running).get(&game).map(|running| running.pid);
@@ -127,6 +137,7 @@ fn ready_to_start(game: Option<&GameEntry>, sync_dir: Option<&str>) -> bool {
 
 /// Starts the game of a shortcut. What stands in its way is for the page to say, and to settle.
 pub async fn play(app: AppHandle, game: String) {
+    let game = as_known_now(&app, game);
     let starting = Starting::begin();
     let waits = app.clone();
     let patience = tauri::async_runtime::spawn(async move {

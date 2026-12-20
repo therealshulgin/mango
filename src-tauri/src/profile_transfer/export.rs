@@ -94,27 +94,7 @@ pub(super) fn export_profile_in(
         schema_version: PROFILE_SCHEMA_VERSION,
         exported_at: Utc::now().to_rfc3339(),
         mango_version: crate::version().to_string(),
-        preferences: PortablePreferences {
-            theme: config.theme.clone(),
-            sounds_enabled: config.sounds_enabled,
-            controller_layout: config.controller_layout.clone(),
-            controller_glyphs: config.controller_glyphs.clone(),
-            minimize_on_launch: config.minimize_on_launch,
-            view_mode: config.view_mode.clone(),
-            library_sort: config.library_sort.clone(),
-            language: config.language.clone(),
-            show_unprepared: config.show_unprepared,
-            direct_play: config.direct_play,
-            recomp_consoles: config.recomp_consoles.clone(),
-            emulated_consoles: config.emulated_consoles.clone(),
-            mango_auto_update: config.mango_auto_update,
-            use_proton: config.use_proton,
-            offline_mode: config.offline_mode,
-            global_graphics: config.global_graphics.clone(),
-            emulator_settings: sanitize_emulator_settings(&config.emulator_settings),
-            collections: config.collections.clone(),
-            custom_graphics_presets: config.custom_graphics_presets.clone(),
-        },
+        preferences: PortablePreferences::of(config),
         games: games_meta,
         repos: library
             .iter()
@@ -131,7 +111,7 @@ pub(super) fn export_profile_in(
         .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", dest_path.display()))?;
 
     let tmp_path = parent.join(format!(".mango-profile-{}.tmp", uuid::Uuid::new_v4()));
-    let write_res = (|| -> Result<usize, String> {
+    let write_res = (|| -> Result<(usize, usize), String> {
         let file = File::create(&tmp_path)
             .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", dest_path.display()))?;
         let mut zip = ZipWriter::new(file);
@@ -146,18 +126,18 @@ pub(super) fn export_profile_in(
             .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", dest_path.display()))?;
 
         let mut total_bytes = json_bytes.len() as u64;
-        let mut artworks_written = 0usize;
+        // The covers first: Mango makes an icon of one again. `profile.json` is one file of the archive
+        let (mut artworks_written, mut left) = (0usize, 0usize);
 
         for (prefix, map) in [("artwork", &artwork_files), ("icons", &icon_files)] {
             for (fname, src) in map {
-                if artworks_written >= 512 {
-                    break;
-                }
                 let Ok(bytes) = fs::read(src) else {
                     continue;
                 };
-                if total_bytes.saturating_add(bytes.len() as u64) > MAX_PROFILE_BYTES {
-                    break;
+                let full = total_bytes.saturating_add(bytes.len() as u64) > MAX_PROFILE_BYTES;
+                if full || artworks_written + 1 >= MAX_PROFILE_FILES {
+                    left += 1;
+                    continue;
                 }
                 total_bytes = total_bytes.saturating_add(bytes.len() as u64);
                 zip.start_file(format!("{prefix}/{fname}"), asset_opts)
@@ -168,12 +148,14 @@ pub(super) fn export_profile_in(
             }
         }
 
-        zip.finish()
+        let file = zip
+            .finish()
             .map_err(|e| format!("FILE_WRITE_FAILED|{}|{e}", dest_path.display()))?;
-        Ok(artworks_written)
+        let _ = file.sync_all();
+        Ok((artworks_written, left))
     })();
 
-    let artworks_count = match write_res {
+    let (artworks_count, artworks_left) = match write_res {
         Ok(n) => n,
         Err(e) => {
             let _ = fs::remove_file(&tmp_path);
@@ -181,10 +163,8 @@ pub(super) fn export_profile_in(
         }
     };
 
-    if dest_path.exists() {
-        let _ = fs::remove_file(dest_path);
-    }
-    fs::rename(&tmp_path, dest_path).map_err(|e| {
+    // In the place of an older one, which stays when an antivirus or another program holds the new one
+    crate::guards::retrying(|| fs::rename(&tmp_path, dest_path)).map_err(|e| {
         let _ = fs::remove_file(&tmp_path);
         format!("FILE_WRITE_FAILED|{}|{e}", dest_path.display())
     })?;
@@ -196,6 +176,7 @@ pub(super) fn export_profile_in(
         presets_count: profile.preferences.custom_graphics_presets.len(),
         games_count: profile.games.len(),
         artworks_count,
+        artworks_left,
         size_bytes,
     })
 }

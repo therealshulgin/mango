@@ -869,6 +869,7 @@ fn live_verify_8_recomp_configs_on_real_copies() {
         missing_files: false,
         rom: None,
         emulator_overrides: None,
+        former_ids: Vec::new(),
     };
 
     if let Some(local) = dirs::data_local_dir() {

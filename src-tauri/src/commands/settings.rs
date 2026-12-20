@@ -226,12 +226,13 @@ pub fn set_game_use_global_graphics(
     game_id: String,
     enabled: bool,
 ) -> Result<Vec<GameEntry>, String> {
-    let mut lib = lock_recover(&state.library);
-    if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
-        entry.use_global_graphics = enabled;
-    }
-    config::save_library(&lib)?;
-    Ok(lib.clone())
+    let ((), lib) = state.change_library(|lib| {
+        if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
+            entry.use_global_graphics = enabled;
+        }
+        Ok(())
+    })?;
+    Ok(lib)
 }
 
 #[cfg(test)]

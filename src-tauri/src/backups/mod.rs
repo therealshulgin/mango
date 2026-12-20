@@ -46,6 +46,24 @@ pub fn game_backups_dir(game_id: &str) -> PathBuf {
     dir
 }
 
+/// What a Mango cut short left half done: saves on their way from the shared folder, the pictures of a profile.
+/// Those begun since this one started stay (FIC-13).
+pub fn sweep_leftovers(started: std::time::SystemTime) {
+    sweep_in(&backups_dir(), ".sync-pull-", started);
+    sweep_in(&crate::config::artwork_dir(), ".mango-profile-stage-", started);
+}
+
+fn sweep_in(dir: &Path, start: &str, started: std::time::SystemTime) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(start);
+        let before = entry.metadata().and_then(|about| about.modified()).is_ok_and(|made| made < started);
+        if ours && before {
+            let path = entry.path();
+            let _ = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+        }
+    }
+}
+
 /// Gives the backups made under the id `from` to the game that now has the id `to`.
 pub fn adopt(from: &str, to: &str) {
     adopt_in(&backups_dir(), from, to);

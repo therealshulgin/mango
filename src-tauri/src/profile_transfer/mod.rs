@@ -31,8 +31,9 @@ use self::export::*;
 use self::import::*;
 
 const PROFILE_SCHEMA_VERSION: u32 = 1;
-const MAX_PROFILE_FILES: usize = 1_000;
-const MAX_PROFILE_BYTES: u64 = 256 * 1024 * 1024; // 256 MiB
+/// The covers and the icons of a library of thousands of games.
+const MAX_PROFILE_FILES: usize = 20_000;
+const MAX_PROFILE_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
 const MAX_PROFILE_JSON_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB
 const MAX_COLLECTIONS: usize = 64;
 const MAX_COLLECTION_GAME_IDS: usize = 5_000;
@@ -70,6 +71,32 @@ struct PortablePreferences {
     emulator_settings: EmulatorSettingsConfig,
     collections: Vec<GameCollection>,
     custom_graphics_presets: Vec<CustomGraphicsPreset>,
+}
+
+impl PortablePreferences {
+    fn of(config: &MangoConfig) -> Self {
+        Self {
+            theme: config.theme.clone(),
+            sounds_enabled: config.sounds_enabled,
+            controller_layout: config.controller_layout.clone(),
+            controller_glyphs: config.controller_glyphs.clone(),
+            minimize_on_launch: config.minimize_on_launch,
+            view_mode: config.view_mode.clone(),
+            library_sort: config.library_sort.clone(),
+            language: config.language.clone(),
+            show_unprepared: config.show_unprepared,
+            direct_play: config.direct_play,
+            recomp_consoles: config.recomp_consoles.clone(),
+            emulated_consoles: config.emulated_consoles.clone(),
+            mango_auto_update: config.mango_auto_update,
+            use_proton: config.use_proton,
+            offline_mode: config.offline_mode,
+            global_graphics: config.global_graphics.clone(),
+            emulator_settings: sanitize_emulator_settings(&config.emulator_settings),
+            collections: config.collections.clone(),
+            custom_graphics_presets: config.custom_graphics_presets.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -155,6 +182,8 @@ pub struct ProfileExportResult {
     pub presets_count: usize,
     pub games_count: usize,
     pub artworks_count: usize,
+    /// The pictures there was no room for.
+    pub artworks_left: usize,
     pub size_bytes: u64,
 }
 
@@ -166,6 +195,8 @@ pub struct ProfileImportResult {
     pub presets_count: usize,
     pub matched_games: usize,
     pub artworks_count: usize,
+    /// Nothing of the profile had to be left out, unreadable.
+    pub whole: bool,
 }
 
 fn is_safe_asset_filename(name: &str) -> bool {

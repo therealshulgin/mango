@@ -10,27 +10,7 @@
 use super::controllers::{self, Controller, Identified};
 use super::{Display, Screen};
 use crate::models::{CemuSettings, GlobalGraphicsConfig};
-use serde_json::Value;
 use std::path::{Path, PathBuf};
-
-/// Merges optional sparse per-game JSON overrides onto global `CemuSettings`.
-pub fn effective_settings(base: &CemuSettings, overrides: Option<&Value>) -> CemuSettings {
-    let Some(obj) = overrides.and_then(Value::as_object) else {
-        return base.clone();
-    };
-    if obj.is_empty() {
-        return base.clone();
-    }
-    let Ok(mut merged) = serde_json::to_value(base) else {
-        return base.clone();
-    };
-    if let Some(target) = merged.as_object_mut() {
-        for (k, v) in obj {
-            target.insert(k.clone(), v.clone());
-        }
-    }
-    serde_json::from_value(merged).unwrap_or_else(|_| base.clone())
-}
 
 pub fn is_fullscreen(cfg: &CemuSettings, display: &Display) -> bool {
     match cfg.fullscreen.as_str() {

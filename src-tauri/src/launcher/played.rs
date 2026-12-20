@@ -14,7 +14,7 @@ fn folder() -> PathBuf {
 
 fn note(dir: &Path, game_id: &str, seconds: u64) {
     if crate::artwork::is_safe_game_id(game_id) {
-        let _ = fs::create_dir_all(dir).and_then(|()| fs::write(dir.join(game_id), seconds.to_string()));
+        let _ = crate::config::write_atomic(&dir.join(game_id), seconds.to_string().as_bytes());
     }
 }
 
@@ -41,30 +41,44 @@ pub(super) async fn done(noting: tokio::task::JoinHandle<()>, game_id: &str) {
     forget(game_id);
 }
 
-/// Counts what was noted for games Mango did not see the end of. True when there was some.
-pub fn count_what_was_noted(library: &mut [GameEntry]) -> bool {
-    count_in(&folder(), library)
+/// Counts what was noted for games Mango did not see the end of.
+pub fn count_what_was_noted(library: &mut Vec<GameEntry>) {
+    count_in(&folder(), library, crate::config::save_library);
 }
 
-fn count_in(dir: &Path, library: &mut [GameEntry]) -> bool {
+/// A note goes once the library that counts it is saved, not before: the disk may refuse it (FIC-05). One
+/// of a game the library does not hold waits for it to come back, a season at most.
+fn count_in(dir: &Path, library: &mut Vec<GameEntry>, save: impl FnOnce(&[GameEntry]) -> Result<(), String>) {
+    const A_SEASON: Duration = Duration::from_secs(90 * 24 * 3600);
     let Ok(notes) = fs::read_dir(dir) else {
-        return false;
+        return;
     };
-    let mut counted = false;
+    let mut with = library.clone();
+    let mut counted = Vec::new();
     for note in notes.flatten() {
         let id = note.file_name().to_string_lossy().into_owned();
-        let seconds = fs::read_to_string(note.path()).ok().and_then(|text| text.trim().parse::<u64>().ok());
-        let game = library.iter_mut().find(|game| game.id == id);
-        // Once only: a note that stays would be counted at every start
-        if fs::remove_file(note.path()).is_err() {
+        let Some(game) = with.iter_mut().find(|game| game.id == id) else {
+            let age = note.metadata().and_then(|about| about.modified()).ok().and_then(|at| at.elapsed().ok());
+            if age.is_some_and(|age| age > A_SEASON) {
+                let _ = fs::remove_file(note.path());
+            }
             continue;
-        }
-        if let (Some(game), Some(seconds)) = (game, seconds) {
+        };
+        if let Some(seconds) = fs::read_to_string(note.path()).ok().and_then(|text| text.trim().parse::<u64>().ok()) {
             game.playtime_seconds = game.playtime_seconds.saturating_add(seconds);
-            counted = true;
+        }
+        counted.push(note.path());
+    }
+    if counted.is_empty() || save(&with).is_err() {
+        return;
+    }
+    *library = with;
+    for note in counted {
+        // Once only: a note that stays would be counted at every start
+        if crate::guards::retrying(|| fs::remove_file(&note)).is_err() {
+            let _ = fs::write(&note, "0");
         }
     }
-    counted
 }
 
 #[cfg(test)]
@@ -84,18 +98,28 @@ mod tests {
     fn a_game_mango_did_not_see_the_end_of_keeps_its_play_time() {
         let dir = std::env::temp_dir().join(format!("mango-played-{}", uuid::Uuid::new_v4()));
         let mut library = vec![game("manual-one", 3600), game("manual-two", 10)];
-        assert!(!count_in(&dir, &mut library), "nothing noted, not even the folder");
+        let saved = |_: &[GameEntry]| Ok(());
+        count_in(&dir, &mut library, |_| panic!("nothing noted, not even the folder"));
 
         // Noted again and again: the last time is the one
         note(&dir, "manual-one", 60);
         note(&dir, "manual-one", 120);
         note(&dir, "manual-gone", 600);
         fs::write(dir.join("manual-two"), "cut sh").unwrap();
-        assert!(count_in(&dir, &mut library));
+        // A disk that is full, or a library another program holds: counted the next time (FIC-05)
+        count_in(&dir, &mut library, |_| Err("FILE_WRITE_FAILED".into()));
+        assert_eq!(library[0].playtime_seconds, 3600);
+        count_in(&dir, &mut library, saved);
         assert_eq!([library[0].playtime_seconds, library[1].playtime_seconds], [3720, 10]);
         // Counted once
-        assert!(!count_in(&dir, &mut library));
+        count_in(&dir, &mut library, |_| panic!("counted again"));
         assert_eq!(library[0].playtime_seconds, 3720);
+
+        // A game out of the library that day finds its time when it comes back
+        library.push(game("manual-gone", 5));
+        count_in(&dir, &mut library, saved);
+        assert_eq!(library[2].playtime_seconds, 605);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
         let _ = fs::remove_dir_all(&dir);
     }
 

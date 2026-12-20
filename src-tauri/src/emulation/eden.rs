@@ -14,7 +14,6 @@ use super::switch_ini::{
     vsync_mode_index, wants_fullscreen, QtIni,
 };
 use crate::models::{EdenSettings, GlobalGraphicsConfig};
-use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// Portable user directory next to `eden.exe`.
@@ -25,31 +24,6 @@ pub fn user_dir(engine_dir: &Path) -> PathBuf {
 #[cfg(test)]
 pub fn config_path(engine_dir: &Path) -> PathBuf {
     user_dir(engine_dir).join("config").join("qt-config.ini")
-}
-
-/// Merges optional sparse per-game JSON overrides onto global `EdenSettings`.
-/// Never allows per-game overrides to redirect `custom_exe`.
-pub fn effective_settings(base: &EdenSettings, overrides: Option<&Value>) -> EdenSettings {
-    let Some(obj) = overrides.and_then(Value::as_object) else {
-        return base.clone();
-    };
-    if obj.is_empty() {
-        return base.clone();
-    }
-    let Ok(mut merged) = serde_json::to_value(base) else {
-        return base.clone();
-    };
-    if let Some(target) = merged.as_object_mut() {
-        for (k, v) in obj {
-            if k.eq_ignore_ascii_case("custom_exe") {
-                continue;
-            }
-            target.insert(k.clone(), v.clone());
-        }
-    }
-    let mut out: EdenSettings = serde_json::from_value(merged).unwrap_or_else(|_| base.clone());
-    out.custom_exe = base.custom_exe.clone();
-    out
 }
 
 fn scaling_filter_index(choice: &str) -> u8 {

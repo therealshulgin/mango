@@ -210,7 +210,7 @@ pub(crate) async fn release_on_pages_for(
         return None;
     }
     let body = read_body_prefix(resp, FEED_BYTES).await?;
-    let releases = parse_release_feed(&String::from_utf8_lossy(&body));
+    let releases = parse_release_feed(&String::from_utf8_lossy(&body))?;
     let stable_at = stable
         .as_ref()
         .and_then(|s| releases.iter().position(|r| &r.tag == s));

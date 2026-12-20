@@ -1,9 +1,9 @@
-use crate::models::{EmulatorSettingsConfig, GameEntry, GlobalGraphicsConfig, MangoConfig};
+use crate::models::{AdapterKind, EmulatorSettingsConfig, GameEntry, GlobalGraphicsConfig, MangoConfig};
+use crate::own_files::{self, Codes};
 use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 /// The folder of the program the player starts: `Mango.exe`, or Mango's AppImage.
 fn own_folder() -> Option<PathBuf> {
@@ -201,6 +201,7 @@ pub fn default_config() -> MangoConfig {
         offline_mode: false,
         linux_game_options: std::collections::HashMap::new(),
         settled: Vec::new(),
+        later: serde_json::Map::new(),
     }
 }
 
@@ -212,6 +213,7 @@ fn is_private(path: &Path) -> bool {
     path == config_path()
         || path == library_path()
         || path == sessions_path()
+        || path.parent() == Some(&app_data_dir().join("last-good"))
         || in_data && path.file_name().is_some_and(|name| LISTS.iter().any(|list| name == *list))
 }
 
@@ -267,91 +269,44 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Err(last_err.map_or_else(|| format!("PATH_INVALID|{}", path.display()), failed))
 }
 
-/// Keeps an unreadable settings or session history file aside instead of silently overwriting it.
-pub(crate) fn quarantine_corrupt(path: &Path) -> std::io::Result<()> {
-    let stem = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "file".into());
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let backup = path.with_file_name(format!("{}.corrupt-{}.json", stem, stamp));
-    let copied = fs::copy(path, &backup);
-    if copied.is_err() {
-        eprintln!("[mango] could not back up corrupt {}", path.display());
-    } else {
-        eprintln!(
-            "[mango] {} was unreadable, a copy was kept as {}",
-            path.display(),
-            backup.display()
-        );
-    }
-    copied.map(|_| ())
-}
-
-/// Settings files that are there but could not be read: a copy is kept before a save replaces them.
-static UNREAD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-
-/// The text of a settings file, if it has any. Another program (a backup, an antivirus) may hold it
-/// for a moment: it was taken for a missing file, and the defaults replaced it.
-fn non_empty_text(path: &Path) -> Option<String> {
-    use std::io::ErrorKind::{InvalidData, NotFound};
-    let mut tries = 0;
-    let read = loop {
-        match fs::read_to_string(path) {
-            Err(e) if tries < 30 && !matches!(e.kind(), NotFound | InvalidData) => tries += 1,
-            read => break read,
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    };
-    match read {
-        Ok(text) => Some(text).filter(|t| !t.trim().trim_start_matches('\u{feff}').is_empty()),
-        Err(e) if e.kind() == NotFound => None,
-        Err(_) => {
-            UNREAD.lock().unwrap_or_else(|e| e.into_inner()).push(path.to_path_buf());
-            None
-        }
+/// What is asked when one of these files stays out of reach, before there is a window to say it in.
+pub fn out_of_reach(error: &str) -> String {
+    let mut parts = error.splitn(3, '|').skip(1);
+    let (path, detail) = (parts.next().unwrap_or(error), parts.next().unwrap_or_default());
+    match system_language() {
+        "fr" => format!(
+            "Mango n'arrive pas à lire ce fichier :\n{path}\n\n{detail}\n\nUn autre programme le tient peut-être (sauvegarde, antivirus, synchronisation). Sans lui, Mango ne s'ouvre pas, pour ne rien perdre.\n\nRéessayer ?"
+        ),
+        _ => format!(
+            "Mango cannot read this file:\n{path}\n\n{detail}\n\nAnother program may hold it (a backup, an antivirus, a sync). Mango does not open without it, so that nothing is lost.\n\nTry again?"
+        ),
     }
 }
 
-/// Replaces a settings file. One that could not be read stays as it is until a copy is kept.
-fn save_text(path: &Path, text: &str) -> Result<(), String> {
-    let mut unread = UNREAD.lock().unwrap_or_else(|e| e.into_inner());
-    if unread.iter().any(|p| p == path) && path.exists() {
-        quarantine_corrupt(path)
-            .map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", path.display(), e))?;
-    }
-    unread.retain(|p| p != path);
-    drop(unread);
-    write_atomic(path, text.as_bytes())
-}
-
-pub fn load_config() -> MangoConfig {
-    let path = config_path();
-    if let Some(text) = non_empty_text(&path) {
-        match serde_json::from_str::<MangoConfig>(text.trim_start_matches('\u{feff}')) {
-            Ok(mut cfg) => {
-                for done in settled_before() {
-                    if !cfg.settled.contains(&done) {
-                        cfg.settled.push(done);
-                    }
-                }
-                return cfg;
-            }
-            Err(_) => {
-                let _ = quarantine_corrupt(&path);
-            }
+/// The settings as they were left, or those of a new player. An error when the file is there and stays out
+/// of reach: Mango does not start without it, for nothing to take its place.
+pub fn load_config() -> Result<MangoConfig, String> {
+    const CODES: Codes = Codes { part: "SETTINGS_PART_LOST", copy: "SETTINGS_FROM_COPY", lost: "SETTINGS_LOST" };
+    let first = default_config();
+    let base = serde_json::to_value(&first).unwrap_or_default();
+    let read = own_files::load(&config_path(), &CODES, |values| own_files::mend::<MangoConfig>(values, &base))?;
+    let (mut cfg, whole) = read.unwrap_or((first, false));
+    for done in settled_before() {
+        if !cfg.settled.contains(&done) {
+            cfg.settled.push(done);
         }
     }
-    let cfg = default_config();
-    if let Err(e) = save_config(&cfg) {
-        eprintln!("[mango] could not write default config: {}", e);
+    if !whole {
+        if let Err(e) = save_config(&cfg) {
+            eprintln!("[mango] settings not written: {e}");
+        }
     }
-    cfg
+    Ok(cfg)
 }
 
 pub fn save_config(cfg: &MangoConfig) -> Result<(), String> {
     let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    save_text(&config_path(), &json)?;
+    write_atomic(&config_path(), json.as_bytes())?;
     if settled_before() != cfg.settled {
         if let Ok(json) = serde_json::to_vec(&cfg.settled) {
             let _ = write_atomic(&settled_path(), &json);
@@ -440,33 +395,109 @@ pub fn settle_nes_recomps(cfg: &mut MangoConfig, library: &[GameEntry]) -> bool 
     true
 }
 
-/// Loads the library, skipping (but preserving on disk) individual entries that no longer parse.
-pub fn load_library() -> Vec<GameEntry> {
-    let path = library_path();
-    let Some(text) = non_empty_text(&path) else {
-        return Vec::new();
+/// The ids games had before, each with the one it has now. One another game has since is that game's.
+pub fn former_ids(library: &[GameEntry]) -> Vec<(String, String)> {
+    let now: std::collections::HashSet<&str> = library.iter().map(|g| g.id.as_str()).collect();
+    let before = |game: &GameEntry| {
+        let gone = game.former_ids.iter().filter(|id| !now.contains(id.as_str()));
+        gone.map(|id| (id.clone(), game.id.clone())).collect::<Vec<_>>()
     };
-    let raw: Vec<Value> = match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
-        Ok(v) => v,
-        Err(_) => {
-            let _ = quarantine_corrupt(&path);
-            return Vec::new();
+    library.iter().flat_map(before).collect()
+}
+
+/// The player's groups, and the settings they chose for one game, know the games by the ids they have now: a
+/// folder renamed took its game out of them (FIC-08). True when something changed, to be saved.
+pub fn follow_games(cfg: &mut MangoConfig, former: &[(String, String)]) -> bool {
+    let mut changed = false;
+    for (from, to) in former {
+        for group in &mut cfg.collections {
+            let Some(at) = group.game_ids.iter().position(|id| id == from) else {
+                continue;
+            };
+            changed = true;
+            if group.game_ids.contains(to) {
+                group.game_ids.remove(at);
+            } else {
+                group.game_ids[at] = to.clone();
+            }
         }
-    };
-    let total = raw.len();
-    let games: Vec<GameEntry> = raw
-        .into_iter()
-        .filter_map(|v| serde_json::from_value::<GameEntry>(v).ok())
-        .collect();
-    if games.len() != total {
-        let _ = quarantine_corrupt(&path);
+        if let Some(options) = cfg.linux_game_options.remove(from) {
+            cfg.linux_game_options.entry(to.clone()).or_insert(options);
+            changed = true;
+        }
     }
-    games
+    changed
+}
+
+/// A game Mango knows nothing of: one read in part takes from it what is missing.
+fn blank_game() -> Value {
+    serde_json::json!({
+        "id": "", "name": "", "platform": FIRST_CONSOLES[1], "adapter": "recomp_manifest",
+        "install_dir": "", "data_dir": "", "exe_path": "", "launch_args": [], "launch_env": {},
+        "accent_color": "#FF6B4A", "playtime_seconds": 0, "settings_schema": [], "prepare_args": [],
+        "manual": false, "hidden": false
+    })
+}
+
+/// A game read in part, once it can be told from the others.
+fn known_again(mut game: GameEntry) -> Option<GameEntry> {
+    if game.id.is_empty() || game.install_dir.is_empty() {
+        return None;
+    }
+    if game.rom.is_some() {
+        game.adapter = AdapterKind::Emulated;
+    }
+    if game.data_dir.is_empty() {
+        game.data_dir = game.install_dir.clone();
+    }
+    if game.name.is_empty() {
+        game.name = Path::new(&game.install_dir).file_name().unwrap_or_default().to_string_lossy().into_owned();
+    }
+    Some(game)
+}
+
+fn read_games(values: Value) -> Option<(Vec<GameEntry>, bool)> {
+    let Value::Array(values) = values else {
+        return None;
+    };
+    let blank = blank_game();
+    let mut whole = true;
+    let games = values.into_iter().filter_map(|value| match own_files::mend::<GameEntry>(value, &blank) {
+        Some((game, true)) => Some(game),
+        partly => {
+            whole = false;
+            known_again(partly?.0)
+        }
+    });
+    let games = games.collect();
+    Some((games, whole))
+}
+
+/// The library as it was left. An error when the file is there and stays out of reach.
+pub fn load_library() -> Result<Vec<GameEntry>, String> {
+    const CODES: Codes = Codes { part: "LIBRARY_PART_LOST", copy: "LIBRARY_FROM_COPY", lost: "LIBRARY_LOST" };
+    let Some((games, whole)) = own_files::load(&library_path(), &CODES, read_games)? else {
+        return Ok(Vec::new());
+    };
+    if !whole {
+        if let Err(e) = save_library(&games) {
+            eprintln!("[mango] library not written: {e}");
+        }
+    }
+    Ok(games)
+}
+
+/// The folders of the library's games, for a Mango started beside the one that is open: it only reads.
+pub fn library_folders() -> Vec<PathBuf> {
+    let text = own_files::read(&library_path()).ok().flatten().unwrap_or_default();
+    let games: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+    let folders = games.iter().flat_map(|game| ["install_dir", "data_dir"].map(|of| game[of].as_str()));
+    folders.flatten().filter(|dir| !dir.trim().is_empty()).map(PathBuf::from).collect()
 }
 
 pub fn save_library(games: &[GameEntry]) -> Result<(), String> {
     let json = serde_json::to_string_pretty(games).map_err(|e| e.to_string())?;
-    save_text(&library_path(), &json)
+    write_atomic(&library_path(), json.as_bytes())
 }
 
 #[cfg(test)]
@@ -588,18 +619,9 @@ mod tests {
         dir
     }
 
-    fn copies_aside(dir: &Path) -> Vec<Vec<u8>> {
-        fs::read_dir(dir)
-            .unwrap()
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().contains(".corrupt-"))
-            .map(|e| fs::read(e.path()).unwrap())
-            .collect()
-    }
-
     #[cfg(windows)]
     #[test]
-    fn a_settings_file_another_program_holds_is_not_lost() {
+    fn a_settings_file_another_program_holds_is_waited_for_and_never_taken_for_missing() {
         use std::os::windows::fs::OpenOptionsExt;
         let hold = |p: &Path| fs::OpenOptions::new().read(true).share_mode(0).open(p).unwrap();
         let dir = folder();
@@ -612,39 +634,99 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(250));
             drop(file);
         });
-        assert_eq!(non_empty_text(&path).as_deref(), Some("[1]"));
+        assert_eq!(own_files::read(&path).unwrap().as_deref(), Some("[1]"));
         release.join().unwrap();
 
-        // For longer: nothing is saved over it until a copy is kept
+        // For longer: Mango started without the library, and wrote another over it once it was free (FIC-03)
         let file = hold(&path);
-        assert_eq!(non_empty_text(&path), None);
-        assert!(save_text(&path, "[]").unwrap_err().starts_with("FILE_WRITE_FAILED|"));
+        assert!(own_files::read(&path).unwrap_err().starts_with("FILE_IN_USE|"));
         drop(file);
-        assert_eq!(fs::read_to_string(&path).unwrap(), "[1]");
-        save_text(&path, "[]").unwrap();
-        save_text(&path, "[2]").unwrap();
-        assert_eq!(copies_aside(&dir), [b"[1]"]);
-        assert_eq!(fs::read_to_string(&path).unwrap(), "[2]");
+        assert_eq!(own_files::read(&path).unwrap().as_deref(), Some("[1]"));
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn a_settings_file_that_is_no_longer_utf_8_is_kept_aside() {
-        // Saved again by an editor in the Windows code page: the defaults replaced it
-        let dir = folder();
-        let path = dir.join("config.json");
-        let saved = b"{ \"steamgriddb_api_key\": \"key\", \"scan_dirs\": [\"D:\\\\Jeux vid\xe9o\"] }";
-        fs::write(&path, saved).unwrap();
-        assert_eq!(non_empty_text(&path), None);
-        save_text(&path, "{}").unwrap();
-        assert_eq!(copies_aside(&dir), [saved]);
+    fn one_setting_that_cannot_be_read_does_not_cost_the_others() {
+        // Any one of them put every setting back to its first value, and the setup screens before the player
+        let base = serde_json::to_value(default_config()).unwrap();
+        let read = |text: &str| own_files::mend::<MangoConfig>(serde_json::from_str(text).unwrap(), &base).unwrap();
+        let (cfg, whole) = read(
+            r##"{ "scan_dirs": ["D:\\Games"], "default_install_dir": null, "theme": "light", "setup_done": true, "steamgriddb_api_key": "key",
+                "global_graphics": { "display_mode": "windowed", "fps_limit": 60 }, "emulator_settings": { "eden": { "resolution": false } },
+                "collections": [{ "id": "col-zelda", "name": "Zelda", "color": "#FFFFFF", "game_ids": ["a"] }, { "id": 3 }],
+                "linux_game_options": { "a": { "mangohud": true }, "b": 4 } }"##,
+        );
+        assert!(!whole);
+        assert_eq!((cfg.scan_dirs.len(), cfg.theme.as_str(), cfg.setup_done), (1, "light", true));
+        assert_eq!(cfg.steamgriddb_api_key, "key");
+        assert_eq!(cfg.default_install_dir, default_config().default_install_dir);
+        assert_eq!((cfg.global_graphics.display_mode.as_str(), cfg.global_graphics.fps_limit.as_str()), ("windowed", "game"));
+        assert_eq!(cfg.collections.len(), 1);
+        assert_eq!(cfg.linux_game_options.len(), 1);
+        // Older settings, which say nothing of the setup screens, are set up whatever else is wrong in them
+        assert!(read(r#"{ "theme": 3 }"#).0.setup_done);
+    }
 
-        // A first launch has nothing to keep
-        let missing = dir.join("missing.json");
-        assert_eq!(non_empty_text(&missing), None);
-        save_text(&missing, "{}").unwrap();
-        assert_eq!(copies_aside(&dir).len(), 1);
-        let _ = fs::remove_dir_all(&dir);
+    #[test]
+    fn a_game_whose_folder_is_renamed_stays_in_its_groups() {
+        let game = |id: &str, former: &[&str]| {
+            let mut game: GameEntry = serde_json::from_value(blank_game()).unwrap();
+            (game.id, game.former_ids) = (id.into(), former.iter().map(|id| id.to_string()).collect());
+            game
+        };
+        // Renamed twice; and another game came in the first folder since
+        let former = former_ids(&[game("now", &["first", "second"]), game("first", &[]), game("alone", &[])]);
+        assert_eq!(former, [("second".to_string(), "now".to_string())]);
+
+        let mut cfg: MangoConfig = serde_json::from_str(
+            r##"{ "collections": [{ "id": "a", "name": "A", "color": "#FFFFFF", "game_ids": ["alone", "second"] },
+                { "id": "b", "name": "B", "color": "#FFFFFF", "game_ids": ["second", "now"] }, { "id": "c", "name": "C", "color": "#FFFFFF", "game_ids": ["first"] }],
+                "linux_game_options": { "second": { "mangohud": true } } }"##,
+        )
+        .unwrap();
+        assert!(follow_games(&mut cfg, &former));
+        let games: Vec<Vec<String>> = cfg.collections.iter().map(|group| group.game_ids.clone()).collect();
+        assert_eq!(games, [vec!["alone", "now"], vec!["now"], vec!["first"]]);
+        assert!(cfg.linux_game_options["now"].mangohud && !cfg.linux_game_options.contains_key("second"));
+        assert!(!follow_games(&mut cfg, &former));
+    }
+
+    #[test]
+    fn what_a_later_mango_adds_to_the_settings_survives_this_one() {
+        // FIC-14: a player who goes back to an older Mango for a while lost it at the first save
+        let text = r#"{ "theme": "light", "cloud": { "address": "https://example.com" }, "recomp_consoles": ["Switch", "3DS"] }"#;
+        let cfg: MangoConfig = serde_json::from_str(text).unwrap();
+        let saved = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(saved["cloud"]["address"], "https://example.com");
+        assert_eq!(saved["recomp_consoles"][1], "3DS");
+    }
+
+    #[test]
+    fn one_game_read_in_part_keeps_its_play_time() {
+        // FIC-02: a single value that is none, or a kind of game of a later Mango, took the game out of the library
+        let game = |id: &str, name: Value, favorite: Value, adapter: &str| {
+            serde_json::json!({
+                "id": id, "name": name, "platform": "Switch", "adapter": adapter, "install_dir": "C:\\Games\\Odyssey", "data_dir": "C:\\Games\\Odyssey",
+                "exe_path": "C:\\Games\\Odyssey\\game.exe", "launch_args": ["--fast"], "launch_env": {}, "accent_color": "#123456",
+                "playtime_seconds": 7200, "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false, "favorite": favorite
+            })
+        };
+        let values = serde_json::json!([
+            game("a", "Odyssey".into(), true.into(), "odyssey_recomp"),
+            game("b", "Odyssey".into(), Value::Null, "odyssey_recomp"),
+            game("c", "Odyssey".into(), true.into(), "a_later_recomp"),
+            game("d", Value::Null, true.into(), "manual"),
+            { "name": "No one knows which" },
+            null
+        ]);
+        let (games, whole) = read_games(values).unwrap();
+        assert!(!whole);
+        assert_eq!(games.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+        assert!(games.iter().all(|g| g.playtime_seconds == 7200 && g.launch_args == ["--fast"] && g.accent_color == "#123456"));
+        assert_eq!(games.iter().map(|g| g.favorite).collect::<Vec<_>>(), [true, false, true, true]);
+        assert_eq!(games[2].adapter, AdapterKind::RecompManifest, "found again by the next scan for what it is");
+        assert_eq!(games[3].name, "Odyssey", "its folder's name, for want of its own");
+        assert!(read_games(serde_json::json!({})).is_none());
     }
 
     #[cfg(not(windows))]

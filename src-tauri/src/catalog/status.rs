@@ -15,6 +15,11 @@ fn repo_key(repo: &str) -> String {
     repo.trim().to_ascii_lowercase()
 }
 
+/// A check made since `asked`, the clock not having been set back meanwhile.
+fn checked_since(status: &CatalogItemStatus, asked: chrono::DateTime<Utc>) -> bool {
+    chrono::DateTime::parse_from_rfc3339(&status.checked_at).is_ok_and(|t| (asked..=Utc::now()).contains(&t.with_timezone(&Utc)))
+}
+
 /// A check made less than 12 hours ago. One dated in the future (a clock set back since) is
 /// stale: it used to keep its status until that date (NET-17).
 pub(super) fn is_fresh(status: &CatalogItemStatus) -> bool {
@@ -137,9 +142,14 @@ fn xml_text(raw: &str) -> String {
 }
 
 /// Reads each release of a GitHub `releases.atom` feed, newest first. Entries cut off by a
-/// truncated download are skipped.
-pub(crate) fn parse_release_feed(xml: &str) -> Vec<FeedRelease> {
-    xml.split("<entry>")
+/// truncated download are skipped. `None` for a page that is no feed, as a proxy or a hotel's
+/// network may answer: the project passed for one without any release, for 12 hours (CAT-07).
+pub(crate) fn parse_release_feed(xml: &str) -> Option<Vec<FeedRelease>> {
+    if !xml.contains("<feed") {
+        return None;
+    }
+    let releases = xml
+        .split("<entry>")
         .skip(1)
         .filter_map(|entry| {
             let (_, after) = entry.split_once("/releases/tag/")?;
@@ -160,7 +170,8 @@ pub(crate) fn parse_release_feed(xml: &str) -> Vec<FeedRelease> {
                 .filter(|t| !t.is_empty() && *t != tag);
             Some(FeedRelease { tag, date, title })
         })
-        .collect()
+        .collect();
+    Some(releases)
 }
 
 /// The newest stable release, else the newest prerelease; "no_release" when there is none.
@@ -250,7 +261,7 @@ async fn probe_github(
                 let body = read_body_prefix(resp, FEED_PREFIX_BYTES).await?;
                 // Without a stable release, every published release is a prerelease.
                 let releases: Vec<PublishedRelease> =
-                    parse_release_feed(&String::from_utf8_lossy(&body))
+                    parse_release_feed(&String::from_utf8_lossy(&body))?
                         .into_iter()
                         .map(|release| PublishedRelease {
                             tag: release.tag,
@@ -348,21 +359,30 @@ pub(super) async fn probe_repo(
 /// for the network in turn, and the refresh button with them.
 #[derive(Default)]
 pub(super) struct Outlook {
-    answered: AtomicUsize,
+    /// The projects in a row that did not answer.
     silent: AtomicUsize,
 }
 
 impl Outlook {
     pub(super) fn record(&self, answered: bool) {
-        let count = if answered { &self.answered } else { &self.silent };
-        count.fetch_add(1, Ordering::Relaxed);
+        if answered {
+            self.silent.store(0, Ordering::Relaxed);
+        } else {
+            self.silent.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
-    /// None of the first projects could be reached.
+    /// None of the last projects could be reached: no network, or a site that wants no more
+    /// questions, be it from the start or once some had answered (CAT-06).
     pub(super) fn is_offline(&self) -> bool {
-        self.answered.load(Ordering::Relaxed) == 0
-            && self.silent.load(Ordering::Relaxed) >= 2 * STATUS_CONCURRENCY
+        self.silent.load(Ordering::Relaxed) >= 2 * STATUS_CONCURRENCY
     }
+}
+
+/// The states kept, project by project: one that cannot be read costs none of the others (CAT-05).
+pub(super) fn kept_states(text: &str) -> HashMap<String, CatalogItemStatus> {
+    let read = serde_json::from_str(text).unwrap_or_default();
+    crate::own_files::mend(read, &serde_json::json!({})).map(|(all, _)| all).unwrap_or_default()
 }
 
 /// Tells, for each catalog item id, whether its project still exists and has published a
@@ -373,16 +393,20 @@ pub async fn check_catalog_status(
     items: &[CatalogItem],
     force: bool,
 ) -> HashMap<String, CatalogItemStatus> {
+    // One at a time: two, asked for at once, each checked every project, and the slower one wrote the
+    // older states last (CAT-11)
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let asked = Utc::now();
+    let _one = ONE.lock().await;
     let cache_path = catalog_status_path();
-    let mut cache: HashMap<String, CatalogItemStatus> = fs::read_to_string(&cache_path)
-        .ok()
-        .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
-        .unwrap_or_default();
+    let mut cache = kept_states(&crate::own_files::read(&cache_path).ok().flatten().unwrap_or_default());
 
+    // Forced, what was checked since it was asked for is as new as it gets
+    let recent = |state: &CatalogItemStatus| if force { checked_since(state, asked) } else { is_fresh(state) };
     let mut to_check: Vec<String> = items
         .iter()
         .map(|i| i.repo.clone())
-        .filter(|r| force || !cache.get(&repo_key(r)).map(is_fresh).unwrap_or(false))
+        .filter(|r| !cache.get(&repo_key(r)).is_some_and(recent))
         .collect();
     to_check.sort_by_key(|r| repo_key(r));
     to_check.dedup_by_key(|r| repo_key(r));
@@ -408,6 +432,7 @@ pub async fn check_catalog_status(
                 .buffer_unordered(STATUS_CONCURRENCY)
                 .collect()
                 .await;
+            let learned = results.iter().any(|(_, status)| status.is_some());
             for (key, status) in results {
                 if let Some(status) = status {
                     cache.insert(key, status);
@@ -415,7 +440,7 @@ pub async fn check_catalog_status(
             }
             let current: HashSet<String> = items.iter().map(|i| repo_key(&i.repo)).collect();
             cache.retain(|key, _| current.contains(key));
-            if let Ok(json) = serde_json::to_string_pretty(&cache) {
+            if let (true, Ok(json)) = (learned, serde_json::to_string_pretty(&cache)) {
                 if let Err(e) = write_atomic(&cache_path, json.as_bytes()) {
                     eprintln!("[mango] catalog status cache write failed: {}", e);
                 }

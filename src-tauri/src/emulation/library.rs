@@ -673,6 +673,7 @@ pub fn entry(console: &Console, found: &FoundRom, engine_exe: &str) -> GameEntry
             patch_version: found.patch_version.clone(),
         }),
         emulator_overrides: None,
+        former_ids: Vec::new(),
     }
 }
 
@@ -771,9 +772,8 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
                         held.insert(prev.id.clone());
                         continue;
                     }
-                    crate::backups::adopt(&prev.id, &fresh.id);
+                    prev.takes_id(&fresh.id);
                 }
-                prev.id = fresh.id.clone();
                 if is_switch && !prev.manual && !fresh.name.is_empty() {
                     prev.name = fresh.name.clone();
                 }
@@ -810,13 +810,19 @@ pub fn refresh_console(library: &mut Vec<GameEntry>, console: &Console, found: V
         game.offline = !path.exists();
         // Moved, or its folder renamed: the scan at launch comes before the new folder can be given,
         // and the play time went with the game. An untouched one comes back as it was
-        let touched = game.playtime_seconds > 0
-            || game.manual
-            || game.hidden
-            || game.favorite
-            || game.completion_status.is_some();
-        !game.offline || touched || !drive_present(&path)
+        !game.offline || has_choices(game) || !drive_present(&path)
     });
+}
+
+/// The player played the game, or chose something for it: it waits for its ROM to come back.
+fn has_choices(game: &GameEntry) -> bool {
+    game.playtime_seconds > 0
+        || game.manual
+        || game.hidden
+        || game.favorite
+        || game.completion_status.is_some()
+        || game.emulator_overrides.is_some()
+        || !game.use_global_graphics
 }
 
 /// A dump folder taken out of the settings takes its ROMs with it: they stayed in the library, to
@@ -827,7 +833,7 @@ fn leave_with_their_folder(library: &mut Vec<GameEntry>, dump_dirs: &[String]) {
             return true;
         };
         let within = |dir: &String| crate::scanner::path_within(Path::new(&rom.path), Path::new(dir));
-        game.playtime_seconds > 0 || game.manual || game.favorite || dump_dirs.iter().any(within)
+        has_choices(game) || dump_dirs.iter().any(within)
     });
 }
 
@@ -1172,11 +1178,27 @@ mod tests {
         recomp.rom = None;
         let mut library = vec![rom(r"D:\Out", 1), rom(r"D:\Out\sub", 2), rom(r"D:\In", 3), rom(r"D:\Out", 4), recomp];
         library[1].playtime_seconds = 60;
-        library[3].hidden = true;
         // Whatever its case on Windows
         leave_with_their_folder(&mut library, &[native(if cfg!(windows) { r"d:\in\" } else { r"D:\In\" })]);
         let names: Vec<&str> = library.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["2", "3", "5"]);
+    }
+
+    #[test]
+    fn a_rom_the_player_chose_something_for_waits_for_its_folder() {
+        // FIC-09: its folder renamed, or taken out of the settings for a while, the game came back as a new one
+        let rom = |n: u32| entry_for(&std::env::temp_dir().join("mango-no-such-folder").join(format!("{n}.z64")), &header(n, "NGMP"), "");
+        let mut library: Vec<GameEntry> = (1..=6).map(rom).collect();
+        library[1].emulator_overrides = Some(serde_json::json!({ "upscale": "4x" }));
+        library[2].completion_status = Some("backlog".into());
+        library[3].hidden = true;
+        library[4].use_global_graphics = false;
+        library[5].favorite = true;
+        refresh(&mut library, Vec::new(), "");
+        let names = |library: &[GameEntry]| library.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&library), ["2", "3", "4", "5", "6"], "nothing was chosen for the first");
+        leave_with_their_folder(&mut library, &[]);
+        assert_eq!(names(&library), ["2", "3", "4", "5", "6"]);
     }
 
     #[test]

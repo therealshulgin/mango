@@ -28,12 +28,17 @@ fn added_address(url: &str) -> Option<&str> {
     Some(url.trim()).filter(|u| !u.is_empty() && *u != OFFICIAL_URL)
 }
 
+/// Half of what this build knows gone at once: a broken file, not projects withdrawn.
+fn least_expected() -> usize {
+    builtin().0.len() / 2
+}
+
 /// At startup: the copies kept by the last run, before any request.
 pub fn open(added_url: &str) {
-    let kept = |path: &Path, url: &str| Reading { catalog: read_copy(path, url), error: None };
+    let kept = |path: &Path, url: &str, least| Reading { catalog: read_copy(path, url, least), error: None };
     set_current(assemble(
-        kept(&catalog_cache_path(), OFFICIAL_URL),
-        added_address(added_url).map(|url| kept(&added_catalog_cache_path(), url)),
+        kept(&catalog_cache_path(), OFFICIAL_URL, least_expected()),
+        added_address(added_url).map(|url| kept(&added_catalog_cache_path(), url, 0)),
     ));
 }
 
@@ -41,15 +46,13 @@ pub fn open(added_url: &str) {
 pub async fn refresh(added_url: &str, force: bool) -> Arc<CatalogResponse> {
     let _one = REFRESH.lock().await;
     let (official_copy, added_copy) = (catalog_cache_path(), added_catalog_cache_path());
-    // Half of what this build knows gone at once: a broken file, not projects withdrawn
-    let least = builtin().0.len() / 2;
     let added = async {
         match added_address(added_url) {
             Some(url) => Some(read(url, &added_copy, 0, force).await),
             None => None,
         }
     };
-    let (official, added) = tokio::join!(read(OFFICIAL_URL, &official_copy, least, force), added);
+    let (official, added) = tokio::join!(read(OFFICIAL_URL, &official_copy, least_expected(), force), added);
     set_current(assemble(official, added))
 }
 
@@ -114,13 +117,9 @@ fn presented_anew(known: &CatalogItem, item: CatalogItem) -> CatalogItem {
 }
 
 /// The projects to choose from on `os`. On Linux, projects with a Linux build and added catalog
-/// items. Proton (`use_proton`) adds none yet: an install takes the Linux build of a project and no
-/// other, so one without it would end in `RELEASE_NO_LINUX`.
-pub(super) fn offered_on_with_proton(
-    os: Os,
-    _use_proton: bool,
-    catalog: &CatalogResponse,
-) -> CatalogResponse {
+/// items. Proton adds none yet: an install takes the Linux build of a project and no other, so one
+/// without it would end in `RELEASE_NO_LINUX`.
+pub(super) fn offered_on(os: Os, catalog: &CatalogResponse) -> CatalogResponse {
     let here = |item: &CatalogItem| os == Os::Windows || item.linux == Some(true) || item.added;
     CatalogResponse {
         items: catalog.items.iter().filter(|i| here(i)).cloned().collect(),
@@ -128,19 +127,10 @@ pub(super) fn offered_on_with_proton(
     }
 }
 
-/// The projects to choose from on `os` natively (without Proton).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn offered_on(os: Os, catalog: &CatalogResponse) -> CatalogResponse {
-    offered_on_with_proton(os, false, catalog)
-}
-
 /// The catalog as the interface shows it on this system. The whole of it stays `current`: a game
 /// is known by it even where its project could not be installed.
 pub fn offered() -> CatalogResponse {
-    let use_proton = Os::HERE == Os::Linux
-        && crate::config::load_config().use_proton
-        && !crate::launcher::proton::detect_protons().is_empty();
-    offered_on_with_proton(Os::HERE, use_proton, &current())
+    offered_on(Os::HERE, &current())
 }
 
 /// A catalog the player added, on top of Mango's: it may present a project anew and bring others,

@@ -22,6 +22,7 @@ mod models;
 mod mods;
 pub mod net;
 mod nup;
+mod own_files;
 #[cfg(not(windows))]
 #[path = "pads_linux.rs"]
 mod pads;
@@ -50,6 +51,18 @@ static VERSION: OnceLock<String> = OnceLock::new();
 /// This build's version, as its bundle carries it: `0.7.0`, or `0.7.1-beta.1` for the Linux beta.
 pub(crate) fn version() -> &'static str {
     VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)
+}
+
+/// One of the player's own files, asked for again as long as they want: Mango never opens without it, as a new
+/// player's would be written in its place (FIC-03).
+fn read_or_leave<T>(read: fn() -> Result<T, String>) -> Option<T> {
+    loop {
+        match read() {
+            Ok(held) => return Some(held),
+            Err(e) if system::ask_again(&config::out_of_reach(&e)) => {}
+            Err(_) => return None,
+        }
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -84,14 +97,16 @@ pub fn run() {
         backstage::begin();
     }
     self_update::clean_up();
-    let mut cfg = config::load_config();
+    let Some(mut cfg) = read_or_leave(config::load_config) else {
+        return;
+    };
     net::set_offline_mode(cfg.offline_mode);
     // The library as it was left: the window opens at once, and the interface asks for a scan
     // behind it. Disks asleep used to hold the window back for seconds
-    let mut library = config::load_library();
-    if launcher::played::count_what_was_noted(&mut library) {
-        let _ = config::save_library(&library);
-    }
+    let Some(mut library) = read_or_leave(config::load_library) else {
+        return;
+    };
+    launcher::played::count_what_was_noted(&mut library);
     // Replay any temporary Switch session or DLSS 5 cleanup left behind by an abrupt crash
     emulation::replay_pending_switch_restore();
     enhancements::replay_pending_dlss5_cleanup();
@@ -139,6 +154,7 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || {
                 updater::sweep_laid_out(&laid_out);
                 updater::sweep_staging(started);
+                backups::sweep_leftovers(started);
                 updater::sweep_cut_unpackings();
             });
             tauri::async_runtime::spawn(emulation::forget_unpacked());

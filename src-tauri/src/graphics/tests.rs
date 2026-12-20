@@ -50,6 +50,7 @@ fn base_game(adapter: AdapterKind, platform: &str, ini_path: Option<String>) -> 
         missing_files: false,
         rom: None,
         emulator_overrides: None,
+        former_ids: Vec::new(),
     }
 }
 

@@ -234,6 +234,22 @@ fn has_joystick(devices: &str) -> bool {
         .any(|handler| handler.strip_prefix("js").is_some_and(|n| n.parse::<u32>().is_ok()))
 }
 
+/// Asks whether to try again, before Mango has a window of its own: with what the desktop asks with.
+pub(crate) fn ask_again(text: &str) -> bool {
+    let ask = |program: &str, args: &[&str]| {
+        let mut command = Command::new(program);
+        command.args(args);
+        own_env(&mut command);
+        command.status().ok().map(|status| status.success())
+    };
+    ask("zenity", &["--question", "--no-markup", "--title=Mango", "--text", text])
+        .or_else(|| ask("kdialog", &["--title", "Mango", "--warningyesno", text]))
+        .unwrap_or_else(|| {
+            eprintln!("{text}");
+            false
+        })
+}
+
 /// Opens a folder in the player's file manager.
 pub(crate) fn open_folder(dir: &Path) -> std::io::Result<()> {
     open(dir.as_os_str())

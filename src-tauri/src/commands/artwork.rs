@@ -94,18 +94,12 @@ pub async fn apply_artwork_url(
     }
 
     let (cover, icon) = artwork::download_artwork(&game_id, &url).await?;
-    let updated = {
-        let mut lib = lock_recover(&state.library);
-        let entry = lib
-            .iter_mut()
-            .find(|g| g.id == game_id)
-            .ok_or("GAME_NOT_FOUND")?;
+    let (updated, _) = state.change_library(|lib| {
+        let entry = lib.iter_mut().find(|g| g.id == game_id).ok_or("GAME_NOT_FOUND")?;
         entry.cover_path = Some(cover);
         entry.icon_path = Some(icon);
-        let cloned = entry.clone();
-        config::save_library(&lib)?;
-        cloned
-    };
+        Ok(entry.clone())
+    })?;
     sync_asset_scope(&app, std::slice::from_ref(&updated));
     Ok(updated)
 }
@@ -275,18 +269,12 @@ pub async fn apply_artwork_file(
     .await
     .map_err(|e| e.to_string())??;
 
-    let updated = {
-        let mut lib = lock_recover(&state.library);
-        let entry = lib
-            .iter_mut()
-            .find(|g| g.id == game_id)
-            .ok_or("GAME_NOT_FOUND")?;
+    let (updated, _) = state.change_library(|lib| {
+        let entry = lib.iter_mut().find(|g| g.id == game_id).ok_or("GAME_NOT_FOUND")?;
         entry.cover_path = Some(cover);
         entry.icon_path = Some(icon);
-        let cloned = entry.clone();
-        config::save_library(&lib)?;
-        cloned
-    };
+        Ok(entry.clone())
+    })?;
     sync_asset_scope(&app, std::slice::from_ref(&updated));
     Ok(updated)
 }

@@ -48,6 +48,22 @@ fn lock_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+impl AppState {
+    /// What the player does to their library: on the disk, then in memory. Refused there, it has not
+    /// happened: it showed nowhere, and came out with the next change that was saved (FIC-11).
+    pub fn change_library<T>(
+        &self,
+        change: impl FnOnce(&mut Vec<GameEntry>) -> Result<T, String>,
+    ) -> Result<(T, Vec<GameEntry>), String> {
+        let mut library = lock_recover(&self.library);
+        let mut next = library.clone();
+        let done = change(&mut next)?;
+        save_library(&next)?;
+        *library = next.clone();
+        Ok((done, next))
+    }
+}
+
 /// Removes an uncommitted launch reservation from `state.running` if spawning or UAC fails/cancels.
 struct LaunchReservation {
     running: Arc<Mutex<HashMap<String, RunningProcess>>>,

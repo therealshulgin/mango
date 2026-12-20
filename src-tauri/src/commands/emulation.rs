@@ -32,13 +32,18 @@ async fn lock_switch_engines_idle<'a>(
 
 /// Installs a console's emulator when the player turns it on, so the first game starts at once.
 #[tauri::command]
-pub async fn install_emulation_engine(app: AppHandle, console: String) -> Result<(), String> {
+pub async fn install_emulation_engine(
+    app: AppHandle,
+    #[cfg_attr(windows, allow(unused_variables))] state: State<'_, AppState>,
+    console: String,
+) -> Result<(), String> {
     let pin = emulation::engine_for(&console).ok_or_else(|| format!("EMU_ENGINE_FAILED|{console}"))?;
     // Under Linux only gopher64 is Mango's own: the other emulators are the player's (Flatpak, AppImage or
     // their own program), found as a game starts. Their pins are Windows builds, never downloaded there
     #[cfg(not(windows))]
     if console != emulation::library::PLATFORM {
-        let found = tokio::task::spawn_blocking(emulation::list_emulator_statuses)
+        let settings = lock_recover(&state.config).emulator_settings.clone();
+        let found = tokio::task::spawn_blocking(move || emulation::list_emulator_statuses(&settings))
             .await
             .unwrap_or_default()
             .into_iter()
@@ -69,10 +74,10 @@ pub async fn install_vcredist(app: AppHandle, engine: String) -> Result<(), Stri
 /// there as soon as the folder is set, not only once a game has started.
 #[tauri::command]
 pub async fn get_emulator_statuses(state: State<'_, AppState>) -> Result<Vec<EmulatorStatus>, String> {
-    let dump_dirs = lock_recover(&state.config).dump_dirs.clone();
+    let cfg = lock_recover(&state.config).clone();
     tokio::task::spawn_blocking(move || {
-        emulation::hand_keys_to_own_switch_engines(&dump_dirs);
-        emulation::list_emulator_statuses()
+        emulation::hand_keys_to_own_switch_engines(&cfg.dump_dirs);
+        emulation::list_emulator_statuses(&cfg.emulator_settings)
     })
     .await
     .map_err(|e| e.to_string())
@@ -141,18 +146,16 @@ pub fn set_game_emulator_overrides(
 ) -> Result<Vec<GameEntry>, String> {
     let cleaned = emulation::sanitize_emulator_overrides(overrides);
     let settings = lock_recover(&state.config).emulator_settings.clone();
-    let mut lib = lock_recover(&state.library);
-    let entry = lib
-        .iter_mut()
-        .find(|g| g.id == game_id)
-        .ok_or("GAME_NOT_FOUND")?;
-    let again = dlss5_on_again_for(entry, cleaned.as_ref(), &settings);
-    entry.emulator_overrides = cleaned;
-    config::save_library(&lib)?;
+    let (again, lib) = state.change_library(|lib| {
+        let entry = lib.iter_mut().find(|g| g.id == game_id).ok_or("GAME_NOT_FOUND")?;
+        let again = dlss5_on_again_for(entry, cleaned.as_ref(), &settings);
+        entry.emulator_overrides = cleaned;
+        Ok(again)
+    })?;
     if let Some(engine) = again {
         crate::enhancements::dlss5::try_again(engine);
     }
-    Ok(lib.clone())
+    Ok(lib)
 }
 
 /// Auto-syncs Switch keys & firmware into installed Switch 1 (Eden) / Switch 2 (Lichii) engines
@@ -183,7 +186,7 @@ pub async fn sync_switch_keys(state: State<'_, AppState>) -> Result<Vec<Emulator
                 emulation::switch_ini::sync_keys_and_firmware(&user, &cfg.dump_dirs, prefer, true);
             }
         }
-        emulation::list_emulator_statuses()
+        emulation::list_emulator_statuses(&cfg.emulator_settings)
     })
     .await
     .map_err(|e| e.to_string())
@@ -355,7 +358,7 @@ pub async fn import_switch_keys(
                 let _ = emulation::switch_ini::import_keys_file_named(&src, &sib);
             }
         }
-        Ok::<Vec<EmulatorStatus>, String>(emulation::list_emulator_statuses())
+        Ok::<Vec<EmulatorStatus>, String>(emulation::list_emulator_statuses(&cfg.emulator_settings))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -377,7 +380,7 @@ pub async fn import_switch_firmware(
     let (primary_user, _) = switch_target_user_dir(&cfg, &console)?;
     tokio::task::spawn_blocking(move || {
         emulation::switch_ini::import_firmware_source(&src, &primary_user)?;
-        Ok::<Vec<EmulatorStatus>, String>(emulation::list_emulator_statuses())
+        Ok::<Vec<EmulatorStatus>, String>(emulation::list_emulator_statuses(&cfg.emulator_settings))
     })
     .await
     .map_err(|e| e.to_string())?

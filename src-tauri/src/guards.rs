@@ -705,6 +705,7 @@ mod tests {
                 patch_version: None,
             }),
             emulator_overrides: None,
+            former_ids: Vec::new(),
         };
 
         // Empty data_dir must never resolve relative "shader/" against process CWD

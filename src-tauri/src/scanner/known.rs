@@ -67,6 +67,7 @@ fn detect_installed_project(dir: &Path) -> Option<GameEntry> {
         missing_files: false,
         rom: None,
         emulator_overrides: None,
+        former_ids: Vec::new(),
     })
 }
 
@@ -176,6 +177,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             missing_files: false,
             rom: None,
             emulator_overrides: None,
+            former_ids: Vec::new(),
         });
     }
 
@@ -231,6 +233,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             missing_files: false,
             rom: None,
             emulator_overrides: None,
+            former_ids: Vec::new(),
         });
     }
 
@@ -287,6 +290,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             missing_files: false,
             rom: None,
             emulator_overrides: None,
+            former_ids: Vec::new(),
         });
     }
 
@@ -343,6 +347,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
             missing_files: false,
             rom: None,
             emulator_overrides: None,
+            former_ids: Vec::new(),
         });
     }
 
@@ -444,6 +449,7 @@ fn detect_folder(dir: &Path, by_marker: bool) -> Option<GameEntry> {
                     missing_files: false,
                     rom: None,
                     emulator_overrides: None,
+                    former_ids: Vec::new(),
                 });
             }
         }
