@@ -44,15 +44,28 @@ fn apply_rounded_corners(img: &mut RgbaImage, radius_ratio: f32) {
     }
 }
 
+/// `img` brought down at once, when it is larger still, to four times what will be made of it on its shorter side. A
+/// cover of 8,000 pixels was read twice, copied, then brought down with care six times: ten seconds and 1.5 GB (JAQ-05).
+pub(super) fn brought_near(img: DynamicImage, side: u32) -> DynamicImage {
+    let ((w, h), enough) = (img.dimensions(), side.saturating_mul(4));
+    let shorter = w.min(h);
+    if shorter <= enough {
+        return img;
+    }
+    let less = |length: u32| (u64::from(length) * u64::from(enough) / u64::from(shorter)) as u32;
+    img.thumbnail_exact(less(w), less(h))
+}
+
 /// The middle square of a cover.
-fn square_of(src_image_path: &Path) -> Result<DynamicImage, String> {
-    let img = open_image_robust(src_image_path)?;
+fn square_of(img: DynamicImage) -> Result<DynamicImage, String> {
+    let img = brought_near(img, SIZES[0]);
     let (w, h) = img.dimensions();
     let side = w.min(h);
-    if side == 0 {
-        return Err("IMAGE_EMPTY".into());
+    match side {
+        0 => Err("IMAGE_EMPTY".into()),
+        _ if w == h => Ok(img),
+        _ => Ok(img.crop_imm((w - side) / 2, (h - side) / 2, side, side)),
     }
-    Ok(img.crop_imm((w - side) / 2, (h - side) / 2, side, side))
 }
 
 /// `square` as a PNG of `size` pixels.
@@ -72,23 +85,30 @@ fn png_frame(square: &DynamicImage, size: u32, rounded: bool) -> Result<Vec<u8>,
 #[cfg(not(windows))]
 pub fn generate_icon(src_image_path: &Path, game_id: &str, rounded: bool) -> Result<PathBuf, String> {
     ensure_safe_game_id(game_id)?;
-    let png = png_frame(&square_of(src_image_path)?, 256, rounded)?;
+    let png = png_frame(&square_of(open_image_robust(src_image_path)?)?, SIZES[0], rounded)?;
     let out_path = icons_dir().join(format!("{}.png", game_id));
     crate::config::write_atomic(&out_path, &png)?;
     Ok(out_path)
 }
 
-/// Center-crops any image to a square and produces a high-DPI multi-resolution Windows `.ico`
-/// (256, 128, 64, 48, 32, 16 px PNG-in-ICO frames).
+/// What an icon holds, the largest first, in pixels.
+const SIZES: [u32; 6] = [256, 128, 64, 48, 32, 16];
+
+/// The icon of a game, made from the picture at `src_image_path`.
 pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> Result<PathBuf, String> {
     ensure_safe_game_id(game_id)?;
-    let cropped = square_of(src_image_path)?;
+    let icon = icon_of(open_image_robust(src_image_path)?, rounded)?;
+    let out_path = icons_dir().join(format!("{}.ico", game_id));
+    crate::config::write_atomic(&out_path, &icon)?;
+    Ok(out_path)
+}
 
-    let sizes: [u32; 6] = [256, 128, 64, 48, 32, 16];
-    let mut png_frames: Vec<(u32, Vec<u8>)> = Vec::with_capacity(sizes.len());
-
-    for sz in sizes {
-        png_frames.push((sz, png_frame(&cropped, sz, rounded)?));
+/// Center-crops any image to a square and produces a high-DPI multi-resolution Windows `.ico` of it, each size a PNG.
+pub(super) fn icon_of(img: DynamicImage, rounded: bool) -> Result<Vec<u8>, String> {
+    let cropped = square_of(img)?;
+    let mut png_frames: Vec<(u32, Vec<u8>)> = Vec::with_capacity(SIZES.len());
+    for size in SIZES {
+        png_frames.push((size, png_frame(&cropped, size, rounded)?));
     }
 
     // Build standard ICO binary header + directory + PNG payloads
@@ -117,7 +137,27 @@ pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> R
         ico_bytes.extend_from_slice(data);
     }
 
-    let out_path = icons_dir().join(format!("{}.ico", game_id));
-    crate::config::write_atomic(&out_path, &ico_bytes)?;
-    Ok(out_path)
+    Ok(ico_bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_picture_is_brought_down_once() {
+        // JAQ-05: what is made of it is worked out on a picture of four times its size at most, its shape kept
+        let wide = DynamicImage::ImageRgb8(image::RgbImage::new(3000, 1500));
+        assert_eq!(brought_near(wide, 256).dimensions(), (2048, 1024));
+        let usual = DynamicImage::ImageRgb8(image::RgbImage::from_fn(700, 500, |x, _| if (100..600).contains(&x) { image::Rgb([200, 10, 10]) } else { image::Rgb([0, 0, 0]) }));
+        assert_eq!(brought_near(usual.clone(), 256).dimensions(), (700, 500));
+        // The middle square, in every size
+        let icon = icon_of(usual, false).unwrap();
+        assert_eq!(icon[..6], [0, 0, 1, 0, 6, 0]);
+        let sizes: Vec<u8> = icon[6..].chunks(16).take(6).map(|entry| entry[0]).collect();
+        assert_eq!(sizes, [0, 128, 64, 48, 32, 16]);
+        let first = u32::from_le_bytes([icon[18], icon[19], icon[20], icon[21]]) as usize;
+        let largest = image::load_from_memory(&icon[first..]).unwrap().to_rgb8();
+        assert_eq!((largest.dimensions(), largest.get_pixel(2, 128).0, largest.get_pixel(253, 128).0), ((256, 256), [200, 10, 10], [200, 10, 10]));
+    }
 }

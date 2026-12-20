@@ -106,11 +106,8 @@ pub(super) fn find_local_image(dir: &Path, data: &Path) -> (Option<String>, Opti
                     .to_string_lossy()
                     .to_lowercase();
                 if cover.is_none()
-                    && (name == "cover.png"
-                        || name == "cover.jpg"
-                        || name == "cover.webp"
-                        || name == "icon.png"
-                        || name == "boxart.png")
+                    && ["cover.png", "cover.jpg", "cover.webp", "icon.png", "boxart.png"].contains(&name.as_str())
+                    && crate::artwork::is_whole_image(&p)
                 {
                     cover = Some(p.to_string_lossy().to_string());
                 }

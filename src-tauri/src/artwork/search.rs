@@ -1,13 +1,16 @@
 //! Finding covers online: the catalog, the Nintendo eShop, libretro's N64 boxes and SteamGridDB.
 
+use super::covers::ask;
 use super::*;
 use crate::models::AdapterKind;
 
-pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame>, String> {
+/// How long a site has to answer a search, in seconds.
+const ANSWERS: u64 = 15;
+
+pub async fn sgdb_search(api_key: &str, query: &str, search: Option<&Search>) -> Result<Vec<SteamGridGame>, String> {
     if api_key.trim().is_empty() {
         return Err("NO_API_KEY".into());
     }
-    let client = crate::net::http_client(15)?;
     let encoded: String = query
         .bytes()
         .map(|b| match b {
@@ -19,12 +22,9 @@ pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame
         "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
         encoded
     );
-    let http_resp = client
-        .get(&url)
-        .header("Authorization", format!("Bearer {}", api_key.trim()))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
+    let key = format!("Bearer {}", api_key.trim());
+    let http_resp = ask(search, ANSWERS, |client| client.get(&url).header("Authorization", key))
+        .await?
         .error_for_status()
         .map_err(|e| format!("SGDB_FAILED|{}", e))?;
     let body = crate::net::read_body_limited(http_resp, 2 * 1024 * 1024).await?;
@@ -48,11 +48,11 @@ pub async fn sgdb_search(api_key: &str, query: &str) -> Result<Vec<SteamGridGame
     Ok(games)
 }
 
-pub async fn sgdb_get_assets(api_key: &str, sgdb_game_id: u64) -> Result<Vec<SteamGridAsset>, String> {
+pub async fn sgdb_get_assets(api_key: &str, sgdb_game_id: u64, search: Option<&Search>) -> Result<Vec<SteamGridAsset>, String> {
     if api_key.trim().is_empty() {
         return Err("NO_API_KEY".into());
     }
-    let client = crate::net::http_client(15)?;
+    crate::net::ensure_online()?;
 
     let mut results = Vec::new();
 
@@ -82,11 +82,8 @@ pub async fn sgdb_get_assets(api_key: &str, sgdb_game_id: u64) -> Result<Vec<Ste
     ];
 
     for (kind, url) in endpoints {
-        let resp = client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", api_key.trim()))
-            .send()
-            .await;
+        let key = format!("Bearer {}", api_key.trim());
+        let resp = ask(search, ANSWERS, |client| client.get(&url).header("Authorization", key)).await;
         if let Ok(ok_resp) = resp {
             if let Ok(body) = crate::net::read_body_limited(ok_resp, 2 * 1024 * 1024).await {
                 if let Ok(json) = serde_json::from_slice::<Value>(&body) {
@@ -132,19 +129,13 @@ pub async fn sgdb_get_assets(api_key: &str, sgdb_game_id: u64) -> Result<Vec<Ste
     Ok(results)
 }
 
-fn normalize_title_for_match(s: &str) -> String {
-    s.chars()
-        .map(|c| {
-            if c.is_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                ' '
-            }
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+/// The words of a title as a site may write it: lowercase, without accents, apostrophes nor dots, a number in figures,
+/// and neither "and" nor the "&" it stands for (JAQ-06).
+fn title_words(title: &str) -> Vec<String> {
+    let lower = title.to_lowercase().replace(['\'', '\u{2019}', '`', '.'], "");
+    let plain: String = lower.chars().map(boxes::plain).collect();
+    let words = plain.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty() && *word != "and");
+    words.enumerate().map(|(at, word)| boxes::in_figures(word, at)).collect()
 }
 
 fn clean_sgdb_query(name: &str) -> String {
@@ -161,36 +152,60 @@ fn clean_sgdb_query(name: &str) -> String {
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn pick_best_sgdb_game<'a>(query: &str, candidates: &'a [SteamGridGame]) -> Option<&'a SteamGridGame> {
-    let target = normalize_title_for_match(query);
-    if let Some(exact) = candidates
-        .iter()
-        .find(|g| normalize_title_for_match(&g.name) == target)
-    {
-        return Some(exact);
-    }
-    if let Some(starts) = candidates
-        .iter()
-        .find(|g| normalize_title_for_match(&g.name).starts_with(&target))
-    {
-        return Some(starts);
-    }
-    candidates.first()
+/// The game of SteamGridDB that is the one called `name`, or none: it lent the cover of its first answer, whatever game
+/// that was, to each one it does not know.
+fn pick_best_sgdb_game<'a>(name: &str, candidates: &'a [SteamGridGame]) -> Option<&'a SteamGridGame> {
+    candidates.iter().filter_map(|game| Some((likeness(&game.name, name)?, game))).min_by_key(|(likeness, _)| *likeness).map(|(_, game)| game)
 }
 
-/// True when an eShop title names the game called `name`: the same words, or the words of the
-/// one whole and in order within the other's (an edition, a subtitle), two words at least. A
-/// game whose name the eShop does not know got the first box it answered with.
-fn same_game_title(title: &str, name: &str) -> bool {
-    let (title, name) = (normalize_title_for_match(title), normalize_title_for_match(name));
-    if title.is_empty() || name.is_empty() {
-        return false;
+/// How a title names a game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Likeness {
+    Same,
+    /// Another edition of it
+    Edition,
+    /// Its subtitle alone, or with one more
+    Near,
+}
+
+/// The words of a title without those that tell an edition, at its end: a sequel's number is not one.
+fn without_edition(words: &[String]) -> &[String] {
+    const EDITION: [&str; 17] = [
+        "hd", "deluxe", "remastered", "remaster", "definitive", "complete", "anniversary", "edition", "digital", "version", "goty", "pc", "port",
+        "recomp", "recompiled", "recompilation", "plus",
+    ];
+    // "Nintendo Switch 2 Edition", and what comes with it: "+ Meetup in Bellabel Park"
+    let console = words.windows(2).skip(1).position(|two| two == ["nintendo", "switch"]).map_or(words.len(), |at| at + 1);
+    let mut words = &words[..console];
+    while let [rest @ .., last] = words {
+        if rest.is_empty() || !EDITION.contains(&last.as_str()) {
+            break;
+        }
+        words = rest;
     }
-    if title == name {
-        return true;
+    words
+}
+
+/// How `title`, a site's, names the game called `name`: `None` when it is another. A sequel and a first game, or two
+/// games of a series, share their first words: neither has the other's cover (JAQ-06).
+fn likeness(title: &str, name: &str) -> Option<Likeness> {
+    let (theirs, ours) = (title_words(title), title_words(name));
+    if theirs.is_empty() || ours.is_empty() {
+        return None;
     }
-    let (short, long) = if title.len() < name.len() { (&title, &name) } else { (&name, &title) };
-    short.contains(' ') && format!(" {long} ").contains(&format!(" {short} "))
+    if theirs == ours {
+        return Some(Likeness::Same);
+    }
+    let (theirs, ours) = (without_edition(&theirs), without_edition(&ours));
+    if theirs == ours {
+        return Some(Likeness::Edition);
+    }
+    let (short, long, longer) = if theirs.len() < ours.len() { (theirs, ours, name) } else { (ours, theirs, title) };
+    // "Tears of the Kingdom", without its series
+    let subtitle = short.len() >= 2 && long.ends_with(short);
+    // "Metroid Prime 4", without its "Beyond": the number tells which one it is
+    let numbered = short.last().is_some_and(|last| boxes::is_number(last)) && long.starts_with(short) && longer.contains([':', '-', '\u{2013}']);
+    (subtitle || numbered).then_some(Likeness::Near)
 }
 
 /// The eShop sells Switch and Switch 2 games only: for an older console's game, emulated or a
@@ -208,7 +223,7 @@ pub async fn nintendo_search_artwork(
     query: &str,
     preferred_platform: Option<&str>,
 ) -> Result<Vec<SteamGridAsset>, String> {
-    let found = nintendo_search(query, preferred_platform).await?;
+    let found = nintendo_search(query, preferred_platform, None).await?;
     Ok(found.into_iter().map(|(_, asset)| asset).collect())
 }
 
@@ -216,13 +231,12 @@ pub async fn nintendo_search_artwork(
 async fn nintendo_search(
     query: &str,
     preferred_platform: Option<&str>,
+    search: Option<&Search>,
 ) -> Result<Vec<(String, SteamGridAsset)>, String> {
     let cleaned = clean_sgdb_query(query);
     if cleaned.is_empty() {
         return Ok(Vec::new());
     }
-
-    let client = crate::net::http_client(15)?;
 
     let encoded: String = cleaned
         .bytes()
@@ -239,9 +253,7 @@ async fn nintendo_search(
         encoded
     );
 
-    let http_resp = client
-        .get(&url)
-        .send()
+    let http_resp = ask(search, ANSWERS, |client| client.get(&url))
         .await
         .map_err(|e| format!("ESHOP_FAILED|{}", e))?
         .error_for_status()
@@ -249,7 +261,7 @@ async fn nintendo_search(
     let body = crate::net::read_body_limited(http_resp, 2 * 1024 * 1024).await?;
     let resp: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
 
-    let target_norm = normalize_title_for_match(&cleaned);
+    let target_norm = title_words(&cleaned).join(" ");
     let want_sw2 = preferred_platform
         .map(|p| p.to_lowercase().contains("switch 2"))
         .unwrap_or(false);
@@ -266,7 +278,7 @@ async fn nintendo_search(
     {
         for (idx, doc) in docs.iter().enumerate() {
             let title = doc.get("title").and_then(|v| v.as_str()).unwrap_or("");
-            let title_norm = normalize_title_for_match(title);
+            let title_norm = title_words(title).join(" ");
 
             let systems: Vec<String> = doc
                 .get("system_type")
@@ -348,13 +360,13 @@ async fn nintendo_search(
         }
     }
 
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
     Ok(scored.into_iter().map(|(_, title, a)| (title, a)).take(20).collect())
 }
 
-/// The catalog's cover for a game: its project's, found by repository or by name (matching the
-/// console first, then uniquely across consoles). Retro emulated games get their own region's box
-/// from libretro instead; Switch / Switch 2 games share official 1:1 eShop covers.
+/// The catalog's cover for a game: its project's, found by repository, or by name for its console. Retro
+/// emulated games get their own region's box from libretro instead; Switch and Switch 2 games share
+/// official 1:1 eShop covers, and none has another console's box: Pikmin on the Switch is not the GameCube's.
 pub fn catalog_cover(game: &GameEntry) -> Option<String> {
     if game.adapter == AdapterKind::Emulated && !eshop_sells(game) {
         return None;
@@ -363,7 +375,10 @@ pub fn catalog_cover(game: &GameEntry) -> Option<String> {
         .as_deref()
         .and_then(crate::catalog::find_by_repo)
         .or_else(|| crate::catalog::find_by_name_and_platform(&game.name, &game.platform))
-        .or_else(|| crate::catalog::find_by_name(&game.name))
+        .or_else(|| {
+            let other = ["Switch", "Switch 2"].into_iter().find(|console| *console != game.platform).filter(|_| eshop_sells(game));
+            crate::catalog::find_by_name_and_platform(&game.name, other?)
+        })
         .and_then(|item| item.cover_url)
 }
 
@@ -373,13 +388,15 @@ pub async fn auto_fetch_artwork_for_game(
     api_key: &str,
     provider: &str,
     game: &GameEntry,
+    search: &Search,
 ) -> Result<(String, String), String> {
+    let search = Some(search);
     let mut last_err = format!("ARTWORK_NOT_FOUND|{}", game.name);
 
     // 0. A catalog project comes with a checked cover (eShop for Switch, box art for the others)
     if provider == "auto" {
         if let Some(url) = catalog_cover(game) {
-            match download_artwork(&game.id, &url).await {
+            match download_artwork(&game.id, &url, search).await {
                 Ok(paths) => return Ok(paths),
                 Err(e) => last_err = e,
             }
@@ -404,7 +421,7 @@ pub async fn auto_fetch_artwork_for_game(
             let (name, platform) = (boxes::name_of(rom, &game.platform), game.platform.clone());
             let urls = tokio::task::spawn_blocking(move || boxes::box_urls(&name, &platform, known)).await.unwrap_or_default();
             for url in urls {
-                match download_artwork(&game.id, &url).await {
+                match download_artwork(&game.id, &url, search).await {
                     Ok(paths) => return Ok(paths),
                     Err(e) => last_err = e,
                 }
@@ -420,7 +437,7 @@ pub async fn auto_fetch_artwork_for_game(
                 .await
                 .unwrap_or_default();
                 for url in urls {
-                    match download_artwork(&game.id, &url).await {
+                    match download_artwork(&game.id, &url, search).await {
                         Ok(paths) => return Ok(paths),
                         Err(e) => last_err = e,
                     }
@@ -445,15 +462,13 @@ pub async fn auto_fetch_artwork_for_game(
         }
 
         for q in queries {
-            match nintendo_search(&q, Some(&game.platform)).await {
+            match nintendo_search(&q, Some(&game.platform), search).await {
                 Ok(found) => {
-                    // A box of this very game only, whatever else the eShop answers with
-                    let fitting = found
-                        .iter()
-                        .filter(|(title, _)| same_game_title(title, &primary))
-                        .take(3);
-                    for (_, asset) in fitting {
-                        match download_artwork(&game.id, &asset.url).await {
+                    // A box of this very game only, whatever else the eShop answers with, under its own name first
+                    let mut fitting: Vec<_> = found.iter().filter_map(|(title, asset)| Some((likeness(title, &game.name)?, asset))).collect();
+                    fitting.sort_by_key(|(likeness, _)| *likeness == Likeness::Near);
+                    for (_, asset) in fitting.into_iter().take(3) {
+                        match download_artwork(&game.id, &asset.url, search).await {
                             Ok(paths) => return Ok(paths),
                             Err(e) => last_err = e,
                         }
@@ -482,7 +497,7 @@ pub async fn auto_fetch_artwork_for_game(
     }
 
     for q in queries {
-        let games = match sgdb_search(api_key, &q).await {
+        let games = match sgdb_search(api_key, &q, search).await {
             Ok(list) if !list.is_empty() => list,
             Ok(_) => continue,
             Err(e) => {
@@ -491,10 +506,10 @@ pub async fn auto_fetch_artwork_for_game(
             }
         };
 
-        let Some(best) = pick_best_sgdb_game(&q, &games) else {
+        let Some(best) = pick_best_sgdb_game(&game.name, &games) else {
             continue;
         };
-        let assets = match sgdb_get_assets(api_key, best.id).await {
+        let assets = match sgdb_get_assets(api_key, best.id, search).await {
             Ok(list) if !list.is_empty() => list,
             Ok(_) => continue,
             Err(e) => {
@@ -513,7 +528,7 @@ pub async fn auto_fetch_artwork_for_game(
         ordered.truncate(4);
 
         for asset in ordered {
-            match download_artwork(&game.id, &asset.url).await {
+            match download_artwork(&game.id, &asset.url, search).await {
                 Ok(paths) => return Ok(paths),
                 Err(e) => last_err = e,
             }
@@ -529,20 +544,28 @@ mod tests {
 
     #[test]
     fn an_eshop_box_is_taken_for_the_same_game_only() {
-        // Test entries ("Jeu sur disque externe", "Port maison") got unrelated boxes
-        let wonder = "Super Mario Bros.\u{2122} Wonder \u{2013} Nintendo Switch 2 Edition + Meetup";
+        // Test entries ("Jeu sur disque externe", "Port maison") got unrelated boxes, and a first game its sequel's
+        let wonder = "Super Mario Bros.\u{2122} Wonder \u{2013} Nintendo Switch 2 Edition + Meetup in Bellabel Park";
         let totk = "The Legend of Zelda: Tears of the Kingdom";
-        for (title, name) in [
-            (totk, totk),
-            (totk, "Tears of the Kingdom"),
-            (wonder, "Super Mario Bros. Wonder"),
-            (wonder, "Super Mario Bros. Wonder - Nintendo Switch 2 Edition"),
-            ("Super Mario Bros. Wonder", "Super Mario Bros Wonder"),
-            ("Donkey Kong Bananza", "Donkey Kong Bananza PC"),
-            ("Pokémon Legends: Z-A", "Pokémon Legends Z-A"),
-            ("Celeste", "Celeste"),
+        for (title, name, said) in [
+            (totk, totk, Likeness::Same),
+            (totk, "Tears of the Kingdom", Likeness::Near),
+            ("The Legend of Zelda\u{2122}: Tears of the Kingdom \u{2013} Nintendo Switch 2 Edition", "Tears of the Kingdom", Likeness::Near),
+            (wonder, "Super Mario Bros. Wonder", Likeness::Edition),
+            (wonder, "Super Mario Bros. Wonder - Nintendo Switch 2 Edition", Likeness::Edition),
+            ("Super Mario Bros. Wonder", "Super Mario Bros Wonder", Likeness::Same),
+            ("Donkey Kong Bananza", "Donkey Kong Bananza PC", Likeness::Edition),
+            ("Xenoblade Chronicles X: Definitive Edition", "Xenoblade Chronicles X", Likeness::Edition),
+            ("Pokémon Legends: Z-A", "Pokémon Legends Z-A", Likeness::Same),
+            ("Pokémon Legends: Z-A", "Pokemon Legends: Z-A", Likeness::Same),
+            ("Pokémon Legends: Z-A", "POKÉMON LEGENDS: Z-A", Likeness::Same),
+            ("Mario & Luigi: Brothership", "Mario and Luigi: Brothership", Likeness::Same),
+            ("Luigi\u{2019}s Mansion 3", "Luigis Mansion 3", Likeness::Same),
+            ("OCTOPATH TRAVELER II", "Octopath Traveler 2", Likeness::Same),
+            ("Metroid Prime 4: Beyond", "Metroid Prime 4", Likeness::Near),
+            ("Celeste", "Celeste", Likeness::Same),
         ] {
-            assert!(same_game_title(title, name), "{title} / {name}");
+            assert_eq!(likeness(title, name), Some(said), "{title} / {name}");
         }
         for (title, name) in [
             ("Donkey Kong Bananza", "Jeu sur disque externe"),
@@ -551,9 +574,30 @@ mod tests {
             ("Splatoon 3", "Splatoon"),
             ("Mario Kart 8 Deluxe", "Mario Kart World"),
             ("Hyrule Warriors: Age of Calamity", "Hyrule Warriors: Age of Imprisonment"),
+            ("Super Mario Party Jamboree", "Super Mario Party"),
+            ("Super Mario Party", "Super Mario Party Jamboree"),
+            ("Hollow Knight: Silksong", "Hollow Knight"),
+            ("Xenoblade Chronicles 3", "Xenoblade Chronicles"),
+            ("Xenoblade Chronicles X: Definitive Edition", "Xenoblade Chronicles"),
+            ("Super Mario Maker 2", "Super Mario Maker"),
+            ("Luigi's Mansion 3", "Luigi's Mansion"),
+            ("Metroid Prime 4: Beyond", "Metroid Prime"),
+            ("FINAL FANTASY VII REMAKE INTERGRADE", "Final Fantasy VII"),
+            ("\u{2122}", "Celeste"),
         ] {
-            assert!(!same_game_title(title, name), "{title} / {name}");
+            assert_eq!(likeness(title, name), None, "{title} / {name}");
         }
+    }
+
+    #[test]
+    fn steamgriddb_lends_no_cover_of_another_game() {
+        let found = |names: &[&str]| -> Vec<SteamGridGame> {
+            names.iter().zip(1..).map(|(name, id)| SteamGridGame { id, name: name.to_string(), release_date: None }).collect()
+        };
+        assert!(pick_best_sgdb_game("Mon Homebrew Perso: Origins", &found(&["Assassin's Creed Origins", "Origins"])).is_none());
+        let karts = found(&["Mario Kart 8", "Mario Kart 8 Deluxe", "Mario Kart World"]);
+        assert_eq!(pick_best_sgdb_game("Mario Kart 8 Deluxe", &karts).map(|game| game.id), Some(2));
+        assert_eq!(pick_best_sgdb_game("Mario Kart 7", &karts).map(|game| game.id), None);
     }
 
     #[test]
@@ -599,16 +643,12 @@ mod tests {
         assert!(catalog_cover(&make("Mario Kart World", "Switch 2")).is_some());
         let oot_sw2 = catalog_cover(&make("The Legend of Zelda: Ocarina of Time", "Switch 2"));
         assert!(oot_sw2.as_deref().is_some_and(|u| u.contains("nintendo_switch_2")), "{oot_sw2:?}");
+        // JAQ-06: another console's box is another game's, or another picture of it
+        assert_eq!(catalog_cover(&make("Pikmin", "Switch")), None);
+        let ported = |name: &str, platform: &str| catalog_cover(&GameEntry { adapter: AdapterKind::Manual, ..make(name, platform) });
+        assert_eq!((ported("Bayonetta 2", "Wii U"), ported("Paper Mario", "Switch")), (None, None));
+        assert!(ported("Paper Mario", "N64").is_some());
         // Retro emulated games still skip catalog covers and take their region's box from libretro
         assert!(catalog_cover(&make("The Legend of Zelda: Ocarina of Time", "N64")).is_none());
-    }
-
-    #[test]
-    fn covers_are_recognised_in_both_kept_formats() {
-        assert!(is_cover_file_of("n64-a03cf036bcc1c5d2-1765371234567.jpg", "n64-a03cf036bcc1c5d2"));
-        assert!(is_cover_file_of("game-1-1765371234567.png", "game-1"));
-        assert!(is_cover_file_of("game-1.png", "game-1"));
-        assert!(!is_cover_file_of("game-1-recomp-1765371234567.png", "game-1"));
-        assert!(!is_cover_file_of("game-1-1765371234567.gif", "game-1"));
     }
 }

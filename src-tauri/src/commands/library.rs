@@ -4,7 +4,7 @@ use crate::guards::*;
 use crate::launcher::AppState;
 use crate::models::{AdapterKind, AddManualGameRequest, DiscoveredFolder, GameEntry, MangoConfig};
 use crate::{catalog, config, net, scanner, updater};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use tauri::{AppHandle, Emitter, State};
 
@@ -66,6 +66,7 @@ pub async fn scan_library(
         // removed or played...)
         let merged = scanner::reconcile_scan(scanned, &snapshot, &lib);
         config::save_library(&merged)?;
+        crate::artwork::forget(&new_in_their_folders(&lib, &merged));
         *lib = merged.clone();
         merged
     };
@@ -89,6 +90,17 @@ pub async fn scan_library(
 
     sync_asset_scope(&app, &final_lib);
     Ok(final_lib)
+}
+
+/// The recomps a scan found that the library did not know. A game is known by its folder: another one put there since has
+/// a cover of its own to find, and wore the last one's (JAQ-08). None when the library starts over: it may have been lost.
+fn new_in_their_folders(before: &[GameEntry], after: &[GameEntry]) -> HashSet<String> {
+    let known: HashSet<&String> = before.iter().flat_map(|g| std::iter::once(&g.id).chain(&g.former_ids)).collect();
+    let new = |g: &&GameEntry| {
+        let recomp = g.rom.is_none() && g.cover_path.is_none() && !before.is_empty();
+        recomp && !std::iter::once(&g.id).chain(&g.former_ids).any(|id| known.contains(id))
+    };
+    after.iter().filter(new).map(|g| g.id.clone()).collect()
 }
 
 #[tauri::command]
@@ -401,6 +413,9 @@ pub fn remove_game(state: State<AppState>, game_id: String) -> Result<Vec<GameEn
         take_out(lib, &game_id, &scan_dirs);
         Ok(())
     })?;
+    if !lib.iter().any(|g| g.id == game_id) {
+        crate::artwork::forget(&HashSet::from([game_id]));
+    }
     Ok(lib)
 }
 
@@ -520,6 +535,25 @@ pub async fn list_play_sessions() -> Result<Vec<crate::models::PlaySession>, Str
 mod tests {
     use super::*;
     use crate::system::test_kit::{exe, PROGRAM};
+
+    #[test]
+    fn another_game_in_the_same_folder_is_a_new_one() {
+        // JAQ-08: known by its folder alone, it wore the cover of the one before it
+        let dir = std::env::temp_dir().join(format!("mango-new-{}", uuid::Uuid::new_v4()));
+        for name in ["Donkey Kong Bananza", "Elsewhere"] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+            std::fs::write(dir.join(name).join(exe("dkb")), PROGRAM).unwrap();
+        }
+        let all = scanner::scan_and_merge(&[dir.to_string_lossy().to_string()], &[]);
+        assert_eq!(all.len(), 2);
+        assert_eq!(new_in_their_folders(&all[..1], &all), HashSet::from([all[1].id.clone()]));
+        assert!(new_in_their_folders(&[], &all).is_empty(), "a library that starts over");
+        // Renamed, it is the same one
+        let mut renamed = all[1].clone();
+        renamed.former_ids = vec![all[0].id.clone()];
+        assert!(new_in_their_folders(&all[..1], &[renamed]).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_game_taken_out_of_the_library_stays_out() {

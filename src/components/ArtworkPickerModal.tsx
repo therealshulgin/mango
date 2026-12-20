@@ -42,6 +42,8 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
   const [assets, setAssets] = useState<SteamGridAsset[]>([]);
   const [loading, setLoading] = useState(false);
   const [applyingUrl, setApplyingUrl] = useState<string | null>(null);
+  // Apart from the search: a site slow to answer kept the player from their own picture
+  const [importing, setImporting] = useState(false);
   const [shortcutStatus, setShortcutStatus] = useState<string | null>(null);
   const [roundedIcon, setRoundedIcon] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,7 +159,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
       "ico",
     ]);
     if (!file) return;
-    setLoading(true);
+    setImporting(true);
     setError(null);
     try {
       const updated = await api.applyArtworkFile(game.id, file);
@@ -166,7 +168,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
     } catch (err) {
       setError(formatBackendError(lang, err));
     } finally {
-      setLoading(false);
+      setImporting(false);
     }
   };
 
@@ -246,14 +248,18 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
           <button
             type="button"
             onClick={handlePickLocal}
-            disabled={loading || Boolean(applyingUrl)}
+            disabled={importing || Boolean(applyingUrl)}
             className="px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 cursor-pointer transition-all hover:brightness-110 disabled:opacity-50"
             style={{
               background: "var(--bg-surface)",
               border: "1px solid var(--border-strong)",
             }}
           >
-            <Upload className="w-3.5 h-3.5" />
+            {importing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Upload className="w-3.5 h-3.5" />
+            )}
             <span>{t(lang, "art.importLocal")}</span>
           </button>
 
@@ -415,7 +421,7 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 pt-1">
               {assets.map((asset) => {
                 const busy = applyingUrl === asset.url;
-                const anyApplying = Boolean(applyingUrl);
+                const anyApplying = importing || Boolean(applyingUrl);
                 return (
                   <button
                     type="button"
@@ -432,6 +438,10 @@ export const ArtworkPickerModal: React.FC<ArtworkPickerModalProps> = ({
                     <img
                       src={api.thumbUrl(asset.thumb)}
                       alt=""
+                      onError={(e) => {
+                        // Its name is enough, without the sign of a broken picture
+                        e.currentTarget.style.visibility = "hidden";
+                      }}
                       className="w-full h-full object-cover"
                     />
                     <div

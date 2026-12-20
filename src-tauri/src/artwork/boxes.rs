@@ -4,7 +4,7 @@
 //! Dumps are not always named as No-Intro names them: "Quake 64 (Europe)" is "Quake (Europe)"
 //! there, "Rakuga Kids" is "Rakugakids", and the 64DD's disks have a list of their own.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -125,38 +125,69 @@ fn title_of(name: &str) -> &str {
     name.split(" (").next().unwrap_or(name).trim()
 }
 
-/// The region a name's tags tell, as No-Intro writes it: "(JP)" is Japan.
-fn region_of(name: &str) -> Option<&'static str> {
-    const REGIONS: [(&str, &str); 12] = [
+/// The regions a name's tags tell, as No-Intro writes them: "(JP)" is Japan, "(Japan, USA)" both, "(E)" Europe.
+fn regions_of(name: &str) -> impl Iterator<Item = &'static str> + '_ {
+    const REGIONS: [(&str, &str); 25] = [
         ("usa", "USA"),
         ("us", "USA"),
+        ("u", "USA"),
+        ("ue", "USA"),
+        ("ju", "USA"),
         ("europe", "Europe"),
+        ("eur", "Europe"),
         ("eu", "Europe"),
+        ("e", "Europe"),
+        ("pal", "Europe"),
         ("japan", "Japan"),
+        ("jpn", "Japan"),
         ("jp", "Japan"),
+        ("j", "Japan"),
         ("france", "France"),
+        ("f", "France"),
         ("germany", "Germany"),
+        ("g", "Germany"),
         ("spain", "Spain"),
+        ("s", "Spain"),
         ("italy", "Italy"),
+        ("i", "Italy"),
         ("australia", "Australia"),
         ("world", "World"),
+        ("w", "World"),
     ];
-    name.split('(')
-        .skip(1)
-        .filter_map(|tag| tag.split(')').next())
-        .flat_map(|tag| tag.split(','))
-        .find_map(|part| {
-            let part = part.trim().to_lowercase();
-            REGIONS.iter().find(|(written, _)| *written == part).map(|(_, region)| *region)
-        })
+    let tags = name.split('(').skip(1).filter_map(|tag| tag.split(')').next());
+    tags.flat_map(|tag| tag.split(',')).filter_map(|part| {
+        let part = part.trim().to_lowercase();
+        REGIONS.iter().find(|(written, _)| *written == part).map(|(_, region)| *region)
+    })
 }
 
-/// A beta, a prototype, a demo: the box of the game itself comes first.
-fn unfinished(name: &str) -> bool {
-    ["(Beta", "(Proto", "(Demo", "(Sample", "(Kiosk"].iter().any(|tag| name.contains(tag))
+/// Its first one.
+fn region_of(name: &str) -> Option<&'static str> {
+    regions_of(name).next()
 }
 
-fn plain(c: char) -> char {
+/// How a box suits a dump of this `region`: its own first, then the USA's, Europe's and Japan's. Every region a name
+/// holds counts: "(Japan, USA)" is a USA box too.
+fn rank(name: &str, region: Option<&str>) -> u8 {
+    let suits = |of: &str| match of {
+        of if Some(of) == region => 0,
+        "USA" => 1,
+        "Europe" => 2,
+        "Japan" => 3,
+        _ => 4,
+    };
+    regions_of(name).map(suits).min().unwrap_or(4)
+}
+
+/// A beta, a prototype, a demo, or a re-release, which libretro often has no box for: the box of the game itself comes first.
+fn comes_after(name: &str) -> bool {
+    const TAGS: [&str; 12] = [
+        "(Beta", "(Proto", "(Demo", "(Sample", "(Kiosk", "Virtual Console", "Classic Mini", "Switch Online", "Collection", "Museum", "Aftermarket", "Pirate",
+    ];
+    TAGS.iter().any(|tag| name.contains(tag))
+}
+
+pub(super) fn plain(c: char) -> char {
     match c {
         'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
         'ç' => 'c',
@@ -170,6 +201,20 @@ fn plain(c: char) -> char {
     }
 }
 
+/// The word in figures, when it is a number in Roman ones: "Final Fantasy II" is "Final Fantasy 2". A lone letter is one
+/// after other words only ("V-Rally"), and X never is: "Mega Man X" is not his tenth.
+pub(super) fn in_figures(word: &str, at: usize) -> String {
+    const ROMAN: [(&str, &str); 14] = [
+        ("ii", "2"), ("iii", "3"), ("iv", "4"), ("v", "5"), ("vi", "6"), ("vii", "7"), ("viii", "8"), ("ix", "9"), ("xi", "11"), ("xii", "12"),
+        ("xiii", "13"), ("xiv", "14"), ("xv", "15"), ("xvi", "16"),
+    ];
+    ROMAN.iter().find(|(roman, _)| at > 0 && *roman == word).map_or(word, |(_, figures)| figures).to_string()
+}
+
+pub(super) fn is_number(word: &str) -> bool {
+    word.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// The words that tell titles apart: lowercase, without accents, apostrophes nor dots ("Bug's"
 /// is "bugs"), and without those names add or leave out: "The", "A", "and" for "&", and "64".
 fn words(title: &str) -> Vec<String> {
@@ -178,8 +223,15 @@ fn words(title: &str) -> Vec<String> {
         .replace(['\'', '\u{2019}', '`', '.'], "")
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|w| !w.is_empty() && !["the", "a", "an", "and", "64"].contains(w))
-        .map(str::to_string)
-        .collect()
+        .enumerate()
+        .map(|(at, word)| in_figures(word, at))
+        .fold(Vec::new(), |mut words, word| {
+            // Said twice, as in a file named "1942 1942 (USA)", a word says no more than once
+            if words.last() != Some(&word) {
+                words.push(word);
+            }
+            words
+        })
 }
 
 /// A title's letters together, the long Japanese vowels made short: "Rakuga Kids" is
@@ -189,11 +241,11 @@ fn letters(words: &[String]) -> String {
 }
 
 /// `rom` with each run of words whose initials spell a word of `boxed` it lacks made that word:
-/// "World League Soccer" is "WLS".
+/// "World League Soccer" is "WLS". Never all of the title: "Shadow of the Ninja" is not "Son Son".
 fn with_acronyms(rom: &[String], boxed: &[String]) -> Vec<String> {
     let mut out = rom.to_vec();
     let acronyms = boxed.iter().filter(|w| {
-        !rom.contains(w) && (2..=6).contains(&w.len()) && w.chars().all(|c| c.is_ascii_alphabetic())
+        boxed.len() > 1 && !rom.contains(w) && (2..=6).contains(&w.len()) && w.chars().all(|c| c.is_ascii_alphabetic())
     });
     for short in acronyms {
         let n = short.len();
@@ -216,17 +268,26 @@ fn fit(rom: &[String], boxed: &[String]) -> Option<(u8, usize)> {
     if rom.is_empty() || boxed.is_empty() {
         return None;
     }
-    if (rom.len() == boxed.len() && within(&rom, boxed)) || letters(&rom) == letters(boxed) {
+    if (rom.len() == boxed.len() && within(&rom, boxed) && within(boxed, &rom)) || letters(&rom) == letters(boxed) {
         return Some((0, 0));
     }
-    // The box's title says more: "John Romero's Daikatana", "RR64 - Ridge Racer 64". A word the file's
-    // name says twice is in it once ("1942 1942 (USA)")
-    if rom.iter().any(|w| w.len() >= 4) && within(&rom, boxed) {
-        return Some((1, boxed.len().abs_diff(rom.len())));
+    // A number more or less is another game: "Super Mario World 2" had the box of "Super Mario World" (JAQ-07)
+    let numbers = |of: &[String]| of.iter().filter(|word| is_number(word)).cloned().collect::<BTreeSet<_>>();
+    if numbers(&rom) != numbers(boxed) {
+        return None;
+    }
+    // The box's title says more, around the dump's ("John Romero's Daikatana", "RR64 - Ridge Racer 64") or between its
+    // words ("Twisted Edge - Extreme Snowboarding"). "Alien 3" is not "Contra III - The Alien Wars"
+    let together = boxed.windows(rom.len()).any(|part| part == rom);
+    let mut left = boxed.iter();
+    let in_order = rom.len() >= 3 && rom.len() * 2 >= boxed.len() && rom.iter().all(|word| left.any(|other| other == word));
+    if rom.iter().any(|w| w.len() >= 4) && (together || in_order) {
+        return Some((1, boxed.len() - rom.len()));
     }
     // Or one word less ("Roadsters" for "Roadsters Trophy"), never a subtitle less: that is
-    // another game, as "Kyojin no Doshin" is not its "Kaiho Sensen"
-    if rom.len() == boxed.len() + 1 && within(boxed, &rom) {
+    // another game, as "Kyojin no Doshin" is not its "Kaiho Sensen", nor "Mega Man X" the first "Mega Man"
+    let tells = |word: &String| ["x", "dx", "ex", "jr", "pro", "super", "turbo", "deluxe", "plus", "special"].contains(&word.as_str());
+    if rom.len() == boxed.len() + 1 && within(boxed, &rom) && !rom.iter().any(|word| tells(word) && !boxed.contains(word)) {
         return Some((1, 1));
     }
     None
@@ -234,8 +295,8 @@ fn fit(rom: &[String], boxed: &[String]) -> Option<(u8, usize)> {
 
 /// URLs to try for an emulated game's box, best first: its dump's own name (`name_of`), the boxes of
 /// the same title, the catalog's box for the same cartridge (`by_cartridge`), then one whose title
-/// holds the dump's. Among boxes alike, the dump's region before the USA, Europe and Japan, and the
-/// game's own box before a beta's or a demo's.
+/// holds the dump's. Among boxes alike, the game's own box before a beta's or a re-release's, then the dump's
+/// region before the USA, Europe and Japan.
 pub(super) fn box_urls(stem: &str, platform: &str, by_cartridge: Option<String>) -> Vec<String> {
     if stem.is_empty() {
         return Vec::new();
@@ -248,20 +309,14 @@ pub(super) fn box_urls(stem: &str, platform: &str, by_cartridge: Option<String>)
 
     let rom = words(title_of(stem));
     let region = region_of(stem);
-    let rank = |name: &str| match region_of(name) {
-        r if r.is_some() && r == region => 0,
-        Some("USA") => 1,
-        Some("Europe") => 2,
-        Some("Japan") => 3,
-        _ => 4,
-    };
     let mut fitting: Vec<_> = listed(platform)
         .iter()
         .filter(|boxed| boxed.name != stem)
         .filter_map(|boxed| {
             let (how, apart) = fit(&rom, &boxed.words)?;
-            let unfinished = unfinished(boxed.name) && !unfinished(stem);
-            Some(((how, rank(boxed.name), apart, unfinished, boxed.name.len()), url(boxed.name, boxed.kind)))
+            let after = comes_after(boxed.name) && !comes_after(stem);
+            // The game itself, of another region, before a prototype of this one
+            Some(((how, after, apart, rank(boxed.name, region), boxed.name.len()), url(boxed.name, boxed.kind)))
         })
         .collect();
     fitting.sort();
@@ -283,22 +338,6 @@ pub(super) fn fallback_box_urls(rom_path: &str, platform: &str, header_title: Op
         return Vec::new();
     };
     let region = region_of(&stem);
-    // Every region a name holds counts: "(Japan, USA)" is a USA box too
-    let rank = |name: &str| {
-        regions_of(name)
-            .into_iter()
-            .map(|r| match r {
-                r if Some(r) == region => 0,
-                "USA" => 1,
-                "Europe" => 2,
-                "Japan" => 3,
-                _ => 4,
-            })
-            .min()
-            .unwrap_or(4)
-    };
-    // A re-release's box after the game's own: libretro often has none for it
-    let reissue = |name: &str| ["Virtual Console", "Classic Mini", "Switch Online", "Collection"].iter().any(|t| name.contains(t));
     let named = title_of(&stem);
     let series = named.split(" - ").next().filter(|first| first.len() < named.len());
     let mut urls = Vec::new();
@@ -313,7 +352,7 @@ pub(super) fn fallback_box_urls(rom_path: &str, platform: &str, header_title: Op
             .filter_map(|boxed| {
                 let (how, apart) = fit(&rom, &boxed.words)?;
                 let (name, kind) = (boxed.name, boxed.kind);
-                Some(((how, rank(name), unfinished(name) || reissue(name), apart, name.len()), url(name, kind)))
+                Some(((how, rank(name, region), comes_after(name), apart, name.len()), url(name, kind)))
             })
             .collect();
         fitting.sort();
@@ -325,16 +364,6 @@ pub(super) fn fallback_box_urls(rom_path: &str, platform: &str, header_title: Op
     urls
 }
 
-/// Every region a name's tags tell, as `region_of` reads the first.
-fn regions_of(name: &str) -> Vec<&'static str> {
-    name.split('(')
-        .skip(1)
-        .filter_map(|tag| tag.split(')').next())
-        .flat_map(|tag| tag.split(','))
-        .filter_map(|part| region_of(&format!("({})", part.trim())))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,8 +371,8 @@ mod tests {
     /// RN-11: a word said twice in a file's name never makes the fit go below zero.
     #[test]
     fn a_word_said_twice_fits_all_the_same() {
-        let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<Vec<_>>();
-        assert_eq!(fit(&words(&["abadox", "abadox"]), &words(&["abadox"])), Some((1, 1)));
+        assert_eq!(fit(&words("Abadox Abadox"), &words("Abadox")), Some((0, 0)));
+        assert_eq!(fit(&words("Son Son"), &words("Son Son")), Some((0, 0)));
         assert!(!box_urls("Abadox Abadox (USA)", "NES", None).is_empty());
     }
 
@@ -442,6 +471,36 @@ mod tests {
     }
 
     #[test]
+    fn a_sequel_has_not_the_box_of_the_first_game() {
+        // JAQ-07: a number is written in figures or not, and one more or less is another game
+        let second = |console: &str, name: &str| {
+            let urls = box_urls(&native(&format!(r"F:\ROMS\{name}.zip")), console, None);
+            urls.get(1).and_then(|url| listed(console).iter().find(|boxed| url.ends_with(&format!("/{}.png", file_name(boxed.name))))).map(|boxed| boxed.name)
+        };
+        for (console, name, found) in [
+            ("SNES", "Super Mario World 2 (Europe)", Some("Super Mario World 2 - Yoshi's Island (Europe) (En,Fr,De)")),
+            ("SNES", "Donkey Kong Country 2 (USA)", Some("Donkey Kong Country 2 - Diddy's Kong Quest (USA) (En,Fr)")),
+            ("SNES", "Final Fantasy 3 (USA)", Some("Final Fantasy III (USA)")),
+            ("SNES", "Super Mario World 3 (Europe)", None),
+            ("N64", "Castlevania 2 (USA)", None),
+            ("SNES", "Mario Paint (USA)", Some("Mario Paint (Japan, USA)")),
+            ("N64", "Super Mario 64 (JPN)", Some("Super Mario 64 (Japan)")),
+            ("SNES", "Super Metroid (J)", Some("Super Metroid (Japan, USA) (En,Ja)")),
+            ("N64", "California Speed (Europe)", Some("California Speed (USA)")),
+            ("N64", "Daffy Duck Starring as Duck Dodgers (Europe) (En,Fr,De,Es,It,Nl)", Some("Duck Dodgers Starring Daffy Duck (USA) (En,Fr,Es)")),
+            ("N64", "NHL Pro 99 (Europe)", None),
+            ("NES", "Mega Man X (USA)", None),
+        ] {
+            assert_eq!(second(console, name), found, "{name}, on the {console}");
+        }
+        assert_eq!(fit(&words("Duck Mario Duck"), &words("Mario Duck Golf")), None);
+        assert_eq!(fit(&words("Shadow of the Ninja"), &words("Son Son")), None);
+        assert_eq!(fit(&words("Alien 3"), &words("Contra III - The Alien Wars")), None);
+        assert_eq!(fit(&words("Twisted Edge - Snowboarding"), &words("Twisted Edge - Extreme Snowboarding")), Some((1, 1)));
+        assert_eq!(["(JPN)", "(EUR)", "(E)", "(J)", "(U)", "(En,Fr)", "(France) (Rev 1)"].map(region_of), [Some("Japan"), Some("Europe"), Some("Europe"), Some("Japan"), Some("USA"), None, Some("France")]);
+    }
+
+    #[test]
     fn the_catalog_s_box_for_the_cartridge_comes_after_the_same_title() {
         let catalog = "https://example.org/catalog-box.png".to_string();
         let urls = box_urls(&native(r"C:\Daikatana (Europe) (En,Fr,De).n64"), "N64", Some(catalog.clone()));
@@ -457,5 +516,18 @@ mod tests {
     fn libretro_replaces_the_characters_windows_forbids() {
         assert_eq!(file_name("Tom & Jerry: Fists?"), "Tom%20_%20Jerry_%20Fists_");
         assert_eq!(file_name("Bug's Life, A (Europe)"), "Bug%27s%20Life%2C%20A%20%28Europe%29");
+    }
+
+    /// The boxes tried for each name of a file (`console<tab>name` a line), for a comparison between two versions.
+    #[test]
+    #[ignore]
+    fn local_boxes_of_a_list() {
+        let list = std::fs::read_to_string(std::env::var("MANGO_ROMS").unwrap()).unwrap();
+        let said: String = list
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(console, name)| format!("{console}\t{name}\t{}\n", super::box_urls(name, console, None).iter().skip(1).map(|url| url.rsplit('/').next().unwrap_or_default().replace("%20", " ").replace("%28", "(").replace("%29", ")").replace("%2C", ",").replace("%27", "'")).collect::<Vec<_>>().join(" | ")))
+            .collect();
+        std::fs::write(std::env::var("MANGO_SAID").unwrap(), said).unwrap();
     }
 }

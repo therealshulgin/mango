@@ -5,7 +5,6 @@ use super::*;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
 use image::ImageDecoder;
-use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
 
@@ -151,7 +150,7 @@ fn make_thumbnail(bytes: &[u8], side: u32) -> Result<Thumbnail, String> {
     let reduced = if fits {
         img
     } else {
-        img.resize(side, side, FilterType::Lanczos3)
+        brought_near(img, side).resize(side, side, FilterType::Lanczos3)
     };
     let thumb = encode_compact(&reduced)?;
     match web_mime(bytes) {
@@ -199,17 +198,6 @@ fn store(dir: &Path, key: &str, thumb: &Thumbnail) {
     }
 }
 
-/// One client for every cover, so that downloads from the same host share their connection.
-fn http_client() -> Result<&'static reqwest::Client, String> {
-    crate::net::ensure_online()?;
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    if let Some(client) = CLIENT.get() {
-        return Ok(client);
-    }
-    let client = crate::net::http_client(30)?;
-    Ok(CLIENT.get_or_init(|| client))
-}
-
 /// Thumbnail of a remote image (public https only): downloaded and reduced once, then read
 /// from disk, online or not.
 pub async fn remote_thumbnail(url: &str, side: u32) -> Result<Thumbnail, String> {
@@ -228,7 +216,7 @@ async fn remote_thumbnail_in(dir: PathBuf, url: &str, side: u32) -> Result<Thumb
             return Ok(hit);
         }
         let parsed = crate::net::validate_public_https_url(url).await?;
-        let resp = http_client()?
+        let resp = super::covers::client()?
             .get(parsed)
             .send()
             .await

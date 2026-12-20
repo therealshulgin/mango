@@ -1,6 +1,9 @@
 use super::*;
 use crate::system::test_kit::{exe, native, PROGRAM};
 
+/// A picture to its end: one cut short is not taken.
+const PICTURE: &[u8] = include_bytes!("../../icons/32x32.png");
+
 #[test]
 fn nintendo_64_projects_are_recognised_without_a_catalog_entry() {
     for key in [
@@ -1315,7 +1318,7 @@ fn a_project_that_gives_its_own_name_shows_its_game() {
     // project's icon for a box
     let tmp = TempDir::new();
     let game = tmp.manifest_game("Revivedx/SavageWindRecomp", serde_json::json!({ "name": "Savage Wind" }));
-    fs::write(game.join("icon.png"), b"png").unwrap();
+    fs::write(game.join("icon.png"), PICTURE).unwrap();
     let found = merge_one(scan_single_folder(&game).unwrap(), None);
     assert_eq!(found.name, "The Legend of Zelda: Breath of the Wild");
     assert_eq!(found.cover_path, None, "the catalog's box is searched instead");
@@ -1330,13 +1333,18 @@ fn a_project_that_gives_its_own_name_shows_its_game() {
 fn a_project_s_icon_is_the_box_of_a_game_the_catalog_does_not_know() {
     let tmp = TempDir::new();
     let game = tmp.manifest_game("someone/homebrew-port", serde_json::json!({ "name": "Homebrew Port" }));
-    fs::write(game.join("icon.png"), b"png").unwrap();
+    fs::write(game.join("icon.png"), PICTURE).unwrap();
     let found = merge_one(scan_single_folder(&game).unwrap(), None);
     assert_eq!(found.cover_path.as_deref(), Some(game.join("icon.png").to_string_lossy().as_ref()));
+    // Empty, or cut short, it shows nothing and is none (JAQ-10)
+    for cut in [0, 60] {
+        fs::write(game.join("icon.png"), &PICTURE[..cut]).unwrap();
+        assert_eq!(merge_one(scan_single_folder(&game).unwrap(), None).cover_path, None);
+    }
     // A box put there by its maker stays the box
     let tmp = TempDir::new();
     let game = tmp.manifest_game("Revivedx/SavageWindRecomp", serde_json::json!({}));
-    fs::write(game.join("cover.png"), b"png").unwrap();
+    fs::write(game.join("cover.png"), PICTURE).unwrap();
     assert!(merge_one(scan_single_folder(&game).unwrap(), None).cover_path.is_some());
 }
 
@@ -1347,7 +1355,7 @@ fn a_folder_without_repository_gets_its_game_s_box_too() {
     let game = tmp.0.join("The Legend of Zelda Links Awakening");
     fs::create_dir_all(&game).unwrap();
     fs::write(game.join(exe("lasrecomp")), PROGRAM).unwrap();
-    fs::write(game.join("icon.png"), b"png").unwrap();
+    fs::write(game.join("icon.png"), PICTURE).unwrap();
     let scanned = scan_single_folder(&game).unwrap();
     assert_eq!(scanned.name, "The Legend of Zelda: Link's Awakening");
     assert!(scanned.cover_path.is_some());

@@ -42,6 +42,7 @@ fn settle_in(notes: &Path, path: &Path, form: Form, wanted: &BTreeMap<String, St
     }
     let now = values_of(path, form, wanted.keys().chain(kept.keys()))?;
     let changes = plan(&mut kept, &now, wanted);
+    let given_back = kept.is_empty();
     // Noted first: cut short between the two, Mango finds another value than its own, the game's
     if all.get(&file).unwrap_or(&Kept::new()) != &kept {
         if kept.is_empty() {
@@ -54,6 +55,10 @@ fn settle_in(notes: &Path, path: &Path, form: Form, wanted: &BTreeMap<String, St
     }
     if !changes.is_empty() {
         change(path, form, &changes)?;
+        // Nothing is left in it: the game had no file yet, and makes its own
+        if given_back && std::fs::read_to_string(path).is_ok_and(|text| matches!(text.trim(), "" | "{}")) {
+            let _ = std::fs::remove_file(path);
+        }
     }
     Ok(true)
 }
@@ -168,6 +173,14 @@ mod tests {
         }
         settle_in(&notes, &path, Form::Ini(" = "), &BTreeMap::new()).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), was);
+        // A game that has not made its file yet has none again
+        for (name, form) in [("new.ini", Form::Ini(" = ")), ("new.json", Form::Json), ("new.cfg", Form::Words)] {
+            let path = dir.join(name);
+            settle_in(&notes, &path, form, &BTreeMap::from([("fullscreen".to_string(), "1".to_string())])).unwrap();
+            assert!(path.is_file());
+            settle_in(&notes, &path, form, &BTreeMap::new()).unwrap();
+            assert!(!path.exists(), "{name}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

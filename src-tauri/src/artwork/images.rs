@@ -154,12 +154,38 @@ pub fn can_decode_local_image(path: &Path) -> bool {
     } else {
         raw
     };
-    image::ImageReader::new(Cursor::new(&bytes))
-        .with_guessed_format()
-        .ok()
-        .and_then(|r| r.into_dimensions().ok())
-        .map(|(w, h)| check_dimensions(w, h).is_ok())
-        .unwrap_or(false)
+    has_fair_size(&bytes)
+}
+
+/// True for a picture whose start gives a size Mango takes.
+fn has_fair_size(bytes: &[u8]) -> bool {
+    let reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok();
+    reader.and_then(|r| r.into_dimensions().ok()).is_some_and(|(w, h)| check_dimensions(w, h).is_ok())
+}
+
+/// True for a picture that is there to its end. One cut short by a full disk, or emptied by a power cut, still has its
+/// name, shows nothing, and kept a game from getting another (JAQ-10). Its two ends tell, read alone: there may be
+/// thousands. One that ends another way is opened.
+pub fn is_whole_image(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let ends = || {
+        let mut file = fs::File::open(path).ok()?;
+        let (mut head, mut tail, length) = ([0u8; 12], [0u8; 12], file.metadata().ok()?.len());
+        file.read_exact(&mut head).ok()?;
+        file.seek(SeekFrom::End(-12)).ok()?;
+        file.read_exact(&mut tail).ok()?;
+        Some((head, tail, length))
+    };
+    let Some((head, tail, length)) = ends() else {
+        return false;
+    };
+    let whole = match &head {
+        [0x89, b'P', b'N', b'G', ..] => &tail[4..8] == b"IEND",
+        [0xFF, 0xD8, ..] => tail.ends_with(&[0xFF, 0xD9]),
+        [b'R', b'I', b'F', b'F', a, b, c, d, b'W', b'E', b'B', b'P'] => u64::from(u32::from_le_bytes([*a, *b, *c, *d])) + 8 <= length,
+        _ => false,
+    };
+    whole || open_image_robust(path).is_ok()
 }
 
 /// Reads an image file (including `.ico` with non-standard headers) and returns a browser-ready data URL.
@@ -171,23 +197,18 @@ pub fn read_image_as_data_url(path: &Path) -> Result<String, String> {
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_lowercase();
-    if ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" {
-        let probe = image::ImageReader::new(Cursor::new(&raw))
-            .with_guessed_format()
-            .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
-        let fmt = probe.format();
-        let (w, h) = probe
-            .into_dimensions()
-            .map_err(|e| format!("IMAGE_UNREADABLE|{}", e))?;
-        check_dimensions(w, h)?;
-        let mime = match fmt {
-            Some(ImageFormat::Png) => "image/png",
-            Some(ImageFormat::WebP) => "image/webp",
-            Some(ImageFormat::Jpeg) => "image/jpeg",
-            _ => return Err("IMAGE_FORMAT".into()),
+    if ext != "ico" {
+        // By what it is, not by its name: a BMP named .png was refused (JAQ-10)
+        let mime = match image::guess_format(&raw) {
+            Ok(ImageFormat::Png) => Some("image/png"),
+            Ok(ImageFormat::WebP) => Some("image/webp"),
+            Ok(ImageFormat::Jpeg) => Some("image/jpeg"),
+            _ => None,
         };
-        let b64 = base64::engine::general_purpose::STANDARD.encode(raw);
-        return Ok(format!("data:{};base64,{}", mime, b64));
+        if let Some(mime) = mime.filter(|_| has_fair_size(&raw) && is_whole_image(path)) {
+            let b64 = base64::engine::general_purpose::STANDARD.encode(raw);
+            return Ok(format!("data:{};base64,{}", mime, b64));
+        }
     }
     if ext == "ico" {
         if let Some(png_bytes) = extract_largest_ico_png(&raw) {
@@ -220,4 +241,40 @@ pub fn read_image_as_data_url(path: &Path) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     let b64 = base64::engine::general_purpose::STANDARD.encode(buf.into_inner());
     Ok(format!("data:image/png;base64,{}", b64))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_cut_short_passes_for_none() {
+        // JAQ-10: it showed nothing, and kept its game from getting another cover
+        let dir = std::env::temp_dir().join(format!("mango-whole-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(64, 64, |x, y| image::Rgb([(x * 7) as u8, (y * 3) as u8, (x * y) as u8])));
+        let file = |name: &str, bytes: &[u8]| {
+            fs::write(dir.join(name), bytes).unwrap();
+            dir.join(name)
+        };
+        for (format, kind) in [(ImageFormat::Png, "png"), (ImageFormat::Jpeg, "jpg"), (ImageFormat::WebP, "webp")] {
+            let mut buf = Cursor::new(Vec::new());
+            img.write_to(&mut buf, format).unwrap();
+            let bytes = buf.into_inner();
+            let whole = file(&format!("whole.{kind}"), &bytes);
+            assert!(is_whole_image(&whole) && read_image_as_data_url(&whole).is_ok(), "{kind}");
+            // As some programs leave them, with something after their end
+            assert!(is_whole_image(&file(&format!("longer.{kind}"), &[bytes.as_slice(), b"made by a camera"].concat())), "{kind}");
+            for length in [0, 5, 50] {
+                let cut = file(&format!("cut-{length}.{kind}"), &bytes[..length]);
+                assert!(!is_whole_image(&cut) && read_image_as_data_url(&cut).is_err(), "{kind}, {length} bytes");
+            }
+        }
+        assert!(!is_whole_image(&dir.join("none.png")) && !is_whole_image(&dir));
+        let mut bmp = Cursor::new(Vec::new());
+        img.write_to(&mut bmp, ImageFormat::Bmp).unwrap();
+        let misnamed = file("misnamed.png", &bmp.into_inner());
+        assert!(is_whole_image(&misnamed) && read_image_as_data_url(&misnamed).unwrap().starts_with("data:image/png"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

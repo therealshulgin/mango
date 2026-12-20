@@ -66,7 +66,7 @@ pub async fn sgdb_search_games(
     query: String,
 ) -> Result<Vec<SteamGridGame>, String> {
     let key = lock_recover(&state.config).steamgriddb_api_key.clone();
-    artwork::sgdb_search(&key, &query).await
+    artwork::sgdb_search(&key, &query, None).await
 }
 
 #[tauri::command]
@@ -75,7 +75,7 @@ pub async fn sgdb_get_artwork(
     sgdb_game_id: u64,
 ) -> Result<Vec<SteamGridAsset>, String> {
     let key = lock_recover(&state.config).steamgriddb_api_key.clone();
-    artwork::sgdb_get_assets(&key, sgdb_game_id).await
+    artwork::sgdb_get_assets(&key, sgdb_game_id, None).await
 }
 
 #[tauri::command]
@@ -93,7 +93,7 @@ pub async fn apply_artwork_url(
         return Err("GAME_NOT_FOUND".into());
     }
 
-    let (cover, icon) = artwork::download_artwork(&game_id, &url).await?;
+    let (cover, icon) = artwork::download_artwork(&game_id, &url, None).await?;
     let (updated, _) = state.change_library(|lib| {
         let entry = lib.iter_mut().find(|g| g.id == game_id).ok_or("GAME_NOT_FOUND")?;
         entry.cover_path = Some(cover);
@@ -112,132 +112,112 @@ pub async fn nintendo_search_artwork(
     artwork::nintendo_search_artwork(&query, platform.as_deref()).await
 }
 
+/// Searches for the covers the library lacks, or for all of them (`force`). Those found nowhere lately are left out,
+/// unless the player asks for them `again`.
 #[tauri::command]
 pub async fn auto_fetch_missing_artwork(
     app: AppHandle,
     state: State<'_, AppState>,
     force: bool,
     provider: Option<String>,
+    again: Option<bool>,
 ) -> Result<AutoFetchResult, String> {
-    let provider_str = provider.unwrap_or_else(|| "auto".into());
-    let api_key = lock_recover(&state.config)
-        .steamgriddb_api_key
-        .trim()
-        .to_string();
-
-    if provider_str == "steamgriddb" && api_key.is_empty() {
+    let provider = provider.unwrap_or_else(|| "auto".into());
+    let api_key = lock_recover(&state.config).steamgriddb_api_key.trim().to_string();
+    if provider == "steamgriddb" && api_key.is_empty() {
         return Err("NO_API_KEY".into());
     }
 
-    let snapshot = lock_recover(&state.library).clone();
-    let targets: Vec<GameEntry> = tokio::task::spawn_blocking(move || {
-        snapshot
-            .into_iter()
-            .filter(|g| {
-                if g.hidden || !artwork::is_safe_game_id(&g.id) {
-                    return false;
-                }
-                if force {
-                    return true;
-                }
-                if let Some(c) = &g.cover_path {
-                    if Path::new(c).is_file() {
-                        return false;
-                    }
-                }
-                // An icon is enough to show, unless the catalog has the game's own box
-                if let Some(ic) = &g.icon_path {
-                    if artwork::can_decode_local_image(Path::new(ic))
-                        && artwork::catalog_cover(g).is_none()
-                    {
-                        return false;
-                    }
-                }
-                true
-            })
-            .collect()
+    let (snapshot, with_key, again) = (lock_recover(&state.library).clone(), !api_key.is_empty(), force || again.unwrap_or_default());
+    let (targets, mut saved) = tokio::task::spawn_blocking(move || {
+        let misses = if again { Default::default() } else { artwork::misses() };
+        let lacks = |g: &GameEntry| !g.hidden && artwork::is_safe_game_id(&g.id) && (force || lacks_a_cover(g)) && !artwork::was_missed(&misses, g, with_key);
+        let targets: Vec<GameEntry> = snapshot.into_iter().filter(lacks).collect();
+        // A cover a cut-short search already saved is taken back without the network
+        let saved = if force || targets.is_empty() { Default::default() } else { artwork::saved_covers() };
+        (targets, saved)
     })
     .await
     .map_err(|e| e.to_string())?;
 
-    if targets.is_empty() {
-        let lib = lock_recover(&state.library).clone();
-        return Ok(AutoFetchResult {
-            library: lib,
-            updated_count: 0,
-            failed: Vec::new(),
-        });
-    }
-
-    let sem = Arc::new(tokio::sync::Semaphore::new(NETWORK_CONCURRENCY));
+    let (room, round) = (Arc::new(tokio::sync::Semaphore::new(NETWORK_CONCURRENCY)), Arc::new(artwork::Round::default()));
     let mut tasks = FuturesUnordered::new();
     for game in targets {
-        let key = api_key.clone();
-        let prov = provider_str.clone();
-        let sem_clone = Arc::clone(&sem);
+        // Another search is on it
+        let Some(search) = artwork::Search::begin(&game.id, &round) else {
+            continue;
+        };
+        let (key, provider, room, saved) = (api_key.clone(), provider.clone(), Arc::clone(&room), saved.remove(&game.id));
         tasks.push(tokio::spawn(async move {
-            let _permit = sem_clone.acquire().await;
-            // A cover a cut-short search already saved is taken back without the network
-            if !force {
-                let gid = game.id.clone();
-                let saved = tokio::task::spawn_blocking(move || artwork::reuse_saved_cover(&gid))
-                    .await
-                    .ok()
-                    .flatten();
-                if let Some(paths) = saved {
-                    return (game.id, game.name, Ok(paths));
-                }
-            }
-            let res = artwork::auto_fetch_artwork_for_game(&key, &prov, &game).await;
-            (game.id, game.name, res)
+            let _permit = room.acquire().await;
+            let (search, back) = tokio::task::spawn_blocking(move || {
+                let back = saved.and_then(|saved| artwork::take_back(&search, &saved));
+                (search, back)
+            })
+            .await
+            .ok()?;
+            let found = match back {
+                Some(paths) => Ok(paths),
+                None => artwork::auto_fetch_artwork_for_game(&key, &provider, &game, &search).await,
+            };
+            Some((game, search, found))
         }));
     }
 
     // Each cover reaches the library and the interface as soon as it is saved, and the library
     // is written every few covers: a long search (hundreds of N64 boxes) shows its progress on
     // the tiles, and closing Mango midway keeps what was found.
-    let mut updated_count = 0usize;
-    let mut failed: Vec<String> = Vec::new();
+    let (mut found_for, mut failed, mut missed): (Vec<String>, Vec<String>, Vec<GameEntry>) = Default::default();
     let mut unsaved = 0usize;
     let mut last_save = Instant::now();
     while let Some(joined) = tasks.next().await {
-        let Ok((gid, gname, res)) = joined else {
+        let Ok(Some((game, search, found))) = joined else {
             continue;
         };
-        match res {
-            Ok((cover, icon)) => {
-                {
-                    let mut lib = lock_recover(&state.library);
-                    if let Some(entry) = lib.iter_mut().find(|g| g.id == gid) {
-                        entry.cover_path = Some(cover.clone());
-                        entry.icon_path = Some(icon.clone());
-                    }
-                    unsaved += 1;
-                    if unsaved >= 20 || last_save.elapsed() >= Duration::from_secs(3) {
-                        let _ = config::save_library(&lib);
-                        unsaved = 0;
-                        last_save = Instant::now();
-                    }
+        let (cover, icon) = match found {
+            Ok(paths) => paths,
+            // The player chose one meanwhile: nothing is missing
+            Err(_) if search.is_late() => continue,
+            Err(_) => {
+                failed.push(game.name.clone());
+                if !search.is_unanswered() {
+                    missed.push(game);
                 }
-                let _ = app.emit(
-                    "artwork-updated",
-                    ArtworkUpdatedEvent {
-                        game_id: gid,
-                        cover_path: cover,
-                        icon_path: icon,
-                    },
-                );
-                updated_count += 1;
+                continue;
             }
-            Err(_) => failed.push(gname),
+        };
+        {
+            let mut lib = lock_recover(&state.library);
+            // Theirs is in place, and what was found here is gone (JAQ-01)
+            if search.is_late() {
+                continue;
+            }
+            if let Some(entry) = lib.iter_mut().find(|g| g.id == game.id) {
+                entry.cover_path = Some(cover.clone());
+                entry.icon_path = Some(icon.clone());
+            }
+            unsaved += 1;
+            if unsaved >= 20 || last_save.elapsed() >= Duration::from_secs(3) {
+                let _ = config::save_library(&lib);
+                unsaved = 0;
+                last_save = Instant::now();
+            }
         }
+        found_for.push(game.id.clone());
+        let _ = app.emit("artwork-updated", ArtworkUpdatedEvent { game_id: game.id, cover_path: cover, icon_path: icon });
     }
 
     let library = {
         let lib = lock_recover(&state.library);
-        config::save_library(&lib)?;
+        if unsaved > 0 {
+            config::save_library(&lib)?;
+        }
         lib.clone()
     };
+    let updated_count = found_for.len();
+    if provider == "auto" && (updated_count > 0 || !missed.is_empty()) {
+        let _ = tokio::task::spawn_blocking(move || artwork::note_misses(&missed, &found_for, with_key)).await;
+    }
 
     sync_asset_scope(&app, &library);
     Ok(AutoFetchResult {
@@ -245,6 +225,12 @@ pub async fn auto_fetch_missing_artwork(
         updated_count,
         failed,
     })
+}
+
+/// True for a game without a cover to show. Its icon is enough, unless the catalog has the game's own box.
+fn lacks_a_cover(game: &GameEntry) -> bool {
+    let shows = |path: &Option<String>, fits: fn(&Path) -> bool| path.as_deref().is_some_and(|path| fits(Path::new(path)));
+    !shows(&game.cover_path, artwork::is_whole_image) && !(shows(&game.icon_path, artwork::can_decode_local_image) && artwork::catalog_cover(game).is_none())
 }
 
 #[tauri::command]

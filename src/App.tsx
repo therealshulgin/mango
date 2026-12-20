@@ -291,7 +291,7 @@ export default function App() {
         showToast(t(activeLang, "toast.fetchingArtwork"));
       }
       try {
-        const res = await api.autoFetchMissingArtwork(force, provider);
+        const res = await api.autoFetchMissingArtwork(force, provider, !silentIfZero);
         updateLib(res.library);
         if (res.updated_count > 0) {
           showToast(
@@ -822,9 +822,11 @@ export default function App() {
         <CarouselView
           carouselRef={carouselRef}
           visibleGames={visibleGames}
+          listKey={listKey}
           tileRefs={tileRefs}
           lang={lang}
           selectedIdx={onPageControls ? -1 : selectedIdx}
+          chosenIdx={selectedIdx}
           runningIds={runningIds}
           updates={updates}
           projectLabels={projectLabels}

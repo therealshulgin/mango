@@ -199,3 +199,57 @@ export function useVirtualGrid(options: {
     overscanRows,
   });
 }
+
+/**
+ * The same for a row that goes sideways, whose tiles are all `pitch` pixels apart after `start`: the carousel drew two
+ * thousand covers at once (JAQ-02).
+ */
+export function useVirtualRow(options: {
+  scrollRef: RefObject<HTMLElement | null>;
+  itemCount: number;
+  pitch: number;
+  start: number;
+  threshold?: number;
+  overscan?: number;
+}): VirtualWindow {
+  const { scrollRef, itemCount, pitch, start, threshold = 60, overscan = 8 } = options;
+  const [view, setView] = useState({
+    first: 0,
+    width: typeof window !== "undefined" ? Math.max(320, window.innerWidth) : 1600,
+  });
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (itemCount <= threshold || !scroller) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const first = Math.max(0, Math.floor((scroller.scrollLeft - start) / pitch));
+      const width = scroller.clientWidth || view.width;
+      setView((was) => (was.first === first && was.width === width ? was : { first, width }));
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(measure);
+    };
+    measure();
+    scroller.addEventListener("scroll", schedule, { passive: true });
+    const resized = new ResizeObserver(schedule);
+    resized.observe(scroller);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      scroller.removeEventListener("scroll", schedule);
+      resized.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollRef, itemCount, pitch, start, threshold]);
+
+  return computeVirtualWindow({
+    itemCount,
+    columns: 1,
+    rowHeight: pitch,
+    scrollTop: view.first * pitch,
+    viewportHeight: view.width,
+    threshold,
+    overscanRows: overscan,
+  });
+}

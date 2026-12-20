@@ -149,6 +149,11 @@ pub fn run() {
         .setup(move |app| {
             sync_asset_scope(app.handle(), &scope_seed);
             tauri::async_runtime::spawn_blocking(artwork::prune_thumbnails);
+            // The covers of games gone from the library. Not while it was read in part, which would cost the others theirs
+            if !own_files::told_of("LIBRARY_") {
+                let library = scope_seed.clone();
+                tauri::async_runtime::spawn_blocking(move || artwork::sweep_orphans(&library));
+            }
             let laid_out = scope_seed.clone();
             let started = std::time::SystemTime::now();
             tauri::async_runtime::spawn_blocking(move || {

@@ -61,11 +61,11 @@ import type {
 
 /**
  * Side in device pixels of the cover thumbnails: the largest tile on this screen, that is the
- * carousel's (256 px) or a sixth of the screen in the six-column grid.
+ * carousel's (256 px) or a sixth of the screen in the six-column grid. Worked out each time: the window
+ * may have gone to a television since Mango opened.
  */
-const THUMB_SIDE = Math.ceil(
-  Math.max(256, window.screen.width / 6) * (window.devicePixelRatio || 1)
-);
+const thumbSide = () =>
+  Math.ceil(Math.max(256, window.screen.width / 6) * (window.devicePixelRatio || 1));
 
 let picking = false;
 let tellPicking: () => void = () => {};
@@ -250,10 +250,12 @@ export const api = {
     invoke<GameEntry>("apply_artwork_url", { gameId, url }),
   applyArtworkFile: (gameId: string, filePath: string) =>
     invoke<GameEntry>("apply_artwork_file", { gameId, filePath }),
+  /** `again`: those found nowhere lately are searched for too, as the player asks. */
   autoFetchMissingArtwork: (
     force = false,
-    provider: "auto" | "nintendo" | "steamgriddb" = "auto"
-  ) => invoke<AutoFetchResult>("auto_fetch_missing_artwork", { force, provider }),
+    provider: "auto" | "nintendo" | "steamgriddb" = "auto",
+    again = false
+  ) => invoke<AutoFetchResult>("auto_fetch_missing_artwork", { force, provider, again }),
 
   previewGlobalGraphics: (overrideCfg?: GlobalGraphicsConfig) =>
     invoke<GameGraphicsPreview[]>("preview_global_graphics", {
@@ -436,7 +438,7 @@ export const api = {
 
   /** Light copy of a cover (an https URL or a local path), made once and kept by Mango. */
   thumbUrl: (source: string): string =>
-    `${convertFileSrc(source, "thumb")}?side=${THUMB_SIDE}`,
+    `${convertFileSrc(source, "thumb")}?side=${thumbSide()}`,
 
   onUpdateProgress: (cb: (ev: ProgressEvent) => void): Promise<UnlistenFn> =>
     listen<ProgressEvent>("update-progress", (e) => cb(e.payload)),

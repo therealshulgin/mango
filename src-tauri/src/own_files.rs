@@ -21,6 +21,11 @@ pub fn tell(note: String) {
     NOTES.lock().unwrap_or_else(|e| e.into_inner()).push(note);
 }
 
+/// True when there is something to tell them of a kind, by how its code starts.
+pub fn told_of(kind: &str) -> bool {
+    NOTES.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|note| note.starts_with(kind))
+}
+
 /// What there is to tell the player, each once.
 pub fn take_notes() -> Vec<String> {
     std::mem::take(&mut *NOTES.lock().unwrap_or_else(|e| e.into_inner()))

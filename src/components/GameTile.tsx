@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpCircle,
   Bookmark,
@@ -44,51 +44,40 @@ export const GameTile: React.FC<GameTileProps> = ({
   onOpenDetails,
   onContextMenu,
 }) => {
-  const [imgSources, setImgSources] = useState<string[]>([]);
   const pointerFocusedRef = useRef(false);
   const wasFocusedOnPressRef = useRef(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    const candidate = game.cover_path || game.icon_path;
-    if (!candidate) {
-      setImgSources([]);
-      return;
-    }
-    const lower = candidate.toLowerCase();
-    if (lower.endsWith(".ico") || lower.endsWith(".bmp")) {
-      api
-        .readImageDataUrl(candidate)
-        .then((dataUrl) => {
-          if (!cancelled) setImgSources([dataUrl]);
-        })
-        .catch(() => {
-          if (!cancelled) setImgSources([]);
-        });
-    } else {
-      // The light thumbnail, then the file itself, then a data URL on error
-      setImgSources([api.thumbUrl(candidate), api.assetUrl(candidate)!]);
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [game.cover_path, game.icon_path]);
+  // The cover, then the icon should the cover show nothing, emptied or cut short (JAQ-10). Each one as its light
+  // thumbnail, as the file itself, then as Mango reads it
+  const pictures = [...new Set([game.cover_path, game.icon_path])].filter((path): path is string => Boolean(path));
+  const list = pictures.join("\n");
+  const listRef = useRef(list);
+  listRef.current = list;
+  // How far it went: of the pictures the game has now only
+  const [reached, setReached] = useState<{ list: string; at: number; data: string | null }>({ list, at: 0, data: null });
+  const { at, data } = reached.list === list ? reached : { at: 0, data: null };
+  const picture = pictures[at] as string | undefined;
+  const readByMango = picture !== undefined && /\.(ico|bmp)$/i.test(picture);
+  const imgSources = data ? [data] : !picture || readByMango ? [] : [api.thumbUrl(picture), api.assetUrl(picture)!];
 
-  const candidateRef = useRef<string | null | undefined>(null);
-  candidateRef.current = game.cover_path || game.icon_path;
+  const readPicture = useCallback(
+    (path: string) => {
+      const reach = (next: { at: number; data: string | null }) => listRef.current === list && setReached({ list, ...next });
+      api.readImageDataUrl(path).then(
+        (read) => reach({ at, data: read }),
+        () => reach({ at: at + 1, data: null })
+      );
+    },
+    [list, at]
+  );
+
+  useEffect(() => {
+    if (picture && readByMango && !data) readPicture(picture);
+  }, [picture, readByMango, data, readPicture]);
 
   const handleImageError = () => {
-    const candidate = candidateRef.current;
-    if (!candidate || imgSources.some((s) => s.startsWith("data:"))) {
-      setImgSources([]);
-      return;
-    }
-    // Unless the game was given another cover meanwhile
-    const show = (sources: string[]) => candidateRef.current === candidate && setImgSources(sources);
-    api
-      .readImageDataUrl(candidate)
-      .then((d) => show([d]))
-      .catch(() => show([]));
+    if (data) setReached({ list, at: at + 1, data: null });
+    else if (picture) readPicture(picture);
   };
 
   const emulated = game.adapter === "emulated";
