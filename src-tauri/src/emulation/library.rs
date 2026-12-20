@@ -336,7 +336,7 @@ fn wii_files(dir: Option<&Path>, found: &FoundRom) -> EngineFiles {
     let discs: Vec<String> = [&found.path].into_iter().chain(&found.discs).map(|p| p.to_string_lossy().into_owned()).collect();
     EngineFiles {
         data_dir: dir.map(Path::to_path_buf),
-        launch_args: dolphin::wii_launch_args(&discs, &user),
+        launch_args: dolphin::wii_launch_args(&discs, &user, Vec::new()),
         saves_dir: saves,
         mods_dir: mods,
     }

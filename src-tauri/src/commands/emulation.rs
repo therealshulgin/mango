@@ -87,6 +87,7 @@ pub async fn get_emulator_statuses(state: State<'_, AppState>) -> Result<Vec<Emu
 /// config files of every installed emulator (or `console` when specified).
 #[tauri::command]
 pub async fn save_emulator_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: EmulatorSettingsConfig,
     console: Option<String>,
@@ -109,7 +110,8 @@ pub async fn save_emulator_settings(
             let _ = config::save_library(&lib);
         }
     }
-    emulation::apply_settings_to_installed(&updated_cfg, console.as_deref()).await
+    let handed = emulation::apply_settings_to_installed(&app, console.as_deref()).await;
+    handed.failed.into_iter().next().map_or(Ok(handed.consoles), |(_, error)| Err(error))
 }
 
 /// Each emulator's DLSS 5 switch.

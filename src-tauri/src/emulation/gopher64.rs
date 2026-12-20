@@ -62,15 +62,16 @@ pub struct Settings {
     pub rewind: bool,
     /// Stick deadzone percentage (0..=30).
     pub deadzone: u8,
-    /// Controllers given to players for this launch; with none, the keyboard plays on port 1.
-    pub players: usize,
+    /// Controllers given to players for this launch; with none, the keyboard plays on port 1. `None` outside a game:
+    /// those gopher64 has stay (EMU-10).
+    pub players: Option<usize>,
 }
 
 /// Resolves Mango's global display + gopher64 settings into concrete launch settings.
 pub fn resolve(
     cfg: &crate::models::Gopher64Settings,
     display: &super::Display,
-    players: usize,
+    players: Option<usize>,
 ) -> Settings {
     let upscale = match cfg.upscale.as_str() {
         "1x" => 1,
@@ -157,12 +158,6 @@ pub fn patch_config(config: &mut Value, settings: &Settings) -> Result<(), Patch
     }
 
     let input = section(config, "input")?;
-    let ports = settings.players.clamp(1, 4);
-    input.insert("input_profile_binding".into(), json!(vec!["default"; 4]));
-    input.insert(
-        "controller_enabled".into(),
-        json!((0..4).map(|port| port < ports).collect::<Vec<_>>()),
-    );
     if let Some(profile) = input
         .get_mut("input_profiles")
         .and_then(Value::as_object_mut)
@@ -171,11 +166,20 @@ pub fn patch_config(config: &mut Value, settings: &Settings) -> Result<(), Patch
     {
         profile.insert("deadzone".into(), json!(settings.deadzone));
     }
+    let Some(players) = settings.players else {
+        return Ok(());
+    };
+    let ports = players.clamp(1, 4);
+    input.insert("input_profile_binding".into(), json!(vec!["default"; 4]));
+    input.insert(
+        "controller_enabled".into(),
+        json!((0..4).map(|port| port < ports).collect::<Vec<_>>()),
+    );
     if let Some(assigned) = input
         .get_mut("controller_assignment")
         .and_then(Value::as_array_mut)
     {
-        for slot in assigned.iter_mut().skip(settings.players) {
+        for slot in assigned.iter_mut().skip(players) {
             *slot = Value::Null;
         }
     }
@@ -261,7 +265,7 @@ mod tests {
             disable_expansion_pak: false,
             rewind: false,
             deadzone: 5,
-            players,
+            players: Some(players),
         }
     }
 
@@ -353,6 +357,21 @@ mod tests {
         patch_config(&mut config, &settings(0)).unwrap();
         assert_eq!(config["input"]["controller_enabled"], json!([true, false, false, false]));
         assert!(config["input"]["controller_assignment"][0].is_null());
+    }
+
+    #[test]
+    fn outside_a_game_the_controllers_stay() {
+        // EMU-10: saving a setting took the controllers of players 2 to 4 away
+        let mut config = config();
+        config["input"]["controller_enabled"] = json!([true, true, true, false]);
+        config["input"]["controller_assignment"] = json!(["a", "b", "c", null]);
+        let input = config["input"].clone();
+        patch_config(&mut config, &Settings { players: None, deadzone: 12, ..settings(1) }).unwrap();
+        for kept in ["controller_enabled", "controller_assignment", "input_profile_binding"] {
+            assert_eq!(config["input"][kept], input[kept], "{kept}");
+        }
+        assert_eq!(config["input"]["input_profiles"]["default"]["deadzone"], json!(12));
+        assert_eq!(config["video"]["upscale"], json!(8));
     }
 
     #[test]

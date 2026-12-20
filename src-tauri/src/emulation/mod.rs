@@ -23,7 +23,7 @@ pub use self::restore::{
 };
 pub use self::statuses::{list_emulator_statuses};
 pub use self::places::{cemu_dirs};
-pub use self::settings_sync::{apply_settings_to_installed, hand_keys_to_own_switch_engines, own_switch_users};
+pub use self::settings_sync::{apply_settings_to_installed, apply_waiting_settings, hand_keys_to_own_switch_engines, own_switch_users};
 pub use self::display::{Display, display_for, Screen};
 pub(crate) use self::places::{switch_user_dir, switch_config_path, refresh_switch_library_paths};
 #[allow(unused_imports)]
@@ -123,11 +123,7 @@ pub fn sanitize_emulator_overrides(raw: Option<Value>) -> Option<Value> {
             clean.insert(k, v);
         }
     }
-    if clean.is_empty() {
-        None
-    } else {
-        Some(Value::Object(clean))
-    }
+    (!clean.is_empty()).then(|| crate::models::ares_names(Value::Object(clean)))
 }
 
 /// The engine Mango installs or drives for a console it emulates.
@@ -338,7 +334,12 @@ pub async fn prepare_launch(
             check_runtime(pin)?;
             let exe = engine::ensure_installed(app, &game.id, &game.name, pin).await?;
 
-            // The controllers plugged in now go to players 1 to 4
+            // The controllers plugged in now go to players 1 to 4. Settings it cannot read, gopher64 makes anew as it
+            // starts: a copy is kept
+            let config_file = engine::config_path(pin);
+            if crate::own_files::read(&config_file)?.is_some_and(|text| serde_json::from_str::<Value>(&text).is_err()) {
+                crate::own_files::set_aside(&config_file);
+            }
             let controllers = gopher64::list_controllers(&exe).await?;
             let plan = gopher64::port_plan(&controllers);
             for &(number, port) in &plan {
@@ -346,8 +347,10 @@ pub async fn prepare_launch(
             }
 
             let g64_cfg = effective_settings(&config.emulator_settings.gopher64, overrides.as_ref());
-            let settings = gopher64::resolve(&g64_cfg, &display, plan.len());
-            write_engine_config(&engine::config_path(pin), &settings)?;
+            let settings = gopher64::resolve(&g64_cfg, &display, Some(plan.len()));
+            if !write_engine_config(&config_file, &settings)? {
+                return Err(format!("EMU_ENGINE_FAILED|{}", config_file.display()));
+            }
 
             game.exe_path = exe.to_string_lossy().into_owned();
             game.launch_args = gopher64::launch_args(&rom.path, settings.fullscreen);
@@ -378,16 +381,16 @@ pub async fn prepare_launch(
     })
 }
 
-/// gopher64 writes its `config.json` on first run (`--list-controllers` is enough); Mango then
-/// changes only its own keys in it.
-fn write_engine_config(path: &Path, settings: &gopher64::Settings) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
-    let mut config: Value =
-        serde_json::from_str(&text).map_err(|e| format!("EMU_ENGINE_FAILED|{e}"))?;
-    gopher64::patch_config(&mut config, settings)
-        .map_err(|e| format!("EMU_ENGINE_FAILED|{e:?}"))?;
+/// gopher64 writes its `config.json` on first run (`--list-controllers` is enough), and anew when it cannot
+/// read it; Mango then changes only its own keys in it. `false` while there is none to change (EMU-03).
+fn write_engine_config(path: &Path, settings: &gopher64::Settings) -> Result<bool, String> {
+    let text = crate::own_files::read(path)?.unwrap_or_default();
+    let mut config: Value = serde_json::from_str(&text).unwrap_or_default();
+    if gopher64::patch_config(&mut config, settings).is_err() {
+        return Ok(false);
+    }
     let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
-    write_atomic(path, text.as_bytes())
+    write_atomic(path, text.as_bytes()).map(|()| true)
 }
 
 #[cfg(test)]

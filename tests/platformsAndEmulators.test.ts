@@ -9,6 +9,7 @@ import {
   mergeEmulatorSettings,
   PLATFORM_ACCENT,
   PLATFORM_TO_EMULATOR_KEY,
+  rangeLabel,
 } from "../src/lib/emulators";
 import { DEFAULT_GLOBAL_GRAPHICS } from "../src/lib/graphics";
 import { skipsProjectScreen } from "../src/lib/direct";
@@ -80,6 +81,44 @@ describe("platforms, Wii support, and emulator schemas", () => {
         }
       }
     }
+  });
+
+  it("offers the choices an emulator has, the one it starts with among them", () => {
+    for (const platform of PLATFORMS) {
+      const emulator = PLATFORM_TO_EMULATOR_KEY[platform];
+      const defaults = DEFAULT_EMULATOR_SETTINGS[emulator] as unknown as Record<string, unknown>;
+      for (const field of EMULATOR_SCHEMA[platform].flatMap((group) => group.fields)) {
+        const value = defaults[field.key];
+        assert.notEqual(value, undefined, `${platform}: ${field.key} has no default`);
+        if (field.options) {
+          assert.ok(field.options.some((option) => option.value === value), `${platform}: ${field.key} starts as ${value}`);
+        }
+        if (field.kind === "range") {
+          const notches = (Number(value) - (field.min ?? 0)) / (field.step ?? 1);
+          assert.equal(notches, Math.round(notches), `${platform}: ${field.key} starts between two notches`);
+        }
+      }
+    }
+    // As written in ares.exe v148 (EMU-01)
+    const choices = (key: string) =>
+      EMULATOR_SCHEMA.SNES.flatMap((group) => group.fields)
+        .find((field) => field.key === key)
+        ?.options?.map((option) => option.value);
+    assert.deepEqual(choices("video_driver"), ["OpenGL 3.2", "OpenGL 4.6", "Direct3D 9.0"]);
+    assert.deepEqual(choices("audio_driver"), ["WASAPI", "XAudio 2.9", "DirectSound 7.0"]);
+    assert.deepEqual(choices("output"), ["Scale", "Integer", "Stretch"]);
+    assert.deepEqual(choices("aspect_correction"), ["Standard", "None", "Anamorphic"]);
+    // No Wii Remote on a GameCube (EMU-14)
+    const has = (platform: "Wii" | "GameCube") =>
+      EMULATOR_SCHEMA[platform].some((group) => group.fields.some((field) => field.key === "wiimote_profile"));
+    assert.deepEqual([has("Wii"), has("GameCube")], [true, false]);
+  });
+
+  it("says what the ends of the frame limit stand for", () => {
+    const limit = EMULATOR_SCHEMA["Switch 2"].flatMap((group) => group.fields).find((field) => field.key === "fps_limit")!;
+    assert.equal(rangeLabel(limit, 0, "fr"), "Suivre le global");
+    assert.equal(rangeLabel(limit, 60, "fr"), "60 FPS");
+    assert.equal(rangeLabel(limit, 250, "en"), "Unlimited");
   });
 
   it("merges partial emulator settings safely with defaults", () => {

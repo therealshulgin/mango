@@ -21,6 +21,7 @@ import { LINUX, PROGRAM_EXTENSIONS } from "../lib/system";
 import {
   DEFAULT_EMULATOR_SETTINGS,
   EMULATOR_SCHEMA,
+  rangeLabel,
   PLATFORM_ACCENT,
   PLATFORM_TO_EMULATOR_KEY,
   lichiiFrameGenOn,
@@ -523,10 +524,7 @@ export const EmulatorsView: React.FC<EmulatorsViewProps> = ({
       const min = field.min ?? 0;
       const max = field.max ?? 100;
       const step = field.step ?? 1;
-      const displayVal =
-        num === 0 && field.zeroLabelKey
-          ? t(lang, field.zeroLabelKey)
-          : `${num}${field.unit ?? ""}`;
+      const displayVal = rangeLabel(field, num, lang);
       return (
         <div
           key={field.key}

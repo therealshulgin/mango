@@ -163,6 +163,57 @@ fn saves_path(saves: &Path) -> String {
     format!("{}/", saves.to_string_lossy().replace('\\', "/").trim_end_matches('/'))
 }
 
+/// `value` when ares has it, the first of its `values` otherwise.
+fn known<'a>(value: &'a str, values: &[&'a str]) -> &'a str {
+    if values.contains(&value) { value } else { values[0] }
+}
+
+/// Writes ares's settings file. Mango's settings go over those that are there, and what it has none for (a shader, the
+/// sound card) stays as the player or ares left it (EMU-10).
+pub fn write_settings(path: &Path, mango: &str) -> Result<(), String> {
+    let there = crate::own_files::read_settings(path)?;
+    crate::config::write_atomic(path, over(mango, &there).as_bytes())
+}
+
+/// The settings `mango` in `theirs`: a section a line, its settings under it, two spaces in, and theirs further in.
+fn over(mango: &str, theirs: &str) -> String {
+    type Section = (String, Vec<(String, String)>);
+    let sections = |text: &str| {
+        let mut all: Vec<Section> = Vec::new();
+        for line in text.lines().filter(|line| !line.trim().is_empty()) {
+            let deep = line.len() - line.trim_start_matches(' ').len();
+            let name = line.trim().split(':').next().unwrap_or_default().to_string();
+            match (deep, all.last_mut()) {
+                (0, _) => all.push((line.trim_end().to_string(), Vec::new())),
+                (2, Some((_, settings))) => settings.push((name, line.to_string())),
+                // What a setting holds goes with it
+                (_, Some((_, settings))) => {
+                    if let Some((_, text)) = settings.last_mut() {
+                        *text = format!("{text}\n{line}");
+                    }
+                }
+                (_, None) => {}
+            }
+        }
+        all
+    };
+    let mut merged = sections(theirs);
+    for (section, settings) in sections(mango) {
+        let at = merged.iter().position(|(name, _)| *name == section).unwrap_or_else(|| {
+            merged.push((section, Vec::new()));
+            merged.len() - 1
+        });
+        for (name, line) in settings {
+            match merged[at].1.iter_mut().find(|(known, _)| *known == name) {
+                Some((_, there)) => *there = line,
+                None => merged[at].1.push((name, line)),
+            }
+        }
+    }
+    let lines = merged.into_iter().flat_map(|(section, settings)| std::iter::once(section).chain(settings.into_iter().map(|(_, line)| line)));
+    lines.map(|line| line + "\n").collect()
+}
+
 /// ares's settings for one game: the controllers by their place (the first one also on the
 /// keyboard), the Home or Guide button and Escape to quit, the game's own saves folder, and all
 /// video, audio, boot, and general tuning from Mango.
@@ -178,26 +229,10 @@ pub fn settings_with_options(
         "off" => false,
         _ => display.vsync,
     };
-    let video_driver = match cfg.video_driver.as_str() {
-        "Direct3D 9.0" => "Direct3D 9.0",
-        "GDI" => "GDI",
-        _ => "OpenGL 3.2",
-    };
-    let output = match cfg.output.as_str() {
-        "Center" => "Center",
-        "Stretch" => "Stretch",
-        _ => "Scale",
-    };
-    let aspect = match cfg.aspect_correction.as_str() {
-        "Pixel" => "Pixel",
-        "None" => "None",
-        _ => "Standard",
-    };
-    let audio_driver = match cfg.audio_driver.as_str() {
-        "XAudio2" => "XAudio2",
-        "DirectSound 7.0" => "DirectSound 7.0",
-        _ => "WASAPI",
-    };
+    let video_driver = known(&cfg.video_driver, &["OpenGL 3.2", "OpenGL 4.6", "Direct3D 9.0"]);
+    let output = known(&cfg.output, &["Scale", "Integer", "Stretch"]);
+    let aspect = known(&cfg.aspect_correction, &["Standard", "None", "Anamorphic"]);
+    let audio_driver = known(&cfg.audio_driver, &["WASAPI", "XAudio 2.9", "DirectSound 7.0"]);
     let prefer = match cfg.region_prefer.as_str() {
         "NTSC-J" => "NTSC-J",
         "PAL" => "PAL",
@@ -410,7 +445,7 @@ mod tests {
             video_driver: "Direct3D 9.0".into(),
             vsync: "off".into(),
             output: "Stretch".into(),
-            aspect_correction: "Pixel".into(),
+            aspect_correction: "None".into(),
             color_emulation: false,
             interframe_blending: false,
             overscan: false,
@@ -432,7 +467,7 @@ mod tests {
         assert_eq!(line(&text, "Video", "Driver"), "Direct3D 9.0");
         assert_eq!(line(&text, "Video", "Blocking"), "false");
         assert_eq!(line(&text, "Video", "Output"), "Stretch");
-        assert_eq!(line(&text, "Video", "AspectCorrectionMode"), "Pixel");
+        assert_eq!(line(&text, "Video", "AspectCorrectionMode"), "None");
         assert_eq!(line(&text, "Video", "ColorEmulation"), "false");
         assert_eq!(line(&text, "Video", "InterframeBlending"), "false");
         assert_eq!(line(&text, "Video", "Overscan"), "false");
@@ -449,5 +484,35 @@ mod tests {
         assert_eq!(line(&text, "Audio", "Volume"), "0.75");
         assert_eq!(line(&text, "Boot", "Prefer"), "PAL");
         assert!(!is_fullscreen(&cfg, &display));
+    }
+
+    #[test]
+    fn ares_is_told_nothing_it_does_not_know() {
+        // EMU-01: names read in ares.exe v148; `GDI` drew nothing, and `XAudio2` opened no sound
+        let written = |video: &str, output: &str, aspect: &str, audio: &str| {
+            // As its settings are read from config.json
+            let own = serde_json::json!({ "video_driver": video, "output": output, "aspect_correction": aspect, "audio_driver": audio });
+            let cfg: AresSettings = serde_json::from_value(own).unwrap();
+            let display = Display { fullscreen: true, widescreen: false, vsync: true, upscale: 4, height: None };
+            let text = settings_with_options(&[], Path::new("C:/saves"), &cfg, &display);
+            [("Video", "Driver"), ("Video", "Output"), ("Video", "AspectCorrectionMode"), ("Audio", "Driver")].map(|(section, name)| line(&text, section, name).to_string())
+        };
+        assert_eq!(written("GDI", "Center", "Pixel", "XAudio2"), ["OpenGL 3.2", "Integer", "None", "XAudio 2.9"]);
+        assert_eq!(written("OpenGL 4.6", "Integer", "Anamorphic", "DirectSound 7.0"), ["OpenGL 4.6", "Integer", "Anamorphic", "DirectSound 7.0"]);
+        assert_eq!(written("a later one", "", "", ""), ["OpenGL 3.2", "Scale", "Standard", "WASAPI"]);
+    }
+
+    #[test]
+    fn what_mango_has_no_setting_for_stays_in_ares() {
+        // EMU-10: a shader and the sound card picked in ares were gone at the next game
+        let theirs = "Input\n  Driver: XInput\nVideo\n  Driver: OpenGL 3.2\n  Shader: crt/crt-royale.slangp\n    Strength: 2\n  Output: Stretch\nAudio\n  Device: Headphones\n\nNintendo64\n  ExpansionPak: false\n";
+        let mango = "Input\n  Driver: SDL\nVideo\n  Output: Scale\n  Gamma: 1.00\nBoot\n  Prefer: PAL\n";
+        let merged = over(mango, theirs);
+        assert_eq!(
+            merged,
+            "Input\n  Driver: SDL\nVideo\n  Driver: OpenGL 3.2\n  Shader: crt/crt-royale.slangp\n    Strength: 2\n  Output: Scale\n  Gamma: 1.00\nAudio\n  Device: Headphones\nNintendo64\n  ExpansionPak: false\nBoot\n  Prefer: PAL\n"
+        );
+        assert_eq!(over(mango, &merged), merged);
+        assert_eq!(over(mango, ""), mango);
     }
 }

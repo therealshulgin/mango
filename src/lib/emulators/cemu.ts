@@ -92,6 +92,8 @@ export const CEMU_GROUPS: EmuSettingGroup[] = [
         key: "audio_api",
         labelKey: "emu.audioEngine",
         kind: "pills",
+        // Only Cubeb outside Windows
+        visibleWhen: () => !LINUX,
         options: [
           { value: "directsound", raw: "DirectSound" },
           { value: "xaudio2", raw: "XAudio2" },

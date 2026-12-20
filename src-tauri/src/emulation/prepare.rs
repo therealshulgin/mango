@@ -20,8 +20,7 @@ pub(super) async fn prepare_ares(
     std::fs::create_dir_all(&saves).map_err(|e| format!("FILE_WRITE_FAILED|{}|{}", saves.display(), e))?;
     ares::name_saves_after(&saves.join(ares::system_of(&game.platform)), Path::new(rom));
     let settings = ares::settings_path(&dir);
-    let text = ares::settings_with_options(&pads, &saves, cfg, display);
-    write_atomic(&settings, text.as_bytes())?;
+    ares::write_settings(&settings, &ares::settings_with_options(&pads, &saves, cfg, display))?;
     let fullscreen = ares::is_fullscreen(cfg, display);
     game.exe_path = exe.to_string_lossy().into_owned();
     game.launch_args = ares::launch_args(ares::system_of(&game.platform), rom, &settings, &saves, fullscreen);
@@ -82,9 +81,7 @@ pub(super) async fn prepare_dolphin(
         cmd.split_with_filesystems(&extra_fs)
     };
     let plugged = tokio::task::spawn_blocking(controllers::plugged).await.unwrap_or_default();
-    for (name, text) in dolphin::settings_with_options(&plugged, display, screen, language, cfg, global) {
-        write_atomic(&config.join(name), text.as_bytes())?;
-    }
+    dolphin::write_settings(&config, dolphin::settings_with_options(&plugged, display, screen, language, cfg, global))?;
     let mut discs: Vec<String> = std::iter::once(&rom.path).chain(&rom.discs).cloned().collect();
     if let Some(idx) = disc_index {
         if idx > 0 && idx < discs.len() {
@@ -100,7 +97,7 @@ pub(super) async fn prepare_dolphin(
     }
     let mut launch_args = prefix_args;
     launch_args.extend(if is_wii {
-        dolphin::wii_launch_args(&discs, &user)
+        dolphin::wii_launch_args(&discs, &user, dolphin::wii_console(language, cfg))
     } else {
         dolphin::launch_args(&discs, &user, &saves)
     });
@@ -159,7 +156,7 @@ pub(super) async fn prepare_wiiu(
     let settings_file = cfg_dir.join("settings.xml");
     let existing = cemu::read_settings_for_write(&settings_file)?;
     let mango = cemu::settings_with_options(display, screen, language, cfg, global);
-    let xml = cemu::settings_over(mango, existing.as_deref(), players);
+    let xml = cemu::settings_over(mango, existing.as_deref());
     write_atomic(&settings_file, xml.as_bytes())?;
     let fullscreen = cemu::is_fullscreen(cfg, display);
     let mut launch_args = prefix_args;

@@ -18,6 +18,7 @@ import { GOPHER64_GROUPS } from "./gopher64";
 import { ARES_GROUPS } from "./ares";
 
 export type { EmuOptionChoice, EmuSettingField, EmuSettingGroup } from "./options";
+export { rangeLabel } from "./options";
 
 export type EmulatorKey = keyof EmulatorSettingsConfig;
 
@@ -160,7 +161,6 @@ export const DEFAULT_CEMU_SETTINGS: CemuSettings = {
   audio_channels: "global",
   volume: 100,
   console_language: "global",
-  wiimote_profile: "nunchuk",
   dlss5: false,
 };
 
@@ -256,7 +256,11 @@ export const EMULATOR_SCHEMA: Record<Platform, EmuSettingGroup[]> = {
   Switch: EDEN_GROUPS,
   "Wii U": CEMU_GROUPS,
   Wii: DOLPHIN_GROUPS,
-  GameCube: DOLPHIN_GROUPS,
+  // No Wii Remote on a GameCube
+  GameCube: DOLPHIN_GROUPS.map((group) => ({
+    ...group,
+    fields: group.fields.filter((field) => field.key !== "wiimote_profile"),
+  })),
   N64: GOPHER64_GROUPS,
   SNES: ARES_GROUPS,
   NES: ARES_GROUPS,

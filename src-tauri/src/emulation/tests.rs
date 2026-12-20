@@ -259,3 +259,34 @@ fn lichii_frame_generation_is_off_beside_dlss5_and_put_back_after() {
     assert_eq!(older.previous_frame_gen, None);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn damaged_settings_of_gopher64_stop_nothing() {
+    // EMU-03: an empty or cut config.json refused each save and each N64 game. gopher64 makes it anew as it starts
+    let dir = std::env::temp_dir().join(format!("mango-g64-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.json");
+    let settings = gopher64::resolve(&Default::default(), &display_for(&GlobalGraphicsConfig::default(), 1080), None);
+    assert_eq!(write_engine_config(&path, &settings), Ok(false));
+    for text in ["", "{\"video\":{\"upscale\":4,", "[1, 2]", "\0\0\0\0"] {
+        std::fs::write(&path, text).unwrap();
+        assert_eq!(write_engine_config(&path, &settings), Ok(false), "{text:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "left to gopher64");
+    }
+    std::fs::write(&path, include_str!("fixtures/gopher64-1.2.4-config.json")).unwrap();
+    assert_eq!(write_engine_config(&path, &settings), Ok(true));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_game_keeps_its_choices_under_the_names_ares_has() {
+    // EMU-01: made with 0.8.2, for a game and for all of them
+    let game = serde_json::json!({ "output": "Center", "aspect_correction": "Pixel", "run_ahead": true });
+    let own = serde_json::json!({ "output": "Integer", "aspect_correction": "None", "run_ahead": true });
+    assert_eq!(sanitize_emulator_overrides(Some(game.clone())), Some(own.clone()));
+    let all: crate::models::EmulatorSettingsConfig =
+        serde_json::from_value(serde_json::json!({ "ares": { "video_driver": "GDI", "audio_driver": "XAudio2" } })).unwrap();
+    assert_eq!((all.ares.video_driver.as_str(), all.ares.audio_driver.as_str()), ("OpenGL 3.2", "XAudio 2.9"));
+    let with_its_own = effective_settings(&all.ares, Some(&game));
+    assert_eq!((with_its_own.output.as_str(), with_its_own.aspect_correction.as_str()), ("Integer", "None"));
+}

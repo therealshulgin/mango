@@ -783,7 +783,6 @@ export interface CemuSettings {
   audio_channels: string;
   volume: number;
   console_language: string;
-  wiimote_profile: string;
   dlss5?: boolean;
 }
 

@@ -133,52 +133,32 @@ pub struct QtIni {
 }
 
 impl QtIni {
+    /// A section written twice, by a tool or an older version, is one: the emulator reads the last values, and
+    /// Mango's were in the first (EMU-07).
     pub fn parse(text: &str) -> Self {
-        let mut sections: Vec<(String, Vec<String>)> = Vec::new();
+        let mut ini = Self::default();
         let mut current = String::new();
-        let mut lines: Vec<String> = Vec::new();
-
-        for raw_line in text.lines() {
+        for raw_line in text.trim_start_matches('\u{feff}').lines() {
             let trimmed = raw_line.trim();
             if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 3 {
-                if !current.is_empty() || !lines.is_empty() {
-                    sections.push((current, lines));
-                }
                 current = trimmed[1..trimmed.len() - 1].to_string();
-                lines = Vec::new();
+                ini.section_lines_mut(&current);
             } else {
-                lines.push(raw_line.trim_end_matches('\r').to_string());
+                ini.section_lines_mut(&current).push(raw_line.trim_end_matches('\r').to_string());
             }
         }
-        if !current.is_empty() || !lines.is_empty() {
-            sections.push((current, lines));
-        }
-        Self { sections }
+        ini
     }
 
-    /// Reads an existing `qt-config.ini` strictly for read-modify-write: returns an empty INI ONLY
-    /// when the file does not exist (`NotFound`), retries on Windows sharing/lock violations, and
-    /// fails explicitly on any other I/O or UTF-8 error so user settings are never clobbered.
+    /// Reads an existing `qt-config.ini` for read-modify-write: an empty one only when there is none, an error while
+    /// another program keeps it, so that the player's settings are never clobbered. One with a letter of a Windows
+    /// page is read all the same: it stopped every game (EMU-03).
     pub fn load_for_write(path: &Path) -> Result<Self, String> {
-        let mut tries = 0u64;
-        loop {
-            match fs::read_to_string(path) {
-                Ok(text) => return Ok(Self::parse(&text)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
-                Err(e) if crate::guards::held_open(&e) && tries < 5 => {
-                    tries += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(150 * tries));
-                }
-                Err(e) => return Err(format!("FILE_READ_FAILED|{}|{e}", path.display())),
-            }
-        }
+        crate::own_files::read_settings(path).map(|text| Self::parse(&text))
     }
 
     pub fn load_or_empty(path: &Path) -> Self {
-        match fs::read_to_string(path) {
-            Ok(text) => Self::parse(&text),
-            Err(_) => Self::default(),
-        }
+        fs::read(path).map(|bytes| Self::parse(&crate::own_files::text_of(&bytes))).unwrap_or_default()
     }
 
     /// Sets a single raw `key=value` inside `[section]` without touching `\default`.
@@ -186,17 +166,16 @@ impl QtIni {
         let formatted = format_ini_value(value);
         let new_line = format!("{key}={formatted}");
         let lines = self.section_lines_mut(section);
-        let mut replaced = false;
-        for line in lines.iter_mut() {
-            if let Some((k, _)) = line.split_once('=') {
-                if k.trim() == key {
-                    *line = new_line.clone();
-                    replaced = true;
-                    break;
-                }
-            }
-        }
-        if !replaced {
+        let is_it = |line: &String| line.split_once('=').is_some_and(|(k, _)| k.trim() == key);
+        if let Some(first) = lines.iter().position(is_it) {
+            lines[first] = new_line;
+            // Written twice, its last value is the one that counts
+            let mut at = 0;
+            lines.retain(|line| {
+                at += 1;
+                at <= first + 1 || !is_it(line)
+            });
+        } else {
             // Insert before trailing blank lines inside the section for tidy formatting
             let pos = lines
                 .iter()
@@ -224,7 +203,7 @@ impl QtIni {
     /// Reads the raw string value for `(section, key)` (stripping optional surrounding quotes).
     pub fn get(&self, section: &str, key: &str) -> Option<String> {
         let (_, lines) = self.sections.iter().find(|(s, _)| s == section)?;
-        for line in lines {
+        for line in lines.iter().rev() {
             if let Some((k, v)) = line.split_once('=') {
                 if k.trim() == key {
                     let v = v.trim();

@@ -623,7 +623,7 @@ fn live_verify_5_gopher64_126_honors_all_mango_settings() {
         dlss5: false,
     };
     let display = Display { fullscreen: false, widescreen: false, vsync: true, upscale: 2, height: None };
-    let resolved = gopher64::resolve(&mango_cfg, &display, 1);
+    let resolved = gopher64::resolve(&mango_cfg, &display, Some(1));
     gopher64::patch_config(&mut json, &resolved).unwrap();
     fs::write(&cfg_path, serde_json::to_string_pretty(&json).unwrap()).unwrap();
 

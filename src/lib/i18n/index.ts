@@ -211,7 +211,6 @@ export const CODED_ERRORS: Record<string, readonly [TranslationKey, ...string[]]
   DLL_COPY_FAILED: ["err.dllCopyFailed", "name", "detail"],
   DLSS5_UNSUPPORTED_OS: ["err.dlss5UnsupportedOs"],
   DLSS5_INCOMPLETE: ["err.dlss5Incomplete"],
-  DLSS5_NOT_VULKAN: ["err.dlss5NotVulkan"],
   DLSS5_OTHER_DFC: ["err.dlss5OtherDfc"],
   DLSS5_OTHER_ADDONS: ["err.dlss5OtherAddons", "names"],
   DLSS5_HELD_OFF: ["err.dlss5HeldOff", "name"],

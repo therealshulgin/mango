@@ -17,8 +17,12 @@ export const DOLPHIN_GROUPS: EmuSettingGroup[] = [
         perGame: true,
         options: [
           { value: "vulkan", raw: "Vulkan" },
-          { value: "d3d12", raw: "D3D12" },
-          { value: "d3d11", raw: "D3D11" },
+          ...(LINUX
+            ? []
+            : [
+                { value: "d3d12", raw: "D3D12" },
+                { value: "d3d11", raw: "D3D11" },
+              ]),
           { value: "opengl", raw: "OpenGL" },
         ],
       },

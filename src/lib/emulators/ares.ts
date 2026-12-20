@@ -1,4 +1,5 @@
-// ares's settings (SNES), as the emulators page and a game's sheet show them.
+// ares's settings (SNES and NES), as the emulators page and a game's sheet show them. The values are the names ares
+// has for its choices: it takes any other for none.
 
 import type { EmuSettingGroup } from "./options";
 import { GLOBAL_ON_OFF } from "./options";
@@ -15,8 +16,8 @@ export const ARES_GROUPS: EmuSettingGroup[] = [
         kind: "pills",
         options: [
           { value: "OpenGL 3.2", raw: "OpenGL 3.2" },
+          { value: "OpenGL 4.6", raw: "OpenGL 4.6" },
           { value: "Direct3D 9.0", raw: "Direct3D 9" },
-          { value: "GDI", raw: "GDI" },
         ],
       },
       { key: "vsync", labelKey: "gfx.vsync", kind: "pills", options: GLOBAL_ON_OFF, perGame: true },
@@ -27,7 +28,7 @@ export const ARES_GROUPS: EmuSettingGroup[] = [
         perGame: true,
         options: [
           { value: "Scale", labelKey: "emu.optScale" },
-          { value: "Center", labelKey: "emu.optCenter" },
+          { value: "Integer", labelKey: "emu.integerScaling" },
           { value: "Stretch", labelKey: "emu.optStretch" },
         ],
       },
@@ -38,8 +39,8 @@ export const ARES_GROUPS: EmuSettingGroup[] = [
         perGame: true,
         options: [
           { value: "Standard", raw: "Standard (4:3)" },
-          { value: "Pixel", raw: "Pixel (8:7)" },
-          { value: "None", labelKey: "gfx.off" },
+          { value: "None", raw: "Pixel (8:7)" },
+          { value: "Anamorphic", raw: "16:9" },
         ],
       },
       { key: "color_emulation", labelKey: "emu.colorEmulation", kind: "toggle", perGame: true },
@@ -65,7 +66,7 @@ export const ARES_GROUPS: EmuSettingGroup[] = [
         kind: "pills",
         options: [
           { value: "WASAPI", raw: "WASAPI" },
-          { value: "XAudio2", raw: "XAudio2" },
+          { value: "XAudio 2.9", raw: "XAudio2" },
           { value: "DirectSound 7.0", raw: "DirectSound" },
         ],
       },

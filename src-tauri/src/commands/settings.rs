@@ -4,12 +4,12 @@ use crate::guards::*;
 use crate::launcher::AppState;
 use crate::models::{
     ApplyGraphicsResult, DllInfo, Dlss5ImportResult, Dlss5Status, GameEntry, GameGraphicsPreview,
-    GlobalGraphicsConfig, RuntimeDeployResult, RuntimeOverview,
+    GlobalGraphicsConfig, GraphicsFailure, RuntimeDeployResult, RuntimeOverview,
 };
 use crate::{config, enhancements, graphics, ini_editor, runtimes};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub async fn read_ini(
@@ -197,26 +197,27 @@ pub async fn preview_global_graphics(
 
 #[tauri::command]
 pub async fn apply_global_graphics_all(
+    app: AppHandle,
     state: State<'_, AppState>,
     override_cfg: Option<GlobalGraphicsConfig>,
 ) -> Result<ApplyGraphicsResult, String> {
-    let (cfg, full_cfg) = if let Some(c) = override_cfg {
+    let cfg = if let Some(c) = override_cfg {
         let mut state_cfg = lock_recover(&state.config);
         let mut updated_cfg = state_cfg.clone();
         updated_cfg.global_graphics = c.clone();
         config::save_config(&updated_cfg)?;
-        *state_cfg = updated_cfg.clone();
-        (c, updated_cfg)
+        *state_cfg = updated_cfg;
+        c
     } else {
-        let state_cfg = lock_recover(&state.config).clone();
-        (state_cfg.global_graphics.clone(), state_cfg)
+        lock_recover(&state.config).global_graphics.clone()
     };
     let snapshot = lock_recover(&state.library).clone();
-    let res = tokio::task::spawn_blocking(move || graphics::apply_to_library(&snapshot, &cfg))
+    let mut res = tokio::task::spawn_blocking(move || graphics::apply_to_library(&snapshot, &cfg))
         .await
         .map_err(|e| e.to_string())?;
-    // Also immediately sync installed emulators so global graphics changes reach them on disk
-    let _ = crate::emulation::apply_settings_to_installed(&full_cfg, None).await;
+    // The emulators installed get them too, and the player is told of one that could not, as of a game (EMU-02)
+    let failed = crate::emulation::apply_settings_to_installed(&app, None).await.failed;
+    res.errors.extend(failed.into_iter().map(|(engine, error)| GraphicsFailure { name: engine.to_string(), error }));
     Ok(res)
 }
 

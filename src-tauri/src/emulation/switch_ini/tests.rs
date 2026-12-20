@@ -298,7 +298,7 @@ fn eden_reads_the_addons_mango_turns_off_and_keeps_its_own() {
 }
 
 #[test]
-fn qt_ini_load_for_write_refuses_corrupt_or_locked_file_and_caps_disabled_size() {
+fn a_damaged_qt_ini_stops_no_game_and_a_forged_size_takes_no_time() {
     let root = std::env::temp_dir().join(format!("mango-sw-ini-err-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&root).unwrap();
 
@@ -306,11 +306,15 @@ fn qt_ini_load_for_write_refuses_corrupt_or_locked_file_and_caps_disabled_size()
     let missing = root.join("missing.ini");
     assert!(QtIni::load_for_write(&missing).is_ok());
 
-    // Non-UTF-8 corrupt file fails explicitly instead of silently returning empty
-    let corrupt = root.join("corrupt.ini");
-    fs::write(&corrupt, [0xFFu8, 0xFE, 0x00, 0x80]).unwrap();
-    let err = QtIni::load_for_write(&corrupt).unwrap_err();
-    assert!(err.starts_with("FILE_READ_FAILED|"), "unexpected err: {err}");
+    // EMU-03: a letter of a Windows page is read, and a file left full of zeros starts anew, a copy of it kept
+    let page = root.join("page.ini");
+    fs::write(&page, b"[System]\ndevice_name=Ren\xE9\n").unwrap();
+    assert_eq!(QtIni::load_for_write(&page).unwrap().get("System", "device_name").as_deref(), Some("René"));
+    let zeros = root.join("zeros.ini");
+    fs::write(&zeros, [0u8; 64]).unwrap();
+    assert_eq!(QtIni::load_for_write(&zeros).unwrap().render(), QtIni::default().render());
+    let copies = fs::read_dir(&root).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("zeros.corrupt-"));
+    assert_eq!(copies.count(), 1);
 
     // Huge forged size in [DisabledAddOns] is capped without OOM/hang, and empty [] ignored
     let huge = "[]\nkey=val\n[DisabledAddOns]\nsize=999999999\n1\\title_id=123456\n1\\disabled\\size=999999999\n1\\disabled\\1\\d=Update\n";
@@ -620,4 +624,33 @@ fn an_xbox_controller_is_bound_without_ares() {
     assert!(bound("zl").contains("axis:2") && bound("zr").contains("axis:5"));
     let stick = |name: &str| ini.get("Controls", &format!("player_0_{name}")).unwrap_or_default();
     assert!(stick("lstick").contains("axis_x:0,axis_y:1") && stick("rstick").contains("axis_x:3,axis_y:4"));
+}
+
+#[test]
+fn a_section_or_a_setting_written_twice_is_one() {
+    // EMU-07: Mango changed the first, and the emulator reads the last
+    let mut ini = QtIni::parse("\u{feff}[Renderer]\r\nuse_vsync=1\r\nkept=a\r\n[System]\r\nlanguage_index=1\r\n[Renderer]\r\nuse_vsync=2\r\nuse_vsync=3\r\nalso=b\r\n");
+    assert_eq!(ini.get("Renderer", "use_vsync").as_deref(), Some("3"));
+    ini.set_global("Renderer", "use_vsync", "0");
+    let text = ini.render();
+    assert_eq!(text.matches("[Renderer]").count(), 1, "{text}");
+    assert_eq!(text.matches("use_vsync=").count(), 1, "{text}");
+    assert!(text.starts_with("[Renderer]\nuse_vsync=0\nkept=a\nalso=b\n"), "{text}");
+    assert!(text.contains("[System]\nlanguage_index=1\n"), "{text}");
+}
+
+#[test]
+fn the_keyboard_plays_again_once_the_controller_is_gone() {
+    // EMU-08: with none plugged in, the buttons of the last one stayed, and nothing answered
+    let pad = "\"engine:sdl,guid:0300,port:0,button:1\"";
+    let keys = "\"engine:keyboard,code:70,toggle:0\"";
+    let mut ini = QtIni::parse(&format!(
+        "[Controls]\nplayer_0_button_a\\default=false\nplayer_0_button_a={pad}\nplayer_0_button_b\\default=false\nplayer_0_button_b={keys}\nplayer_0_lstick\\default=false\nplayer_0_lstick={pad}\nplayer_1_connected\\default=false\nplayer_1_connected=true\n"
+    ));
+    write_controls(&mut ini, &[], &[], true, true, true, false);
+    for (name, default) in [("player_0_button_a", "true"), ("player_0_button_b", "false"), ("player_0_lstick", "true")] {
+        assert_eq!(ini.get("Controls", &format!("{name}\\default")).as_deref(), Some(default), "{name}");
+    }
+    assert_eq!(ini.get("Controls", "player_0_connected").as_deref(), Some("true"));
+    assert_eq!(ini.get("Controls", "player_1_connected").as_deref(), Some("false"));
 }

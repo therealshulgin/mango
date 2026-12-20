@@ -3,6 +3,7 @@ import { AlertTriangle, Minus, Plus, RotateCcw, SlidersHorizontal } from "lucide
 import { api } from "../../lib/api";
 import {
   EMULATOR_SCHEMA,
+  rangeLabel,
   PLATFORM_TO_EMULATOR_KEY,
   lichiiFrameGenOn,
   isVulkanBackendForPlatform,
@@ -414,10 +415,7 @@ export const EmulatorGameTab: React.FC<EmulatorGameTabProps> = ({
             const min = field.min ?? 0;
             const max = field.max ?? 100;
             const step = field.step ?? 1;
-            const displayVal =
-              num === 0 && field.zeroLabelKey
-                ? t(lang, field.zeroLabelKey)
-                : `${num}${field.unit ?? ""}`;
+            const displayVal = rangeLabel(field, num, lang);
             return (
               <div
                 key={field.key}

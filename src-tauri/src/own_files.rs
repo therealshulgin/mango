@@ -89,6 +89,17 @@ pub fn read(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
+/// The text of an emulator's settings, empty without any. Of a file a power cut left full of zeros nothing is read,
+/// and a copy is kept: it stopped each game of that emulator (EMU-03).
+pub fn read_settings(path: &Path) -> Result<String, String> {
+    let text = read(path)?.unwrap_or_default();
+    if text.contains('\0') {
+        set_aside(path);
+        return Ok(String::new());
+    }
+    Ok(text)
+}
+
 /// Where the last copy of a file that was read whole is.
 fn last_good(path: &Path) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -174,9 +185,9 @@ pub fn load<T>(path: &Path, codes: &Codes, take: impl Fn(Value) -> Option<(T, bo
 
 /// Keeps a copy of a file that could not be read whole, named after the day. Its name, if one was made.
 pub fn set_aside(path: &Path) -> Option<String> {
-    let stem = path.file_stem()?.to_string_lossy().into_owned();
+    let (stem, kind) = (path.file_stem()?.to_string_lossy().into_owned(), path.extension()?.to_string_lossy().into_owned());
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let name = format!("{stem}.corrupt-{stamp}.json");
+    let name = format!("{stem}.corrupt-{stamp}.{kind}");
     // Nothing in it (a disk that failed, a power cut): no copy to keep
     if fs::metadata(path).ok()?.len() == 0 {
         return None;
@@ -186,7 +197,7 @@ pub fn set_aside(path: &Path) -> Option<String> {
         return None;
     }
     eprintln!("[mango] {} could not be read whole: copied as {name}", path.display());
-    let mut copies = copies_of(path.parent()?, &stem);
+    let mut copies = copies_of(path.parent()?, &stem, &kind);
     copies.sort();
     let extra = copies.len().saturating_sub(COPIES);
     for old in &copies[..extra] {
@@ -195,8 +206,8 @@ pub fn set_aside(path: &Path) -> Option<String> {
     Some(name)
 }
 
-fn copies_of(dir: &Path, stem: &str) -> Vec<PathBuf> {
-    let start = format!("{stem}.corrupt-");
+fn copies_of(dir: &Path, stem: &str, kind: &str) -> Vec<PathBuf> {
+    let (start, end) = (format!("{stem}.corrupt-"), format!(".{kind}"));
     let Ok(files) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -204,7 +215,7 @@ fn copies_of(dir: &Path, stem: &str) -> Vec<PathBuf> {
         .flatten()
         .filter(|file| {
             let name = file.file_name().to_string_lossy().into_owned();
-            name.starts_with(&start) && name.ends_with(".json")
+            name.starts_with(&start) && name.ends_with(&end)
         })
         .map(|file| file.path())
         .collect()
@@ -371,7 +382,7 @@ mod tests {
         assert!(matches!(read_json(&path), Ok(Held::Missing)));
         fs::write(&path, "{").unwrap();
         assert!(matches!(read_json(&path), Ok(Held::Lost(Some(_)))));
-        for old in copies_of(&dir, &path.file_stem().unwrap().to_string_lossy()) {
+        for old in copies_of(&dir, &path.file_stem().unwrap().to_string_lossy(), "json") {
             fs::remove_file(old).unwrap();
         }
 
@@ -387,7 +398,7 @@ mod tests {
             assert_eq!(value, json!({ "a": 1 }));
         }
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
-        let aside = copies_of(&dir, &stem);
+        let aside = copies_of(&dir, &stem, "json");
         assert_eq!(aside.len(), 1, "nothing to keep of an empty file");
         assert_eq!(fs::read_to_string(&aside[0]).unwrap(), "{ \"a\": ");
 
@@ -397,7 +408,7 @@ mod tests {
         }
         fs::write(&path, "{").unwrap();
         set_aside(&path);
-        assert_eq!(copies_of(&dir, &stem).len(), COPIES);
+        assert_eq!(copies_of(&dir, &stem, "json").len(), COPIES);
         let _ = fs::remove_file(last_good(&path));
         let _ = fs::remove_dir_all(&dir);
     }

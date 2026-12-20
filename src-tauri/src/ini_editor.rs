@@ -176,7 +176,12 @@ pub(crate) fn change_ini(path: &Path, changes: &BTreeMap<String, Option<String>>
 
     let _guard = INI_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
-    let (original, letters) = read_text(path)?;
+    let (mut original, letters) = read_text(path)?;
+    // Left full of zeros by a power cut: nothing to keep of it but a copy
+    if original.contains('\0') {
+        crate::own_files::set_aside(path);
+        original.clear();
+    }
     let newline = if original.contains("\r\n") || (original.is_empty() && cfg!(windows)) {
         "\r\n"
     } else {

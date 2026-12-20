@@ -83,13 +83,11 @@ pub fn saves_dir(engine_dir: &Path, title: &str) -> PathBuf {
     saves_dir_in(&mlc_dir(&cfg_dir, &data_dir), title)
 }
 
-/// The console's storage (MLC). On Linux the Cemu is the player's: the folder its settings name, when
-/// they name one, where its saves, updates and add-ons are.
+/// The console's storage (MLC): the folder the player gave it in Cemu, when they gave it one, where its
+/// saves, updates and add-ons are.
 pub fn mlc_dir(cfg_dir: &Path, data_dir: &Path) -> PathBuf {
-    let named = cfg!(not(windows))
-        .then(|| std::fs::read_to_string(cfg_dir.join("settings.xml")).ok())
-        .flatten()
-        .and_then(|xml| named_mlc(&xml));
+    let settings = std::fs::read(cfg_dir.join("settings.xml")).ok();
+    let named = settings.and_then(|bytes| named_mlc(&crate::own_files::text_of(&bytes)));
     named.unwrap_or_else(|| data_dir.join("mlc01"))
 }
 
@@ -537,21 +535,11 @@ pub fn preserve_graphic_packs(new_xml: String, existing_xml: Option<&str>) -> St
     }
 }
 
-/// Reads an existing Cemu `settings.xml` for safe read-modify-write: returns `Ok(None)` ONLY on
-/// `NotFound`, retries on Windows sharing/lock violations, and errors on unreadable/invalid files.
+/// Reads an existing Cemu `settings.xml` for safe read-modify-write: `Ok(None)` only when there is none, an
+/// error while another program keeps it. One with a letter of a Windows page is read all the same: it stopped
+/// every Wii U game (EMU-03).
 pub(crate) fn read_settings_for_write(path: &Path) -> Result<Option<String>, String> {
-    let mut tries = 0u64;
-    loop {
-        match std::fs::read_to_string(path) {
-            Ok(text) => return Ok(Some(text)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) if crate::guards::held_open(&e) && tries < 5 => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(150 * tries));
-            }
-            Err(e) => return Err(format!("FILE_READ_FAILED|{}|{e}", path.display())),
-        }
-    }
+    crate::own_files::read(path)
 }
 
 /// One element right inside a piece of XML: its name, where it is, and where what it holds is (none for
@@ -619,6 +607,15 @@ fn merge_elements(theirs: &str, mango: &str) -> Option<String> {
         let text = &mango[wanted.span.clone()];
         let parts = wanted.inner.filter(|inner| elements(&mango[inner.clone()]).is_some_and(|e| !e.is_empty()));
         let there = elements(&merged)?.into_iter().find(|e| e.name == wanted.name).map(|e| (e.span, e.inner));
+        // The speakers the player picked: Mango names some only for want of any, which is no sound at all. Each way
+        // of playing sound has its own names for them
+        let held = |xml: &str, name: &str| {
+            let inner = elements(xml)?.into_iter().find(|e| e.name == name)?.inner?;
+            Some(xml[inner].trim().to_string()).filter(|held| !held.is_empty())
+        };
+        if wanted.name == "TVDevice" && held(theirs, "TVDevice").is_some() && held(theirs, "api") == held(mango, "api") {
+            continue;
+        }
         match (there, parts) {
             (Some((_, Some(inner))), Some(parts)) => {
                 let within = merge_elements(&merged[inner.clone()], &mango[parts])?;
@@ -637,12 +634,12 @@ fn merge_elements(theirs: &str, mango: &str) -> Option<String> {
     Some(merged)
 }
 
-/// Cemu's `settings.xml` for a game, from Mango's (`settings_with_options`) and the one there. In a Cemu of
-/// the player's own (`players`: Linux), Mango's settings go over theirs and all the others stay: their MLC
-/// folder, game folders, account. In Mango's own, its settings alone, with the graphic packs turned on.
-pub fn settings_over(mango: String, existing: Option<&str>, players: bool) -> String {
+/// Cemu's `settings.xml` for a game, from Mango's (`settings_with_options`) and the one there. Mango's settings go
+/// over theirs and all the others stay: the graphic packs turned on, the graphics card, the account, and in a Cemu of
+/// the player's own (Linux) their MLC folder and game folders (EMU-10).
+pub fn settings_over(mango: String, existing: Option<&str>) -> String {
     let content = |xml: &str| elements(xml)?.into_iter().find(|e| e.name == "content")?.inner;
-    let merged = existing.filter(|_| players).and_then(|theirs| {
+    let merged = existing.and_then(|theirs| {
         let (at, from) = (content(theirs)?, content(&mango)?);
         let within = merge_elements(&theirs[at.clone()], &mango[from])?;
         Some(format!("{}{within}{}", &theirs[..at.start], &theirs[at.end..]))
@@ -1052,7 +1049,7 @@ mod tests {
             <Graphic>\n<device>9a4f0c</device>\n<api>0</api>\n<VSync>3</VSync>\n<Overlay><Position>4</Position><TextScale>150</TextScale></Overlay>\n</Graphic>\n\
             <Audio>\n<api>3</api>\n<PadDevice>hdmi</PadDevice>\n</Audio>\n</content>\n";
         let mango = settings(&DISPLAY, &Screen::default(), "fr");
-        let merged = settings_over(mango.clone(), Some(theirs), true);
+        let merged = settings_over(mango.clone(), Some(theirs));
         for kept in [
             "<mlc_path>/mnt/games/WiiU/mlc01</mlc_path>", "<Entry>/mnt/games/WiiU/games</Entry>",
             "<PersistentId>2147483650</PersistentId>", "graphicPacks/BotW/rules.txt", "<device>9a4f0c</device>",
@@ -1070,17 +1067,20 @@ mod tests {
         }
         assert!(merged.starts_with('\u{feff}') && elements(&merged).is_some());
         // Written again over itself, nothing moves
-        assert_eq!(settings_over(mango.clone(), Some(&merged), true), merged);
-        // Mango's own Cemu, a file to read or none: as before
-        assert_eq!(settings_over(mango.clone(), Some(theirs), false), preserve_graphic_packs(mango.clone(), Some(theirs)));
-        assert_eq!(settings_over(mango.clone(), None, true), mango);
+        assert_eq!(settings_over(mango.clone(), Some(&merged)), merged);
+        // The speakers they picked are theirs, until the sound is played another way
+        let picked = merged.replace("<TVDevice>default</TVDevice>", "<TVDevice>{0.0.0.00000000}</TVDevice>");
+        assert_eq!(settings_over(mango.clone(), Some(&picked)), picked);
+        let other_way = mango.replace("<api>0</api><delay>", "<api>2</api><delay>").replace("<api>3</api><delay>", "<api>2</api><delay>");
+        assert!(settings_over(other_way, Some(&picked)).contains("<TVDevice>default</TVDevice>"));
+        assert_eq!(settings_over(mango.clone(), None), mango);
         let broken = "<content><mlc_path>/x</content>";
-        assert_eq!(settings_over(mango.clone(), Some(broken), true), preserve_graphic_packs(mango, Some(broken)));
+        assert_eq!(settings_over(mango.clone(), Some(broken)), preserve_graphic_packs(mango, Some(broken)));
     }
 
     #[test]
     fn the_saves_are_in_the_mlc_folder_the_player_s_cemu_names() {
-        // Their <mlc_path> stays theirs on Linux: Mango's backups look for the saves there
+        // Their <mlc_path> stays theirs: Mango's backups look for the saves there
         let theirs = "\u{feff}<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n\
             <!-- <mlc_path>/old</mlc_path> -->\n<mlc_path> /mnt/games/Wii U &amp; more/mlc01 </mlc_path>\n</content>\n";
         assert_eq!(named_mlc(theirs), Some(PathBuf::from("/mnt/games/Wii U & more/mlc01")));
@@ -1090,12 +1090,12 @@ mod tests {
         assert_eq!(named_mlc(&settings(&DISPLAY, &Screen::default(), "fr")), None);
         let saves = saves_dir_in(Path::new("/mnt/games/WiiU/mlc01"), "000500001019E600");
         assert!(saves.ends_with(Path::new("WiiU/mlc01/usr/save/00050000/1019e600")), "{}", saves.display());
-        // Mango's own Cemu, on Windows: its own storage, whatever a file says
         let dir = std::env::temp_dir().join(format!("mango-cemu-mlc-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("settings.xml"), theirs).unwrap();
-        let expected = if cfg!(windows) { dir.join("mlc01") } else { PathBuf::from("/mnt/games/Wii U & more/mlc01") };
-        assert_eq!(mlc_dir(&dir, &dir), expected);
+        assert_eq!(mlc_dir(&dir, &dir), PathBuf::from("/mnt/games/Wii U & more/mlc01"));
+        std::fs::remove_file(dir.join("settings.xml")).unwrap();
+        assert_eq!(mlc_dir(&dir, &dir), dir.join("mlc01"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

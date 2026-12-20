@@ -30,7 +30,7 @@ pub struct LichiiSettings {
     pub anti_aliasing: String,
     /// "global" | "off" | "mailbox" | "fifo" | "fifo_relaxed"
     pub vsync: String,
-    /// 0 = auto/follow global, else 1..=480
+    /// 0 follows the global one, and above 240 there is none (EMU-11)
     pub fps_limit: u32,
     /// Switch 2 virtual display refresh rate: 30..=240
     pub nx2_frame_rate_limit: u16,
@@ -485,19 +485,48 @@ impl Default for Gopher64Settings {
     }
 }
 
-/// Complete settings for ares v148 (SNES emulator), mapped 1:1 to `settings.bml`.
+/// What ares calls a choice Mango up to 0.8.2 gave it under a name it does not have: there was no picture with `GDI`,
+/// and no sound with `XAudio2` (EMU-01).
+pub fn ares_name(name: &str) -> &str {
+    match name {
+        "GDI" => "OpenGL 3.2",
+        "XAudio2" => "XAudio 2.9",
+        "Center" => "Integer",
+        "Pixel" => "None",
+        other => other,
+    }
+}
+
+/// The same, among the settings a game has of its own.
+pub fn ares_names(mut own: serde_json::Value) -> serde_json::Value {
+    for setting in ["video_driver", "output", "aspect_correction", "audio_driver"] {
+        if let Some(serde_json::Value::String(choice)) = own.get_mut(setting) {
+            *choice = ares_name(choice).to_string();
+        }
+    }
+    own
+}
+
+fn known_to_ares<'de, D: serde::Deserializer<'de>>(read: D) -> Result<String, D::Error> {
+    String::deserialize(read).map(|name| ares_name(&name).to_string())
+}
+
+/// Complete settings for ares v148 (SNES and NES emulator), mapped 1:1 to `settings.bml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AresSettings {
     /// "global" | "on" | "off"
     pub fullscreen: String,
-    /// "OpenGL 3.2" | "Direct3D 9.0" | "GDI"
+    /// "OpenGL 3.2" | "OpenGL 4.6" | "Direct3D 9.0"
+    #[serde(deserialize_with = "known_to_ares")]
     pub video_driver: String,
     /// "global" | "on" | "off"
     pub vsync: String,
-    /// "Scale" | "Center" | "Stretch"
+    /// "Scale" | "Integer" | "Stretch"
+    #[serde(deserialize_with = "known_to_ares")]
     pub output: String,
-    /// "Standard" | "Pixel" | "None"
+    /// "Standard" (4:3) | "None" (its own pixels) | "Anamorphic" (16:9)
+    #[serde(deserialize_with = "known_to_ares")]
     pub aspect_correction: String,
     pub color_emulation: bool,
     pub interframe_blending: bool,
@@ -513,7 +542,8 @@ pub struct AresSettings {
     pub gamma: u8,
     pub run_ahead: bool,
     pub rewind: bool,
-    /// "WASAPI" | "XAudio2" | "DirectSound 7.0"
+    /// "WASAPI" | "XAudio 2.9" | "DirectSound 7.0"
+    #[serde(deserialize_with = "known_to_ares")]
     pub audio_driver: String,
     /// 0..=200 (maps to 0.0..=2.0)
     pub audio_volume: u8,

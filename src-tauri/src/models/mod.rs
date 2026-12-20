@@ -5,7 +5,7 @@ mod catalog;
 mod emulator_settings;
 pub use self::catalog::{CatalogItem, RomWanted, DiscWanted, CatalogResponse, CatalogItemStatus};
 pub use self::emulator_settings::{
-    LichiiSettings, EdenSettings, CemuSettings, DolphinSettings, Gopher64Settings, AresSettings,
+    ares_names, LichiiSettings, EdenSettings, CemuSettings, DolphinSettings, Gopher64Settings, AresSettings,
     EmulatorSettingsConfig, EmulatorStatus,
 };
 #[allow(unused_imports)]
@@ -447,6 +447,10 @@ fn kind_of_game<'de, D: serde::Deserializer<'de>>(read: D) -> Result<AdapterKind
     Ok(serde_json::from_value(kind.into()).unwrap_or(AdapterKind::RecompManifest))
 }
 
+fn own_settings<'de, D: serde::Deserializer<'de>>(read: D) -> Result<Option<serde_json::Value>, D::Error> {
+    Ok(Option::deserialize(read)?.map(emulator_settings::ares_names))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameEntry {
     pub id: String,
@@ -535,7 +539,7 @@ pub struct GameEntry {
     #[serde(default)]
     pub rom: Option<RomRef>,
     /// Optional per-game emulator setting overrides (merged over the console's global emulator settings).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "own_settings", skip_serializing_if = "Option::is_none")]
     pub emulator_overrides: Option<serde_json::Value>,
     /// The ids it had before, made from a folder it has left or from what its ROM told then: its groups,
     /// its sessions and its shortcuts know it by them.

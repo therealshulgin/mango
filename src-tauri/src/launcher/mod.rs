@@ -617,6 +617,7 @@ pub async fn launch_game_process(
             crate::emulation::restore_switch_session(snap).await;
         }
         drop(_sync_engine_guard);
+        crate::emulation::apply_waiting_settings(&app_clone).await;
 
         // Then the saves to the shared folder, when the player asked for it: shown ended first, the game
         // no longer looks on for the 20 s a NAS turned off takes to answer. It stays busy until they are

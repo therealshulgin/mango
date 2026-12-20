@@ -133,6 +133,7 @@ fn resolve_frame_gen(
     };
     let mult = if choice == "global" {
         match global_fg {
+            "2x" => 2,
             "3x" => 3,
             "4x" => 4,
             _ => multiplier.clamp(2, 4),
@@ -170,9 +171,13 @@ fn frame_gen_type_index(choice: &str) -> u8 {
     }
 }
 
+/// What Lichii reads as its limit, where 0 is none at all.
 fn resolve_fps_limit(setting: u32, global_fps: &str) -> u32 {
-    if setting > 0 {
-        return setting.min(480);
+    match setting {
+        0 => {}
+        1..=240 => return setting,
+        // Chosen for want of any, whatever the global one is (EMU-11)
+        _ => return 0,
     }
     match global_fps {
         "30" => 30,
@@ -475,7 +480,10 @@ pub fn apply_to_ini(
     );
     ini.set_global("System", "fast_cpu_time", &clock_index(&s.cpu_clock).to_string());
     ini.set_global("System", "fast_gpu_time", &clock_index(&s.gpu_clock).to_string());
-    ini.set_global("System", "device_name", "Lichii");
+    // The player's, once they gave their console one
+    if ini.get("System", "device_name").is_none() {
+        ini.set_global("System", "device_name", "Lichii");
+    }
 
     // Core
     ini.set_global("Core", "use_multi_core", "true");
@@ -729,5 +737,31 @@ mod tests {
         assert_eq!(merged.frame_gen, "on");
         assert!(!merged.render_thread);
         assert_eq!(merged.scaling_filter, base.scaling_filter);
+    }
+
+    #[test]
+    fn the_frames_made_and_their_limit_are_those_chosen() {
+        // EMU-04: 2x for every game, with 4x left from an earlier choice, was 4x
+        assert_eq!(resolve_frame_gen("global", 4, "2x"), (true, 2));
+        assert_eq!(resolve_frame_gen("global", 2, "3x"), (true, 3));
+        assert_eq!(resolve_frame_gen("global", 4, "auto"), (true, 4));
+        assert_eq!(resolve_frame_gen("on", 4, "2x"), (true, 4));
+        // EMU-11: none at all can be chosen, whatever the limit of every game
+        assert_eq!(resolve_fps_limit(0, "60"), 60);
+        assert_eq!(resolve_fps_limit(90, "60"), 90);
+        assert_eq!(resolve_fps_limit(250, "60"), 0);
+        assert_eq!(resolve_fps_limit(0, "game"), 0);
+    }
+
+    #[test]
+    fn the_player_s_console_keeps_its_name() {
+        // EMU-10: each save named it Lichii again
+        let name = |text: &str| {
+            let mut ini = QtIni::parse(text);
+            apply_to_ini(&mut ini, &LichiiSettings::default(), &GlobalGraphicsConfig::default(), "fr", &[], &[]);
+            ini.get("System", "device_name")
+        };
+        assert_eq!(name("[System]\ndevice_name\\default=false\ndevice_name=Salon\n").as_deref(), Some("Salon"));
+        assert_eq!(name("").as_deref(), Some("Lichii"));
     }
 }

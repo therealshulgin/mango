@@ -74,8 +74,47 @@ pub(super) fn without_probe(plugged: &[Controller], xbox: impl Fn(u32) -> Option
         .collect()
 }
 
+// Nintendo positional mapping: Switch A = East (SDL `b`), Switch B = South (SDL `a`),
+// Switch X = North (SDL `y`), Switch Y = West (SDL `x`)
+const BUTTON_MAP: [(&str, &str); 22] = [
+    ("button_a", "b"),
+    ("button_b", "a"),
+    ("button_x", "y"),
+    ("button_y", "x"),
+    ("button_lstick", "leftstick"),
+    ("button_rstick", "rightstick"),
+    ("button_l", "leftshoulder"),
+    ("button_r", "rightshoulder"),
+    ("button_zl", "lefttrigger"),
+    ("button_zr", "righttrigger"),
+    ("button_plus", "start"),
+    ("button_minus", "back"),
+    ("button_dleft", "dpleft"),
+    ("button_dup", "dpup"),
+    ("button_dright", "dpright"),
+    ("button_ddown", "dpdown"),
+    ("button_slleft", "leftshoulder"),
+    ("button_srleft", "rightshoulder"),
+    ("button_home", "guide"),
+    ("button_screenshot", "misc1"),
+    ("button_slright", "leftshoulder"),
+    ("button_srright", "rightshoulder"),
+];
+
+/// With no controller plugged in, the first player is on the keyboard again. The buttons of one that is gone were left
+/// in its place, and the game answered nothing (EMU-08). What the player gave to anything else stays.
+fn give_back_the_keyboard(ini: &mut QtIni) {
+    let buttons = BUTTON_MAP.iter().map(|(name, _)| *name);
+    for name in buttons.chain(["lstick", "rstick", "motionleft", "motionright"]) {
+        let key = format!("player_0_{name}");
+        if ini.get("Controls", &key).is_some_and(|way| way.contains("engine:sdl")) {
+            ini.set_raw("Controls", &format!("{key}\\default"), "true");
+        }
+    }
+}
+
 /// Writes `[Controls]` global settings and auto-configures `player_0..3` from SDL3 pads or Windows
-/// HID controllers. Preserves existing manual controller bindings when no pad is connected.
+/// HID controllers, the keyboard when there is none.
 /// `sdl2`: the emulator is built with SDL 2 (Eden v0.2.1), which numbers the buttons of the
 /// controllers it drives itself otherwise than SDL 3 (Lichii).
 pub fn write_controls(
@@ -121,44 +160,15 @@ pub fn write_controls(
         }
     }
 
-    if configured.is_empty() {
-        // Keep any existing user controller bindings untouched; keyboard defaults remain active.
-        return;
-    }
-
     // Standard HIDAPI layout fallback (Switch Pro / DualSense / standard gamepad)
     const FALLBACK_MAPPING: &str = "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b11";
     // The same controllers under SDL 2: no hat, the cross on buttons 11 to 14 and Capture on 15
     // (SDL_hidapi_switch.c, SDL_gamecontroller.c: SDL_CreateMappingForHIDAPIController, 2.30)
     const SDL2_HIDAPI_MAPPING: &str = "a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,misc1:b15";
 
-    // Nintendo positional mapping: Switch A = East (SDL `b`), Switch B = South (SDL `a`),
-    // Switch X = North (SDL `y`), Switch Y = West (SDL `x`)
-    const BUTTON_MAP: [(&str, &str); 22] = [
-        ("button_a", "b"),
-        ("button_b", "a"),
-        ("button_x", "y"),
-        ("button_y", "x"),
-        ("button_lstick", "leftstick"),
-        ("button_rstick", "rightstick"),
-        ("button_l", "leftshoulder"),
-        ("button_r", "rightshoulder"),
-        ("button_zl", "lefttrigger"),
-        ("button_zr", "righttrigger"),
-        ("button_plus", "start"),
-        ("button_minus", "back"),
-        ("button_dleft", "dpleft"),
-        ("button_dup", "dpup"),
-        ("button_dright", "dpright"),
-        ("button_ddown", "dpdown"),
-        ("button_slleft", "leftshoulder"),
-        ("button_srleft", "rightshoulder"),
-        ("button_home", "guide"),
-        ("button_screenshot", "misc1"),
-        ("button_slright", "leftshoulder"),
-        ("button_srright", "rightshoulder"),
-    ];
-
+    if configured.is_empty() {
+        give_back_the_keyboard(ini);
+    }
     for (player, (guid, port, mapping_opt)) in configured.iter().enumerate() {
         let prefix = format!("player_{player}_");
         // A controller SDL drives itself (HIDAPI) has `h` as byte 14 of its identifier: SDL 3's

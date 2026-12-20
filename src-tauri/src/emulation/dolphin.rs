@@ -24,6 +24,14 @@ pub fn saves_dir(engine_dir: &Path, game_id: &str) -> PathBuf {
         .join(crate::backups::sanitize_game_id(game_id))
 }
 
+/// The Wii's own storage: the folder the player gave it in Dolphin, when they gave it one.
+fn nand_dir(engine_dir: &Path) -> PathBuf {
+    let user = user_dir(engine_dir);
+    let settings = crate::ini_editor::read_ini_map(&user.join("Config").join("Dolphin.ini")).unwrap_or_default();
+    let named = settings.get("general/nandrootpath").map(PathBuf::from).filter(|dir| dir.is_dir());
+    named.unwrap_or_else(|| user.join("Wii"))
+}
+
 /// One Wii game's NAND save folder in Dolphin: `user/Wii/title/00010000/<hex4>/data`, where `<hex4>`
 /// is the lowercase hex of the first 4 ASCII bytes of the disc's 6-char game code (`RMGE01` -> `524d4745`).
 /// A disc that comes with a channel of its own keeps its saves under `00010004` (Mario Kart Wii's
@@ -31,7 +39,7 @@ pub fn saves_dir(engine_dir: &Path, game_id: &str) -> PathBuf {
 pub fn wii_saves_dir(engine_dir: &Path, game_code: &str) -> PathBuf {
     let prefix = game_code.as_bytes().get(..4).unwrap_or(b"0000");
     let hex: String = prefix.iter().map(|b| format!("{b:02x}")).collect();
-    let titles = user_dir(engine_dir).join("Wii").join("title");
+    let titles = nand_dir(engine_dir).join("title");
     let disc = titles.join("00010000").join(&hex).join("data");
     let channel = titles.join("00010004").join(&hex).join("data");
     if !disc.is_dir() && channel.is_dir() {
@@ -163,23 +171,35 @@ fn wiimotes(players: &[Vec<String>], cfg: &DolphinSettings) -> String {
             }
             ways
         };
+        // On its side, the Wiimote's 2 is under the thumb and its A is another button: bound to the same one, each
+        // jump was an A too. With a Classic Controller, the keyboard's keys are that one's (EMU-06)
+        let [a, b, one, two] = match profile {
+            "sideways" => [("Button Y", Some("C")), ("Trigger R", Some("V")), ("Button X", Some("Z")), ("Button A", Some("X"))],
+            "classic" => [("Button A", None), ("Trigger R", None), ("Button X", None), ("Button B", None)],
+            _ => [("Button A", Some("X")), ("Trigger R", Some("Z")), ("Button X", Some("1")), ("Button B", Some("2"))],
+        };
+        let alone = |key: &'static str| (profile != "classic").then_some(key);
+        // The D-pad is what moves the player then, so the stick does too
+        let cross = |pad: &str, key: &str, stick: &str| match profile {
+            "sideways" => format!("{} | {}", bind(pad, Some(key)), any(devices, stick)),
+            _ => bind(pad, Some(key)),
+        };
         text.push_str(&format!("[Wiimote{port}]\nDevice = {}\nSource = 1\n", devices[0]));
         text.push_str("Options/Always Connected = True\n");
-        text.push_str(&format!("Buttons/A = {}\n", bind("Button A", Some("X"))));
-        text.push_str(&format!("Buttons/B = {}\n", bind("Trigger R", Some("Z"))));
-        text.push_str(&format!("Buttons/1 = {}\n", bind("Button X", Some("1"))));
-        text.push_str(&format!("Buttons/2 = {}\n", bind("Button B", Some("2"))));
-        text.push_str(&format!("Buttons/- = {}\n", bind("Back", Some("Q"))));
-        text.push_str(&format!("Buttons/+ = {}\n", bind("Start", Some("RETURN"))));
+        for (name, (button, key)) in [("A", a), ("B", b), ("1", one), ("2", two)] {
+            text.push_str(&format!("Buttons/{name} = {}\n", bind(button, key)));
+        }
+        text.push_str(&format!("Buttons/- = {}\n", bind("Back", alone("Q"))));
+        text.push_str(&format!("Buttons/+ = {}\n", bind("Start", alone("RETURN"))));
         text.push_str(&format!("Buttons/Home = {}\n", bind("Guide", Some("H"))));
-        text.push_str(&format!("D-Pad/Up = {}\n", bind("Pad N", Some("UP"))));
-        text.push_str(&format!("D-Pad/Down = {}\n", bind("Pad S", Some("DOWN"))));
-        text.push_str(&format!("D-Pad/Left = {}\n", bind("Pad W", Some("LEFT"))));
-        text.push_str(&format!("D-Pad/Right = {}\n", bind("Pad E", Some("RIGHT"))));
-        text.push_str(&format!("IR/Up = {}\n", bind("Right Y+", Some("I"))));
-        text.push_str(&format!("IR/Down = {}\n", bind("Right Y-", Some("K"))));
-        text.push_str(&format!("IR/Left = {}\n", bind("Right X-", Some("J"))));
-        text.push_str(&format!("IR/Right = {}\n", bind("Right X+", Some("L"))));
+        text.push_str(&format!("D-Pad/Up = {}\n", cross("Pad N", "UP", "Left Y+")));
+        text.push_str(&format!("D-Pad/Down = {}\n", cross("Pad S", "DOWN", "Left Y-")));
+        text.push_str(&format!("D-Pad/Left = {}\n", cross("Pad W", "LEFT", "Left X-")));
+        text.push_str(&format!("D-Pad/Right = {}\n", cross("Pad E", "RIGHT", "Left X+")));
+        text.push_str(&format!("IR/Up = {}\n", bind("Right Y+", alone("I"))));
+        text.push_str(&format!("IR/Down = {}\n", bind("Right Y-", alone("K"))));
+        text.push_str(&format!("IR/Left = {}\n", bind("Right X-", alone("J"))));
+        text.push_str(&format!("IR/Right = {}\n", bind("Right X+", alone("L"))));
         text.push_str("IR/Auto-Hide = True\n");
         let shake = bind("Shoulder R", Some("SPACE"));
         text.push_str(&format!("Shake/X = {shake}\nShake/Y = {shake}\nShake/Z = {shake}\n"));
@@ -195,14 +215,14 @@ fn wiimotes(players: &[Vec<String>], cfg: &DolphinSettings) -> String {
                 text.push_str(&format!("Classic/Buttons/A = {}\n", bind("Button B", Some("X"))));
                 text.push_str(&format!("Classic/Buttons/B = {}\n", bind("Button A", Some("Z"))));
                 text.push_str(&format!("Classic/Buttons/X = {}\n", bind("Button Y", Some("C"))));
-                text.push_str(&format!("Classic/Buttons/Y = {}\n", bind("Button X", Some("S"))));
+                text.push_str(&format!("Classic/Buttons/Y = {}\n", bind("Button X", Some("V"))));
                 text.push_str(&format!("Classic/Buttons/ZL = {}\n", bind("Shoulder L", Some("Q"))));
                 text.push_str(&format!("Classic/Buttons/ZR = {}\n", bind("Shoulder R", Some("E"))));
                 text.push_str(&format!("Classic/Buttons/- = {}\n", bind("Back", Some("BACK"))));
                 text.push_str(&format!("Classic/Buttons/+ = {}\n", bind("Start", Some("RETURN"))));
                 text.push_str(&format!("Classic/Buttons/Home = {}\n", bind("Guide", Some("H"))));
-                text.push_str(&format!("Classic/Triggers/L = {}\n", bind("Trigger L", Some("A"))));
-                text.push_str(&format!("Classic/Triggers/R = {}\n", bind("Trigger R", Some("D"))));
+                text.push_str(&format!("Classic/Triggers/L = {}\n", bind("Trigger L", Some("F"))));
+                text.push_str(&format!("Classic/Triggers/R = {}\n", bind("Trigger R", Some("G"))));
                 text.push_str(&format!("Classic/D-Pad/Up = {}\n", bind("Pad N", Some("UP"))));
                 text.push_str(&format!("Classic/D-Pad/Down = {}\n", bind("Pad S", Some("DOWN"))));
                 text.push_str(&format!("Classic/D-Pad/Left = {}\n", bind("Pad W", Some("LEFT"))));
@@ -217,15 +237,7 @@ fn wiimotes(players: &[Vec<String>], cfg: &DolphinSettings) -> String {
                 text.push_str(&format!("Classic/Right Stick/Right = {}\n", bind("Right X+", Some("L"))));
                 text.push_str("Classic/Left Stick/Dead Zone = 10.\nClassic/Right Stick/Dead Zone = 10.\n");
             }
-            "sideways" => {
-                text.push_str("Extension = None\nOptions/Sideways Wii Remote = True\n");
-                text.push_str(&format!("D-Pad/Up = {} | {}\n", bind("Pad N", Some("UP")), any(devices, "Left Y+")));
-                text.push_str(&format!("D-Pad/Down = {} | {}\n", bind("Pad S", Some("DOWN")), any(devices, "Left Y-")));
-                text.push_str(&format!("D-Pad/Left = {} | {}\n", bind("Pad W", Some("LEFT")), any(devices, "Left X-")));
-                text.push_str(&format!("D-Pad/Right = {} | {}\n", bind("Pad E", Some("RIGHT")), any(devices, "Left X+")));
-                text.push_str(&format!("Buttons/2 = {}\n", bind("Button A", Some("X"))));
-                text.push_str(&format!("Buttons/1 = {}\n", bind("Button X", Some("Z"))));
-            }
+            "sideways" => text.push_str("Extension = None\nOptions/Sideways Wii Remote = True\n"),
             _ => {
                 text.push_str("Extension = Nunchuk\n");
                 text.push_str(&format!("Nunchuk/Buttons/C = {}\n", bind("Shoulder L", Some("C"))));
@@ -322,18 +334,6 @@ fn main_settings(
         "[DSP]\nVolume = {volume}\nAudioStretch = {}\n",
         yes(cfg.audio_stretch),
     ));
-    let wii_lang = match lang.split('-').next().unwrap_or_default() {
-        "ja" => 0,
-        "de" => 2,
-        "fr" => 3,
-        "es" => 4,
-        "it" => 5,
-        "nl" => 6,
-        "ko" => 9,
-        _ => 1,
-    };
-    let wii_ar = u8::from(display.widescreen || cfg.aspect_ratio == "16:9" || cfg.aspect_ratio == "auto");
-    text.push_str(&format!("[SYSCONF]\nIPL.AR = {wii_ar}\nIPL.LNG = {wii_lang}\nIPL.E60 = 1\n"));
     text
 }
 
@@ -357,11 +357,7 @@ fn graphics(display: &Display, cfg: &DolphinSettings, global: &GlobalGraphicsCon
         "off" => false,
         _ => display.vsync,
     };
-    let widescreen = match cfg.widescreen_hack.as_str() {
-        "on" => true,
-        "off" => false,
-        _ => display.widescreen,
-    };
+    let widescreen = display.widescreen;
     let aspect = match cfg.aspect_ratio.as_str() {
         "auto" => 0,
         "16:9" => 1,
@@ -453,7 +449,8 @@ pub fn settings_with_options(
         widescreen: match cfg.widescreen_hack.as_str() {
             "on" => true,
             "off" => false,
-            _ => display.widescreen,
+            // A wide picture pressed into the 4:3 the player asked for here (EMU-05)
+            _ => display.widescreen && cfg.aspect_ratio != "4:3",
         },
         ..*display
     };
@@ -465,6 +462,35 @@ pub fn settings_with_options(
         ("WiimoteNew.ini", wiimotes(&players, cfg)),
         ("Hotkeys.ini", hotkeys(&players)),
     ]
+}
+
+/// Writes these files in Dolphin's `Config` folder. Mango's settings go over those that are there, and what it has
+/// no setting for stays as Dolphin or the player left it (EMU-10). The controllers' files are Mango's alone: a
+/// button of a controller that is gone would answer still.
+pub fn write_settings(config: &Path, files: [(&'static str, String); 6]) -> Result<(), String> {
+    for (name, text) in files {
+        let path = config.join(name);
+        match name {
+            "Dolphin.ini" | "GFX.ini" => crate::ini_editor::change_ini(&path, &settings_in(&text), " = ")?,
+            "Qt.ini" => crate::ini_editor::change_ini(&path, &settings_in(&text), "=")?,
+            _ => crate::config::write_atomic(&path, text.as_bytes())?,
+        }
+    }
+    Ok(())
+}
+
+/// The settings of a file Mango made, by section and name.
+fn settings_in(text: &str) -> std::collections::BTreeMap<String, Option<String>> {
+    let mut section = "";
+    let mut all = std::collections::BTreeMap::new();
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix('[').and_then(|line| line.strip_suffix(']')) {
+            section = name;
+        } else if let Some((name, value)) = line.split_once('=') {
+            all.insert(format!("{section}/{}", name.trim()), Some(value.trim().to_string()));
+        }
+    }
+    all
 }
 
 #[cfg(test)]
@@ -503,9 +529,29 @@ pub fn launch_args(discs: &[String], user: &Path, saves: &Path) -> Vec<String> {
     args
 }
 
-/// The command line of one Wii game: straight on its disc, without Dolphin's main window or GC slot override.
-pub fn wii_launch_args(discs: &[String], user: &Path) -> Vec<String> {
+/// What the Wii is set to, for a game that starts: the player's language, and a wide TV unless they want its games in
+/// 4:3. The console keeps it in its own memory, and nothing of it is read in `Dolphin.ini`: every game was in English.
+pub fn wii_console(language: &str, cfg: &DolphinSettings) -> Vec<String> {
+    let language = if cfg.console_language == "global" { language } else { &cfg.console_language };
+    let number = match language.split('-').next().unwrap_or_default() {
+        "ja" => 0,
+        "de" => 2,
+        "fr" => 3,
+        "es" => 4,
+        "it" => 5,
+        "nl" => 6,
+        "ko" => 9,
+        _ => 1,
+    };
+    let wide = u8::from(cfg.aspect_ratio != "4:3");
+    [format!("SYSCONF.IPL.LNG={number}"), format!("SYSCONF.IPL.AR={wide}")].into_iter().flat_map(|setting| ["-C".to_string(), setting]).collect()
+}
+
+/// The command line of one Wii game: straight on its disc, without Dolphin's main window or GC slot override, its
+/// console set as `wii_console` says.
+pub fn wii_launch_args(discs: &[String], user: &Path, console: Vec<String>) -> Vec<String> {
     let mut args = vec!["-b".to_string(), "-u".to_string(), user.to_string_lossy().into_owned()];
+    args.extend(console);
     for disc in discs {
         args.push("-e".to_string());
         args.push(disc.clone());
@@ -720,12 +766,23 @@ mod tests {
         let both = titles.join("00010000").join("524d4350").join("data");
         std::fs::create_dir_all(&both).unwrap();
         let with_both = wii_saves_dir(&root, "RMCP01");
+        // The player gave their Wii a folder of its own
+        let (elsewhere, config) = (root.join("My Wii"), user_dir(&root).join("Config"));
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("Dolphin.ini"), format!("[General]\nNANDRootPath = {}\n", elsewhere.display())).unwrap();
+        assert!(wii_saves_dir(&root, "RMCP01").starts_with(&elsewhere));
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(found, kart);
         assert_eq!(with_both, both);
 
-        let args = wii_launch_args(&[r"F:\Wii\Galaxy.rvz".into()], Path::new(r"C:\dolphin\user"));
-        assert_eq!(args, ["-b", "-u", r"C:\dolphin\user", "-e", r"F:\Wii\Galaxy.rvz"]);
+        let console = wii_console("fr", &DolphinSettings::default());
+        let args = wii_launch_args(&[r"F:\Wii\Galaxy.rvz".into()], Path::new(r"C:\dolphin\user"), console);
+        // WII-01: the console's own language, which no line of Dolphin.ini sets
+        let said = ["-b", "-u", r"C:\dolphin\user", "-C", "SYSCONF.IPL.LNG=3", "-C", "SYSCONF.IPL.AR=1", "-e", r"F:\Wii\Galaxy.rvz"];
+        assert_eq!(args, said);
+        let own = DolphinSettings { console_language: "de".into(), aspect_ratio: "4:3".into(), ..DolphinSettings::default() };
+        assert_eq!(wii_console("fr", &own), ["-C", "SYSCONF.IPL.LNG=2", "-C", "SYSCONF.IPL.AR=0"]);
 
         let def_global = GlobalGraphicsConfig::default();
         for (profile, expected_ext) in [("nunchuk", "Nunchuk"), ("classic", "Classic"), ("sideways", "None")] {
@@ -738,6 +795,51 @@ mod tests {
             if profile == "sideways" {
                 assert_eq!(line(wiimote, "Wiimote1", "Options/Sideways Wii Remote"), "True");
             }
+            // EMU-06: each button once, and no button of the pad, nor key, for two of the Wiimote's
+            let first: Vec<(&str, &str)> = wiimote.lines().skip(1).take_while(|line| !line.starts_with('[')).filter_map(|line| line.split_once(" = ")).collect();
+            let names: std::collections::HashSet<&str> = first.iter().map(|(name, _)| *name).collect();
+            assert_eq!(names.len(), first.len(), "{profile}: {wiimote}");
+            let of = |start: &str| first.iter().filter(|(name, _)| name.starts_with(start)).map(|(_, ways)| *ways).collect::<Vec<_>>();
+            for part in if profile == "classic" { vec!["Classic/"] } else { vec!["Buttons/", "Nunchuk/", "D-Pad/"] } {
+                let keys: Vec<&str> = of(part).iter().flat_map(|ways| ways.split(" | ")).filter(|way| way.contains("Keyboard")).collect();
+                let once: std::collections::HashSet<&&str> = keys.iter().collect();
+                assert_eq!(once.len(), keys.len(), "{profile}, {part}: {keys:?}");
+            }
+            let buttons: std::collections::HashSet<&str> = of("Buttons/").into_iter().collect();
+            assert_eq!(buttons.len(), 7, "{profile}: two buttons of the Wiimote on one of the controller's");
         }
+    }
+
+    #[test]
+    fn what_mango_has_no_setting_for_stays_in_dolphin() {
+        // EMU-10: written whole at each start, its files lost what the player had set in Dolphin itself
+        let dir = std::env::temp_dir().join(format!("mango-dolphin-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Dolphin.ini"), "[Core]\nGFXBackend = D3D\nDSPHLE = False\n[Interface]\nThemeName = Clean Blue\n").unwrap();
+        std::fs::write(dir.join("GCPadNew.ini"), "[GCPad4]\nDevice = XInput/0/Gamepad\n").unwrap();
+        let write = || write_settings(&dir, settings(&[pro_controller()], &DISPLAY, &Screen::default(), "fr")).unwrap();
+        write();
+        let text = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        let main = text("Dolphin.ini");
+        for (section, name, value) in [("Core", "GFXBackend", "Vulkan"), ("Core", "DSPHLE", "False"), ("Core", "SelectedLanguage", "2"), ("Interface", "ThemeName", "Clean Blue"), ("Analytics", "Enabled", "False")] {
+            assert_eq!(line(&main, section, name), value, "{main}");
+        }
+        assert!(!main.contains("SYSCONF"));
+        assert!(text("Qt.ini").contains("geometry=@ByteArray(\\x1\\xd9"), "as Qt writes it");
+        assert!(!text("GCPadNew.ini").contains("XInput"), "a controller that is gone answers no more");
+        // The same again changes nothing
+        write();
+        assert_eq!(text("Dolphin.ini"), main);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wide_picture_is_not_pressed_into_four_by_three() {
+        // EMU-05: 4:3 chosen for Dolphin, every game wide elsewhere
+        let cfg = DolphinSettings { aspect_ratio: "4:3".into(), ..DolphinSettings::default() };
+        let wide = Display { widescreen: true, ..DISPLAY };
+        let files = settings_with_options(&[], &wide, &Screen::default(), "fr", &cfg, &GlobalGraphicsConfig::default());
+        let gfx = &files.iter().find(|(name, _)| *name == "GFX.ini").unwrap().1;
+        assert_eq!((line(gfx, "Settings", "AspectRatio"), line(gfx, "Settings", "wideScreenHack")), ("2", "False"));
     }
 }

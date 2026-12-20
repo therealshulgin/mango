@@ -314,10 +314,10 @@ mod tests {
     #[test]
     fn what_waits_for_the_page_is_told_once() {
         lock_recover(&WAITING).error = Some("EMU_GAME_FAILED|Dolphin".into());
-        leave_note("DLSS5_NOT_VULKAN");
+        leave_note("DLSS5_ADMINISTRATOR");
         let waiting = take_waiting();
         assert_eq!(waiting.error.as_deref(), Some("EMU_GAME_FAILED|Dolphin"));
-        assert_eq!(waiting.note.as_deref(), Some("DLSS5_NOT_VULKAN"), "left by a Mango gone with its game");
+        assert_eq!(waiting.note.as_deref(), Some("DLSS5_ADMINISTRATOR"), "left by a Mango gone with its game");
         assert_eq!(take_waiting(), Waiting::default());
     }
 

@@ -50,7 +50,7 @@ export const LICHII_GROUPS: EmuSettingGroup[] = [
           { value: "nearest", raw: "Nearest" },
         ],
       },
-      { key: "fsr_sharpness", labelKey: "emu.fsrSharpness", kind: "range", min: 0, max: 100, step: 5, unit: "%" },
+      { key: "fsr_sharpness", labelKey: "emu.fsrSharpness", kind: "range", min: 0, max: 100, step: 4, unit: "%" },
       {
         key: "anti_aliasing",
         labelKey: "emu.antiAliasing",
@@ -68,10 +68,12 @@ export const LICHII_GROUPS: EmuSettingGroup[] = [
         labelKey: "gfx.fpsLimit",
         kind: "range",
         min: 0,
-        max: 240,
+        // Past 240, none
+        max: 250,
         step: 10,
         unit: " FPS",
-        zeroLabelKey: "gfx.auto",
+        zeroLabelKey: "emu.optGlobal",
+        maxLabelKey: "gfx.unlimited",
         perGame: true,
       },
       {
@@ -98,7 +100,7 @@ export const LICHII_GROUPS: EmuSettingGroup[] = [
         perGame: true,
         options: [
           { value: "global", labelKey: "emu.optGlobal" },
-          { value: "fsr3", raw: "FSR 3.1 (défaut)" },
+          { value: "fsr3", raw: "FSR 3.1" },
           { value: "nvidia_dlss", raw: "NVIDIA DLSS" },
           { value: "amd_fsr4", raw: "AMD FSR 4" },
           { value: "game_dlss", labelKey: "emu.optGameDlss" },

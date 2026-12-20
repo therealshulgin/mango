@@ -573,8 +573,9 @@ pub fn ready_for_a_game() -> bool {
         && missing_components_in(&dlss5_dir(), &runtimes_dir(), crate::diagnostics::gpu_names_if_asked().as_deref()).is_empty()
 }
 
-/// Prepares (or cleans up) DLSS 5 for an emulated game. It never stops the game: an incomplete pack, an emulator
-/// not on Vulkan or files that cannot be laid out leave it without DLSS 5, and say so once a session.
+/// Prepares (or cleans up) DLSS 5 for an emulated game. It never stops the game: an incomplete pack or files that
+/// cannot be laid out leave it without DLSS 5, and say so once a session. Not on Vulkan, its switch is not shown
+/// either, and nothing is said (EMU-14).
 pub fn prepare_for_launch(engine_id: &str, exe_path: &Path, enabled: bool, is_vulkan: bool) -> Dlss5Launch {
     #[cfg(not(windows))]
     {
@@ -590,8 +591,7 @@ pub fn prepare_for_launch(engine_id: &str, exe_path: &Path, enabled: bool, is_vu
         if !enabled || !is_vulkan {
             let _vault = lock_recover(&VAULT_LOCK);
             cleanup_exe_dir_in(&vault, engine_id, exe_dir);
-            let note = enabled.then(|| said_once(engine_id, "DLSS5_NOT_VULKAN".to_string())).flatten();
-            return Dlss5Launch { note, ..Dlss5Launch::default() };
+            return Dlss5Launch::default();
         }
         // The cards as the system said them this session: never asked here, under the engines' lock
         let gpus = crate::diagnostics::gpu_names_if_asked();

@@ -1,6 +1,6 @@
 // The shape of an emulator's setting, and the choices several emulators share.
 
-import type { TranslationKey } from "../i18n";
+import { t, type Lang, type TranslationKey } from "../i18n";
 
 export interface EmuOptionChoice {
   value: string;
@@ -18,7 +18,9 @@ export interface EmuSettingField {
   max?: number;
   step?: number;
   unit?: string;
+  /** What the first notch of a slider stands for, when it is 0, and what its last one does. */
   zeroLabelKey?: TranslationKey;
+  maxLabelKey?: TranslationKey;
   perGame?: boolean;
   visibleWhen?: (values: Record<string, unknown>) => boolean;
 }
@@ -27,6 +29,13 @@ export interface EmuSettingGroup {
   id: string;
   titleKey: TranslationKey;
   fields: EmuSettingField[];
+}
+
+/** What a slider says of its value. */
+export function rangeLabel(field: EmuSettingField, value: number, lang: Lang): string {
+  if (value === 0 && field.zeroLabelKey) return t(lang, field.zeroLabelKey);
+  if (field.max !== undefined && value >= field.max && field.maxLabelKey) return t(lang, field.maxLabelKey);
+  return `${value}${field.unit ?? ""}`;
 }
 
 export const GLOBAL_ON_OFF: EmuOptionChoice[] = [

@@ -59,7 +59,7 @@ export const EDEN_GROUPS: EmuSettingGroup[] = [
           { value: "area", raw: "Area" },
         ],
       },
-      { key: "fsr_sharpness", labelKey: "emu.fsrSharpness", kind: "range", min: 0, max: 100, step: 5, unit: "%" },
+      { key: "fsr_sharpness", labelKey: "emu.fsrSharpness", kind: "range", min: 0, max: 100, step: 4, unit: "%" },
       {
         key: "anti_aliasing",
         labelKey: "emu.antiAliasing",
