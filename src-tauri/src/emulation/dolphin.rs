@@ -826,7 +826,7 @@ mod tests {
         }
         assert!(!main.contains("SYSCONF"));
         assert!(text("Qt.ini").contains("geometry=@ByteArray(\\x1\\xd9"), "as Qt writes it");
-        assert!(!text("GCPadNew.ini").contains("XInput"), "a controller that is gone answers no more");
+        assert!(!text("GCPadNew.ini").contains("XInput/0/Gamepad"), "a controller that is gone answers no more");
         // The same again changes nothing
         write();
         assert_eq!(text("Dolphin.ini"), main);

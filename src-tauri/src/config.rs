@@ -613,6 +613,7 @@ mod tests {
         assert_eq!(GlobalGraphicsConfig::default().display_mode, "game", "the neutral one the emulators' tests use");
     }
 
+    #[cfg(windows)]
     fn folder() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("mango-settings-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();

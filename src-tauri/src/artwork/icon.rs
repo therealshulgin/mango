@@ -94,7 +94,8 @@ pub fn generate_icon(src_image_path: &Path, game_id: &str, rounded: bool) -> Res
 /// What an icon holds, the largest first, in pixels.
 const SIZES: [u32; 6] = [256, 128, 64, 48, 32, 16];
 
-/// The icon of a game, made from the picture at `src_image_path`.
+/// The icon of a game's shortcut, made from its cover.
+#[cfg(windows)]
 pub fn generate_hd_ico(src_image_path: &Path, game_id: &str, rounded: bool) -> Result<PathBuf, String> {
     ensure_safe_game_id(game_id)?;
     let icon = icon_of(open_image_robust(src_image_path)?, rounded)?;
