@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import React, { act, useRef } from "react";
 import { GridView } from "../src/components/library/GridView";
+import { computeVirtualWindow } from "../src/hooks/useVirtualGrid";
 import type { GameEntry } from "../src/types/mango";
 import { cleanup, render, rerender } from "./support/render";
 
@@ -37,12 +38,13 @@ const nothing = () => {};
 const noLaunch = async () => {};
 
 /** The grid as App.tsx draws it while the player is on the page's controls: no ring. */
-function Grid({ chosen }: { chosen: number }) {
+function Grid({ chosen, list = games, filter = "all" }: { chosen: number; list?: GameEntry[]; filter?: string }) {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const tileRefs = useRef<(HTMLDivElement | null)[]>([]);
   return React.createElement(GridView, {
     gridRef,
-    visibleGames: games,
+    visibleGames: list,
+    listKey: filter,
     tileRefs,
     lang: "fr",
     selectedIdx: -1,
@@ -76,5 +78,44 @@ describe("library grid of more than 60 games", () => {
     await rerender(React.createElement(Grid, { chosen: 50 }));
     assert.equal(page.scrollTop, 0);
     assert.ok(drawn("Game 0"));
+  });
+
+  it("reads a filtered library from its first game, whatever the place the page was at", async () => {
+    await render(React.createElement(Grid, { chosen: 0 }));
+    const page = document.querySelector("main") as HTMLElement;
+    const toTheEnd = () =>
+      act(async () => {
+        page.scrollTop = 40_000;
+        page.dispatchEvent(new Event("scroll"));
+        await new Promise((r) => setTimeout(r, 40));
+      });
+    await toTheEnd();
+    assert.ok(drawn("Game 99") && !drawn("Game 0"), "the page should be at its end");
+
+    // JAQ-03: the chosen game stays the first one, and nothing was drawn at all
+    const fewer = games.slice(0, 70);
+    await rerender(React.createElement(Grid, { chosen: 0, list: fewer, filter: "SNES" }));
+    assert.equal(page.scrollTop, 0);
+
+    // A game that leaves the library is no filter: the page shows the end of what is left
+    await toTheEnd();
+    await rerender(React.createElement(Grid, { chosen: 0, list: games.slice(0, 65), filter: "SNES" }));
+    assert.ok(drawn("Game 64"), "nothing is drawn below a list that became shorter");
+  });
+
+  it("never draws a part that is not in the list, nor a page longer than it", () => {
+    // CAT-02, JAQ-03
+    for (const itemCount of [61, 100, 303, 2121]) {
+      for (const scrollTop of [0, 900, 15_000, 92_218, 1_000_000]) {
+        for (const columns of [1, 5, 6]) {
+          const grid = { itemCount, columns, rowHeight: 300, scrollTop, viewportHeight: 700 };
+          const shown = computeVirtualWindow(grid);
+          const rows = Math.ceil(itemCount / columns);
+          assert.ok(shown.endIndex > shown.startIndex, JSON.stringify(grid));
+          const drawnRows = Math.ceil((shown.endIndex - shown.startIndex) / columns);
+          assert.equal(shown.topSpacerPx + drawnRows * 300 + shown.bottomSpacerPx, rows * 300, JSON.stringify(grid));
+        }
+      }
+    }
   });
 });

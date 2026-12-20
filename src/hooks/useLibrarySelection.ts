@@ -5,6 +5,8 @@ import type { GameEntry } from "../types/mango";
 
 interface UseLibrarySelectionParams {
   visibleGames: GameEntry[];
+  /** Changes with the filters, the search and the order. */
+  listKey: string;
   activeTab: MainTab;
   viewMode: string;
 }
@@ -15,6 +17,7 @@ interface UseLibrarySelectionParams {
  */
 export function useLibrarySelection({
   visibleGames,
+  listKey,
   activeTab,
   viewMode,
 }: UseLibrarySelectionParams) {
@@ -43,12 +46,13 @@ export function useLibrarySelection({
   const focusedGame = visibleGames[selectedIdx] ?? null;
   focusedIdRef.current = focusedGame?.id ?? null;
 
-  // The page follows the focused tile, kept in the middle of the carousel
+  // The page follows the focused tile, kept in the middle of the carousel, and goes back to it when
+  // the player filters the library from further down
   useEffect(() => {
     if (activeTab !== "library") return;
     const node = tileRefs.current[selectedIdx];
     if (node) follow(node, viewMode === "carousel");
-  }, [selectedIdx, activeTab, viewMode]);
+  }, [selectedIdx, activeTab, viewMode, listKey]);
 
   return {
     selectedIdx,

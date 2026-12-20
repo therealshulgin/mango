@@ -70,6 +70,7 @@ function Library({ sort }: { sort: LibrarySortMode }) {
   const visibleGames = useMemo(() => sortVisibleGames(games, sort), [games, sort]);
   const { setSelectedIdx, focusedGame, rememberFocus } = useLibrarySelection({
     visibleGames,
+    listKey: sort,
     activeTab: "library",
     viewMode: "grid",
   });

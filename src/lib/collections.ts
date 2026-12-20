@@ -1,3 +1,4 @@
+import { slug } from "./text";
 import type { GameCollection } from "../types/mango";
 
 export const COLLECTION_COLORS = [
@@ -12,14 +13,7 @@ export const COLLECTION_COLORS = [
 ] as const;
 
 export function makeCollectionId(name: string, existing: readonly GameCollection[]): string {
-  const base =
-    name
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 32) || "group";
+  const base = slug(name).slice(0, 32) || "group";
   let candidate = `col-${base}`;
   let suffix = 2;
   const taken = new Set(existing.map((c) => c.id));

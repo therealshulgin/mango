@@ -38,8 +38,13 @@ export function computeVirtualWindow(params: {
   }
 
   const totalRows = Math.ceil(params.itemCount / columns);
-  const firstVisible = Math.max(0, Math.floor(params.scrollTop / rowHeight));
   const visibleCount = Math.ceil(params.viewportHeight / rowHeight) + 1;
+  // Never past the last screen: a filter leaves the page scrolled below the end of a shorter list,
+  // which drew nothing, under a spacer that kept the page as long as before
+  const firstVisible = Math.min(
+    Math.max(0, Math.floor(params.scrollTop / rowHeight)),
+    Math.max(0, totalRows - visibleCount)
+  );
   const startRow = Math.max(0, firstVisible - overscanRows);
   const endRow = Math.min(totalRows, firstVisible + visibleCount + overscanRows);
 

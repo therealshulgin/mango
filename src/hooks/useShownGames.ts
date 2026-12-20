@@ -16,6 +16,7 @@ import {
   shownPlatforms,
   type PlatformFilterValue,
 } from "../lib/platforms";
+import { fold } from "../lib/text";
 import type { CatalogItem, GameEntry, MangoConfig } from "../types/mango";
 
 /**
@@ -151,7 +152,7 @@ export function useShownGames({
   }, [activeCollectionId, config.collections]);
 
   const visibleGames = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = fold(search.trim());
     const filtered = shownGames.filter((g) => {
       if (libraryPlatform !== "all" && g.platform !== libraryPlatform) return false;
       if (kindFilterShown && libraryKind !== "all") {
@@ -164,9 +165,9 @@ export function useShownGames({
       if (activeCollectionIds && !activeCollectionIds.has(g.id)) return false;
       if (!q) return true;
       return (
-        g.name.toLowerCase().includes(q) ||
-        g.platform.toLowerCase().includes(q) ||
-        (g.repo?.toLowerCase().includes(q) ?? false)
+        fold(g.name).includes(q) ||
+        fold(g.platform).includes(q) ||
+        (g.repo ? fold(g.repo).includes(q) : false)
       );
     });
     return sortVisibleGames(filtered, sortMode);
@@ -179,6 +180,17 @@ export function useShownGames({
     favoritesOnly,
     statusFilter,
     activeCollectionIds,
+    sortMode,
+  ]);
+
+  // What the player asked to see, whatever the library holds then: another is read from its beginning
+  const listKey = JSON.stringify([
+    search.trim(),
+    libraryPlatform,
+    libraryKind,
+    favoritesOnly,
+    statusFilter,
+    activeCollectionId,
     sortMode,
   ]);
 
@@ -210,6 +222,7 @@ export function useShownGames({
     shownCatalog,
     catalogConsoles,
     visibleGames,
+    listKey,
     projectLabels,
   };
 }

@@ -3,6 +3,7 @@ import { FolderOpen, Layers, Loader2, RefreshCw, Search } from "lucide-react";
 import { api } from "../lib/api";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
 import { sounds } from "../lib/sounds";
+import { fold } from "../lib/text";
 import type { CemuGraphicPacksResponse, GameEntry } from "../types/mango";
 
 interface GameCemuPacksTabProps {
@@ -44,13 +45,13 @@ export const GameCemuPacksTab: React.FC<GameCemuPacksTabProps> = ({
 
   const filtered = useMemo(() => {
     const packs = data?.packs ?? [];
-    const q = query.trim().toLowerCase();
+    const q = fold(query.trim());
     if (!q) return packs;
     return packs.filter(
       (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q)
+        fold(p.name).includes(q) ||
+        fold(p.category).includes(q) ||
+        fold(p.description).includes(q)
     );
   }, [data, query]);
 

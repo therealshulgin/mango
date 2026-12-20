@@ -8,6 +8,8 @@ import type { GameEntry, UpdateInfo } from "../../types/mango";
 interface GridViewProps {
   gridRef: React.RefObject<HTMLDivElement | null>;
   visibleGames: GameEntry[];
+  /** Changes with the filters, the search and the order. */
+  listKey: string;
   tileRefs: React.RefObject<(HTMLDivElement | null)[]>;
   lang: Lang;
   selectedIdx: number;
@@ -25,6 +27,7 @@ interface GridViewProps {
 export const GridView: React.FC<GridViewProps> = ({
   gridRef,
   visibleGames,
+  listKey,
   tileRefs,
   lang,
   selectedIdx,
@@ -55,8 +58,8 @@ export const GridView: React.FC<GridViewProps> = ({
   drawnRef.current = virtual;
 
   // When keyboard or gamepad jumps to an off-screen tile in a virtualized library,
-  // scroll its row into view so the tile mounts immediately. Only a new selection (or a new
-  // layout) does: a wheel or the scrollbar leaving the selected tile behind keeps its place.
+  // scroll its row into view so the tile mounts immediately. Only a new selection, a new filter
+  // or a new layout does: a wheel or the scrollbar leaving the selected tile behind keeps its place.
   // The game chosen, not its ring: the player on the page's controls ("At random") sees it too
   useEffect(() => {
     const drawn = drawnRef.current;
@@ -67,7 +70,7 @@ export const GridView: React.FC<GridViewProps> = ({
     const row = Math.floor(chosenIdx / virtual.columns);
     const targetTop = Math.max(0, row * virtual.rowHeight - Math.floor(scroller.clientHeight * 0.25));
     scroller.scrollTo({ top: targetTop, behavior: "auto" });
-  }, [chosenIdx, virtual.virtualized, virtual.columns, virtual.rowHeight]);
+  }, [chosenIdx, listKey, virtual.virtualized, virtual.columns, virtual.rowHeight]);
 
   const slice = virtual.virtualized
     ? visibleGames.slice(virtual.startIndex, virtual.endIndex)

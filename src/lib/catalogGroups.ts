@@ -1,4 +1,5 @@
 import { cartridgeId } from "./platforms";
+import { fold } from "./text";
 import type { CatalogItem, CatalogItemStatus, GameEntry } from "../types/mango";
 
 /** Every catalog project of one game on one console. */
@@ -28,11 +29,8 @@ const DEDICATED_ADAPTERS = new Set([
  * games into one tile. A title with no letter or digit at all keeps its raw form.
  */
 export function normalizedTitle(name: string): string {
-  const key = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+  const key = fold(name)
     .normalize("NFC")
-    .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
   return key || name.trim().toLowerCase();

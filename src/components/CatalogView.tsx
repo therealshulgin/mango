@@ -1,11 +1,11 @@
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { CloudOff, FolderCog, RefreshCw } from "lucide-react";
-import { useVirtualGrid } from "../hooks/useVirtualGrid";
 import { api, isWebUrl } from "../lib/api";
 import { formatBackendError, localizeCatalogItem, t, type Lang } from "../lib/i18n";
 import { CatalogTile, formatReleaseDate, isUnavailable } from "./CatalogTile";
 import { ConsoleMark } from "./ConsoleMark";
 import { groupCatalog, installedGame } from "../lib/catalogGroups";
+import { fold } from "../lib/text";
 import { PlatformFilter } from "./PlatformFilter";
 import {
   PLATFORMS,
@@ -53,7 +53,6 @@ interface CatalogGridProps {
   installingId: string | null;
   opBlocked: boolean;
   lang: Lang;
-  scrollRef: React.RefObject<HTMLDivElement | null>;
   onPrimaryInstall: (item: CatalogItem) => void;
   onInstall: (item: CatalogItem, customDir?: string) => void;
   onOpenGame: (gameKey: string) => void;
@@ -67,103 +66,76 @@ const CatalogGrid: React.FC<CatalogGridProps> = ({
   installingId,
   opBlocked,
   lang,
-  scrollRef,
   onPrimaryInstall,
   onInstall,
   onOpenGame,
   onOpenWebsite,
 }) => {
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const gridRef = useRef<HTMLDivElement | null>(null);
   const groups = useMemo(() => groupCatalog(items, catalogStatus), [items, catalogStatus]);
 
-  const virtual = useVirtualGrid({
-    scrollRef,
-    gridRef,
-    wrapperRef,
-    itemCount: groups.length,
-    estimatedRowHeight: 295,
-    threshold: 60,
-    overscanRows: 5,
-  });
-
-  const visible = virtual.virtualized
-    ? groups.slice(virtual.startIndex, virtual.endIndex)
-    : groups;
-
   return (
-    <div ref={wrapperRef}>
-      {virtual.topSpacerPx > 0 && (
-        <div style={{ height: virtual.topSpacerPx }} aria-hidden="true" />
-      )}
-      <div
-        ref={gridRef}
-        data-virtualized={virtual.virtualized ? "true" : undefined}
-        className="grid gap-x-4 gap-y-6"
-        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(176px, 1fr))" }}
-      >
-        {visible.map((group) => {
-          const item = group.items[0];
-          if (group.items.length === 1) {
-            const isInstalled = installedRepos.has(item.repo.toLowerCase());
-            return (
-              <CatalogTile
-                key={group.key}
-                navKey={group.key}
-                lang={lang}
-                item={item}
-                status={catalogStatus[item.id]}
-                installed={isInstalled}
-                installing={installingId === item.id}
-                blocked={opBlocked}
-                onInstall={() => onPrimaryInstall(item)}
-                onInstallElsewhere={async () => {
-                  const dir = await api.pickFolder(
-                    t(lang, "cat.pickFolderFor", { name: item.name })
-                  );
-                  if (dir) onInstall(item, dir);
-                }}
-                onOpenWebsite={() => item.website && onOpenWebsite(item.website)}
-              />
-            );
-          }
-          const installedItems = group.items.filter((i) =>
-            installedRepos.has(i.repo.toLowerCase())
-          );
+    <div
+      className="grid gap-x-4 gap-y-6"
+      style={{ gridTemplateColumns: "repeat(auto-fill, minmax(176px, 1fr))" }}
+    >
+      {groups.map((group) => {
+        const item = group.items[0];
+        if (group.items.length === 1) {
+          const isInstalled = installedRepos.has(item.repo.toLowerCase());
           return (
             <CatalogTile
               key={group.key}
               navKey={group.key}
               lang={lang}
-              item={{
-                ...item,
-                name: group.name,
-                cover_url: item.cover_url ?? group.items.find((i) => i.cover_url)?.cover_url,
-              }}
+              item={item}
               status={catalogStatus[item.id]}
-              installed={installedItems.length > 0}
-              installing={group.items.some((i) => i.id === installingId)}
+              installed={isInstalled}
+              installing={installingId === item.id}
               blocked={opBlocked}
-              onInstall={() => onOpenGame(group.key)}
-              onInstallElsewhere={() => onOpenGame(group.key)}
-              onOpenWebsite={() => onOpenGame(group.key)}
-              variants={{
-                count: group.items.length,
-                installedLabel:
-                  installedItems.length > 1
-                    ? t(lang, "cat.installedSeveral", { count: installedItems.length })
-                    : installedItems.length === 1
-                      ? t(lang, "cat.installedProject", { name: installedItems[0].project_name })
-                      : undefined,
-                onChoose: () => onOpenGame(group.key),
+              onInstall={() => onPrimaryInstall(item)}
+              onInstallElsewhere={async () => {
+                const dir = await api.pickFolder(
+                  t(lang, "cat.pickFolderFor", { name: item.name })
+                );
+                if (dir) onInstall(item, dir);
               }}
+              onOpenWebsite={() => item.website && onOpenWebsite(item.website)}
             />
           );
-        })}
-      </div>
-      {virtual.bottomSpacerPx > 0 && (
-        <div style={{ height: virtual.bottomSpacerPx }} aria-hidden="true" />
-      )}
+        }
+        const installedItems = group.items.filter((i) =>
+          installedRepos.has(i.repo.toLowerCase())
+        );
+        return (
+          <CatalogTile
+            key={group.key}
+            navKey={group.key}
+            lang={lang}
+            item={{
+              ...item,
+              name: group.name,
+              cover_url: item.cover_url ?? group.items.find((i) => i.cover_url)?.cover_url,
+            }}
+            status={catalogStatus[item.id]}
+            installed={installedItems.length > 0}
+            installing={group.items.some((i) => i.id === installingId)}
+            blocked={opBlocked}
+            onInstall={() => onOpenGame(group.key)}
+            onInstallElsewhere={() => onOpenGame(group.key)}
+            onOpenWebsite={() => onOpenGame(group.key)}
+            variants={{
+              count: group.items.length,
+              installedLabel:
+                installedItems.length > 1
+                  ? t(lang, "cat.installedSeveral", { count: installedItems.length })
+                  : installedItems.length === 1
+                    ? t(lang, "cat.installedProject", { name: installedItems[0].project_name })
+                    : undefined,
+              onChoose: () => onOpenGame(group.key),
+            }}
+          />
+        );
+      })}
     </div>
   );
 };
@@ -190,16 +162,16 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   onToast,
 }) => {
   const opBlocked = Boolean(installingId) || busy;
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const setScrollContainer = (el: HTMLDivElement | null) => {
-    scrollRef.current = el;
-    if (containerRef) {
-      containerRef.current = el;
-    }
-  };
+  const ownRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = containerRef ?? ownRef;
+
+  // What a filter or a search leaves is read from its beginning
+  useEffect(() => {
+    pageRef.current?.scrollTo({ top: 0 });
+  }, [pageRef, platformFilter, search]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = fold(search.trim());
     const matches = catalog.filter((item) => {
       if (platformFilter !== "all" && item.platform !== platformFilter) {
         return false;
@@ -207,10 +179,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       if (!q) return true;
       const loc = localizeCatalogItem(lang, item);
       return (
-        item.name.toLowerCase().includes(q) ||
-        item.project_name.toLowerCase().includes(q) ||
-        loc.description.toLowerCase().includes(q) ||
-        loc.tags.some((tg) => tg.toLowerCase().includes(q))
+        fold(item.name).includes(q) ||
+        fold(item.project_name).includes(q) ||
+        fold(loc.description).includes(q) ||
+        loc.tags.some((tg) => fold(tg).includes(q))
       );
     });
     // Projects that can no longer be installed go last (stable sort keeps the rest in order)
@@ -275,7 +247,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       installingId={installingId}
       opBlocked={opBlocked}
       lang={lang}
-      scrollRef={scrollRef}
       onPrimaryInstall={handlePrimaryInstall}
       onInstall={onInstall}
       onOpenGame={onOpenGame}
@@ -285,7 +256,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
   return (
     <div
-      ref={setScrollContainer}
+      ref={pageRef}
       data-nav-grid=""
       className="flex-1 overflow-y-auto mango-scroll px-8 py-6 space-y-5 relative z-10"
     >

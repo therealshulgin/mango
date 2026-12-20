@@ -238,6 +238,7 @@ export default function App() {
     shownCatalog,
     catalogConsoles,
     visibleGames,
+    listKey,
     projectLabels,
   } = useShownGames({
     library,
@@ -264,6 +265,7 @@ export default function App() {
     rememberFocus,
   } = useLibrarySelection({
     visibleGames,
+    listKey,
     activeTab,
     viewMode: config.view_mode,
   });
@@ -851,6 +853,7 @@ export default function App() {
         <GridView
           gridRef={gridRef}
           visibleGames={visibleGames}
+          listKey={listKey}
           tileRefs={tileRefs}
           lang={lang}
           selectedIdx={onPageControls ? -1 : selectedIdx}

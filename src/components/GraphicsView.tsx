@@ -19,6 +19,7 @@ import {
 } from "../lib/graphics";
 import type { Platform } from "../lib/platforms";
 import { LINUX } from "../lib/system";
+import { slug } from "../lib/text";
 import { Dlss5VaultCard, type Dlss5BusyAction } from "./graphics/Dlss5VaultCard";
 import { GameCompatibilityPanel } from "./graphics/GameCompatibilityPanel";
 import { RuntimeVaultCard } from "./graphics/RuntimeVaultCard";
@@ -154,14 +155,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
     const trimmed = presetName.trim().slice(0, 36);
     if (!trimmed || !onSaveCustomPresets) return;
     sounds.confirm();
-    const slug =
-      trimmed
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "") || "preset";
-    const id = `custom-${slug}-${Date.now().toString(36)}`;
+    const id = `custom-${slug(trimmed) || "preset"}-${Date.now().toString(36)}`;
     onSaveCustomPresets([
       ...customPresets,
       { id, name: trimmed, graphics: { ...graphics } },
