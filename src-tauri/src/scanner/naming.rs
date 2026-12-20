@@ -101,6 +101,11 @@ fn nintendo_said(words: &[String]) -> Option<&'static str> {
 
 /// What a project's repository or name tells of its accent and console, if anything.
 pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Option<(String, String)> {
+    told_accent_and_platform(repo, name).or_else(|| guessed_from_its_series(repo, name))
+}
+
+/// The accent and console that the catalog gives, or that a name says itself ("GameCube", "N64").
+pub(super) fn told_accent_and_platform(repo: Option<&str>, name: &str) -> Option<(String, String)> {
     // A project of the catalog knows its own console, found by its repository or, for a folder
     // found without one, by its game's name
     let item = repo
@@ -109,14 +114,13 @@ pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Optio
     if let Some(item) = item {
         return Some((item.accent_color, item.platform));
     }
-    let key = format!("{} {}", repo.unwrap_or(""), name).to_lowercase();
     // An account's name says nothing of the console ("someone64/odyssey-fork")
     let project = repo.map(|r| r.rsplit('/').next().unwrap_or(r)).unwrap_or("");
     let n64_key = format!("{} {}", project, name).to_lowercase();
     let words = words_of(&format!("{project} {name}"));
     // In words of their own first, then run together, as a repository may name them
     let said = nintendo_said(&words).or_else(|| {
-        if n64_key.contains("snes") || n64_key.contains("superfamicom") || key.contains("super famicom") {
+        if n64_key.contains("snes") || n64_key.contains("superfamicom") || n64_key.contains("super famicom") {
             Some("SNES")
         } else {
             // Within a word: "supermariobrosnesrecomp", never across two ("DragonQuestHeroinesRecomp")
@@ -135,7 +139,16 @@ pub(super) fn known_accent_and_platform(repo: Option<&str>, name: &str) -> Optio
         ("#00A9E0".into(), "Wii".into())
     } else if looks_like_n64(&n64_key) {
         ("#E4000F".into(), "N64".into())
-    } else if key.contains("totk") || key.contains("tears of the kingdom") {
+    } else {
+        return None;
+    };
+    Some(found)
+}
+
+/// The accent of a series, and the console its recomps are most often for: a guess, for a game nothing else tells of.
+fn guessed_from_its_series(repo: Option<&str>, name: &str) -> Option<(String, String)> {
+    let key = format!("{} {}", repo.unwrap_or(""), name).to_lowercase();
+    let found: (String, String) = if key.contains("totk") || key.contains("tears of the kingdom") {
         ("#22C58B".into(), "Switch".into())
     } else if key.contains("dkb") || key.contains("bananza") {
         ("#F59E0B".into(), "Switch 2".into())

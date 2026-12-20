@@ -129,13 +129,16 @@ pub async fn auto_fetch_missing_artwork(
     }
 
     let (snapshot, with_key, again) = (lock_recover(&state.library).clone(), !api_key.is_empty(), force || again.unwrap_or_default());
-    let (targets, mut saved) = tokio::task::spawn_blocking(move || {
+    let (targets, mut saved, damaged) = tokio::task::spawn_blocking(move || {
         let misses = if again { Default::default() } else { artwork::misses() };
         let lacks = |g: &GameEntry| !g.hidden && artwork::is_safe_game_id(&g.id) && (force || lacks_a_cover(g)) && !artwork::was_missed(&misses, g, with_key);
+        // One emptied or cut short is there and shows nothing: the game has none, and its icon shows meanwhile (JAQ-10)
+        let is_damaged = |cover: &String| Path::new(cover).is_file() && !artwork::is_whole_image(Path::new(cover));
+        let damaged: Vec<String> = snapshot.iter().filter_map(|g| g.cover_path.clone()).filter(is_damaged).collect();
         let targets: Vec<GameEntry> = snapshot.into_iter().filter(lacks).collect();
         // A cover a cut-short search already saved is taken back without the network
         let saved = if force || targets.is_empty() { Default::default() } else { artwork::saved_covers() };
-        (targets, saved)
+        (targets, saved, damaged)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -170,6 +173,13 @@ pub async fn auto_fetch_missing_artwork(
     let (mut found_for, mut failed, mut missed): (Vec<String>, Vec<String>, Vec<GameEntry>) = Default::default();
     let mut unsaved = 0usize;
     let mut last_save = Instant::now();
+    if !damaged.is_empty() {
+        let mut lib = lock_recover(&state.library);
+        for game in lib.iter_mut().filter(|g| g.cover_path.as_ref().is_some_and(|cover| damaged.contains(cover))) {
+            game.cover_path = None;
+            unsaved += 1;
+        }
+    }
     while let Some(joined) = tasks.next().await {
         let Ok(Some((game, search, found))) = joined else {
             continue;

@@ -183,6 +183,8 @@ pub fn is_whole_image(path: &Path) -> bool {
         [0x89, b'P', b'N', b'G', ..] => &tail[4..8] == b"IEND",
         [0xFF, 0xD8, ..] => tail.ends_with(&[0xFF, 0xD9]),
         [b'R', b'I', b'F', b'F', a, b, c, d, b'W', b'E', b'B', b'P'] => u64::from(u32::from_le_bytes([*a, *b, *c, *d])) + 8 <= length,
+        // The window shows these, which Mango cannot open
+        [b'G', b'I', b'F', b'8', ..] | [_, _, _, _, b'f', b't', b'y', b'p', b'a', b'v', b'i', b'f'] => true,
         _ => false,
     };
     whole || open_image_robust(path).is_ok()

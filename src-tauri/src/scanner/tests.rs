@@ -742,6 +742,11 @@ fn a_game_whose_project_left_the_catalog_keeps_its_console() {
     installed.accent_color = "#123456".into();
     let scanned = merge_one(scan_single_folder(&dir).unwrap(), Some(installed.clone()));
     assert_eq!((&*scanned.platform, &*scanned.accent_color), ("N64", "#123456"));
+    // Nor does the name of a series, most often on the Switch 2 (CAT-10)
+    tmp.manifest_game("someone/new", serde_json::json!({ "name": "Kirby Air Ride" }));
+    installed.platform = "GameCube".into();
+    assert_eq!(merge_one(scan_single_folder(&dir).unwrap(), Some(installed.clone())).platform, "GameCube");
+    assert_eq!(scan_single_folder(&dir).unwrap().platform, "Switch 2", "found for the first time");
     // Where something tells it, it is right and the library may be wrong
     tmp.manifest_game("someone/new", serde_json::json!({ "name": "Zelda64Recompiled" }));
     installed.platform = "Switch 2".into();

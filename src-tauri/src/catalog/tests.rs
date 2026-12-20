@@ -470,6 +470,12 @@ fn an_added_list_never_moves_a_project_mango_knows_to_another_console() {
     let built = builtin_catalog();
     let known = built.iter().position(|i| i.platform == "N64").unwrap();
     let mut presented = built[known].clone();
+    // CAT-08: nor takes it away from Linux, nor gives its cartridges to another
+    presented.linux = built[known].linux.map(|linux| !linux).or(Some(false));
+    presented.n64_ids = vec!["ZZ".into()];
+    let facts = merge_catalog(built.clone(), vec![CatalogItem { name: "Presented anew".into(), ..presented.clone() }]);
+    assert_eq!((facts[known].linux, &facts[known].n64_ids), (built[known].linux, &built[known].n64_ids));
+    assert_eq!(facts[known].name, "Presented anew");
     presented.platform = "PS5".into();
     presented.name = "Presented anew".into();
     let merged = merge_catalog(built.clone(), sanitize_remote_items(vec![presented]));

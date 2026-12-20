@@ -138,8 +138,9 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
         fresh.use_global_graphics = old.use_global_graphics;
         fresh.emulator_overrides = old.emulator_overrides;
         fresh.former_ids = old.former_ids;
-        // A console nothing tells any more (its project left the catalog) stays the one known
-        if !fresh.manual && known_accent_and_platform(fresh.repo.as_deref(), &fresh.name).is_none() {
+        // A console nothing tells any more (its project left the catalog) stays the one known. The name of a series is a
+        // guess: Kirby Air Ride left the GameCube for the Switch 2 (CAT-10)
+        if !fresh.manual && told_accent_and_platform(fresh.repo.as_deref(), &fresh.name).is_none() {
             fresh.platform = old.platform.clone();
             fresh.accent_color = old.accent_color.clone();
         }
