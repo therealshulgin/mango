@@ -358,7 +358,7 @@ export const GraphicsView: React.FC<GraphicsViewProps> = ({
 
           <button
             onClick={handleApply}
-            disabled={applying || activeCount === 0}
+            disabled={applying}
             className="px-5 py-2 rounded-2xl text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer transition-all hover:brightness-110 shadow-md disabled:opacity-40"
             style={{
               background:

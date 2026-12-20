@@ -108,26 +108,27 @@ async fn start_game_with_session(
     }
 
     let sheet = game.clone();
-    let typed = tokio::task::spawn_blocking(move || crate::scanner::has_typed_arguments(&sheet)).await.unwrap_or(game.manual);
+    let own_arguments = tokio::task::spawn_blocking(move || crate::scanner::typed_arguments(&sheet)).await.unwrap_or_default();
+    let typed = own_arguments.is_some();
     // The player's files its manifest names there, those of the last preparation
     game.launch_args = crate::updater::start_args(&game);
 
     // Apply Mango global graphics overrides automatically right before launching
-    let game_for_gfx = game.clone();
-    let gfx_res =
-        tokio::task::spawn_blocking(move || graphics::apply_to_game(&game_for_gfx, &global_graphics))
-            .await
-            .map_err(|e| e.to_string())?;
-    if let Err(e) = gfx_res {
-        eprintln!(
-            "[mango] failed to apply global graphics overrides for {}: {}",
-            game.name, e
-        );
-    }
+    let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
+    let (game_for_gfx, item_for_gfx) = (game.clone(), item.clone());
+    let gfx_res = tokio::task::spawn_blocking(move || {
+        if let Some(item) = &item_for_gfx {
+            crate::recomp_setup::settle_first(&game_for_gfx, item, &global_graphics);
+        }
+        graphics::apply_to_game(&game_for_gfx, &global_graphics)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    // The game starts all the same, and the player knows why it does not look as they chose (REC-06)
+    how.note = gfx_res.err().map(|e| format!("GRAPHICS_NOT_SET|{e}"));
 
     // A project the catalog knows: the program that plays it, its ROM beside its exe, its
     // controller picked. Without its ROM, the project's own screen opens to ask for it
-    let item = game.repo.as_deref().and_then(crate::catalog::find_by_repo);
     if let Some(program) = item.as_ref().and_then(|item| crate::recomp_setup::program(&game, item)) {
         game.exe_path = program.to_string_lossy().into_owned();
     }
@@ -151,12 +152,13 @@ async fn start_game_with_session(
     if prepared.ready && past_screen {
         game.launch_env.extend(prepared.direct_env);
         // Another program than its launcher, which its manifest's command is for, or one that takes nothing
-        // but its ROM
-        if (prepared.direct_program.is_some() || prepared.only_its_rom) && !typed {
-            game.launch_args.clear();
+        // but its ROM: what the player added alone (REC-13)
+        if prepared.direct_program.is_some() || prepared.only_its_rom {
+            game.launch_args = own_arguments.unwrap_or_default();
         }
         let direct = launcher::direct_args(&game).into_iter().chain(prepared.direct_args).collect();
-        game.launch_args = launcher::past_its_screen(game.launch_args, prepared.rom_arg, direct);
+        let on_disc = item.as_ref().is_some_and(|item| item.disc.is_some());
+        game.launch_args = launcher::past_its_screen(game.launch_args, prepared.rom_arg, direct, on_disc);
         if let Some(program) = prepared.direct_program {
             game.exe_path = program.to_string_lossy().into_owned();
         }

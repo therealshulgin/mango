@@ -1,4 +1,7 @@
+use super::non_ini::NonIniTarget;
 use super::*;
+use crate::ini_editor;
+use std::collections::HashMap;
 use crate::models::{SettingChoice, SettingDef};
 
 fn base_game(adapter: AdapterKind, platform: &str, ini_path: Option<String>) -> GameEntry {
@@ -115,6 +118,7 @@ fn switch_recomp_adapters_compute_and_write_ini_overrides() {
 fn dynamic_schema_fallback_handles_all_sixteen_fields() {
     let mut game = base_game(AdapterKind::RecompManifest, "Switch 2", Some("game.ini".into()));
     let def = |id: &str, choice_label: &str, key: &str, val: &str| SettingDef {
+        file: None,
         id: id.into(),
         label: id.into(),
         group: None,
@@ -216,7 +220,11 @@ fn own_settings_files_get_the_display_mode_and_keep_the_rest() {
     assert_eq!(parsed["Window"]["Width"], 640);
     assert_eq!(parsed["CVars"]["gLanguage"], 1);
     assert_eq!(parsed["ConfigVersion"], 3);
-    assert!(!apply_to_game(&ship, &mode("game")).unwrap(), "left to the game");
+    // Left to the game again: as it was (REC-05), then nothing more to do
+    assert!(apply_to_game(&ship, &mode("game")).unwrap());
+    let parsed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+    assert_eq!(parsed["Window"]["Fullscreen"]["Enabled"], false);
+    assert!(!apply_to_game(&ship, &mode("game")).unwrap());
     // 2 Ship before its first start: no JSON written in its place
     let two = folder("2ship");
     assert!(!apply_to_game(&program(AdapterKind::RecompManifest, "N64", &two.join("2ship.exe")), &mode("fullscreen")).unwrap());
@@ -243,7 +251,12 @@ fn own_settings_files_get_the_display_mode_and_keep_the_rest() {
     let text = std::fs::read_to_string(pd.join("pd.ini")).unwrap();
     assert_eq!(text, "[Video]\nDefaultFullscreen=1\nExclusiveFullscreen=0\nCenterWindow=0\n[Game]\nCrouchMode=1\n");
     assert!(apply_to_game(&port, &mode("windowed")).unwrap());
-    assert!(std::fs::read_to_string(pd.join("pd.ini")).unwrap().starts_with("[Video]\nDefaultFullscreen=0\nExclusiveFullscreen=0\n"));
+    assert!(std::fs::read_to_string(pd.join("pd.ini")).unwrap().starts_with("[Video]\nDefaultFullscreen=0\nExclusiveFullscreen=1\n"), "the last as the player had it");
+    // Missing there, they go back to their section, not below the last one (REC-08); and a path with an accent stays
+    std::fs::write(pd.join("pd.ini"), b"[Video]\nDefaultWidth=1920\n\n[Input.Player4.Binds]\nFire=Mouse1 ; R\xe9mi\n").unwrap();
+    assert!(apply_to_game(&port, &mode("borderless")).unwrap());
+    let text = std::fs::read(pd.join("pd.ini")).unwrap();
+    assert_eq!(text, b"[Video]\nExclusiveFullscreen=0\nDefaultFullscreen=1\nDefaultWidth=1920\n\n[Input.Player4.Binds]\nFire=Mouse1 ; R\xe9mi\n");
     let first_start = folder("pd-new");
     assert!(!apply_to_game(&program(AdapterKind::RecompManifest, "N64", &first_start.join("pd.x86_64.exe")), &mode("fullscreen")).unwrap());
 
@@ -269,12 +282,16 @@ fn own_settings_files_get_the_display_mode_and_keep_the_rest() {
         assert_eq!(std::fs::read_to_string(las.join("larecomp.ini")).unwrap().trim(), "fullscreen = 0");
     }
 
+    let set = |target: &NonIniTarget, values: BTreeMap<String, String>| {
+        let (path, form) = target.file();
+        files::change(path, form, &values.into_iter().map(|(name, value)| (name, Some(value))).collect()).unwrap();
+    };
     // DKR-R: window_mode=1 in its settings, as it writes them (its real folder is never written here)
     let dkr = folder("dkr");
     let settings = dkr.join("dkr-port-settings.ini");
     std::fs::write(&settings, "language=fr\nwindow_mode=0\ndisplay_aspect=1\n").unwrap();
     let ov = compute_non_ini_overrides(&NonIniTarget::DkrSettings(settings.clone()), &mode("borderless"));
-    patch_plain_kv_file(&settings, &ov, '=', "=").unwrap();
+    set(&NonIniTarget::DkrSettings(settings.clone()), ov);
     assert_eq!(std::fs::read_to_string(&settings).unwrap(), "language=fr\nwindow_mode=1\ndisplay_aspect=1\n");
 
     // E-7, RN-12: an NES recomp's config.ini, as it writes it, [Display] Fullscreen
@@ -292,7 +309,7 @@ fn own_settings_files_get_the_display_mode_and_keep_the_rest() {
     let config = sm64.join("sm64config.txt");
     std::fs::write(&config, "fullscreen false\nwindow_w 1024\n").unwrap();
     let ov = compute_non_ini_overrides(&NonIniTarget::Sm64Config(config.clone()), &mode("borderless"));
-    patch_plain_kv_file(&config, &ov, ' ', " ").unwrap();
+    set(&NonIniTarget::Sm64Config(config.clone()), ov);
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "fullscreen true\nwindow_w 1024\n");
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -308,4 +325,131 @@ fn the_preview_of_an_nes_game_says_what_ares_applies() {
         assert!(!preview.contains_key("resolution") && !preview.contains_key("aspect_ratio"), "{platform}: {preview:?}");
     }
     assert!(compute_emulated_preview("N64", &cfg).contains_key("resolution"));
+}
+
+/// Settings as a manifest offers them: an id, then each choice with what it sets.
+fn offered(settings: &[(&str, &[(&str, &[(&str, &str)])])]) -> Vec<SettingDef> {
+    let choice = |(label, set): &(&str, &[(&str, &str)])| SettingChoice {
+        label: label.to_string(),
+        set: set.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect(),
+    };
+    let def = |(id, choices): &(&str, &[(&str, &[(&str, &str)])])| SettingDef {
+        id: id.to_string(),
+        label: id.to_string(),
+        group: None,
+        help: None,
+        choices: choices.iter().map(choice).collect(),
+        defaults: HashMap::new(),
+        file: None,
+    };
+    settings.iter().map(def).collect()
+}
+
+/// What `game` is told when the player wants `wanted` of every game.
+fn told(game: &GameEntry, wanted: impl Fn(&mut GlobalGraphicsConfig)) -> BTreeMap<String, String> {
+    let mut cfg = GlobalGraphicsConfig::default();
+    wanted(&mut cfg);
+    compute_overrides_for_game(game, &cfg)
+}
+
+#[test]
+fn a_frame_limit_never_takes_a_game_off_its_clock() {
+    // REC-03: 30, 40 and 60 turned off the real time of Tears of the Kingdom and HeyListen, which then slowed down with
+    // their picture, and Bananza holds no limit below 60 without it
+    let mut hookshot = base_game(AdapterKind::RecompManifest, "Switch 2", Some("HeyListen/hookshot_options.ini".into()));
+    hookshot.repo = Some("Sacrappy/HeyListen".into());
+    let totk = base_game(AdapterKind::TotkRecomp, "Switch 2", Some("totk.ini".into()));
+    let dkb = base_game(AdapterKind::DkbRecomp, "Switch 2", Some("dkb.ini".into()));
+    for (limit, bananza) in [("30", "1"), ("40", "1"), ("60", "0"), ("120", "1"), ("display", "1"), ("unlimited", "1")] {
+        let at = |game: &GameEntry, name: &str| told(game, |cfg| cfg.fps_limit = limit.into())[name].clone();
+        assert_eq!(at(&totk, "frame rate/realtime"), "1", "{limit}");
+        assert_eq!(at(&hookshot, "game_speed"), "1", "{limit}");
+        assert_eq!(at(&dkb, "frame rate/realtime"), bananza, "{limit}");
+    }
+}
+
+#[test]
+fn a_game_is_told_only_what_it_takes() {
+    // REC-09: as Savage Wind's manifest offers them
+    let mut wind = base_game(AdapterKind::RecompManifest, "Switch", Some("savagewind.ini".into()));
+    wind.exe_path = "savagewind.exe".into();
+    wind.settings_schema = offered(&[
+        ("window", &[
+            ("Windowed", &[("fullscreen", "0")]),
+            ("Fullscreen", &[("fullscreen", "1"), ("fullscreen_mode", "auto")]),
+            ("Borderless", &[("fullscreen", "1"), ("fullscreen_mode", "borderless")]),
+            ("Exclusive", &[("fullscreen", "1"), ("fullscreen_mode", "exclusive")]),
+        ]),
+        ("upscaler", &[("Off", &[("upscaler", "off")]), ("AMD FSR 1", &[("upscaler", "fsr1")])]),
+    ]);
+    for (mode, window) in [("fullscreen", "exclusive"), ("borderless", "borderless")] {
+        assert_eq!(told(&wind, |cfg| cfg.display_mode = mode.into())["fullscreen_mode"], window);
+    }
+    assert!(told(&wind, |cfg| cfg.upscaler = "fsr3".into()).is_empty(), "FSR 1 is not what was asked for");
+
+    // REC-10: New Super Mario Bros. U's
+    let mut nsmbu = base_game(AdapterKind::RecompManifest, "Wii U", Some("settings.ini".into()));
+    nsmbu.settings_schema = offered(&[
+        ("vsync", &[("On", &[("vkPresentMode", "0")]), ("Low latency", &[("vkPresentMode", "1")]), ("Off", &[("vkPresentMode", "2")])]),
+        ("aniso", &[("Off", &[("aniso", "0")]), ("On", &[("aniso", "1")])]),
+    ]);
+    assert_eq!(told(&nsmbu, |cfg| (cfg.vsync, cfg.aniso) = ("fast".into(), "16".into())).into_values().collect::<Vec<_>>(), ["1", "1"]);
+
+    let mkw = base_game(AdapterKind::MkwRecomp, "Switch 2", Some("mkw.ini".into()));
+    assert!(told(&mkw, |cfg| cfg.dlss_preset = "e".into()).is_empty(), "mkw.exe has no such model");
+    let odyssey = base_game(AdapterKind::OdysseyRecomp, "Switch", Some("settings.ini".into()));
+    assert_eq!(told(&odyssey, |cfg| cfg.resolution = "2160p".into())["resolution"], "100%", "of the screen, not twice that");
+
+    // The shape alone gives the picture its size, and a size its shape
+    for adapter in [AdapterKind::TotkRecomp, AdapterKind::DkbRecomp] {
+        let game = base_game(adapter, "Switch 2", Some("game.ini".into()));
+        let size = |resolution: &str, shape: &str| {
+            let told = told(&game, |cfg| (cfg.resolution, cfg.aspect_ratio) = (resolution.into(), shape.into()));
+            told.get("display/output_res").cloned()
+        };
+        assert_eq!(size("game", "21:9").as_deref(), Some("2560x1080"));
+        assert_eq!(size("720p", "16:10").as_deref(), Some("1280x800"));
+        assert_eq!(size("2160p", "32:9").as_deref(), Some("7680x2160"));
+        assert_eq!(size("1440p", "game").as_deref(), Some("2560x1440"));
+        assert_eq!((size("game", "game"), size("game", "auto")), (None, None));
+    }
+}
+
+#[test]
+fn a_game_on_its_disc_shows_what_it_is_told() {
+    // REC-04: filled the screen whatever the player said, with nothing to tell it, nor to turn it off
+    let mut game = base_game(AdapterKind::RecompManifest, "GameCube", None);
+    game.repo = Some("TwilitRealm/dusklight".into());
+    let cfg = GlobalGraphicsConfig { display_mode: "borderless".into(), ..GlobalGraphicsConfig::default() };
+    let shown = preview_for_library(std::slice::from_ref(&game), &cfg).remove(0);
+    assert!(shown.has_ini && shown.overrides == [("fullscreen".to_string(), "1".to_string())]);
+    assert_eq!(full_screen_for(&game, &cfg), Some(true));
+    assert_eq!(full_screen_for(&game, &GlobalGraphicsConfig::default()), None);
+    game.use_global_graphics = false;
+    assert_eq!(full_screen_for(&game, &cfg), None);
+    assert!(preview_for_library(&[game], &cfg)[0].overrides.is_empty());
+}
+
+#[test]
+fn a_setting_is_written_in_the_file_its_manifest_names() {
+    // REC-11: in the first one, whichever it was
+    let dir = std::env::temp_dir().join(format!("mango-files-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (general, graphics) = (dir.join("general.ini"), dir.join("graphics.ini"));
+    std::fs::write(&general, "lang = fr\n").unwrap();
+    std::fs::write(&graphics, "vsync = 0\n").unwrap();
+    let mut game = base_game(AdapterKind::RecompManifest, "N64", Some(general.to_string_lossy().into_owned()));
+    game.settings_schema = offered(&[("vsync", &[("Off", &[("vsync", "0")]), ("On", &[("vsync", "1")])])]);
+    game.settings_schema[0].file = Some(graphics.to_string_lossy().into_owned());
+    let cfg = GlobalGraphicsConfig { vsync: "on".into(), ..GlobalGraphicsConfig::default() };
+    assert_eq!(preview_for_library(std::slice::from_ref(&game), &cfg)[0].overrides, [("graphics.ini: vsync".to_string(), "1".to_string())]);
+    assert!(apply_to_game(&game, &cfg).unwrap());
+    let text = |file: &Path| std::fs::read_to_string(file).unwrap();
+    assert_eq!((text(&general), text(&graphics)), ("lang = fr\n".into(), "vsync = 1\n".into()));
+    // The game set to keep its own settings: back to what it had (REC-05)
+    game.use_global_graphics = false;
+    assert!(apply_to_game(&game, &cfg).unwrap());
+    assert_eq!((text(&general), text(&graphics)), ("lang = fr\n".into(), "vsync = 0\n".into()));
+    assert!(!apply_to_game(&game, &cfg).unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
 }

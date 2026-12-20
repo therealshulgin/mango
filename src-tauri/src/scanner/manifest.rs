@@ -12,7 +12,22 @@ pub(super) fn find_default_logs_dir(dir: &Path, data: &Path) -> Option<String> {
     None
 }
 
-pub(super) fn parse_settings_schema(manifest: &Value) -> Vec<SettingDef> {
+/// The values a manifest sets. One that is no text, number nor switch (`null`, a list) is none.
+fn values_set(set: Option<&Value>) -> HashMap<String, String> {
+    let text = |value: &Value| match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Bool(_) | Value::Number(_) => Some(value.to_string()),
+        _ => None,
+    };
+    let pairs = set.and_then(Value::as_object).into_iter().flatten();
+    pairs.filter_map(|(name, value)| Some((name.clone(), text(value)?))).collect()
+}
+
+/// The settings files a manifest names, in its order: how its settings call each (`id`), and where it is, when
+/// Mango can write in it: `key = value` lines, never a script or a .pth.
+type SettingsFiles = Vec<(Option<String>, Option<String>)>;
+
+pub(super) fn parse_settings_schema(manifest: &Value, files: &SettingsFiles) -> Vec<SettingDef> {
     let mut out = Vec::new();
     let Some(arr) = manifest.get("settings").and_then(|v| v.as_array()) else {
         return out;
@@ -20,6 +35,14 @@ pub(super) fn parse_settings_schema(manifest: &Value) -> Vec<SettingDef> {
     for s in arr {
         let Some(id) = s.get("id").and_then(|v| v.as_str()) else {
             continue;
+        };
+        // In the game's main file, or in the one it names: never written in another (REC-11)
+        let named = s.get("in").and_then(Value::as_str);
+        let place = named.map_or(Some(0), |name| files.iter().position(|(id, _)| id.as_deref() == Some(name)));
+        let file = match place {
+            Some(0) => None,
+            Some(other) if files[other].1.is_some() => files[other].1.clone(),
+            _ => continue,
         };
         let label = s
             .get("label")
@@ -37,33 +60,15 @@ pub(super) fn parse_settings_schema(manifest: &Value) -> Vec<SettingDef> {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                let mut set_map = HashMap::new();
-                if let Some(set_obj) = ch.get("set").and_then(|v| v.as_object()) {
-                    for (k, v) in set_obj {
-                        let val_str = v
-                            .as_str()
-                            .map(|x| x.to_string())
-                            .unwrap_or_else(|| v.to_string().trim_matches('"').to_string());
-                        set_map.insert(k.clone(), val_str);
-                    }
+                let set = values_set(ch.get("set"));
+                // One that sets nothing would show as chosen whatever the file says
+                if !set.is_empty() {
+                    choices.push(SettingChoice { label: ch_label, set });
                 }
-                choices.push(SettingChoice {
-                    label: ch_label,
-                    set: set_map,
-                });
             }
         }
 
-        let mut defaults = HashMap::new();
-        if let Some(def_obj) = s.get("defaults").and_then(|v| v.as_object()) {
-            for (k, v) in def_obj {
-                let val_str = v
-                    .as_str()
-                    .map(|x| x.to_string())
-                    .unwrap_or_else(|| v.to_string().trim_matches('"').to_string());
-                defaults.insert(k.clone(), val_str);
-            }
-        }
+        let defaults = values_set(s.get("defaults"));
 
         if !choices.is_empty() {
             out.push(SettingDef {
@@ -73,6 +78,7 @@ pub(super) fn parse_settings_schema(manifest: &Value) -> Vec<SettingDef> {
                 help,
                 choices,
                 defaults,
+                file,
             });
         }
     }
@@ -389,16 +395,13 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         }
     }
 
-    // Config INI path
-    let ini_path = manifest
-        .get("config")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| arr.first())
-        .and_then(|cfg| cfg.get("file"))
-        .and_then(|f| f.as_array())
-        .and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), false))
-        // Mango writes `key = value` lines into it: a settings file, never a script or a .pth
-        .filter(|p| crate::ini_editor::is_ini_like(Path::new(p)));
+    // Its settings files: the first is the game's own, the others hold the settings that name them
+    let settings_file = |cfg: &Value| {
+        let place = cfg.get("file").and_then(Value::as_array).and_then(|list| resolve_conditional_path(list, dir, &data_dir, repo.as_deref(), false));
+        (cfg.get("id").and_then(Value::as_str).map(String::from), place.filter(|p| crate::ini_editor::is_ini_like(Path::new(p))))
+    };
+    let settings_files: SettingsFiles = manifest.get("config").and_then(Value::as_array).into_iter().flatten().map(settings_file).collect();
+    let ini_path = settings_files.first().and_then(|(_, path)| path.clone());
 
     // Saves / Mods / Logs folders. N64 ports keep their saves in `{local}\<their program>`, whatever
     // their repository is called (TurokRecompiled.exe, n64hub/turok-recomp): taken once it is there,
@@ -667,7 +670,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
                     .map(|arr| {
                         arr.iter()
                             .filter_map(|v| v.as_str())
-                            .map(|s| expand_template(s, dir, &data_dir))
+                            .map(|s| expand_argument(s, dir, &data_dir))
                             .collect()
                     })
                     .unwrap_or_default()
@@ -711,7 +714,7 @@ pub(super) fn detect_manifest_game(dir: &Path) -> Option<GameEntry> {
         }
     }
 
-    let settings_schema = parse_settings_schema(&manifest);
+    let settings_schema = parse_settings_schema(&manifest, &settings_files);
     let (cover_path, icon_path) = find_local_image(dir, &data_dir);
     let (accent_color, platform) = infer_accent_and_platform(repo.as_deref(), &name);
 

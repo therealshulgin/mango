@@ -1379,3 +1379,30 @@ async fn a_line_written_over_is_read_as_it_comes() {
     assert_eq!(read_console_line(&mut reader, &mut raw).await.unwrap(), Some(false));
     assert!(raw.len() < 40_000, "cut at {}", raw.len());
 }
+
+#[test]
+fn an_update_leaves_the_player_s_settings_files() {
+    // REC-16: those kept elsewhere than in an .ini came back as the release had them
+    let dir = std::env::temp_dir().join(format!("mango-settings-{}", uuid::Uuid::new_v4()));
+    let (release, game) = (dir.join("release"), dir.join("game"));
+    for folder in [&release, &game] {
+        fs::create_dir_all(folder.join("llvm")).unwrap();
+    }
+    for name in ["launcher.cfg", "config.json", "settings.toml", "Portable.txt", "llvm/config.json", "game.dat"] {
+        fs::write(game.join(name), "player").unwrap();
+        fs::write(release.join(name), "release").unwrap();
+    }
+    fs::write(release.join("rom.cfg"), "release").unwrap();
+    let mut journal = OverlayJournal::of(&game);
+    overlay_release(&release, &game, &mut journal).unwrap();
+    journal.commit();
+    let is = |name: &str| fs::read_to_string(game.join(name)).unwrap();
+    for name in ["launcher.cfg", "config.json", "settings.toml", "Portable.txt"] {
+        assert_eq!(is(name), "player", "{name}");
+    }
+    // Its own files, those of the tools it brings, and one the player does not have yet
+    for name in ["game.dat", "llvm/config.json", "rom.cfg"] {
+        assert_eq!(is(name), "release", "{name}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

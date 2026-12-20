@@ -1,48 +1,56 @@
-use crate::ini_editor;
 use crate::models::{
     AdapterKind, ApplyGraphicsResult, GameEntry, GameGraphicsPreview, GlobalGraphicsConfig,
-    SettingDef,
+    GraphicsFailure, SettingChoice, SettingDef,
 };
-use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
+mod before;
+mod files;
 mod ini;
 mod non_ini;
 #[cfg(test)]
 mod tests;
 
+use files::Form;
 pub use ini::compute_overrides_for_game;
-use non_ini::{patch_json_file, patch_json_paths, patch_plain_kv_file};
-pub use non_ini::{compute_non_ini_overrides, detect_non_ini_target, NonIniTarget};
+pub use non_ini::{compute_non_ini_overrides, detect_non_ini_target};
+
+/// Between another file than the game's main one and the setting it holds (REC-11).
+const IN_FILE: char = '|';
 
 fn is_active(val: &str) -> bool {
     let v = val.trim().to_lowercase();
     !v.is_empty() && v != "game"
 }
 
+/// The picture's size for a game that names one. Its height, or the shape alone, at the height the console draws
+/// at: `fit` by itself puts the same picture between black bars. A shape the size does not say is left out.
 fn resolve_pixel_dims(resolution: &str, aspect_ratio: &str) -> Option<&'static str> {
-    match resolution {
-        "720p" => Some("1280x720"),
-        "1080p" => Some(match aspect_ratio {
+    let shaped = matches!(aspect_ratio, "16:9" | "16:10" | "21:9" | "32:9");
+    Some(match (resolution, aspect_ratio) {
+        ("720p", "16:10") => "1280x800",
+        ("720p", "21:9") => "1720x720",
+        ("720p", "32:9") => "2560x720",
+        ("720p", _) => "1280x720",
+        ("1440p", "16:10") => "2560x1600",
+        ("1440p", "21:9") => "3440x1440",
+        ("1440p", "32:9") => "5120x1440",
+        ("1440p", _) => "2560x1440",
+        ("2160p", "16:10") => "3840x2400",
+        ("2160p", "21:9") => "5120x2160",
+        ("2160p", "32:9") => "7680x2160",
+        ("2160p", _) => "3840x2160",
+        ("3440x1440", _) => "3440x1440",
+        ("5120x1440", _) => "5120x1440",
+        (size, shape) if size == "1080p" || (shaped && !is_active(size)) => match shape {
             "16:10" => "1920x1200",
             "21:9" => "2560x1080",
             "32:9" => "3840x1080",
             _ => "1920x1080",
-        }),
-        "1440p" => Some(match aspect_ratio {
-            "16:10" => "2560x1600",
-            "21:9" => "3440x1440",
-            "32:9" => "5120x1440",
-            _ => "2560x1440",
-        }),
-        "2160p" => Some(match aspect_ratio {
-            "21:9" => "5120x2160",
-            _ => "3840x2160",
-        }),
-        "3440x1440" => Some("3440x1440"),
-        "5120x1440" => Some("5120x1440"),
-        _ => None,
-    }
+        },
+        _ => return None,
+    })
 }
 
 fn word_tokens(s: &str) -> Vec<String> {
@@ -80,9 +88,11 @@ fn match_schema_choice(
         }
         // Keyword order expresses preference, so test each keyword against every choice first
         for kw in choice_keywords {
-            if let Some(ch) = def.choices.iter().find(|ch| label_has_words(&ch.label, kw)) {
+            let of_a_file = |ch: &&SettingChoice| !ch.set.is_empty() && label_has_words(&ch.label, kw);
+            if let Some(ch) = def.choices.iter().find(of_a_file) {
                 for (k, v) in &ch.set {
-                    out.insert(k.clone(), v.clone());
+                    let name = def.file.as_ref().map_or_else(|| k.clone(), |file| format!("{file}{IN_FILE}{k}"));
+                    out.insert(name, v.clone());
                 }
                 return true;
             }
@@ -144,62 +154,49 @@ fn compute_emulated_preview(platform: &str, cfg: &GlobalGraphicsConfig) -> BTree
     out
 }
 
-/// Applies active global graphics overrides to a single game's config file (INI, RT64 JSON,
-/// SNES/Wii U/GameCube cfg/ini) when enabled. Returns `Ok(true)` if updated, `Ok(false)` if skipped.
-pub fn apply_to_game(game: &GameEntry, cfg: &GlobalGraphicsConfig) -> Result<bool, String> {
-    if !game.use_global_graphics || game.adapter == AdapterKind::Emulated {
-        return Ok(false);
-    }
-
-    if let Some(ini_str) = &game.ini_path {
-        let ini_path = Path::new(ini_str);
-        if let Some(parent) = ini_path.parent() {
-            if !parent.is_dir() {
-                return Ok(false);
-            }
-        }
-        let overrides = compute_overrides_for_game(game, cfg);
-        if overrides.is_empty() {
-            return Ok(false);
-        }
-        let map: HashMap<String, String> = overrides.into_iter().collect();
-        ini_editor::write_ini_updates(ini_path, &map)?;
-        return Ok(true);
-    }
-
-    let Some(target) = detect_non_ini_target(game) else {
-        return Ok(false);
+/// The settings files of a game, each with what the player wants of it: nothing when the game follows its own
+/// settings, and what Mango had set there goes.
+fn files_of(game: &GameEntry, cfg: &GlobalGraphicsConfig) -> Vec<(PathBuf, Form, BTreeMap<String, String>)> {
+    let follows = game.use_global_graphics;
+    let Some(own) = game.ini_path.as_ref().map(PathBuf::from) else {
+        let Some(target) = detect_non_ini_target(game) else {
+            return Vec::new();
+        };
+        let wanted = if follows { compute_non_ini_overrides(&target, cfg) } else { BTreeMap::new() };
+        let (path, form) = target.file();
+        return vec![(path.to_path_buf(), form, wanted)];
     };
-    let overrides = compute_non_ini_overrides(&target, cfg);
-    if overrides.is_empty() {
+    let others = game.settings_schema.iter().filter_map(|def| def.file.as_ref()).map(PathBuf::from);
+    let mut files: BTreeMap<PathBuf, BTreeMap<String, String>> = std::iter::once(own.clone()).chain(others).map(|path| (path, BTreeMap::new())).collect();
+    let wanted = if follows { compute_overrides_for_game(game, cfg) } else { BTreeMap::new() };
+    for (name, value) in wanted {
+        let (file, name) = match name.rsplit_once(IN_FILE) {
+            Some((file, name)) => (PathBuf::from(file), name.to_string()),
+            None => (own.clone(), name),
+        };
+        files.entry(file).or_default().insert(name, value);
+    }
+    let there = |path: &PathBuf| path.parent().is_some_and(Path::is_dir);
+    files.into_iter().filter(|(path, _)| there(path)).map(|(path, wanted)| (path, Form::Ini(" = "), wanted)).collect()
+}
+
+/// Gives a game's settings files what the player wants in every game, or puts back what they had before.
+/// `Ok(true)` when there was something to see to, `Ok(false)` for a game Mango sets nothing in.
+pub fn apply_to_game(game: &GameEntry, cfg: &GlobalGraphicsConfig) -> Result<bool, String> {
+    if game.adapter == AdapterKind::Emulated {
         return Ok(false);
     }
-    match target {
-        NonIniTarget::Rt64Json(path) | NonIniTarget::NookeryJson(path) => {
-            patch_json_file(&path, &overrides)?;
-        }
-        NonIniTarget::SnesIni(path) => {
-            let map: HashMap<String, String> = overrides.into_iter().collect();
-            ini_editor::write_ini_updates(&path, &map)?;
-        }
-        NonIniTarget::DkcCfg(path) | NonIniTarget::WiiuIni(path) | NonIniTarget::PdIni(path) | NonIniTarget::DkrSettings(path) => {
-            patch_plain_kv_file(&path, &overrides, '=', "=")?;
-        }
-        NonIniTarget::MeleeCfg(path) | NonIniTarget::Sm64Config(path) => {
-            patch_plain_kv_file(&path, &overrides, ' ', " ")?;
-        }
-        NonIniTarget::ShipJson(path) => {
-            patch_json_paths(&path, &overrides)?;
-        }
-        NonIniTarget::SettingsKv(path) => {
-            patch_plain_kv_file(&path, &overrides, '=', " = ")?;
-        }
-        NonIniTarget::NxrtControls(path) | NonIniTarget::NesIni(path) => {
-            let map: HashMap<String, String> = overrides.into_iter().collect();
-            ini_editor::write_ini_updates(&path, &map)?;
-        }
+    let mut seen = false;
+    for (path, form, wanted) in files_of(game, cfg) {
+        seen |= before::settle(&path, form, &wanted)?;
     }
-    Ok(true)
+    Ok(seen)
+}
+
+/// Whether `game` fills the screen, when the player wants it so or not for every game: `None` when it follows
+/// its own settings.
+pub fn full_screen_for(game: &GameEntry, cfg: &GlobalGraphicsConfig) -> Option<bool> {
+    (game.use_global_graphics && is_active(&cfg.display_mode)).then(|| cfg.display_mode != "windowed")
 }
 
 pub fn preview_for_library(
@@ -235,8 +232,13 @@ pub fn preview_for_library(
                         path.is_file() || path.parent().map(|d| d.is_dir()).unwrap_or(false)
                     })
                     .unwrap_or(false);
+                // Another file than its own, by its name alone
+                let shown = |(name, value): (String, String)| match name.rsplit_once(IN_FILE) {
+                    Some((file, name)) => (format!("{}: {name}", Path::new(file).file_name().unwrap_or_default().to_string_lossy()), value),
+                    None => (name, value),
+                };
                 let overrides = if g.use_global_graphics && ini_exists {
-                    compute_overrides_for_game(g, cfg).into_iter().collect()
+                    compute_overrides_for_game(g, cfg).into_iter().map(shown).collect()
                 } else {
                     Vec::new()
                 };
@@ -266,14 +268,17 @@ pub fn preview_for_library(
                     overrides,
                 };
             }
+            // Started on its disc, it is told as it starts (REC-04)
+            let told = g.repo.as_deref().and_then(crate::catalog::find_by_repo).is_some_and(|item| item.disc.is_some());
+            let overrides = full_screen_for(g, cfg).filter(|_| told).map(|full| ("fullscreen".to_string(), if full { "1" } else { "0" }.to_string()));
             GameGraphicsPreview {
                 game_id: g.id.clone(),
                 game_name: g.name.clone(),
                 platform: g.platform.clone(),
-                has_ini: false,
-                ini_exists: false,
+                has_ini: told,
+                ini_exists: told,
                 use_global_graphics: g.use_global_graphics,
-                overrides: Vec::new(),
+                overrides: overrides.into_iter().collect(),
             }
         })
         .collect()
@@ -288,7 +293,7 @@ pub fn apply_to_library(games: &[GameEntry], cfg: &GlobalGraphicsConfig) -> Appl
         match apply_to_game(game, cfg) {
             Ok(true) => applied_games += 1,
             Ok(false) => skipped_games += 1,
-            Err(e) => errors.push(format!("{}: {}", game.name, e)),
+            Err(error) => errors.push(GraphicsFailure { name: game.name.clone(), error }),
         }
     }
 

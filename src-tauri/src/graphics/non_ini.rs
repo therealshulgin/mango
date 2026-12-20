@@ -20,8 +20,8 @@ pub enum NonIniTarget {
     SettingsKv(std::path::PathBuf),
     /// Xenoblade 2's `controls.ini`: `[display] window_mode = windowed | borderless | exclusive`
     NxrtControls(std::path::PathBuf),
-    /// The Perfect Dark port's `pd.ini`: `DefaultFullscreen=1`, `ExclusiveFullscreen=0` (in `[Video]`, the only
-    /// keys of that name), written as it writes them
+    /// The Perfect Dark port's `pd.ini`: `DefaultFullscreen=1`, `ExclusiveFullscreen=0` in `[Video]`, written as it
+    /// writes them
     PdIni(std::path::PathBuf),
     /// sm64coopdx's `sm64config.txt`, `key value` a line: `fullscreen true`
     Sm64Config(std::path::PathBuf),
@@ -29,6 +29,19 @@ pub enum NonIniTarget {
     DkrSettings(std::path::PathBuf),
     /// An NES recomp's `config.ini` beside its program: `[Display] Fullscreen = 1` (0, a window)
     NesIni(std::path::PathBuf),
+}
+
+impl NonIniTarget {
+    /// The file, and how it names its settings.
+    pub(super) fn file(&self) -> (&Path, Form) {
+        match self {
+            Self::Rt64Json(path) | Self::NookeryJson(path) => (path, Form::Json),
+            Self::ShipJson(path) => (path, Form::JsonPaths),
+            Self::MeleeCfg(path) | Self::Sm64Config(path) => (path, Form::Words),
+            Self::DkcCfg(path) | Self::WiiuIni(path) | Self::PdIni(path) | Self::DkrSettings(path) => (path, Form::Ini("=")),
+            Self::SnesIni(path) | Self::SettingsKv(path) | Self::NxrtControls(path) | Self::NesIni(path) => (path, Form::Ini(" = ")),
+        }
+    }
 }
 
 /// The settings file of a port or recomp known by its program, which it reads at its start. Harbour
@@ -371,106 +384,13 @@ pub fn compute_non_ini_overrides(
         NonIniTarget::PdIni(_) => {
             if is_active(&cfg.display_mode) {
                 let full = cfg.display_mode != "windowed";
-                out.insert("DefaultFullscreen".into(), if full { "1" } else { "0" }.into());
+                out.insert("Video/DefaultFullscreen".into(), if full { "1" } else { "0" }.into());
                 if full {
                     let exclusive = cfg.display_mode == "fullscreen";
-                    out.insert("ExclusiveFullscreen".into(), if exclusive { "1" } else { "0" }.into());
+                    out.insert("Video/ExclusiveFullscreen".into(), if exclusive { "1" } else { "0" }.into());
                 }
             }
         }
     }
     out
-}
-
-/// Sets the values of a JSON file at dotted paths (`Window.Fullscreen.Enabled`), its other keys kept.
-/// A file that is not a JSON object is left as it is.
-pub(super) fn patch_json_paths(path: &Path, overrides: &BTreeMap<String, String>) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("FILE_READ_FAILED|{}|{e}", path.display()))?;
-    let Ok(mut root) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return Ok(());
-    };
-    if !root.is_object() {
-        return Ok(());
-    }
-    for (dotted, value) in overrides {
-        let value = match value.as_str() {
-            "true" => serde_json::json!(true),
-            "false" => serde_json::json!(false),
-            other => other.parse::<i64>().map_or_else(|_| serde_json::json!(other), |n| serde_json::json!(n)),
-        };
-        let mut node = &mut root;
-        let mut parts = dotted.split('.').peekable();
-        while let Some(part) = parts.next() {
-            let Some(object) = node.as_object_mut() else { break };
-            if parts.peek().is_none() {
-                object.insert(part.to_string(), value);
-                break;
-            }
-            node = object.entry(part.to_string()).or_insert_with(|| serde_json::json!({}));
-        }
-    }
-    let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
-    crate::config::write_atomic(path, format!("{text}\n").as_bytes())
-}
-
-pub(super) fn patch_json_file(path: &Path, overrides: &BTreeMap<String, String>) -> Result<(), String> {
-    let mut root: serde_json::Value = match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({})),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
-        Err(e) => return Err(format!("FILE_READ_FAILED|{}|{e}", path.display())),
-    };
-    let Some(obj) = root.as_object_mut() else {
-        return Ok(());
-    };
-    for (k, v) in overrides {
-        let json_val = if let Ok(n) = v.parse::<i64>() {
-            serde_json::json!(n)
-        } else if v == "true" {
-            serde_json::json!(true)
-        } else if v == "false" {
-            serde_json::json!(false)
-        } else {
-            serde_json::json!(v)
-        };
-        obj.insert(k.clone(), json_val);
-    }
-    let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
-    crate::config::write_atomic(path, format!("{text}\n").as_bytes())
-}
-
-pub(super) fn patch_plain_kv_file(
-    path: &Path,
-    overrides: &BTreeMap<String, String>,
-    sep: char,
-    joiner: &str,
-) -> Result<(), String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("FILE_READ_FAILED|{}|{e}", path.display())),
-    };
-    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut lines: Vec<String> = text.lines().map(String::from).collect();
-    for (key, value) in overrides {
-        let formatted = format!("{key}{joiner}{value}");
-        let mut found = false;
-        for line in &mut lines {
-            if let Some((k, _)) = line.split_once(sep) {
-                if k.trim().eq_ignore_ascii_case(key) {
-                    *line = formatted.clone();
-                    found = true;
-                    break;
-                }
-            }
-        }
-        if !found {
-            lines.push(formatted);
-        }
-    }
-    let out = if lines.is_empty() {
-        String::new()
-    } else {
-        format!("{}{newline}", lines.join(newline))
-    };
-    crate::config::write_atomic(path, out.as_bytes())
 }

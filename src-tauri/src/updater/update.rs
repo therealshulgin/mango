@@ -225,6 +225,22 @@ async fn rebuild_after_update(
     built.map(|_| ())
 }
 
+/// The options of the last build, as the release that is there now words them: DLSS alone was asked for, and its
+/// license agreed to, whatever the player had chosen (REC-16). Never asked, the one it was always built with.
+fn as_chosen(game: &GameEntry, install_dir: &Path) -> Vec<String> {
+    let Some(choice) = &game.prepare_choice else {
+        return vec!["--dlss".into()];
+    };
+    let now = crate::scanner::scan_single_folder(install_dir).map_or_else(|| game.prepare_options.clone(), |now| now.prepare_options);
+    let told = now.into_iter().filter_map(|option| match choice.options.get(&option.id) {
+        Some(true) => Some(option.args),
+        Some(false) => Some(option.off_args),
+        // New in this release: for the player to ask for, the next time they prepare it
+        None => None,
+    });
+    told.flatten().collect()
+}
+
 /// Whether its setup ran, and went through.
 async fn rebuild(app: &AppHandle, game: &GameEntry, install_dir: &Path, preparing: impl Fn() -> Preparing) -> Result<bool, String> {
     match game.adapter {
@@ -233,7 +249,7 @@ async fn rebuild(app: &AppHandle, game: &GameEntry, install_dir: &Path, preparin
         AdapterKind::TotkRecomp => {
             let cmd_path = install_dir.join("recomplauncher.cmd");
             if cmd_path.is_file() && install_dir.join("game").join("totk-install.json").is_file() {
-                let args = vec!["--launcher-prepare".into(), "--dlss".into()];
+                let args = [vec!["--launcher-prepare".to_string()], as_chosen(game, install_dir)].concat();
                 run_prepare_stream(
                     app,
                     &preparing(),

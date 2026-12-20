@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Save, SlidersHorizontal } from "lucide-react";
 import { api, baseName } from "../lib/api";
 import { formatBackendError, t, type Lang } from "../lib/i18n";
@@ -84,8 +84,9 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
   game,
   lang,
 }) => {
-  const [iniValues, setIniValues] = useState<Record<string, string>>({});
-  const [pending, setPending] = useState<Record<string, string>>({});
+  // By file: a game may keep its settings in several
+  const [iniValues, setIniValues] = useState<Record<string, Record<string, string>>>({});
+  const [pending, setPending] = useState<Record<string, Record<string, string>>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
@@ -113,6 +114,13 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
     return [];
   }, [game.settings_schema, game.ini_path, game.adapter, lang]);
 
+  const readAll = useCallback(async () => {
+    const others = schema.map((def) => def.file).filter((file): file is string => Boolean(file));
+    const files = [...new Set([...(game.ini_path ? [game.ini_path] : []), ...others])];
+    const values = await Promise.all(files.map(async (file) => [file, await api.readIni(file)] as const));
+    return Object.fromEntries(values);
+  }, [game.ini_path, schema]);
+
   useEffect(() => {
     if (!game.ini_path) {
       setLoading(false);
@@ -122,10 +130,9 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
     setLoading(true);
     setPending({});
     setError(null);
-    api
-      .readIni(game.ini_path)
-      .then((map) => {
-        if (!cancelled) setIniValues(map);
+    readAll()
+      .then((values) => {
+        if (!cancelled) setIniValues(values);
       })
       .catch((e) => {
         if (!cancelled) setError(formatBackendError(lang, e));
@@ -136,17 +143,22 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [game.ini_path, lang]);
+  }, [game.ini_path, lang, readAll]);
 
-  const currentVal = (rawKey: string, defVal?: string): string => {
+  const fileOf = (def: SettingDef): string => def.file ?? game.ini_path ?? "";
+
+  const currentVal = (def: SettingDef, rawKey: string): string => {
     const lc = rawKey.toLowerCase();
     const bare = lc.includes("/") ? lc.split("/")[1] : lc;
-    return own(pending, rawKey) ?? own(iniValues, lc) ?? own(iniValues, bare) ?? defVal ?? "";
+    const changed = own(pending, fileOf(def)) ?? {};
+    const values = own(iniValues, fileOf(def)) ?? {};
+    return own(changed, rawKey) ?? own(values, lc) ?? own(values, bare) ?? own(def.defaults, rawKey) ?? "";
   };
 
-  const selectChoice = (setMap: Record<string, string>) => {
+  const selectChoice = (def: SettingDef, setMap: Record<string, string>) => {
     sounds.tick();
-    setPending((prev) => ({ ...prev, ...setMap }));
+    const file = fileOf(def);
+    setPending((prev) => ({ ...prev, [file]: { ...prev[file], ...setMap } }));
     setSavedBanner(false);
   };
 
@@ -155,9 +167,8 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
     setSaving(true);
     setError(null);
     try {
-      await api.writeIni(game.ini_path, pending);
-      const refreshed = await api.readIni(game.ini_path);
-      setIniValues(refreshed);
+      for (const [file, changes] of Object.entries(pending)) await api.writeIni(file, changes);
+      setIniValues(await readAll());
       setPending({});
       setSavedBanner(true);
       sounds.confirm();
@@ -272,10 +283,9 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
           {items.map((def) => {
             const firstKey = Object.keys(def.choices[0]?.set || {})[0];
             const activeChoiceIdx = def.choices.findIndex((ch) =>
+              Object.keys(ch.set).length > 0 &&
               Object.entries(ch.set).every(
-                ([k, v]) =>
-                  currentVal(k, own(def.defaults, k)).toLowerCase() ===
-                  v.toLowerCase()
+                ([k, v]) => currentVal(def, k).toLowerCase() === v.toLowerCase()
               )
             );
             return (
@@ -308,7 +318,7 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
                       return (
                         <button
                           key={ch.label}
-                          onClick={() => selectChoice(ch.set)}
+                          onClick={() => selectChoice(def, ch.set)}
                           className="px-3 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer"
                           style={
                             selected
@@ -333,7 +343,7 @@ export const IniSettingsEditor: React.FC<IniSettingsEditorProps> = ({
                     value={activeChoiceIdx}
                     onChange={(e) => {
                       const ch = def.choices[Number(e.target.value)];
-                      if (ch) selectChoice(ch.set);
+                      if (ch) selectChoice(def, ch.set);
                     }}
                     className="w-full px-3 py-1.5 rounded-xl text-xs font-semibold outline-none cursor-pointer"
                     style={{

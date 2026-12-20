@@ -139,8 +139,11 @@ fn among(wanted: &DiscWanted, discs: impl Iterator<Item = (PathBuf, Disc)>) -> S
     second_best
 }
 
-/// What starts the project straight on `discs`: its arguments, then its environment.
-pub(super) fn told(wanted: &DiscWanted, discs: &Discs, full_screen: bool) -> (Vec<String>, Vec<(String, String)>) {
+/// What starts the project straight on `discs`: its arguments, then its environment. With `full_screen` left
+/// to the game (`None`), nothing that tells of the screen: its own setting stays (REC-04).
+pub(super) fn told(wanted: &DiscWanted, discs: &Discs, full_screen: Option<bool>) -> (Vec<String>, Vec<(String, String)>) {
+    let untold = |text: &str| full_screen.is_none() && [FULL_SCREEN, FULL_SCREEN_AS_NUMBER].iter().any(|mark| text.contains(mark));
+    let full_screen = full_screen == Some(true);
     let first = discs.first.to_string_lossy();
     let second = discs.second.as_deref().map(Path::to_string_lossy);
     let fill = |value: &String| {
@@ -151,8 +154,16 @@ pub(super) fn told(wanted: &DiscWanted, discs: &Discs, full_screen: bool) -> (Ve
         let parts: Vec<String> = value.split(DISC).map(|part| part.replace(SECOND_DISC, second.as_deref().unwrap_or_default())).collect();
         parts.join(&first)
     };
-    let env = wanted.env.iter().map(|(name, value)| (name.clone(), fill(value))).collect();
-    let args = wanted.args.iter().map(|arg| with_condition(arg)).filter(|(when, _)| match when {
+    let env = wanted.env.iter().filter_map(|(name, value)| {
+        // Several settings in one: `fullscreen={fullscreen01};check_updates=0`
+        let parts: Vec<&str> = value.split(';').filter(|part| !untold(part)).collect();
+        (!parts.is_empty()).then(|| (name.clone(), fill(&parts.join(";"))))
+    });
+    let env = env.collect();
+    // With the option it is the value of: `--cvar video.enableFullscreen={fullscreen}`
+    let option_of_untold = |i: usize| wanted.args[i].starts_with("--") && wanted.args.get(i + 1).is_some_and(|next| untold(next));
+    let said = wanted.args.iter().enumerate().filter(|(i, arg)| !untold(arg) && !option_of_untold(*i)).map(|(_, arg)| arg);
+    let args = said.map(|arg| with_condition(arg)).filter(|(when, _)| match when {
         Some("fullscreen") => full_screen,
         Some(other) => *other == discs.code,
         None => true,
@@ -257,25 +268,32 @@ mod tests {
     #[test]
     fn a_project_is_told_of_the_disc_and_the_screen() {
         let on = |file: &str, code: &str| Discs { first: file.into(), second: None, code: code.into() };
-        let (args, env) = told(&wanted(&["GZ2P01"]), &on(r"F:\GC\Twilight Princess.iso", "GZ2P01"), true);
+        let (args, env) = told(&wanted(&["GZ2P01"]), &on(r"F:\GC\Twilight Princess.iso", "GZ2P01"), Some(true));
         assert_eq!(args, ["--dvd", r"F:\GC\Twilight Princess.iso", "--cvar", "video.enableFullscreen=true"]);
         assert_eq!(env[0], ("MANGO_DATA".to_string(), r"F:\GC\Twilight Princess.iso".to_string()));
         assert_eq!(env[1].1, "1");
-        let (args, env) = told(&wanted(&["GZ2P01"]), &on("a.iso", "GZ2P01"), false);
+        let (args, env) = told(&wanted(&["GZ2P01"]), &on("a.iso", "GZ2P01"), Some(false));
         assert_eq!((args[3].as_str(), env[1].1.as_str()), ("video.enableFullscreen=false", "0"));
         // One that has an argument for each region's disc, and another for full screen
         let args = ["GLME01?--us-disc", "GLMP01?--pal-disc", "{disc}", "fullscreen?--fullscreen"].map(String::from);
         let mansion = DiscWanted { args: args.into(), ..wanted(&["GLME01", "GLMP01"]) };
         assert!(is_sound(&mansion));
-        assert_eq!(told(&mansion, &on("a.iso", "GLMP01"), true).0, ["--pal-disc", "a.iso", "--fullscreen"]);
-        assert_eq!(told(&mansion, &on("a.iso", "GLME01"), false).0, ["--us-disc", "a.iso"]);
+        assert_eq!(told(&mansion, &on("a.iso", "GLMP01"), Some(true)).0, ["--pal-disc", "a.iso", "--fullscreen"]);
+        assert_eq!(told(&mansion, &on("a.iso", "GLME01"), Some(false)).0, ["--us-disc", "a.iso"]);
         // A game on two discs: told of the second one when it is there, whatever the folders are called
         let args = ["--disc1={disc}", "--disc2={disc2}", "--play"].map(String::from);
         let snakes = DiscWanted { args: args.into(), ..wanted(&["GGSPA4"]) };
         assert!(is_sound(&snakes));
-        assert_eq!(told(&snakes, &on("1.iso", "GGSPA4"), true).0, ["--disc1=1.iso", "--play"]);
+        assert_eq!(told(&snakes, &on("1.iso", "GGSPA4"), Some(true)).0, ["--disc1=1.iso", "--play"]);
         let both = Discs { second: Some("{disc}/2.iso".into()), ..on("{disc2}/1.iso", "GGSPA4") };
-        assert_eq!(told(&snakes, &both, true).0, ["--disc1={disc2}/1.iso", "--disc2={disc}/2.iso", "--play"]);
+        assert_eq!(told(&snakes, &both, Some(true)).0, ["--disc1={disc2}/1.iso", "--disc2={disc}/2.iso", "--play"]);
+        // Left to the game, the screen is not spoken of, and the rest is
+        let mut quiet = wanted(&["GZ2P01"]);
+        quiet.env.insert("MANGO_SET".into(), "fullscreen={fullscreen01};check_updates=0".into());
+        let (args, env) = told(&quiet, &on("a.iso", "GZ2P01"), None);
+        assert_eq!(args, ["--dvd", "a.iso"]);
+        assert_eq!(env, [("MANGO_DATA".to_string(), "a.iso".to_string()), ("MANGO_SET".to_string(), "check_updates=0".to_string())]);
+        assert_eq!(told(&mansion, &on("a.iso", "GLME01"), None).0, ["--us-disc", "a.iso"]);
     }
 
     #[test]

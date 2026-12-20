@@ -415,6 +415,8 @@ export const en: Record<keyof typeof fr, string> = {
   "toast.fetchingArtwork": "Fetching covers...",
   "toast.gfxApplied": "Global graphics applied to {count} game(s)",
   "toast.gfxNothingToApply": "No global overrides to apply: all set to Let game decide.",
+  "toast.gfxRestored": "{count} game(s) back to their own settings.",
+  "toast.gfxFailed": "Settings not applied ({names}): {detail}",
   "toast.gfxReset": "All global graphics reset to Let game decide.",
 
   // Global Graphics View
@@ -452,7 +454,7 @@ export const en: Record<keyof typeof fr, string> = {
   "gfx.upscalerQuality": "DLSS / FSR Quality",
   "gfx.upscalerQualityHelp": "Internal render scale: Native (DLAA), Quality, Balanced, or Performance.",
   "gfx.dlssPreset": "DLSS Model / Preset",
-  "gfx.dlssPresetHelp": "Forces the DLSS neural model (Transformer K / M / L, or lighter CNN E) on TotK, MKW, OoT.",
+  "gfx.dlssPresetHelp": "Forces the DLSS neural model: Transformer K / M / L on TotK, MKW and OoT, or the lighter CNN E on TotK and OoT.",
   "gfx.dlssPresetDefault": "NVIDIA Default",
   "gfx.rtTitle": "DLSS & FSR 4 Runtime Vault",
   "gfx.rtDesc": "NVIDIA DLSS / Frame Gen and AMD FSR 4 DLLs gathered here, for deployment to all compatible recomps.",
@@ -496,7 +498,7 @@ export const en: Record<keyof typeof fr, string> = {
   "gfx.frameGen": "Frame Generation",
   "gfx.frameGenHelp": "Frame interpolation (DKB 2x-4x/Auto, OoT, TotK FSR 3).",
   "gfx.fpsLimit": "Frame rate limit",
-  "gfx.fpsLimitHelp": "Automatically enables real-time clock above 60 FPS where required.",
+  "gfx.fpsLimitHelp": "Real time follows when the game needs it. 30 and 40 become 60 where the game does not have them.",
   "gfx.displayRefresh": "Display",
   "gfx.unlimited": "Unlimited",
   "gfx.vsync": "V-Sync / Presentation",
@@ -724,8 +726,11 @@ export const en: Record<keyof typeof fr, string> = {
   // Coded backend errors: saves, mods, covers, launch, runtimes, settings files
   "err.fileNotFound": "File not found.",
   "err.pathInvalid": "Invalid path: {path}",
+  "err.pathTooLong": "Folder path too long for Windows (260 characters at most): {path}",
   "err.fileWriteFailed": "Could not write {path}: {detail}",
   "err.fileReadOnly": "{path} is read-only.",
+  "err.gameSettingsDamaged": "{path} cannot be read: it stays as it is.",
+  "err.graphicsNotSet": "Graphics settings not applied: {detail}",
   "err.settingsPartLost": "Part of the settings could not be read: it goes back to its first value. The old file is kept: {file}",
   "err.settingsFromCopy": "The settings could not be read: those of the last launch are back. The old file is kept: {file}",
   "err.settingsLost": "The settings could not be read: they go back to their first values. The old file is kept: {file}",

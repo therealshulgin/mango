@@ -234,15 +234,19 @@ fn renaming_a_game_types_no_argument() {
     let tmp = TempDir::new();
     let dir = tmp.manifest_game("someone/game-recomp", serde_json::json!({ "start": { "program": [exe("game")], "args": ["--play", "--data", "{install}"] } }));
     let found = scan_single_folder(&dir).unwrap();
-    assert!(!has_typed_arguments(&found));
+    assert_eq!(typed_arguments(&found), None);
     let renamed = GameEntry { name: "My Game".into(), manual: true, ..found };
-    assert!(!has_typed_arguments(&renamed));
-    assert!(has_typed_arguments(&GameEntry { launch_args: vec!["--windowed".into()], ..renamed.clone() }));
-    assert!(has_typed_arguments(&GameEntry { launch_args: Vec::new(), ..renamed }), "taken away is typed too");
+    assert_eq!(typed_arguments(&renamed), None);
+    let typed = |args: Vec<String>| typed_arguments(&GameEntry { launch_args: args, ..renamed.clone() });
+    assert_eq!(typed(vec!["--windowed".into()]).unwrap(), ["--windowed"]);
+    // Added after its manifest's, which are not the player's (REC-13)
+    let added = renamed.launch_args.iter().cloned().chain(["--mine".to_string()]).collect();
+    assert_eq!(typed(added).unwrap(), ["--mine"]);
+    assert!(typed(Vec::new()).is_some(), "taken away is typed too");
     // Added by its program alone: nothing else tells its arguments
     let other = tmp.0.join("Other");
     fs::create_dir_all(&other).unwrap();
-    assert!(has_typed_arguments(&entry_at(&other, &other.join(exe("other")), true)));
+    assert!(typed_arguments(&entry_at(&other, &other.join(exe("other")), true)).is_some());
 }
 
 #[test]
@@ -1423,4 +1427,42 @@ fn an_argument_that_names_no_folder_is_left_as_its_author_wrote_it() {
     let separator = std::path::MAIN_SEPARATOR_STR;
     assert_eq!(expand_argument("{install}/saves/x", install, data), ["games", "saves", "x"].join(separator));
     assert_eq!(expand_argument("{input:game}/exefs", install, data), ["{input:game}", "exefs"].join(separator));
+}
+
+#[test]
+fn a_manifest_s_settings_go_to_the_file_they_name() {
+    // REC-11: all of them to the first file it lists
+    let tmp = TempDir::new();
+    let dir = tmp.manifest_game(
+        "someone/game-recomp",
+        serde_json::json!({
+            "config": [
+                { "id": "general", "file": ["{install}/general.ini"] },
+                { "id": "graphics", "file": ["{install}/graphics.ini"] },
+                { "id": "sound", "file": ["{install}/sound.json"] }
+            ],
+            "settings": [
+                { "id": "lang", "choices": [{ "label": "English", "set": { "lang": "en" } }] },
+                { "id": "vsync", "in": "graphics", "choices": [
+                    { "label": "Off", "set": { "vsync": 0 } }, { "label": "On", "set": { "vsync": true, "mode": null } },
+                    { "label": "Default", "set": {} }, { "label": "Odd", "set": { "vsync": [1, 2] } }
+                ] },
+                { "id": "volume", "in": "sound", "choices": [{ "label": "Off", "set": { "volume": "0" } }] },
+                { "id": "lost", "in": "nowhere", "choices": [{ "label": "Off", "set": { "lost": "0" } }] }
+            ],
+            "prepare": { "program": ["setup.exe"], "args": ["--go"], "options": [{ "id": "quiet", "args": ["/S", "{install}/out"] }] }
+        }),
+    );
+    let game = scan_single_folder(&dir).unwrap();
+    assert_eq!(game.ini_path.as_deref(), Some(dir.join("general.ini").to_string_lossy().as_ref()));
+    let ids: Vec<&str> = game.settings_schema.iter().map(|def| def.id.as_str()).collect();
+    assert_eq!(ids, ["lang", "vsync"], "nothing is written in a JSON, nor in a file nobody knows");
+    assert_eq!(game.settings_schema[0].file, None);
+    let vsync = &game.settings_schema[1];
+    assert_eq!(vsync.file.as_deref(), Some(dir.join("graphics.ini").to_string_lossy().as_ref()));
+    // What is no value, and a choice without any, is left out
+    let set: Vec<_> = vsync.choices.iter().map(|choice| (choice.label.as_str(), choice.set.clone())).collect();
+    let one = |value: &str| HashMap::from([("vsync".to_string(), value.to_string())]);
+    assert_eq!(set, [("Off", one("0")), ("On", one("true"))]);
+    assert_eq!(game.prepare_options[0].args, ["/S".to_string(), dir.join("out").to_string_lossy().into_owned()]);
 }

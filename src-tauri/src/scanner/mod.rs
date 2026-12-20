@@ -187,11 +187,18 @@ pub fn merge_one(mut fresh: GameEntry, prev: Option<GameEntry>) -> GameEntry {
     completed(fresh)
 }
 
-/// True when the player typed the arguments of `game`: saved with the rest of its sheet, those its
-/// manifest gives are not.
-pub fn has_typed_arguments(game: &GameEntry) -> bool {
-    game.manual
-        && scan_described_folder(Path::new(&game.install_dir)).is_none_or(|told| told.launch_args != game.launch_args)
+/// What the player typed in the arguments of `game`, when they did: those its manifest gives are not
+/// theirs, though saved with the rest of its sheet.
+pub fn typed_arguments(game: &GameEntry) -> Option<Vec<String>> {
+    if !game.manual {
+        return None;
+    }
+    let told = scan_described_folder(Path::new(&game.install_dir)).map(|told| told.launch_args);
+    if told.as_ref() == Some(&game.launch_args) {
+        return None;
+    }
+    let added = game.launch_args.strip_prefix(told.unwrap_or_default().as_slice()).unwrap_or(&game.launch_args);
+    Some(added.to_vec())
 }
 
 pub fn scan_single_folder(dir: &Path) -> Option<GameEntry> {

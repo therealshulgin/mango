@@ -704,10 +704,11 @@ mod tests {
     #[test]
     fn one_game_read_in_part_keeps_its_play_time() {
         // FIC-02: a single value that is none, or a kind of game of a later Mango, took the game out of the library
+        let folder = crate::system::test_kit::native(r"C:\Games\Odyssey");
         let game = |id: &str, name: Value, favorite: Value, adapter: &str| {
             serde_json::json!({
-                "id": id, "name": name, "platform": "Switch", "adapter": adapter, "install_dir": "C:\\Games\\Odyssey", "data_dir": "C:\\Games\\Odyssey",
-                "exe_path": "C:\\Games\\Odyssey\\game.exe", "launch_args": ["--fast"], "launch_env": {}, "accent_color": "#123456",
+                "id": id, "name": name, "platform": "Switch", "adapter": adapter, "install_dir": folder, "data_dir": folder,
+                "exe_path": "game.exe", "launch_args": ["--fast"], "launch_env": {}, "accent_color": "#123456",
                 "playtime_seconds": 7200, "settings_schema": [], "prepare_args": [], "manual": false, "hidden": false, "favorite": favorite
             })
         };

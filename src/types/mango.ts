@@ -58,7 +58,8 @@ export interface GameGraphicsPreview {
 export interface ApplyGraphicsResult {
   applied_games: number;
   skipped_games: number;
-  errors: string[];
+  /** The games, and the emulators, whose settings could not be written, and why. */
+  errors: { name: string; error: string }[];
 }
 
 export interface GameCollection {
@@ -200,6 +201,8 @@ export interface SettingDef {
   help?: string | null;
   choices: SettingChoice[];
   defaults: Record<string, string>;
+  /** The settings file that holds it, when it is not the game's main one. */
+  file?: string | null;
 }
 
 export interface UpdateInfo {

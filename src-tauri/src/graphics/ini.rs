@@ -38,19 +38,15 @@ pub fn compute_overrides_for_game(
                 out.insert("display/aspect".into(), "fit".into());
             }
             if is_active(&cfg.fps_limit) {
-                let (lim, high) = match cfg.fps_limit.as_str() {
-                    "30" => ("30", false),
-                    "40" => ("40", false),
-                    "60" => ("60", false),
-                    "90" => ("90", true),
-                    "120" => ("120", true),
-                    "144" => ("144", true),
-                    "display" => ("display", true),
-                    "unlimited" => ("240", true),
-                    _ => ("60", false),
+                let limit = match cfg.fps_limit.as_str() {
+                    known @ ("30" | "40" | "60" | "90" | "120" | "144" | "display") => known,
+                    "unlimited" => "240",
+                    _ => "60",
                 };
-                out.insert("frame rate/fps_limit".into(), lim.into());
-                out.insert("frame rate/realtime".into(), if high { "1" } else { "0" }.into());
+                out.insert("frame rate/fps_limit".into(), limit.into());
+                // The game's speed follows the clock, as it does by itself: without it, the game slows down with
+                // its picture, and several of its fixes are off (REC-03)
+                out.insert("frame rate/realtime".into(), "1".into());
             }
             if is_active(&cfg.vsync) {
                 let v = match cfg.vsync.as_str() {
@@ -173,19 +169,14 @@ pub fn compute_overrides_for_game(
                 out.insert("display/aspect".into(), "fit".into());
             }
             if is_active(&cfg.fps_limit) {
-                let (lim, high) = match cfg.fps_limit.as_str() {
-                    "30" => ("30", false),
-                    "40" => ("40", false),
-                    "60" => ("60", false),
-                    "90" => ("90", true),
-                    "120" => ("120", true),
-                    "144" => ("144", true),
-                    "display" => ("display", true),
-                    "unlimited" => ("unlimited", true),
-                    _ => ("60", false),
+                let limit = match cfg.fps_limit.as_str() {
+                    known @ ("30" | "40" | "60" | "90" | "120" | "144" | "display" | "unlimited") => known,
+                    _ => "60",
                 };
-                out.insert("frame rate/fps_limit".into(), lim.into());
-                out.insert("frame rate/realtime".into(), if high { "1" } else { "0" }.into());
+                out.insert("frame rate/fps_limit".into(), limit.into());
+                // Its real-time step is off by itself, at 60. Above it needs it, and below it holds no limit without
+                // ("a 30 fps limit still ran at 60", runtime/frame_rate.c) (REC-03)
+                out.insert("frame rate/realtime".into(), if limit == "60" { "0" } else { "1" }.into());
             }
             if is_active(&cfg.vsync) {
                 let v = match cfg.vsync.as_str() {
@@ -349,7 +340,8 @@ pub fn compute_overrides_for_game(
                     out.insert("display/upscaler".into(), u.into());
                 }
             }
-            if is_active(&cfg.dlss_preset) {
+            // `mkw.exe` takes default, j, k, l and m (REC-10)
+            if is_active(&cfg.dlss_preset) && cfg.dlss_preset != "e" {
                 out.insert("display/dlss_preset".into(), cfg.dlss_preset.clone());
             }
             if is_active(&cfg.hdr) {
@@ -374,13 +366,10 @@ pub fn compute_overrides_for_game(
                 out.insert("window_mode".into(), wm.into());
             }
             if is_active(&cfg.resolution) {
-                let r = match cfg.resolution.as_str() {
-                    "720p" => "75%",
-                    "1080p" => "100%",
-                    "1440p" | "2160p" | "3440x1440" | "5120x1440" => "2x",
-                    _ => "100%",
-                };
-                out.insert("resolution".into(), r.into());
+                // What it draws, against the screen it fills: its whole resolution, or less. Twice that was 8K on a
+                // 4K screen (REC-10)
+                let drawn = if cfg.resolution == "720p" { "75%" } else { "100%" };
+                out.insert("resolution".into(), drawn.into());
             }
             if is_active(&cfg.aspect_ratio) {
                 let a = match cfg.aspect_ratio.as_str() {
@@ -449,16 +438,16 @@ pub fn compute_overrides_for_game(
                 );
             }
             if is_active(&cfg.fps_limit) {
-                let (f, rt) = match cfg.fps_limit.as_str() {
-                    "30" | "40" | "60" => ("0", false),
-                    "90" => ("1", true),
-                    "120" => ("2", true),
-                    "144" => ("3", true),
-                    "display" | "unlimited" => ("6", true),
-                    _ => ("0", false),
+                let limit = match cfg.fps_limit.as_str() {
+                    "90" => "1",
+                    "120" => "2",
+                    "144" => "3",
+                    "display" | "unlimited" => "6",
+                    _ => "0",
                 };
-                out.insert("frame_rate_limit".into(), f.into());
-                out.insert("game_speed".into(), if rt { "1" } else { "0" }.into());
+                out.insert("frame_rate_limit".into(), limit.into());
+                // In real time, as it is by itself: one step a picture slowed the game down below 60 (REC-03)
+                out.insert("game_speed".into(), "1".into());
             }
             if is_active(&cfg.vsync) {
                 match cfg.vsync.as_str() {
@@ -561,7 +550,7 @@ pub fn compute_overrides_for_game(
                     let kws: &[&str] = match cfg.display_mode.as_str() {
                         "windowed" => &["windowed", "off"],
                         "borderless" => &["borderless", "fullscreen", "on"],
-                        _ => &["fullscreen", "exclusive", "on"],
+                        _ => &["exclusive", "fullscreen", "on"],
                     };
                     match_schema_choice(
                         &game.settings_schema,
@@ -600,7 +589,7 @@ pub fn compute_overrides_for_game(
                 if is_active(&cfg.vsync) {
                     let kws: &[&str] = match cfg.vsync.as_str() {
                         "off" => &["off", "immediate"],
-                        "fast" => &["mailbox", "fast"],
+                        "fast" => &["mailbox", "fast", "low latency"],
                         "on" => &["fifo", "on", "v-sync"],
                         _ => &[],
                     };
@@ -610,7 +599,8 @@ pub fn compute_overrides_for_game(
                     let kws: &[&str] = match cfg.upscaler.as_str() {
                         "off" => &["off", "bilinear"],
                         "dlss" => &["dlss"],
-                        "fsr3" => &["fsr 3", "fsr3", "fsr"],
+                        // FSR 1 is another thing, which Savage Wind's manifest alone offers (REC-09)
+                        "fsr3" => &["fsr 3", "fsr 3.1", "fsr3"],
                         "fsr4" => &["fsr 4", "fsr4"],
                         _ => &[],
                     };
@@ -719,7 +709,8 @@ pub fn compute_overrides_for_game(
                     match_schema_choice(
                         &game.settings_schema,
                         &["aniso"],
-                        &[x_form.as_str(), cfg.aniso.as_str()],
+                        // Or a switch alone (New Super Mario Bros. U)
+                        &[x_form.as_str(), cfg.aniso.as_str(), "on"],
                         &mut out,
                     );
                 }

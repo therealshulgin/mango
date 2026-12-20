@@ -415,6 +415,8 @@ export const fr = {
   "toast.fetchingArtwork": "Téléchargement des jaquettes...",
   "toast.gfxApplied": "Réglages globaux appliqués à {count} jeu(x)",
   "toast.gfxNothingToApply": "Aucun réglage global à appliquer : tous sont sur « Laisser le jeu ».",
+  "toast.gfxRestored": "{count} jeu(x) reprennent leurs propres réglages.",
+  "toast.gfxFailed": "Réglages non appliqués ({names}) : {detail}",
   "toast.gfxReset": "Tous les réglages globaux remis sur « Laisser le jeu ».",
 
   // Global Graphics View
@@ -452,7 +454,7 @@ export const fr = {
   "gfx.upscalerQuality": "Qualité DLSS / FSR",
   "gfx.upscalerQualityHelp": "Résolution interne : Natif (DLAA), Qualité, Équilibré ou Performance.",
   "gfx.dlssPreset": "Modèle / Preset DLSS",
-  "gfx.dlssPresetHelp": "Force le réseau neuronal DLSS (Transformer K / M / L, ou CNN E plus léger) sur TotK, MKW, OoT.",
+  "gfx.dlssPresetHelp": "Force le réseau neuronal DLSS : Transformer K / M / L sur TotK, MKW et OoT, ou CNN E plus léger sur TotK et OoT.",
   "gfx.dlssPresetDefault": "Défaut NVIDIA",
   "gfx.rtTitle": "Coffre Runtimes DLSS & FSR 4",
   "gfx.rtDesc": "DLL NVIDIA DLSS / Frame Gen et AMD FSR 4 réunies ici, à déployer vers tous les recomp' compatibles.",
@@ -496,7 +498,7 @@ export const fr = {
   "gfx.frameGen": "Frame Generation",
   "gfx.frameGenHelp": "Interpolation d'images (DKB 2x-4x/Auto, OoT, TotK FSR 3).",
   "gfx.fpsLimit": "Limite FPS",
-  "gfx.fpsLimitHelp": "Active automatiquement le mode temps réel au-delà de 60 FPS quand requis.",
+  "gfx.fpsLimitHelp": "Le mode temps réel suit quand le jeu en a besoin. 30 et 40 deviennent 60 là où le jeu ne les a pas.",
   "gfx.displayRefresh": "Écran",
   "gfx.unlimited": "Illimité",
   "gfx.vsync": "V-Sync / Présentation",
@@ -724,8 +726,11 @@ export const fr = {
   // Coded backend errors: saves, mods, covers, launch, runtimes, settings files
   "err.fileNotFound": "Fichier introuvable.",
   "err.pathInvalid": "Chemin invalide : {path}",
+  "err.pathTooLong": "Dossier au chemin trop long pour Windows (260 caractères au plus) : {path}",
   "err.fileWriteFailed": "Écriture impossible dans {path} : {detail}",
   "err.fileReadOnly": "{path} est en lecture seule.",
+  "err.gameSettingsDamaged": "{path} est illisible : il reste tel quel.",
+  "err.graphicsNotSet": "Réglages graphiques non appliqués : {detail}",
   "err.settingsPartLost": "Une partie des réglages était illisible : elle reprend sa valeur de départ. L'ancien fichier est gardé : {file}",
   "err.settingsFromCopy": "Les réglages étaient illisibles : ceux du dernier lancement sont repris. L'ancien fichier est gardé : {file}",
   "err.settingsLost": "Les réglages étaient illisibles : ils reprennent leur valeur de départ. L'ancien fichier est gardé : {file}",

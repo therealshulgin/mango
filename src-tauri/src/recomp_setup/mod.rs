@@ -230,6 +230,16 @@ impl Prepared {
     }
 }
 
+/// What the project starts with in its own settings, the very first time. Before the global graphics are
+/// written there: their file passed for the player's, and the rest was left out.
+pub fn settle_first(game: &GameEntry, item: &CatalogItem, graphics: &crate::models::GlobalGraphicsConfig) {
+    let setup = item.setup.as_deref().and_then(Setup::named);
+    let dir = Path::new(&game.exe_path).parent().filter(|dir| dir.is_dir());
+    if let (Some(setup), Some(dir)) = (setup, dir) {
+        write_first_settings(setup, dir, crate::graphics::full_screen_for(game, graphics));
+    }
+}
+
 /// Sets up `game`, a project of `item`, before it starts: its controller, then its ROM or its disc,
 /// which only a game started `direct`, past the project's own screen, is told of.
 pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, config: &MangoConfig, direct: bool) -> Prepared {
@@ -238,10 +248,9 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
         return prepared;
     };
     let setup = item.setup.as_deref().and_then(Setup::named);
-    let full_screen = config.global_graphics.display_mode != "windowed";
+    let full_screen = crate::graphics::full_screen_for(game, &config.global_graphics);
     prepared.only_its_rom = setup.is_some_and(Setup::takes_only_its_rom);
     if let Some(setup) = setup {
-        write_first_settings(setup, &dir, full_screen);
         give_player_one(setup, &dir).await;
         if setup.needs_places() {
             prepared.env.push(("SDL_GAMECONTROLLER_USE_BUTTON_LABELS".into(), "0".into()));
@@ -262,7 +271,7 @@ pub async fn prepare(app: &AppHandle, game: &GameEntry, item: &CatalogItem, conf
             "game" => &config.language,
             chosen => chosen,
         };
-        wiiu::write_first_choices(setup, Path::new(&game.install_dir), full_screen, language);
+        wiiu::write_first_choices(setup, Path::new(&game.install_dir), full_screen == Some(true), language);
         prepared.direct_args = built.args;
         prepared.direct_env.extend(built.env);
         prepared.direct_program = Some(built.program);

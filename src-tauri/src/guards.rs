@@ -321,12 +321,10 @@ pub(crate) fn sync_asset_scope(app: &AppHandle, games: &[GameEntry]) {
 pub(crate) fn ensure_registered_ini_path(state: &AppState, raw_path: &str) -> Result<PathBuf, String> {
     let target = resolve_canonical_or_missing(Path::new(raw_path)).ok_or("PATH_NOT_ALLOWED")?;
     let lib = lock_recover(&state.library);
+    let is_it = |file: &str| resolve_canonical_or_missing(Path::new(file)).is_some_and(|known| path_equals_ci(&target, &known));
     let allowed = lib.iter().any(|g| {
-        g.ini_path
-            .as_deref()
-            .and_then(|ini| resolve_canonical_or_missing(Path::new(ini)))
-            .map(|reg| path_equals_ci(&target, &reg))
-            .unwrap_or(false)
+        let others = g.settings_schema.iter().filter_map(|def| def.file.as_deref());
+        g.ini_path.as_deref().into_iter().chain(others).any(is_it)
     });
     // A settings file itself, wherever a link in its place leads
     if allowed && crate::ini_editor::is_ini_like(&target) {

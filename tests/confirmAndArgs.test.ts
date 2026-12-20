@@ -30,5 +30,9 @@ describe("launch argument parser & formatter", () => {
     const formatted = formatArgs(args);
     assert.equal(formatted, '--rom "/mnt/My ROMs/Zelda BotW.wua" --fullscreen ""');
     assert.deepEqual(parseArgs(formatted), args);
+
+    // One with quotes of its own lost them when the game's sheet was saved (REC-13)
+    const quoted = ['--set=name="My game"', '--say "hi"', "C:\\My Games\\", '"'];
+    assert.deepEqual(parseArgs(formatArgs(quoted)), quoted);
   });
 });

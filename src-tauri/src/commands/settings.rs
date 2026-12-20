@@ -220,18 +220,25 @@ pub async fn apply_global_graphics_all(
     Ok(res)
 }
 
+/// The game's own files follow at once, unless it is on: its sheet shows what it will start with.
 #[tauri::command]
-pub fn set_game_use_global_graphics(
-    state: State<AppState>,
+pub async fn set_game_use_global_graphics(
+    state: State<'_, AppState>,
     game_id: String,
     enabled: bool,
 ) -> Result<Vec<GameEntry>, String> {
-    let ((), lib) = state.change_library(|lib| {
-        if let Some(entry) = lib.iter_mut().find(|g| g.id == game_id) {
+    let (game, lib) = state.change_library(|lib| {
+        let entry = lib.iter_mut().find(|g| g.id == game_id);
+        Ok(entry.map(|entry| {
             entry.use_global_graphics = enabled;
-        }
-        Ok(())
+            entry.clone()
+        }))
     })?;
+    let plays = lock_recover(&state.running).contains_key(&game_id);
+    if let Some(game) = game.filter(|_| !plays) {
+        let graphics = lock_recover(&state.config).global_graphics.clone();
+        tokio::task::spawn_blocking(move || graphics::apply_to_game(&game, &graphics)).await.map_err(|e| e.to_string())??;
+    }
     Ok(lib)
 }
 

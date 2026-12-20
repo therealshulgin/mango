@@ -26,21 +26,50 @@ pub fn take_notes() -> Vec<String> {
     std::mem::take(&mut *NOTES.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// A text file's letters, however an editor saved it: with a mark at its start, in two bytes a letter, or
-/// in those of a Windows page.
-pub fn text_of(bytes: &[u8]) -> String {
+/// How a text file holds its letters: in UTF-8, with a mark at its start or not, in two bytes each, or in
+/// those of a Windows page, where a byte is the letter of its number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Letters {
+    Utf8,
+    Marked,
+    Page,
+    Wide,
+    WideBig,
+}
+
+/// The text of a file, however an editor or a game saved it, and how it did.
+pub fn letters_of(bytes: &[u8]) -> (String, Letters) {
     let wide = |number: fn([u8; 2]) -> u16| {
         let letters: Vec<u16> = bytes[2..].chunks_exact(2).map(|pair| number([pair[0], pair[1]])).collect();
         String::from_utf16_lossy(&letters)
     };
     match bytes {
-        [0xFF, 0xFE, ..] => wide(u16::from_le_bytes),
-        [0xFE, 0xFF, ..] => wide(u16::from_be_bytes),
+        [0xFF, 0xFE, ..] => (wide(u16::from_le_bytes), Letters::Wide),
+        [0xFE, 0xFF, ..] => (wide(u16::from_be_bytes), Letters::WideBig),
         _ => match std::str::from_utf8(bytes) {
-            Ok(text) => text.trim_start_matches('\u{feff}').to_string(),
-            Err(_) => bytes.iter().map(|&byte| char::from(byte)).collect(),
+            Ok(text) => match text.strip_prefix('\u{feff}') {
+                Some(text) => (text.to_string(), Letters::Marked),
+                None => (text.to_string(), Letters::Utf8),
+            },
+            Err(_) => (bytes.iter().map(|&byte| char::from(byte)).collect(), Letters::Page),
         },
     }
+}
+
+/// `text` as a file that holds its letters so. `None` when its page has no letter for one of them.
+pub fn bytes_of(text: &str, letters: Letters) -> Option<Vec<u8>> {
+    let wide = |mark: [u8; 2], bytes: fn(u16) -> [u8; 2]| mark.into_iter().chain(text.encode_utf16().flat_map(bytes)).collect();
+    Some(match letters {
+        Letters::Utf8 => text.as_bytes().to_vec(),
+        Letters::Marked => [b"\xEF\xBB\xBF", text.as_bytes()].concat(),
+        Letters::Page => return text.chars().map(|letter| u8::try_from(letter).ok()).collect(),
+        Letters::Wide => wide([0xFF, 0xFE], u16::to_le_bytes),
+        Letters::WideBig => wide([0xFE, 0xFF], u16::to_be_bytes),
+    })
+}
+
+pub fn text_of(bytes: &[u8]) -> String {
+    letters_of(bytes).0
 }
 
 /// The text of the file, `None` when there is none. One that stays out of reach is an error, never taken
@@ -321,10 +350,16 @@ mod tests {
     fn a_file_is_read_however_an_editor_saved_it() {
         let wide: Vec<u8> = [0xFF, 0xFE].into_iter().chain("é=1".encode_utf16().flat_map(u16::to_le_bytes)).collect();
         assert_eq!(text_of(&wide), "é=1");
+        // And goes back as it was
+        assert_eq!(bytes_of("é=1", Letters::Wide).unwrap(), wide);
         let other: Vec<u8> = [0xFE, 0xFF].into_iter().chain("é=1".encode_utf16().flat_map(u16::to_be_bytes)).collect();
         assert_eq!(text_of(&other), "é=1");
-        assert_eq!(text_of("\u{feff}é=1".as_bytes()), "é=1");
-        assert_eq!(text_of(b"\xe9=1"), "é=1");
+        for bytes in [&other[..], "\u{feff}é=1".as_bytes(), b"\xe9=1", "é=1".as_bytes()] {
+            let (text, letters) = letters_of(bytes);
+            assert_eq!(text, "é=1");
+            assert_eq!(bytes_of(&text, letters).unwrap(), bytes, "{letters:?}");
+        }
+        assert_eq!(bytes_of("ポ", Letters::Page), None);
         assert_eq!(text_of(b""), "");
     }
 

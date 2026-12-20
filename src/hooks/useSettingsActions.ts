@@ -3,6 +3,7 @@ import type { MainTab } from "../components/TopBar";
 import { api } from "../lib/api";
 import { completeConfig } from "../lib/config";
 import { formatBackendError, resolveLang, t, type Lang } from "../lib/i18n";
+import { countActiveGraphicsOverrides } from "../lib/graphics";
 import { isConsoleShown } from "../lib/platforms";
 import { sounds } from "../lib/sounds";
 import type { AskForRuntime } from "./useRuntime";
@@ -291,9 +292,12 @@ export function useSettingsActions({
       try {
         const res = await api.applyGlobalGraphicsAll(gfxCfg);
         if (res.errors.length > 0) {
-          showToast(formatBackendError(lang, res.errors[0]));
+          const names = res.errors.map((failed) => failed.name).join(", ");
+          const detail = formatBackendError(lang, res.errors[0].error);
+          showToast(t(lang, "toast.gfxFailed", { names, detail }));
         } else if (res.applied_games > 0) {
-          showToast(t(lang, "toast.gfxApplied", { count: res.applied_games }));
+          const applied = countActiveGraphicsOverrides(gfxCfg) > 0 ? "toast.gfxApplied" : "toast.gfxRestored";
+          showToast(t(lang, applied, { count: res.applied_games }));
         } else {
           showToast(t(lang, "toast.gfxNothingToApply"));
         }

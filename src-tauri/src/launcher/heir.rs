@@ -18,8 +18,9 @@ use windows_sys::Win32::System::Threading::{
 /// to show its window.
 const LAUNCHER: Duration = Duration::from_secs(20);
 const OPENS: Duration = Duration::from_secs(30);
-/// One that lasted may leave a crash handler for a moment, or the game that its window started.
-const LEAVES: Duration = Duration::from_secs(3);
+/// One that lasted may leave a crash handler for a moment, or the game that its window started: the player set its
+/// options for a while first, and the game takes seconds to show its own (REC-15).
+const LEAVES: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(250);
 
 /// A program, whose number goes to no other while this is, even once it has ended.
@@ -57,6 +58,14 @@ impl Held {
         unsafe { GetExitCodeProcess(self.handle, &mut code) != 0 && code == STILL_ACTIVE as u32 }
     }
 
+    /// How it ended.
+    fn code(&self) -> Option<i32> {
+        let mut code: u32 = 0;
+        // SAFETY: an open handle with PROCESS_QUERY_LIMITED_INFORMATION
+        let read = unsafe { GetExitCodeProcess(self.handle, &mut code) };
+        (read != 0).then_some(code as i32)
+    }
+
     /// Where its file is.
     fn program(&self) -> Option<PathBuf> {
         let mut path = [0u16; 2048];
@@ -80,18 +89,19 @@ fn inside(file: &Path, folder: &Path) -> bool {
     folder.is_absolute() && lower(file).starts_with(lower(folder))
 }
 
-/// The programs of `folder` that `ended` started, or that those did, and that are still there.
-fn left_by(ended: &Held, folder: &Path) -> HashSet<u32> {
-    let own = |&pid: &u32| pid != ended.pid && Held::new(pid).and_then(|p| p.program()).is_some_and(|file| inside(&file, folder));
+/// The programs of the game's `folders` that `ended` started, or that those did, and that are still there.
+fn left_by(ended: &Held, folders: &[&Path]) -> HashSet<u32> {
+    let ours = |file: PathBuf| folders.iter().any(|folder| inside(&file, folder));
+    let own = |&pid: &u32| pid != ended.pid && Held::new(pid).and_then(|p| p.program()).is_some_and(ours);
     with_children(ended.pid).into_iter().filter(own).collect()
 }
 
 /// The one with a window among those that `ended`, over after it `lived` this long, left behind.
-async fn heir_of(ended: &Held, lived: Duration, folder: &Path) -> Option<Held> {
+async fn heir_of(ended: &Held, lived: Duration, folders: &[&Path]) -> Option<Held> {
     let wait = if lived < LAUNCHER { OPENS } else { LEAVES };
     let from = Instant::now();
     loop {
-        let left = left_by(ended, folder);
+        let left = left_by(ended, folders);
         if left.is_empty() || from.elapsed() > wait {
             return None;
         }
@@ -103,16 +113,20 @@ async fn heir_of(ended: &Held, lived: Duration, folder: &Path) -> Option<Held> {
 }
 
 /// Follows the game that a program, over after it `lived` this long, left behind, if it did, until it
-/// ends, and the one this leaves in its turn. `found` is told the number of each.
-pub async fn follow(mut ended: Held, mut lived: Duration, folder: &Path, found: impl Fn(u32)) {
-    while let Some(heir) = heir_of(&ended, lived, folder).await {
+/// ends, and the one this leaves in its turn. `found` is told the number of each. What is left says how the last
+/// one ended, and after how long: the launcher ended well, whatever became of the game (REC-15).
+pub async fn follow(mut ended: Held, mut lived: Duration, folders: &[&Path], found: impl Fn(u32)) -> Option<(Option<i32>, Duration)> {
+    let mut last = None;
+    while let Some(heir) = heir_of(&ended, lived, folders).await {
         found(heir.pid);
         let from = Instant::now();
         while heir.running() {
             tokio::time::sleep(POLL).await;
         }
+        last = Some((heir.code(), from.elapsed()));
         (ended, lived) = (heir, from.elapsed());
     }
+    last
 }
 
 #[cfg(test)]
@@ -140,12 +154,14 @@ mod tests {
     async fn what_an_ended_program_left_is_found_in_the_games_folder_only() {
         let ended = launcher().await;
         assert!(!ended.running());
-        let left = left_by(&ended, &windows());
+        let left = left_by(&ended, &[&windows()]);
         let names: Vec<_> = left.iter().filter_map(|&pid| Held::new(pid)?.program()).collect();
         assert!(names.iter().any(|name| name.to_string_lossy().to_lowercase().ends_with("ping.exe")), "{names:?}");
         assert!(!left.contains(&ended.pid) && !left.contains(&std::process::id()));
         // As the browser a game opened
-        assert!(left_by(&ended, Path::new("C:\\Games\\Wind Waker HD")).is_empty());
+        assert!(left_by(&ended, &[Path::new("C:\\Games\\Wind Waker HD")]).is_empty());
+        // The player may keep what a recomp builds out of its folder
+        assert!(!left_by(&ended, &[Path::new("C:\\Games\\Super Mario Odyssey"), &windows()]).is_empty());
         for pid in left {
             let _ = std::process::Command::new("taskkill.exe").args(["/PID", &pid.to_string(), "/F"]).creation_flags(0x0800_0000).output();
         }
@@ -155,12 +171,12 @@ mod tests {
     async fn a_game_that_leaves_nothing_to_play_is_over() {
         // Nothing of its folder is left: over at once, although it did not last
         let from = Instant::now();
-        follow(launcher().await, Duration::ZERO, Path::new("C:\\Games\\Mario"), |_| panic!("not its own")).await;
-        assert!(from.elapsed() < LEAVES);
-        // Something is, without a window, as a crash handler: over after a moment
+        let last = follow(launcher().await, Duration::ZERO, &[Path::new("C:\\Games\\Mario")], |_| panic!("not its own")).await;
+        assert!(from.elapsed() < Duration::from_secs(3) && last.is_none());
+        // Something is, without a window, as a crash handler: over with it, or after a moment
         let from = Instant::now();
-        follow(launcher().await, LAUNCHER, &windows(), |_| panic!("it has no window")).await;
-        assert!(from.elapsed() >= LEAVES && from.elapsed() < LEAVES + Duration::from_secs(3), "{:?}", from.elapsed());
+        follow(launcher().await, LAUNCHER, &[&windows()], |_| panic!("it has no window")).await;
+        assert!(from.elapsed() >= Duration::from_secs(3) && from.elapsed() < LEAVES + Duration::from_secs(3), "{:?}", from.elapsed());
     }
 
     #[test]

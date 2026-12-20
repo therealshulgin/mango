@@ -135,7 +135,14 @@ pub struct GameGraphicsPreview {
 pub struct ApplyGraphicsResult {
     pub applied_games: usize,
     pub skipped_games: usize,
-    pub errors: Vec<String>,
+    pub errors: Vec<GraphicsFailure>,
+}
+
+/// A game, or an emulator, whose settings could not be written, and why.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GraphicsFailure {
+    pub name: String,
+    pub error: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -346,6 +353,9 @@ pub struct SettingDef {
     pub help: Option<String>,
     pub choices: Vec<SettingChoice>,
     pub defaults: HashMap<String, String>,
+    /// The settings file that holds it, when the manifest names another than the game's main one (`in`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

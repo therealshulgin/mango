@@ -4,7 +4,7 @@ import type { CatalogItem, GameEntry } from "../types/mango";
  * Setups whose own screen Mango skips without a command in the catalog (`recomp_setup`): with a variable, or
  * by starting the game they built.
  */
-const SKIPPED = ["dkc", "fzerorecomp", "wind-waker-hd", "nsmbu"];
+const SKIPPED = ["dkc", "fzerorecomp", "wind-waker-hd", "nsmbu", "dkr-r", "nesrecomp"];
 
 /**
  * True when Mango starts `game` past its project's own screen (`launcher::direct_args`):

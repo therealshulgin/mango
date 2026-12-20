@@ -319,9 +319,22 @@ pub(super) fn release_root(extract_dir: &Path) -> Result<PathBuf, String> {
     }
 }
 
-pub(super) fn should_preserve_existing_user_file(target: &Path) -> bool {
+/// What recomps keep the player's settings in besides `.ini` files, at the top of their folder: deeper, files of
+/// these names belong to the tools a release brings (REC-16).
+const SETTINGS_FILES: [&str; 13] = [
+    "launcher.cfg", "rom.cfg", "config.json", "settings.toml", "general.json", "graphics.json", "sound.json", "controls.json",
+    "shipofharkinian.json", "2ship2harkinian.json", "data-folder.txt", "data_root.txt", "portable.txt",
+];
+
+/// A file of the player's that a release does not write over. `rel`: its place in the game's folder.
+pub(super) fn should_preserve_existing_user_file(target: &Path, rel: &Path) -> bool {
     if !target.is_file() {
         return false;
+    }
+    let at_the_top = rel.components().count() == 1;
+    let name = rel.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    if at_the_top && SETTINGS_FILES.contains(&name.as_str()) {
+        return true;
     }
     let ext_is_ini = target
         .extension()
@@ -469,9 +482,9 @@ impl OverlayJournal {
         if leads_to.is_file() {
             return self.copy_file(&leads_to, &target);
         }
-        for (file, rel) in files_for_link(&src, &leads_to, root) {
-            let copy = target.join(rel);
-            if should_preserve_existing_user_file(&copy) {
+        for (file, inside) in files_for_link(&src, &leads_to, root) {
+            let copy = target.join(&inside);
+            if should_preserve_existing_user_file(&copy, &rel.join(&inside)) {
                 continue;
             }
             if let Some(parent) = copy.parent() {
@@ -657,7 +670,7 @@ pub(super) fn overlay_release(
                 journal.set_aside(&target)?;
             }
             journal.create_dir(&target)?;
-        } else if should_preserve_existing_user_file(&target) {
+        } else if should_preserve_existing_user_file(&target, rel) {
             continue;
         } else if entry.path_is_symlink() {
             #[cfg(not(windows))]

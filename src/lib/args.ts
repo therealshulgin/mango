@@ -1,12 +1,21 @@
-/** Splits a launch argument string, keeping double-quoted parts together. */
+/**
+ * Splits a launch argument string, keeping double-quoted parts together. Inside one, two quotes are one
+ * of the argument's own: a path that ends with "\\" closes its quotes as it should.
+ */
 export function parseArgs(input: string): string[] {
   const out: string[] = [];
   let current = "";
   let inQuotes = false;
   let hasToken = false;
-  for (const ch of input) {
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
     if (ch === '"') {
-      inQuotes = !inQuotes;
+      if (inQuotes && input[i + 1] === '"') {
+        current += ch;
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
       hasToken = true;
       continue;
     }
@@ -25,9 +34,9 @@ export function parseArgs(input: string): string[] {
   return out;
 }
 
-/** Inverse of parseArgs: quotes arguments that contain whitespace. */
+/** Inverse of parseArgs: quotes the arguments with whitespace or a quote of their own. */
 export function formatArgs(args: string[]): string {
   return args
-    .map((a) => (a === "" || /\s/.test(a) ? `"${a.replace(/"/g, "")}"` : a))
+    .map((a) => (a === "" || /[\s"]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a))
     .join(" ");
 }

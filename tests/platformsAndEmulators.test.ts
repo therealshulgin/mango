@@ -11,6 +11,7 @@ import {
   PLATFORM_TO_EMULATOR_KEY,
 } from "../src/lib/emulators";
 import { DEFAULT_GLOBAL_GRAPHICS } from "../src/lib/graphics";
+import { skipsProjectScreen } from "../src/lib/direct";
 import { en } from "../src/lib/i18n/en";
 import { fr } from "../src/lib/i18n/fr";
 import {
@@ -206,5 +207,25 @@ describe("platforms, Wii support, and emulator schemas", () => {
       lichiiFrameGenOn({ frame_gen: "global" }, { ...DEFAULT_GLOBAL_GRAPHICS, frame_gen: "2x" }, false),
       false
     );
+  });
+
+  it("keeps the consoles Mango does not know, in the settings and in the library", () => {
+    const config = { recomp_consoles: ["Switch"], emulated_consoles: [] };
+    // CAT-03: a recomp an added catalog brought, gone from the library once installed
+    assert.equal(isConsoleShown(config, { platform: "Virtual Boy", adapter: "recomp_manifest" }), true);
+    assert.equal(isConsoleShown(config, { platform: "N64", adapter: "recomp_manifest" }), false);
+    // FIC-14: those of a later Mango, gone with the first console turned on or off
+    assert.deepEqual(withConsole(["3DS", "Switch", "N64"], "N64", false), ["Switch", "3DS"]);
+    assert.deepEqual(withConsole(["3DS"], "Switch", true), ["Switch", "3DS"]);
+  });
+
+  it("offers the project's screen of every game started past it", () => {
+    // REC-12
+    const project = (setup: string | null) =>
+      ({ repo: "owner/game", setup }) as unknown as Parameters<typeof skipsProjectScreen>[1][number];
+    const game = { repo: "Owner/Game", adapter: "recomp_manifest" } as unknown as Parameters<typeof skipsProjectScreen>[0];
+    for (const setup of ["dkr-r", "nesrecomp", "nsmbu"]) assert.equal(skipsProjectScreen(game, [project(setup)]), true, setup);
+    assert.equal(skipsProjectScreen(game, [project("sdl2")]), false);
+    assert.equal(skipsProjectScreen(game, [project(null)]), false);
   });
 });

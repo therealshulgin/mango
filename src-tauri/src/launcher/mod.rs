@@ -127,6 +127,13 @@ fn resolve_working_directory<'a>(exe_path: &'a Path, game: &'a GameEntry) -> &'a
     Path::new(".")
 }
 
+/// Windows starts no program in a folder whose path is longer than this, with what ends it: it answered "invalid
+/// folder name" (REC-14).
+fn too_long(folder: &Path) -> bool {
+    const MAX_PATH: usize = 260;
+    cfg!(windows) && folder.to_string_lossy().encode_utf16().count() + 2 > MAX_PATH
+}
+
 /// What starts `game` past its project's own screen: LASRecomp's `--play`, or the command the
 /// catalog checked for its project (`--game dk64` skips an N64 recomp's menu). Nothing for an
 /// emulated game, which gopher64 opens straight away.
@@ -147,13 +154,15 @@ pub fn direct_args(game: &GameEntry) -> Vec<String> {
 
 /// The arguments that start a game past its project's own screen: its ROM, which an early Linux
 /// build and the NES recomps know as the first one, what the player typed, then `direct`. What the
-/// player typed already is not said twice.
-pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<String>) -> Vec<String> {
+/// player typed already (`--game bt`, `--game=bt`) is not said twice. On a disc, what they typed comes
+/// last, for a program that reads an option twice to end on theirs (REC-04).
+pub fn past_its_screen(typed: Vec<String>, rom: Option<String>, direct: Vec<String>, on_disc: bool) -> Vec<String> {
     let is_rom = |arg: &String| [".sfc", ".smc", ".nes"].iter().any(|ext| arg.to_lowercase().ends_with(ext));
     let rom = rom.filter(|_| !typed.iter().any(is_rom));
-    let said = direct.first().is_some_and(|first| typed.contains(first));
-    let direct = if said { Vec::new() } else { direct };
-    rom.into_iter().chain(typed).chain(direct).collect()
+    let says = |first: &String| typed.iter().any(|arg| arg.strip_prefix(first.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('=')));
+    let direct = if direct.first().is_some_and(says) { Vec::new() } else { direct };
+    let (first, last) = if on_disc { (direct, typed) } else { (typed, direct) };
+    rom.into_iter().chain(first).chain(last).collect()
 }
 
 /// Applies per-game Linux / Steam Deck launch options (`MANGOHUD=1`/`0`, optional `gamescope -r <fps>`
@@ -244,6 +253,9 @@ fn find_gamescope_bin() -> Option<PathBuf> {
 async fn start(game: &GameEntry, how: &Start) -> Result<(Child, u32, bool), String> {
     let exe_path = Path::new(&game.exe_path);
     let work_dir = how.folder.as_deref().unwrap_or_else(|| resolve_working_directory(exe_path, game));
+    if too_long(work_dir) {
+        return Err(format!("PATH_TOO_LONG|{}", work_dir.display()));
+    }
     let safe_game_env: HashMap<String, String> = game
         .launch_env
         .iter()
@@ -354,7 +366,6 @@ pub async fn launch_game_process(
         }
         return Err(format!("EXE_NOT_FOUND|{}", game.exe_path));
     }
-
     let state = app.state::<AppState>();
     let maybe_reservation = {
         let mut running = lock_recover(&state.running);
@@ -484,11 +495,14 @@ pub async fn launch_game_process(
         let state = app_clone.state::<AppState>();
         // A launcher may be over while its game starts
         #[cfg(windows)]
+        let mut last = None;
+        #[cfg(windows)]
         if let Some(ended) = held.filter(|_| !crate::emulation::library::is_emulated(&game)) {
             let lived = lock_recover(&state.running).get(&gid).map(|r| r.started_at.elapsed()).unwrap_or_default();
             // Added by its program alone, long ago, a game may have no folder noted
             let folder = crate::scanner::game_folder(&game.install_dir, &game.exe_path);
-            heir::follow(ended, lived, &folder, |heir| {
+            let folders = [folder.as_path(), Path::new(&game.data_dir)];
+            last = heir::follow(ended, lived, &folders, |heir| {
                 let stopped = lock_recover(&state.running).get_mut(&gid).is_some_and(|running| {
                     running.pid = heir;
                     running.asked_to_close.is_some()
@@ -541,8 +555,8 @@ pub async fn launch_game_process(
         let elapsed = played.as_secs();
         #[cfg(windows)]
         let error = ended.and_then(|r| {
-            let code = status.as_ref().ok().and_then(|s| s.code());
-            r.failed.or_else(|| at_once::failure(&game, code, played, r.asked_to_close.is_some()))
+            let (code, lived) = last.unwrap_or_else(|| (status.as_ref().ok().and_then(|s| s.code()), played));
+            r.failed.or_else(|| at_once::failure(&game, code, lived, r.asked_to_close.is_some()))
         });
         #[cfg(not(windows))]
         let error = ended
@@ -670,11 +684,19 @@ mod tests {
         assert!(direct_args(&game("emulated", None)).is_empty());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_too_deep_for_windows_is_told_before_it_refuses() {
+        let deep = |length: usize| PathBuf::from(format!("C:\\{}", "a".repeat(length - 3)));
+        assert!(!too_long(&deep(258)));
+        assert!(too_long(&deep(259)));
+    }
+
     #[test]
     fn a_rom_comes_first_and_nothing_is_said_twice() {
         let list = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
         let told = |typed: &[&str], rom: Option<&str>, direct: &[&str]| {
-            past_its_screen(list(typed), rom.map(String::from), list(direct))
+            past_its_screen(list(typed), rom.map(String::from), list(direct), false)
         };
         let rom = Some("/games/smw/smw.sfc");
         assert_eq!(told(&[], rom, &["--no-launcher"]), ["/games/smw/smw.sfc", "--no-launcher"]);
@@ -687,8 +709,13 @@ mod tests {
         // Windows, and the N64 recomps
         assert_eq!(told(&[], None, &["--game", "bt"]), ["--game", "bt"]);
         assert_eq!(told(&["--game", "bk"], None, &["--game", "bt"]), ["--game", "bk"]);
+        assert_eq!(told(&["--game=bk"], None, &["--game", "bt"]), ["--game=bk"]);
         // A disc, named first by the catalog, is told to a player who typed the rest
         assert_eq!(told(&["--play"], None, &["--disc=1.iso", "--play"]), ["--play", "--disc=1.iso", "--play"]);
+        // And what they typed has the last word
+        let (typed, direct) = (list(&["--cvar", "video.enableFullscreen=false"]), list(&["--dvd", "1.iso", "--cvar", "video.enableFullscreen=true"]));
+        let said = past_its_screen(typed, None, direct, true);
+        assert_eq!(said.join(" "), "--dvd 1.iso --cvar video.enableFullscreen=true --cvar video.enableFullscreen=false");
     }
 
     #[test]
