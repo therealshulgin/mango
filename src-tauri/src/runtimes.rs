@@ -86,8 +86,8 @@ fn query_signer_subject(path: &Path) -> Option<String> {
     // Static script: the path is read from the environment, never spliced into the code
     const SCRIPT: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:MANGO_DLL; \
         if ($s.Status -eq 'Valid') { [Console]::Out.Write($s.SignerCertificate.Subject) }";
-    let out = std::process::Command::new(crate::system::tool("powershell.exe"))
-        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+    let out = crate::system::system_powershell()
+        .arg(SCRIPT)
         .env("MANGO_DLL", path)
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .output()

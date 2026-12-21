@@ -3,6 +3,7 @@
 
 use crate::config::app_data_dir;
 use crate::runtimes;
+#[cfg(test)]
 use crate::system::tool;
 use crate::updater::{download_file, emit_failure, emit_progress, ProgressText};
 use std::os::windows::fs::OpenOptionsExt;
@@ -113,8 +114,8 @@ fn run(setup: PathBuf) -> Result<i32, String> {
     if !runtimes::is_signed_by(&setup, SIGNER) {
         return Err("EMU_ENGINE_SIGNATURE".into());
     }
-    let ran = std::process::Command::new(tool("powershell.exe"))
-        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+    let ran = crate::system::system_powershell()
+        .arg(SCRIPT)
         .env("MANGO_SETUP", &setup)
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .status()

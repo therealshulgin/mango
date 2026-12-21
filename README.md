@@ -91,6 +91,12 @@ Inspired by Nintendo's console home screen and modern emulator frontends, Mango 
 
 ## Quick Start
 
+> **First download on Windows**
+>
+> `Mango.exe` has no Windows code signature (Authenticode), so SmartScreen may label it an unrecognized app. Before running it, open PowerShell in the download folder and type `(Get-FileHash -LiteralPath .\Mango.exe -Algorithm SHA256).Hash`. Compare all 64 characters with the SHA-256 for the **same version** on the [official releases page](https://github.com/therealshulgin/mango/releases). If they differ, do not run the file.
+>
+> Mango checks its updates with its own signing key. To perform this check on your first download, save the matching `mango-update.json` next to the executable. From a trusted copy of the source tree, with Node.js installed, run `node tools/verify-release.mjs "C:\path\to\Mango.exe"`.
+
 1. **Download** the latest `Mango.exe` (or `Mango-x86_64.AppImage` on Linux) from [Releases](https://github.com/therealshulgin/mango/releases/latest) (or [build from source](#building-from-source)).
 2. **Launch `Mango.exe`**. The first time, a few screens get everything ready:
    - the **install folder** for the recomps of the catalog, with the room left on each drive;

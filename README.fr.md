@@ -91,6 +91,12 @@ Inspiré par l'interface Nintendo Switch 2 et pensé comme un **« Lichii pour R
 
 ## Démarrage rapide
 
+> **Premier téléchargement sous Windows**
+>
+> `Mango.exe` est distribué sans signature Windows (Authenticode). SmartScreen peut donc afficher « application non reconnue ». Avant de lancer le fichier, ouvrez PowerShell dans son dossier et tapez `(Get-FileHash -LiteralPath .\Mango.exe -Algorithm SHA256).Hash`. Comparez les 64 caractères avec le SHA-256 de la **même version** sur la [page des versions officielles](https://github.com/therealshulgin/mango/releases). En cas de différence, ne lancez pas le fichier.
+>
+> Mango vérifie la signature de ses mises à jour avec sa propre clé. Pour effectuer ce contrôle dès le premier téléchargement, placez `mango-update.json` de la même version à côté de l’exécutable. Depuis une copie de confiance des sources, avec Node.js, lancez `node tools/verify-release.mjs "C:\chemin\vers\Mango.exe"`.
+
 1. **Téléchargez** la dernière version de `Mango.exe` (ou `Mango-x86_64.AppImage` sous Linux) dans [Releases](https://github.com/therealshulgin/mango/releases/latest) (ou [compilez depuis les sources](#compiler-depuis-les-sources)).
 2. **Lancez `Mango.exe`**. La première fois, quelques écrans préparent tout :
    - le **dossier d'installation** des recomp' du catalogue, avec la place libre sur chaque disque ;

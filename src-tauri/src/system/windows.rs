@@ -99,6 +99,16 @@ pub(crate) fn tool(name: &str) -> PathBuf {
     }
 }
 
+/// Windows PowerShell can inherit incompatible modules from a PowerShell 7 parent.
+/// For signature checks and installation, use its own built-in cmdlets.
+pub(crate) fn system_powershell() -> Command {
+    let exe = tool("powershell.exe");
+    let mut command = Command::new(&exe);
+    command.env("PSModulePath", exe.with_file_name("Modules"));
+    command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+    command
+}
+
 /// Arguments on one line, for a program or a `.cmd` to find them as they are: `CommandLineToArgvW`'s
 /// rules (backslashes doubled before a quote or the closing one), and quotes around what a command
 /// file would take for itself (`Tom & Jerry.z64`).
@@ -148,6 +158,21 @@ mod tests {
             let path = tool(name);
             assert!(path.is_absolute() && path.is_file(), "{}", path.display());
         }
+    }
+
+    #[test]
+    fn signature_and_setup_cmdlets_come_from_windows_powershell() {
+        use std::os::windows::process::CommandExt;
+        let out = system_powershell()
+            .arg(r#"$ErrorActionPreference = 'Stop'
+                foreach ($name in 'Get-AuthenticodeSignature','Start-Process') {
+                    $module = (Get-Command $name -CommandType Cmdlet).Module
+                    if ($module.Path -notlike "$PSHOME\Modules\*") { exit 1 }
+                }"#)
+            .creation_flags(0x0800_0000)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 
     #[test]

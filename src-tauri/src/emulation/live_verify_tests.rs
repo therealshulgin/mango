@@ -674,7 +674,8 @@ fn live_verify_6_ares_v148_honors_all_mango_settings() {
         video_driver: "Direct3D 9.0".into(),
         vsync: "off".into(),
         output: "Stretch".into(),
-        aspect_correction: "Pixel".into(),
+        // The Pixel (8:7) option turns off aspect correction in ares.
+        aspect_correction: "None".into(),
         color_emulation: false,
         interframe_blending: false,
         overscan: false,
@@ -724,7 +725,7 @@ fn live_verify_6_ares_v148_honors_all_mango_settings() {
         ("Video", "Driver", "Direct3D 9.0"),
         ("Video", "Blocking", "false"),
         ("Video", "Output", "Stretch"),
-        ("Video", "AspectCorrectionMode", "Pixel"),
+        ("Video", "AspectCorrectionMode", "None"),
         ("Video", "ColorEmulation", "false"),
         ("Video", "InterframeBlending", "false"),
         ("Video", "Overscan", "false"),
