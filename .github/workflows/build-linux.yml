@@ -134,6 +134,18 @@ jobs:
           name: Mango-x86_64.AppImage
           path: smoke
 
+      # The AppImage uses the host graphics stack. Keep WebKit out of this
+      # install so the library audit still checks the bundled copy.
+      - name: Install host graphics libraries and X11 test runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwayland-server0 \
+            libegl1 \
+            xvfb \
+            xauth \
+            dbus-x11
+
       - name: Audit extracted AppImage libraries (ldd before host WebKit + wayland-server invariant)
         run: |
           chmod +x smoke/Mango-x86_64.AppImage
@@ -155,13 +167,6 @@ jobs:
             fi
           done
           smoke/Mango-x86_64.AppImage --version
-
-      - name: Install headless X11 test runtime
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            xvfb \
-            dbus-x11
 
       - name: Boot AppImage headlessly under Xvfb with synthetic Steam Deck / Proton / dumps
         run: |
@@ -218,4 +223,4 @@ jobs:
             -v "$PWD/smoke:/work:ro" \
             -e APPIMAGE_EXTRACT_AND_RUN=1 \
             archlinux:latest \
-            bash -lc "pacman -Sy --noconfirm libx11 libxext libxrender libxrandr libxcomposite libxdamage libxfixes libxi mesa fontconfig freetype2 harfbuzz fribidi alsa-lib expat nss >/dev/null && /work/Mango-x86_64.AppImage --version"
+            bash -lc "pacman -Sy --noconfirm libx11 libxext libxrender libxrandr libxcomposite libxdamage libxfixes libxi mesa wayland libglvnd fontconfig freetype2 harfbuzz fribidi alsa-lib expat nss >/dev/null && /work/Mango-x86_64.AppImage --version"
